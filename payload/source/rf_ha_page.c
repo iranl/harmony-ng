@@ -71,7 +71,9 @@ static uint8_t field_of(const cJSON *cmd, uint8_t kind, const cJSON *input) {
             return strcmp(sf, "muted") == 0 ? RF_HA_FIELD_MUTED : RF_HA_FIELD_NONE;
         case RF_HA_KIND_SLIDER:
             if (!sf || strcmp(sf, "level") == 0) return RF_HA_FIELD_LEVEL;
-            return strcmp(sf, "volume") == 0 ? RF_HA_FIELD_VOLUME : RF_HA_FIELD_NONE;
+            if (strcmp(sf, "volume") == 0) return RF_HA_FIELD_VOLUME;
+            if (strcmp(sf, "color_temp") == 0) return RF_HA_FIELD_COLOR_TEMP;
+            return strcmp(sf, "hue") == 0 ? RF_HA_FIELD_HUE : RF_HA_FIELD_NONE;
         case RF_HA_KIND_SELECT:
             return cmd == input ? RF_HA_FIELD_INPUT : RF_HA_FIELD_NONE;
         default:
@@ -252,4 +254,28 @@ int rf_ha_page_open(uint8_t slot, const char *dev_id, rf_ha_page_t *pg) {
 void rf_ha_page_close(void) {
     rf_devices_cache_unlock();
     pthread_mutex_unlock(&g_map_lock);
+}
+
+void rf_ha_white_range(const char *dev_id, uint16_t kelvin[2]) {
+    kelvin[0] = kelvin[1] = 0;
+    rf_devices_cache_lock();
+    const cJSON *root = rf_get_devices_cache();
+    const cJSON *devices = cJSON_IsArray(root) ? root : cJSON_GetObjectItemCaseSensitive(root, "devices");
+    const cJSON *d = NULL, *c = NULL, *range = NULL;
+    cJSON_ArrayForEach(d, devices) {
+        const char *id = str_of(d, "id");
+        if (id && strcmp(id, dev_id) == 0) break;
+    }
+    cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "commands")) {
+        if (!is_exported(c) || field_of(c, kind_of(c), NULL) != RF_HA_FIELD_COLOR_TEMP) continue;
+        range = cJSON_GetObjectItemCaseSensitive(c, "range");
+        break;
+    }
+    const cJSON *lo = cJSON_GetArrayItem(range, 0), *hi = cJSON_GetArrayItem(range, 1);
+    if (cJSON_IsNumber(lo) && cJSON_IsNumber(hi) && lo->valuedouble >= 1 && hi->valuedouble <= 65535 &&
+        lo->valuedouble < hi->valuedouble) {
+        kelvin[0] = (uint16_t)lo->valuedouble;
+        kelvin[1] = (uint16_t)hi->valuedouble;
+    }
+    rf_devices_cache_unlock();
 }

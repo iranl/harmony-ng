@@ -35,6 +35,7 @@ extern "C" {
 #define HDR_BADGE_Y       18  /* warnings and the hit region below the signal */
 #define HDR_STATUS_Y      19  /* lower row of USB / timer / update icons */
 #define ACT_KEY_LONG_MS   800 /* Activities key held this long opens the menu */
+#define TILE_LONG_PRESS_MS ACT_KEY_LONG_MS /* a touch held this long on the running tile asks to restart it */
 #define NAV_HOLD_REPEAT_MS 150 /* a held rocker moves the selection again this often */
 
 /* Status bar elements that can be tapped; x < 0 when not shown */
@@ -208,6 +209,13 @@ void screen_btn_touch_move(int x, int y);
 bool screen_btn_held(void);
 void screen_btn_touch_tick(uint64_t now_ms);
 bool screen_btn_touch_up(void);
+/* A Home Assistant slider's track inside a command row (remote_ui_devices.c). It starts far enough
+ * from the left edge that the knob at 0 % can be taken there too, not the page's Back. */
+#define HA_BACK_EDGE 40       /* a touch that starts this near the left edge is the page's: Back */
+#define HA_TRACK_H 18
+#define HA_KNOB 28
+#define HA_TRACK_X (HA_BACK_EDGE + HA_KNOB / 2)
+#define HA_TRACK_W (FB_WIDTH - 8 - 12 - HA_TRACK_X)
 /* A drag along a Home Assistant slider (remote_ui_devices.c): down arms it, move returns true once the
  * touch is the slider's (no page swipe or list scroll then), up sends the value and returns true */
 void ha_slider_touch_down(int x, int y);
@@ -349,6 +357,16 @@ void remote_show_switch_target(void);
  * reply), when the remote is on a view that follows the Hub */
 void remote_follow_hub_activity(const char *act_id);
 void request_activity_switch_with_confirm(int act_idx);
+/* A tap on an activity's tile: the switch above (the running activity opens). A long press on the
+ * running activity's tile asks to restart it (#534); a tap on the same tile, or OK, within 4 s
+ * confirms (the row shows the prompt) */
+void request_activity_tap(int act_idx, bool long_press);
+/* The pending tile confirmation is the running activity's restart */
+bool activity_confirm_is_restart(void);
+/* Restart the running activity id (RF_ACT_REQ_RESTART): its start sequence again, no switch */
+void trigger_activity_restart(const char *id, const char *name);
+/* Off while no activity runs (#534): the Hub sends the discrete power offs again */
+void trigger_power_off_resend(void);
 /* Clears any pending activity-switch confirmation prompt and notice */
 void ui_clear_activity_confirm(void);
 /* Opens the running activity's command screen (VIEW_DEVICES); false when powered off */
@@ -438,10 +456,24 @@ void ui_help_start(void);
 void ui_help_close(void);
 bool ui_help_active(void);
 void ui_help_on_status(const rf_frame_t *f);
+void ui_help_on_fix_status(const rf_frame_t *f); /* the list of single fixes and their results */
 void ui_help_tick(uint64_t now);
+void ui_help_screen_off(void); /* closes the list of single fixes */
 void render_help(void);
 bool ui_help_handle_key(int code);
 void ui_help_handle_tap(int x, int y);
+
+/* The step a running switch is at (remote_ui_steps.c, RF_MSG_STEP_STATE), on the switch screen.
+ * reset: another switch begins. render draws from the progress bar down and returns false while the
+ * Hub has sent no step of this switch: the screen shows its own estimate then. ended: the switch is
+ * over, a step that failed is named in a notice. */
+void ui_steps_reset(void);
+void ui_steps_on_frame(const rf_frame_t *f);
+bool ui_steps_render(void);
+void ui_steps_ended(void);
+/* The name of the device a step or a single fix is about, from the pushed device list; "" when it
+ * is not there. The id is the one of its frame, 8 bytes at most. */
+const char *remote_step_device_name(const char *id);
 
 /* Sleep Timer (remote_ui_sleep.c, issue #338): opened by a screen button or a key bound to the
  * Hub's sleep timer; the durations and Cancel, the pick goes to the Hub */

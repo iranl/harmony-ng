@@ -27,6 +27,8 @@ void remote_ha_bridge_frame(const uint8_t *payload);
 void remote_ha_state_frame(const uint8_t *payload);
 
 bool remote_ha_is_device(int dev);
+/* The device's page has an order chosen on the Hub (RF_HA_DEV_OWN_ORDER) */
+bool remote_ha_own_order(int dev);
 /* RF_HA_KIND_* of the device's command at the Hub's command index; a button on another device */
 uint8_t remote_ha_kind(int dev, int cmd_idx);
 /* The command's whole label when RF_MSG_DEVICE_CMD_CHUNK could not carry it, else NULL */
@@ -54,6 +56,10 @@ int remote_ha_flag(int dev, int cmd_idx);
 /* What a slider (0..1000) or a select (option index) shows: the value this remote sent, for up to 6 s,
  * then its field as the Hub last told it; -1 none */
 int remote_ha_value(int dev, int cmd_idx);
+/* Thousandths a light's white (whole mireds) or colour (its own colour space) may be off when it comes back */
+#define HA_COLOR_ROUNDING 20
+/* The kelvin of a light's white at a value (0..1000), to the next 10 within its range; -1 without its range */
+int remote_ha_kelvin(int dev, int value);
 /* The value a key goes on from: the one shown, else the last one this remote sent; -1 none */
 int remote_ha_key_base(int dev, int cmd_idx);
 /* Send RF_MSG_HA_VALUE for the device's command (label: as in RF_MSG_DEVICE_CMD_CHUNK), in place

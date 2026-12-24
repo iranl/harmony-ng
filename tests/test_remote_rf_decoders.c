@@ -664,7 +664,7 @@ int main(void) {
     const uint8_t p7_always = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_HA_DEVICES | RF_CAP_KEY_FEEDBACK) >> 16);
     CHECK((s_sent_p7 & p7_always) == p7_always && !(s_sent_p7 & (uint8_t)~(p7_always | ((RF_CAP_IR_TX | RF_CAP_IR_RX) >> 16))),
           "version report payload[7] 0x%02X: RF_CAP_NAV_KEYS, RF_CAP_HA_DEVICES, RF_CAP_KEY_FEEDBACK (and the IR bits the remote has)", s_sent_p7);
-    /* payload[9]: RF_CAP9_DEVICE_ICONS (#741) */
+    /* payload[9]: RF_CAP9_DEVICE_ICONS (#741), RF_CAP9_STEP_STATE */
     send_version_report_rf();
     {
         uint8_t r[64];
@@ -672,7 +672,9 @@ int main(void) {
         ssize_t n;
         while ((n = recv(s_hub, r, sizeof(r), MSG_DONTWAIT)) > 0)
             if (n >= 32 && r[0] == 0x20 && r[5] == RF_MSG_VERSION_REPORT) { caps9 = r[16]; p7 = r[14]; }
-        CHECK(caps9 == (RF_CAP9_DEVICE_ICONS | RF_CAP9_RECEIVER), "version report payload[9] 0x%02X: device icons and the receiver", caps9);
+        CHECK(caps9 >= 0 && (caps9 & RF_CAP9_DEVICE_ICONS), "version report payload[9] 0x%02X lacks RF_CAP9_DEVICE_ICONS", caps9);
+        CHECK(caps9 >= 0 && (caps9 & RF_CAP9_STEP_STATE), "version report payload[9] 0x%02X lacks RF_CAP9_STEP_STATE", caps9);
+        CHECK(caps9 >= 0 && (caps9 & RF_CAP9_RECEIVER), "version report payload[9] 0x%02X lacks RF_CAP9_RECEIVER", caps9);
         CHECK(p7 >= 0 && (p7 & p7_always) == p7_always, "the same report keeps payload[7] 0x%02X", p7);
     }
 
@@ -726,7 +728,10 @@ int main(void) {
         memcpy(&mode[2], "A.F.D. Multi", 12);
         memcpy(&signal[2], "Dolby D+ 5.1", 12);
         memcpy(&stale[2], "Stereo", 6);
+        while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
         hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, level, 25);
+        uint8_t ack[32] = {0};
+        CHECK(recv(s_hub, ack, sizeof(ack), MSG_DONTWAIT) >= 32 && ack[5] == RF_MSG_ACK, "receiver info was not acknowledged (type 0x%02X)", ack[5]);
         hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, stale, 25);
         hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, mode, 25);
         hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, signal, 25);

@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { marketplaceFixture, pluginsFixture, runningPlugin } from '../../../test/fixtures/plugins';
+import { marketplaceFixture, pluginsFixture } from '../../../test/fixtures/plugins';
 import { mockHubHttp } from '../../../test/mock-hub-http';
 import { HubError } from '../../../lib/services/http';
 import type { MarketplacePlugin, PluginList } from '../../../lib/services/types';
@@ -111,7 +111,7 @@ describe('PluginsScreen, installed', () => {
     renderScreen({ plugins: () => answers.shift()!() });
     const tv = await screen.findByRole('article', { name: 'Demo TV' });
     expect(searchField()).toBeVisible();
-    await userEvent.click(within(tv).getByRole('button', { name: 'Stop' }));
+    await userEvent.click(within(tv).getByRole('button', { name: 'Stop Demo TV' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('could not be read');
     expect(searchField()).toBeNull();
     expect(oneColumnToggle()).toBeNull();
@@ -120,11 +120,11 @@ describe('PluginsScreen, installed', () => {
   it('runs the lifecycle actions and reads the list again', async () => {
     const http = renderScreen();
     const tv = await screen.findByRole('article', { name: 'Demo TV' });
-    await userEvent.click(within(tv).getByRole('button', { name: 'Stop' }));
+    await userEvent.click(within(tv).getByRole('button', { name: 'Stop Demo TV' }));
     const wake = screen.getByRole('article', { name: 'Demo Wake' });
-    await userEvent.click(within(wake).getByRole('button', { name: 'Start' }));
+    await userEvent.click(within(wake).getByRole('button', { name: 'Start Demo Wake' }));
     await userEvent.click(within(wake).getByRole('switch', { name: 'Enabled' }));
-    await userEvent.click(within(tv).getByRole('button', { name: 'Pull files' }));
+    await userEvent.click(within(tv).getByRole('button', { name: 'Pull files Demo TV' }));
 
     await waitFor(() =>
       expect(posts(http)).toEqual([
@@ -140,7 +140,7 @@ describe('PluginsScreen, installed', () => {
   it('uninstalls only once confirmed', async () => {
     const http = renderScreen();
     const tv = await screen.findByRole('article', { name: 'Demo TV' });
-    await userEvent.click(within(tv).getByRole('button', { name: 'Uninstall' }));
+    await userEvent.click(within(tv).getByRole('button', { name: 'Uninstall Demo TV' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Uninstall Demo TV?' });
     expect(http.post).not.toHaveBeenCalled();
 
@@ -164,7 +164,7 @@ describe('PluginsScreen, installed', () => {
   it('pulls nothing and installs nothing while sign-in is off', async () => {
     renderScreen({ status: 'open' });
     const tv = await screen.findByRole('article', { name: 'Demo TV' });
-    expect(within(tv).getByRole('button', { name: 'Pull files' })).toBeDisabled();
+    expect(within(tv).getByRole('button', { name: 'Pull files Demo TV' })).toBeDisabled();
     expect(screen.getByRole('button', { name: /Upload an archive/ })).toBeDisabled();
   });
 
@@ -225,17 +225,16 @@ describe('PluginsScreen, marketplace', () => {
     expect(gets(http)).toContain('/api/plugins/marketplace');
     const tv = screen.getByRole('article', { name: 'Demo TV' });
     // Plugins update from the Updates screen, after the Hub.
-    expect(within(tv).getByRole('link', { name: 'Update to v1.3.0 in Updates' })).toHaveAttribute(
-      'href',
-      '#/settings/updates',
-    );
+    expect(
+      within(tv).getByRole('link', { name: 'Update to v1.3.0 in Updates Demo TV' }),
+    ).toHaveAttribute('href', '#/settings/updates');
     expect(within(tv).getByRole('link', { name: 'Documentation' })).toHaveAttribute(
       'href',
       'https://example.com/plugins/demo-tv',
     );
     expect(
       within(screen.getByRole('article', { name: 'Demo Receiver' })).getByRole('button', {
-        name: 'Install',
+        name: 'Install Demo Receiver',
       }),
     ).toBeEnabled();
     expect(screen.getByRole('article', { name: 'Demo Future' })).toHaveTextContent(
@@ -280,7 +279,7 @@ describe('PluginsScreen, marketplace', () => {
     });
     vi.stubGlobal('fetch', async () => new Response(new Uint8Array([1, 2, 3])));
     const receiver = screen.getByRole('article', { name: 'Demo Receiver' });
-    await userEvent.click(within(receiver).getByRole('button', { name: 'Install' }));
+    await userEvent.click(within(receiver).getByRole('button', { name: 'Install Demo Receiver' }));
 
     await waitFor(() =>
       expect(posts(http)).toEqual([
@@ -301,7 +300,7 @@ describe('PluginsScreen, marketplace', () => {
     expect(await screen.findByText(/Turn sign-in on to install plugins/)).toBeInTheDocument();
     expect(
       within(screen.getByRole('article', { name: 'Demo Receiver' })).getByRole('button', {
-        name: 'Install',
+        name: 'Install Demo Receiver',
       }),
     ).toBeDisabled();
   });
@@ -325,7 +324,7 @@ describe('PluginsScreen, marketplace', () => {
 
     const receiver = screen.getByRole('article', { name: 'Demo Receiver' });
     expect(receiver).toHaveTextContent('Needs more space');
-    expect(within(receiver).getByRole('button', { name: 'Install' })).toBeEnabled();
+    expect(within(receiver).getByRole('button', { name: 'Install Demo Receiver' })).toBeEnabled();
 
     const future = screen.getByRole('article', { name: 'Demo Future' });
     expect(future).not.toHaveTextContent('Needs more space');
@@ -342,7 +341,7 @@ describe('PluginsScreen, marketplace', () => {
 
     const receiver = screen.getByRole('article', { name: 'Demo Receiver' });
     expect(receiver).not.toHaveTextContent('Needs more space');
-    expect(within(receiver).getByRole('button', { name: 'Install' })).toBeEnabled();
+    expect(within(receiver).getByRole('button', { name: 'Install Demo Receiver' })).toBeEnabled();
   });
 });
 
@@ -426,9 +425,7 @@ describe('PluginsScreen, pairing', () => {
           : { ok: true, stage: 'done', message: 'Paired with the TV' },
     });
     const tv = await screen.findByRole('article', { name: 'Demo TV' });
-    await userEvent.click(
-      within(tv).getByRole('button', { name: runningPlugin.manifest.pairing.button_label }),
-    );
+    await userEvent.click(within(tv).getByRole('button', { name: 'Pair with TV Demo TV' }));
     const sheet = screen.getByRole('dialog', { name: 'Pair Demo TV' });
 
     await userEvent.click(within(sheet).getByRole('button', { name: 'Pair with TV' }));
@@ -461,7 +458,7 @@ describe('PluginsScreen, pairing', () => {
       },
     });
     const tv = await screen.findByRole('article', { name: 'Demo TV' });
-    await userEvent.click(within(tv).getByRole('button', { name: 'Pair with TV' }));
+    await userEvent.click(within(tv).getByRole('button', { name: 'Pair with TV Demo TV' }));
     const sheet = screen.getByRole('dialog', { name: 'Pair Demo TV' });
     await userEvent.type(within(sheet).getByLabelText('Device address'), '192.0.2.10');
     await userEvent.click(within(sheet).getByRole('button', { name: 'Pair with TV' }));

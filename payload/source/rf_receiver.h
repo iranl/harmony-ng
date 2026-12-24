@@ -30,12 +30,15 @@ typedef struct {
 } rf_receiver_info_t;
 
 /* From the activity sync loop: reads a changed state file, works out what each remote should
- * show and starts the sends that differ from what it acknowledged. */
+ * show and starts the sends that differ from what it acknowledged. A remote that did not answer gets
+ * nothing until it is heard, and nothing goes out while a push, an update or a transfer runs. */
 void rf_receiver_poll(void);
 
 /* A frame came from the slot (the remote is awake): what it did not acknowledge goes again at the
- * next poll. restarted: its VERSION_REPORT, a remote that (re)started and shows nothing. */
-void rf_receiver_remote_heard(uint8_t slot, int restarted);
+ * next poll. reported: its VERSION_REPORT. A remote that started sends one and shows nothing, but it
+ * also comes once a day and before each full sync request, when the remote still shows what it
+ * had: so the whole state goes again, also when there is nothing to show. */
+void rf_receiver_remote_heard(uint8_t slot, int reported);
 
 /* Tests: another state file, and everything sent forgotten */
 void rf_receiver_set_state_file(const char *path);

@@ -8,7 +8,9 @@
   import Stepper from '../../../lib/components/Stepper.svelte';
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
   import { LOCALES, t, type MessageKey } from '../../../lib/i18n/index.svelte';
-  import type { RfSlot } from '../../../lib/services/types';
+  import type { SnackbarService } from '../../../lib/components/snackbar.svelte.js';
+  import type { HubHttpClient } from '../../../lib/services/http';
+  import type { Device, RfSlot } from '../../../lib/services/types';
   import {
     FONT_SIZES,
     HOME_LAYOUTS,
@@ -19,6 +21,7 @@
     type RemoteSettings,
     type TouchSensitivity,
   } from './remote-config';
+  import HaIconsSection from './HaIconsSection.svelte';
   import HoldBehaviorCard from './HoldBehaviorCard.svelte';
 
   /**
@@ -32,9 +35,21 @@
     navLocked: boolean;
     /** Off while saving: the save reads the stored file again, which would replace new edits. */
     disabled: boolean;
+    /** The Home Assistant icons, which every remote shares: read and saved on their own. */
+    devices: readonly Device[];
+    http: Pick<HubHttpClient, 'get' | 'post' | 'baseUrl'>;
+    snackbar: Pick<SnackbarService, 'show'>;
   }
 
-  let { remote, edited = $bindable(), navLocked, disabled }: Props = $props();
+  let {
+    remote,
+    edited = $bindable(),
+    navLocked,
+    disabled,
+    devices,
+    http,
+    snackbar,
+  }: Props = $props();
 
   /** The two questions before headless mode: 1, then 2. */
   let headlessStep = $state(0);
@@ -75,6 +90,11 @@
   ): RadioOption[] => values.map((value) => ({ value, label: label(value) }));
   const hour = (value: number) => `${String(value).padStart(2, '0')}:00`;
 
+  const packageHint = $derived<MessageKey>(
+    (remote.theme_api ?? 0) > 0
+      ? 'remote_settings.theme_package'
+      : 'remote_settings.theme_package_old',
+  );
   const choices = $derived.by((): Record<ChoiceName, { title: string; options: RadioOption[] }> => {
     // A timeout another client stored stays one of the choices.
     const timeouts = [...new Set([...SCREEN_TIMEOUTS, edited.timeout])].sort((a, b) => a - b);
@@ -98,7 +118,14 @@
       nightEnd: { title: t('remote_settings.night_end'), options: labelled(HOURS, hour) },
       theme: {
         title: t('remote_settings.theme'),
-        options: labelled(REMOTE_THEMES, (theme) => t(`remote_settings.theme_${theme}`)),
+        // Dark and Light come from the remote plugin catalog: a remote without them keeps its theme.
+        // One that takes no packages (theme_api 0) has them only from an older update
+        options: labelled(REMOTE_THEMES, (theme) => t(`remote_settings.theme_${theme}`)).map(
+          (option) =>
+            option.value === 'dark' || option.value === 'light'
+              ? { ...option, description: t(packageHint) }
+              : option,
+        ),
       },
       layout: {
         title: t('remote_settings.layout'),
@@ -210,6 +237,8 @@
       {@render choice('fontSize')}
     </ListGroup>
   </section>
+
+  <HaIconsSection {devices} {http} {snackbar} />
 
   <section class="group">
     <SectionLabel label={t('remote_settings.touch')} id="rs-touch" />
@@ -328,7 +357,10 @@
     border: 0;
   }
 
-  .group + .group {
+  /* HaIconsSection is a component of its own: its section is out of this style's scope. */
+  .group + .group,
+  .group + :global(.ha-icons),
+  :global(.ha-icons) + .group {
     margin-top: var(--space-5);
   }
 

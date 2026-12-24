@@ -2,7 +2,7 @@ import { commandSlot } from './devices';
 import { HubError, type HubHttpClient } from './http';
 import type { CommandClass, DeviceCommand, HttpHeader, MacroStep } from './types';
 
-type CommandsHttp = Pick<HubHttpClient, 'post'>;
+export type CommandsHttp = Pick<HubHttpClient, 'post'>;
 
 /** A sequence of a device's commands and waits (docs/API.md 3.5, `transport: "macro"`). */
 export interface MacroDraft {

@@ -11,6 +11,7 @@
 #include "rf_sleep.h"
 #include "rf_receiver.h"
 #include "rf_ha.h"
+#include "rf_fix.h"
 #include "rf_push_queue.h"
 #include "rf_ir_push.h"
 #include "rf_blob.h"
@@ -213,9 +214,15 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
         case RF_MSG_ACTIVITY_REQUEST: {
             char act_id[13] = {0};
             memcpy(act_id, f->payload, 12);
-            printf("[*] ACTIVITY_REQUEST: %s\n", act_id);
+            uint8_t req_flags = f->payload[RF_ACT_REQ_FLAGS_OFF];
+            int is_off = strcmp(act_id, "-1") == 0;
+            int restart = (req_flags & RF_ACT_REQ_RESTART) != 0 && !is_off;
+            int resend_off = (req_flags & RF_ACT_REQ_RESEND_OFF) != 0 && is_off;
+            printf("[*] ACTIVITY_REQUEST: %s%s\n", act_id, restart ? " (restart)" : resend_off ? " (resend off)" : "");
             rf_ir_note_activity_slot(f->dev_slot & 0x0F); /* it plays the activity's IR steps */
-            enqueue_remote_activity(act_id);
+            if (restart) enqueue_remote_activity_restart(act_id);
+            else if (resend_off) enqueue_remote_power_off_resend();
+            else enqueue_remote_activity(act_id);
             break;
         }
 
@@ -248,6 +255,10 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
 
         case RF_MSG_SLEEP_REQUEST:
             rf_sleep_request(f);
+            break;
+
+        case RF_MSG_FIX_REQUEST:
+            rf_fix_request(f);
             break;
 
         case RF_MSG_DEVICE_CMD_REQUEST: {
@@ -417,11 +428,13 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
                                g_remote_versions[idx].config_version != cfg_ver ||
                                g_remote_versions[idx].caps != caps ||
                                g_remote_versions[idx].caps9 != caps9;
-            /* The push depends on the caps (Warmup steps, Help keys, device icons): a remote whose caps changed
+            /* The push depends on the caps (Warmup steps, Help keys) and on some bits of the second byte: a remote whose caps changed
                (an update, or init.sh falling back to remote_ui.bak) keeps a list built for the old
                ones. A new config version makes it ask for the push. Not for a remote not heard
                before: its pairing pushes anyway. */
-            bool caps_changed = (g_remote_versions[idx].caps != caps || g_remote_versions[idx].caps9 != caps9) &&
+            bool caps_changed = (g_remote_versions[idx].caps != caps ||
+                                 ((g_remote_versions[idx].caps9 ^ caps9) &
+                                  (RF_CAP9_DEVICE_ICONS | RF_CAP9_HA_LIGHT_COLOR | RF_CAP9_HA_OWN_ORDER))) &&
                                 strcmp(g_remote_versions[idx].sw_version, "unknown") != 0;
             snprintf(g_remote_versions[idx].sw_version, sizeof(g_remote_versions[idx].sw_version), "%s", new_ver);
             /* the version the last RF update sent counts while the report matches its first three

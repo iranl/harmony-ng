@@ -152,7 +152,7 @@ Dutch run 30% longer than English: no fixed-width labels.
 |---|---|---|---|
 | Compact | under 600 px, or under 480 px high | bottom bar, 80 px, four items with a pill on the selected one | one column |
 | Medium | 600 to 839 px, and at least 480 px high | bottom bar | one column, max 720 px, centred |
-| Expanded | 840 px and up, and at least 480 px high | rail on the left, 88 px, mark on top | list and detail side by side where it helps; from 1100 px the remote shows "More keys" in a panel beside it |
+| Expanded | 840 px and up, and at least 480 px high | rail on the left, 88 px, mark on top | list and detail side by side where it helps; the remote shows its grid of keys beside the block |
 
 **Widths.** Up to 839 px, lists and forms are never wider than 720 px. On expanded windows the
 page is up to 1200 px wide: the activity bar, lists, grids and list and detail use it. Forms,
@@ -251,13 +251,12 @@ In All device commands, a pin takes effect immediately and the list reorders on 
 Top to bottom:
 
 1. **Header:** activity name with a chevron (opens Switch activity), the devices in one line
-   with a live dot, and three round buttons: on-screen buttons editor, Fix it, Power. Expanded
-   windows have no header: the activity bar above already names the running activity, switches
-   and turns off, so the screen starts at the state strip or the keys, and the on-screen buttons
-   editor and Fix it are next to More keys. The activity's name stays the page's heading for screen readers.
+   with a live dot, and three round buttons: Restart (on a Hub with `activity_restart`), Fix it, Power. Expanded windows have no header: the
+   activity bar above already names the running activity, switches and turns off, so the screen
+   starts at the state strip or the keys, and Fix it is next to More keys. The activity's name stays the page's heading for screen readers.
 2. **State strip** (when any device has a known or reported state): for each device of the
    activity that has a state source, its name and power with a dot ("TV · On"), then chips such as
-   "HDMI 2", "Vol 35", "Playing". See section 9. Hidden while the on-screen buttons are edited.
+   "HDMI 2", "Vol 35", "Playing". See section 9.
    On compact windows the strip is one row that scrolls sideways, by keyboard too, faded at the
    end while there is more, and the D-pad gives back its height, so the keypad stays in view.
 3. **Mode tabs:** Buttons, Keyboard (when the activity has a Bluetooth or text-capable device),
@@ -273,8 +272,7 @@ Top to bottom:
 **Which device a key sends to.** Each key of the keypad and More keys looks in this order, and
 the first answer wins, key by key:
 
-1. **Saved key:** the command saved for that key in the activity's layout, from the on-screen
-   buttons editor (the pencil). A key the legacy remote gave another command of its own kind
+1. **Saved key:** the command saved for that key in the activity's layout, from "Edit web remote". A key the legacy remote gave another command of its own kind
    (its VOL + given to the TV) counts too.
 2. **Buttons step:** what the paired Harmony remotes send for the key of the same name in this
    activity (section 7.4, editor step Buttons), read from their button maps as the Hub resolves
@@ -283,25 +281,22 @@ the first answer wins, key by key:
 3. **Guess:** a command named like the key, on the device whose type or name suggests it (a
    receiver for the volume, a TV for the channels).
 
-The remotes' maps are read once per remote screen. Until they answer, or when no remote is
-paired or the maps cannot be read, the keys keep the guess, with no error on screen.
+The remotes' maps are read once per remote screen. The keys show once these maps and the saved
+layout were read, so that none moves under a finger. When no remote is paired or the maps cannot be
+read, the keys keep the guess, with no error on screen.
 
-The **on-screen buttons editor** (the pencil, admins) lists the activity's More keys buttons,
-then the keypad's keys, each with what it sends and where that comes from ("changed here",
-"Buttons step", "found by name"). A key can be given another device and command, or its default
-back. A changed key is stored in its legacy slot of the layout, with a `keypadKey` field naming the
-key (the legacy remotes ignore it), so the legacy remotes show it in the same place. A button the
-legacy remote put in a key's slot that the default left empty stays a More keys button.
+**Edit web remote** (admins, next to More keys) turns the remote into its own editor, as
+`BUTTON_EDITING_DESIGN.md` 2.3 to 2.5 describe: a press selects a key and sends nothing, and its
+panel is beside the remote from 1200 px, in a sheet below. A key of the grid can be dragged to
+another slot, with a finger once held for 300 ms; the panel moves it without dragging. The panel
+says what the key sends and where that comes from ("changed here", "Buttons step", "found by name").
+Ctrl/Cmd+Z in the label field undoes the whole label, as one change of the remote.
 
-A key says what it sends. It may get a label of its own, as in the legacy slot editor. Without
-one, it keeps its name and icon while it sends one of its own commands (any device's `Menu` on
-Menu); given another command (a set-top box's `TVGuide` on Menu), it shows that command's name.
-The key's caption, its accessible name and the "what it sends" line say the same; the editor's
-row says "shows “…”". Reset to default gives the key its name and icon back. The label is the
-cell's `label`, which the legacy remotes show too: a key saved without one of its own keeps the
-legacy caption of its slot (`MENU`) for one of its own commands, and none for another command, so
-the legacy remote shows the command's name. The legacy caption of the slot is never taken as the
-admin's label.
+A key says what it sends. It may get a label of its own. Without one, it keeps its name and icon
+while it sends one of its own commands (any device's `Menu` on Menu); given another command (a
+set-top box's `TVGuide` on Menu), it shows that command's name. The key's caption, its accessible
+name and the "what it sends" line say the same. Reset to default gives the key its name and icon
+back.
 
 **Control layout** (Settings → App) defaults to Standard, the keypad above. The optional
 Navigation + playback layout has two tabs. Navigation shows the D-pad and Page up/down
@@ -310,15 +305,13 @@ Home (or Menu), Back, Exit and the More keys shortcut stay in place. Tap a tab o
 horizontally to switch pages. Changing pages releases held keys. The app remembers the
 choice locally as `remote-layout` without changing the Hub.
 
-**More keys** (sheet; a side panel from 1100 px): the activity's on-screen buttons, Menu
-when Home is on the keypad and both are bound, available Page up/down keys, Guide,
-Info, DVR, record and stop, colour keys, number pad, then "All device commands" and
-"Send log".
+**More keys** (sheet): what is not in the remote's grid, the number pad, then "All device commands"
+and "Send log".
 
-**Edit remotes** (admins, with a Harmony remote paired): a button with its icon and its text, at the
-top of the More keys panel, or after the devices strip below 1100 px. It opens the remotes' page
-(7.6) on the remote last edited, in the running activity. It is under "Everything's off" too, and
-opens on Off there.
+**Edit remotes** (admins, with a Harmony remote paired): a button with its icon and its text, next
+to More keys, or after the devices strip below 840 px. It opens the remotes' page (7.6) on the
+remote last edited, in the running activity. It is under "Everything's off" too, and opens on Off
+there.
 
 **Switch activity** (sheet): the other activities, and "Turn everything off" on the power
 container.
@@ -350,12 +343,29 @@ sent with that device's "It's off".
 - **Editor** (six steps, section 10.2): Name and icon, Devices and roles, Inputs, Buttons,
   Steps, Review. Buttons picks the device of each control role (volume, navigation, playback,
   channels, numbers) for the paired Harmony remotes; the web remote's keypad follows the same
-  choice, under a key changed in the on-screen buttons editor (section 7.3). Steps, which can
+  choice, under a key changed in "Edit web remote" (section 7.3). Steps, which can
   be left empty, is the full sequence editor of the turn-on and turn-off steps: steps with
   device, command, completion rule (sent, confirmed, verified, timed) and what to do on
   failure, plus the dry run preview. It says when a step turns a device on or off itself,
   since the Hub then leaves out that device's own power steps and, on a start, its warm-up
   time. Review is an overview: each of its lines leads to its step.
+- **Rules of a step** (Hubs with the capability `fsm`): the last line of a command step, folded,
+  reads "When it is done, and if it fails", or what was chosen ("Waits for confirmation · Stops
+  if it fails"). Unfolded it has two choices. "The step is done": once the command is sent (the
+  default), once the device confirms it, offered only for a command something confirms, or once
+  the device's state shows it, offered only for a device with a state source (7.5). A line says
+  what is missing for the last two. A step that waits for the state has two more fields: what
+  the state shows (on, off, the Bluetooth link, or an input of the device when its source
+  reports them), which starts with what the command leads to, and for how many seconds at most.
+  "If it fails": go on with the next step (the default), send it once more, offered only for a
+  command the Hub would send again, or stop there. A hint says what the choice does, and that a
+  refusal that comes late is noticed only by a step that waits for the confirmation or the
+  state. A command changed to one that nothing confirms puts the first choice back to its
+  default. A stored value that is not offered (`ask`, until the app can show its question, or a
+  retry that would do nothing) stays and is shown; `timed` shows as the default. A stored wait
+  that nothing ends, or for a state the device cannot show, shows as an error, in the folded
+  line too, and as a warning of the review step. A device's own turn-on and turn-off steps have
+  the same line, and the transition preview shows the rules under each step.
 - **Buttons editor:** three tabs, On-screen (ordered list, add, reorder), Hard keys (list by
   group, each row "key → device · command", with a hold action where supported), Gestures
   (where the remote supports them). Per-remote differences are shown per row ("Elite differs").
@@ -579,6 +589,12 @@ version, and plugins are built for it, so the Hub comes first.
 - Every control is a real button, link or input with a name; icons alone have labels; state
   chips are read as text.
 - Sheets and dialogs trap focus and return it on close; Escape closes them.
+- When the control that has the focus goes with its screen (an activity starts, the Hub is lost, a
+  wizard moves on), the new heading takes the focus.
+- A label that several buttons of a page share is read with what it acts on: "Forget HomeNet",
+  "Less: Warm-up time (ms)".
+- A change nobody pointed at is announced once, politely: an activity that starts, runs or is off
+  (not each of its steps), the Hub that is back, a stepper's new value, what keeps Save off.
 - Lists and the keypad are fully usable by keyboard and by a screen reader; the keypad is one
   group with named keys.
 - Nothing depends on colour alone, hover alone, or a gesture with no button alternative.
@@ -629,7 +645,7 @@ need USB or SSH and exist only in the desktop app.
 
 - Everything the web app needs is on the Hub: one page, its scripts and stylesheets,
   icons inline. Targets, compressed and checked on every change: under 250 KiB for the first
-  load (the page, what it loads and one language), under 750 KiB for the whole app with
+  load (the page, what it loads and one language), under 800 KiB for the whole app with
   every translation, which the Hub stores gzipped on its flash.
 - A visit loads one language, asked for once the app's script runs: one more round trip before
   the first screen, in English too, for a smaller first load in every language.

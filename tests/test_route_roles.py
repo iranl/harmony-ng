@@ -37,7 +37,7 @@ WS_ALLOWED = {
     "stop_activity", "power_off", "cancel_activity", "reset_interlock", "device_power", "activity_help_fix",
     "activity_step_answer",
     "activity_help_list", "bt_key", "bt_text", "bt_mouse", "ir_raw", "activity_key", "favorite",
-    "get_sleep_timer", "sleep_timer"}
+    "get_sleep_timer", "sleep_timer", "restart_activity"}
 WS_REFUSED = {
     "ir_capture", "rf_wake", "rf_sleep", "sync", "update_check", "update_apply", "update_channel",
     "update_status", "activity_help", "activity_help_answer", "device_state"}

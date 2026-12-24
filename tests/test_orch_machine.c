@@ -26,6 +26,13 @@
  *  9. one pass at a time: the stop's Switched marker sends nothing in its own pass (its tail step
  *     due at once goes out at the next one); a tail step and a main step due in the same pass: the
  *     tail step first, then the main step; a command without a delay waits 50 ms
+ * 10. a restart of the running activity (#534): its start sequence as from PowerOff without a stop,
+ *     the toggle without a known state left out, the discrete power on sent; no switch (the count
+ *     and /tmp/activity_target stay), the activity stays; refused for another activity and while
+ *     busy
+ * 11. a power off while off (#534): without the request, the empty transition as before; asked
+ *     (orch_power_off_ex), the discrete power offs go out again, stopping then idle, no switch
+ *     counted; with none to send, the empty transition
  *
  * The test includes orchestrator.c to reach its queue. The plans come from a stand-in for
  * orch_build_steps() (orchestrator_queue.c builds them from the configuration; other tests check
@@ -59,7 +66,8 @@ const cJSON *config_store_activities_acquire(cfg_snap_t **snap) {
 void config_store_release(cfg_snap_t **snap) { *snap = NULL; }
 int config_input_position(const char *id, unsigned rev, int pos) { (void)id; (void)rev; (void)pos; return 1; }
 int config_sync_input(const char *id, const char *set, char current[64]) { (void)id; (void)set; (void)current; return 1; }
-int device_state_power(const char *dev_id, long long *read_ms, int *link) { (void)dev_id; (void)read_ms; (void)link; return -1; }
+#define ORCH_STATE_STUB_QUIET
+#include "orch_state_stub.h"
 int load_ir_inventory(struct ir_inventory *inv) { inv->device_count = 0; return 0; }
 void free_ir_inventory(struct ir_inventory *inv) { (void)inv; }
 int hub_events_subscribe(hub_event_sink_fn fn, void *user) { (void)fn; (void)user; return 0; }
@@ -92,7 +100,13 @@ int hw_device_command_never_ir(const char *target, int match_mode, const char *c
     return 1;
 }
 int hw_send_result_http(int rc, const char **text) { if (text) *text = NULL; return rc == 0 ? 200 : 0; }
-int hw_ir_cancel(uint8_t ports) { (void)ports; return 0; }
+/* run inside a cancel, while it has let go of the queue lock (scenario 10) */
+static void (*s_in_cancel)(void);
+int hw_ir_cancel(uint8_t ports) {
+    (void)ports;
+    if (s_in_cancel) s_in_cancel();
+    return 0;
+}
 void hw_ir_hold_next_press_for(uint32_t hold_ms) { (void)hold_ms; }
 uint32_t hw_last_send_wait_ms(void) { return 0; }
 int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, int repeats) { (void)keycode; (void)ports; (void)repeats; return -1; }
@@ -177,6 +191,13 @@ static void on_progress(const char *activity_id, orch_state_t state, int current
 /* the warm-up hint a switch that takes over a device-power job builds with */
 static int s_rec_warm;
 void orch_build_set_takeover(const orch_takeover_t *t) { (void)t; }
+size_t orch_build_warm_count(void) { return 0; }
+int orch_build_input(const char *device_id, uint32_t key, const char *from, orch_step_t *steps, size_t max, size_t *count) {
+    (void)device_id; (void)key; (void)from; (void)steps; (void)max;
+    *count = 0;
+    return -1;
+}
+void orch_build_set_early(const orch_warm_t *early, size_t n) { (void)early; (void)n; }
 void orch_build_set_warm(orch_warm_t *warm, size_t n) {
     if (n && s_rec_warm) rec("warm %s %s rest>0=%d", warm[0].device_id, warm[0].off ? "off" : "on", warm[0].rest_ms > 0);
 }
@@ -264,6 +285,17 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
     info->power_steps = 1;
     info->warmup_ms = 600;
     info->duration_ms = 700;
+    return 0;
+}
+
+/* a power off while off (#534): the steps orch_build_off_resend() would build, set by the
+ * scenario (none by default) */
+static orch_step_t s_resend[4];
+static size_t s_resend_n;
+int orch_build_off_resend(orch_step_t *steps, size_t max, size_t *count_out) {
+    if (s_resend_n > max) return -1;
+    memcpy(steps, s_resend, s_resend_n * sizeof(orch_step_t));
+    *count_out = s_resend_n;
     return 0;
 }
 
@@ -699,6 +731,136 @@ static void scenario_same_pass(void) {
     check(strcmp(orch_get_current_activity(), "C") == 0, "C is running");
 }
 
+/* the switches the daemon has begun (/tmp/activity_switches), 0 before the first */
+static unsigned long switches(void) {
+    unsigned long n = 0;
+    FILE *f = fopen("/tmp/activity_switches", "r");
+    if (!f) return 0;
+    if (fscanf(f, "%lu", &n) != 1) n = 0;
+    fclose(f);
+    return n;
+}
+
+static int s_restart_in_cancel;
+static void restart_in_cancel(void) { s_restart_in_cancel = orch_restart_activity("A", 0, NULL, 0); }
+
+/* 10. restart */
+static void scenario_restart(void) {
+    printf("[-] 10. a restart: the start sequence again, without a stop, and no switch\n");
+    reset_to("-1");
+    check(orch_switch_activity("A", 0, NULL, 0) == 0, "the start is accepted");
+    pump_until(idle_now, NULL, 3000);
+    unsigned long before = switches();
+    check(orch_restart_activity("B", 0, NULL, 0) == -3, "a restart of another activity: -3");
+    check(orch_restart_activity(ORCH_POWEROFF_ID, 0, NULL, 0) == -3, "a restart of PowerOff: -3");
+    rec_clear();
+    check(orch_restart_activity("A", 0, NULL, 0) == 0, "a restart of A is accepted");
+    check(orch_restart_activity("A", 0, NULL, 0) == -2, "a restart while one runs: -2");
+    /* a switch to another activity takes over at the step boundary, as during a start (3.) */
+    check(orch_switch_activity("A", 0, NULL, 0) == 0, "asking for A during the restart: it goes there already");
+    check(access("/tmp/activity_target", F_OK) != 0, "/tmp/activity_target is not written");
+    pump_until(idle_now, NULL, 3000);
+    check_seq("send", "send tv/PowerOn | send tv/InputHdmi1 | send tv/Missing | send av/Input | send tv/Menu",
+              "no stop step; the discrete power on goes out, the toggle without a state does not");
+    check_seq("state", "state starting A busy=1 sending=1 queued=null | state running A busy=0 sending=1 queued=null | "
+                       "state running A busy=0 sending=0 queued=null",
+              "activity_state: starting A, running at Switched, sending false");
+    check_seq("progress A starting 0/",
+              "progress A starting 0/5 'Restart: re-running the activity's start sequence' error=0 failed=-1",
+              "the restart's first frame");
+    check(switches() == before, "the switch count stays");
+    check(strcmp(orch_get_current_activity(), "A") == 0 && orch_get_state() == ORCH_STATE_RUNNING, "still A, running");
+
+    char *preview = (char *)malloc(65536);
+    preview[0] = '\0';
+    check(orch_restart_activity("A", 1, preview, 65536) == 0 && strstr(preview, "\"target\"") != NULL &&
+              strstr(preview, "av PowerOn") == NULL && strstr(preview, "tv PowerOn") != NULL,
+          "a dry run lists the plan without the toggle");
+    free(preview);
+
+    /* in the middle of a cancel a restart is busy, as Help is */
+    s_in_cancel = restart_in_cancel;
+    s_restart_in_cancel = 99;
+    orch_cancel();
+    s_in_cancel = NULL;
+    check(s_restart_in_cancel == -2, "a restart asked during a cancel: -2");
+    pump_until(idle_now, NULL, 3000);
+
+    /* a cancelled restart is no switch: asking for A afterwards sends nothing and counts nothing */
+    before = switches();
+    check(orch_restart_activity("A", 0, NULL, 0) == 0, "a second restart is accepted");
+    orch_cancel();
+    pump_until(idle_now, NULL, 3000);
+    rec_clear();
+    check(orch_switch_activity("A", 0, NULL, 0) == 0, "asking for A after the cancelled restart");
+    pump_until(idle_now, NULL, 3000);
+    check(count_prefix("send") == 0, "nothing goes out");
+    check(switches() == before, "and no switch is counted");
+}
+
+/* 11. power off while off */
+static void scenario_off_resend(void) {
+    printf("[-] 11. a power off while off: nothing, unless asked; asked, the discrete power offs again, no switch\n");
+    reset_to("-1");
+    unsigned long before = switches();
+    s_resend[0] = mk(STEP_ACT_DEVICE_CMD, "tv", "PowerOff", 100);
+    s_resend[1] = mk(STEP_ACT_DELAY, NULL, NULL, 200);
+    s_resend[2] = mk(STEP_ACT_DEVICE_CMD, "box", "PowerOff", 50);
+    s_resend_n = 3;
+    check(orch_power_off(0, NULL, 0) == 0, "a plain power off while off is accepted");
+    pump_for(500);
+    check(count_prefix("send") == 0, "without the request nothing is sent");
+    check_seq("state", "state stopping -1 busy=1 sending=0 queued=null | state idle -1 busy=0 sending=0 queued=null",
+              "the empty transition's events, as before");
+    check(switches() == before, "the switch count stays");
+    rec_clear();
+    check(orch_power_off_ex(0, 1, NULL, 0) == 0, "the power off asking to send again is accepted");
+    check(access("/tmp/activity_target", F_OK) != 0, "/tmp/activity_target is not written");
+    pump_until(idle_now, NULL, 3000);
+    check_seq("send", "send tv/PowerOff | send box/PowerOff", "the discrete power offs go out again");
+    check_gap("send tv/PowerOff", "send box/PowerOff", 100 + 200);
+    check_seq("state", "state stopping -1 busy=1 sending=1 queued=null | state idle -1 busy=0 sending=0 queued=null",
+              "activity_state: stopping, then idle");
+    check_seq("progress", "progress -1 stopping 0/3 'Power off again: re-sending the discrete power offs' error=0 failed=-1 | "
+                          "progress -1 stopping 1/3 'tv PowerOff' error=0 failed=-1 | "
+                          "progress -1 stopping 2/3 'Delay 200' error=0 failed=-1 | "
+                          "progress -1 stopping 3/3 'box PowerOff' error=0 failed=-1 | "
+                          "progress -1 idle 0/0 'Transition completed' error=0 failed=0",
+              "its frames, then Transition completed");
+    check(switches() == before, "the switch count stays");
+    check(strcmp(orch_get_current_activity(), "-1") == 0 && orch_get_state() == ORCH_STATE_IDLE, "still PowerOff, idle");
+
+    rec_clear();
+    s_resend_n = 0;
+    check(orch_power_off_ex(0, 1, NULL, 0) == 0, "asked, with nothing to send again the power off is accepted");
+    pump_for(500);
+    check(count_prefix("send") == 0, "nothing is sent");
+    check_seq("state", "state stopping -1 busy=1 sending=0 queued=null | state idle -1 busy=0 sending=0 queued=null",
+              "the empty transition's events, as before");
+    check(switches() == before, "the switch count stays");
+
+    /* a cancelled re-send is no switch: the next one sends the power offs again */
+    s_resend_n = 3;
+    check(orch_power_off_ex(0, 1, NULL, 0) == 0, "a re-send is accepted");
+    orch_cancel();
+    pump_until(idle_now, NULL, 3000);
+    rec_clear();
+    check(orch_power_off_ex(0, 1, NULL, 0) == 0, "asked again after the cancelled re-send");
+    pump_until(idle_now, NULL, 3000);
+    check(count_prefix("send tv/PowerOff") == 1 && count_prefix("send box/PowerOff") == 1,
+          "the power offs go out again");
+    check(switches() == before, "the switch count stays");
+
+    /* a power off from an activity is still a switch */
+    reset_to("B");
+    s_resend_n = 3;
+    orch_power_off_ex(0, 1, NULL, 0);
+    pump_until(idle_now, NULL, 3000);
+    check(switches() == before + 1, "a power off from B counts as a switch");
+    check(count_prefix("send tv/PowerOff") == 0, "and sends B's stop, not the re-send");
+    s_resend_n = 0;
+}
+
 static void run_all(void) {
     printf("[-] The machine %s\n", s_real_clock ? "on its own thread" : "driven by passes");
     scenario_start();
@@ -710,6 +872,9 @@ static void run_all(void) {
     scenario_cancel();
     scenario_device_job();
     if (!s_real_clock) scenario_same_pass(); /* makes its passes itself */
+    /* their event lists count on the passes' order (a switch queued behind the restart) */
+    if (!s_real_clock) scenario_restart();
+    if (!s_real_clock) scenario_off_resend();
 }
 
 int main(void) {

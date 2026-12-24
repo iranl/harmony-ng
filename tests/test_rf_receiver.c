@@ -16,6 +16,12 @@
 
 uint8_t g_tx_seq;
 volatile bool g_config_push_running;
+rf_ota_state_t g_rf_ota;
+static bool s_ota_busy, s_plugin_busy, s_blob_busy, s_push_active;
+bool is_ota_busy(void) { return s_ota_busy; }
+bool rf_plugin_busy(void) { return s_plugin_busy; }
+bool rf_blob_busy(void) { return s_blob_busy; }
+bool rf_config_push_active(void) { return s_push_active || g_config_push_running; }
 paired_remote_t g_paired_remotes[MAX_PAIRED_REMOTES];
 remote_version_t g_remote_versions[MAX_PAIRED_REMOTES];
 
@@ -36,11 +42,13 @@ static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 static rf_frame_t s_sent[64];
 static int s_n;
 static int s_fail_from = -1; /* frames from this one on are not acknowledged */
+static int s_blob_from = -1; /* after this many frames a blob transfer starts */
 int rf_send_frame_acked(rf_frame_t *frame, int timeout_ms) {
     (void)timeout_ms;
     pthread_mutex_lock(&s_lock);
     int rc = s_fail_from >= 0 && s_n >= s_fail_from ? -1 : 0;
     if (s_n < 64) s_sent[s_n++] = *frame;
+    if (s_blob_from >= 0 && s_n >= s_blob_from) s_blob_busy = true;
     pthread_mutex_unlock(&s_lock);
     return rc;
 }
@@ -127,6 +135,69 @@ int main(void) {
     CHECK(poll_sent() == 0, "heard again: nothing new");
     rf_receiver_remote_heard(2, 1);
     CHECK(poll_sent() == 2 && !(flags(0) & RF_RCV_SAME_TEXTS), "a remote that restarted gets everything");
+
+    /* A volume that moves while the remote sleeps: 3 tries in all, then the latest state, whole */
+    s_fail_from = 0;
+    n = 0;
+    for (int i = 0; i < 10; i++) {
+        char t[96];
+        snprintf(t, sizeof(t), "[{\"device\":\"61234567\",\"volume\":0.%d,\"soundMode\":\"Stereo\"}]", 30 + i);
+        state(t);
+        n += poll_sent();
+    }
+    CHECK(n == 3, "10 steps while the remote sleeps: only the first is tried (%d frames)", n);
+    s_fail_from = -1;
+    rf_receiver_remote_heard(2, 0);
+    CHECK(poll_sent() == 2 && s_sent[0].payload[3] == 39 && !(flags(0) & RF_RCV_SAME_TEXTS) && strcmp(text(1), "Stereo") == 0,
+          "heard: the last step goes, with its texts");
+
+    /* Each user of the radio comes first, also between two tries */
+    volatile bool *const busy[] = { &s_ota_busy, &s_plugin_busy, &s_blob_busy, &s_push_active };
+    for (int i = 0; i < 5; i++) {
+        char t[96];
+        snprintf(t, sizeof(t), "[{\"device\":\"61234567\",\"volume\":0.%d,\"soundMode\":\"Stereo\"}]", 50 + i);
+        state(t);
+        if (i < 4) *busy[i] = true;
+        else g_rf_ota.status_code = 3;
+        n = poll_sent();
+        if (i < 4) *busy[i] = false;
+        else g_rf_ota.status_code = 0;
+        int after = poll_sent();
+        CHECK(n == 0 && after == 1, "busy radio %d: nothing goes out, one frame after it (%d, %d)", i, n, after);
+    }
+    s_fail_from = 0;
+    s_blob_from = 1;
+    state("[{\"device\":\"61234567\",\"volume\":0.6,\"soundMode\":\"Stereo\"}]");
+    n = poll_sent();
+    s_fail_from = s_blob_from = -1;
+    s_blob_busy = false;
+    CHECK(n == 1, "a transfer that starts after the first try stops the next ones (%d frames)", n);
+    CHECK(poll_sent() == 2 && s_sent[0].payload[3] == 60, "and the whole state goes after it");
+
+    /* Another device whose texts are the same is not "the same texts" */
+    state("[{\"device\":\"61234567\",\"volume\":0.6,\"soundMode\":\"Stereo\"},{\"device\":\"9\",\"volume\":0.6,\"soundMode\":\"Stereo\"}]");
+    CHECK(poll_sent() == 0, "a second device in the file changes nothing");
+    s_vol_dev[2] = "9";
+    CHECK(poll_sent() == 2 && !(flags(0) & RF_RCV_SAME_TEXTS) && s_sent[0].payload[4] == '9', "another device, the same texts: all of it goes");
+
+    /* The remote reports its version once a day and before each full sync request, and then still
+     * shows what it had: "nothing" has to be said too */
+    rf_receiver_remote_heard(2, 1);
+    g_config_push_running = true;
+    s_vol_dev[2] = "5"; /* the user moved VolumeUp to a device that reports nothing, and saved */
+    CHECK(poll_sent() == 0, "the push goes first");
+    g_config_push_running = false;
+    CHECK(poll_sent() == 1 && flags(0) == 0, "after the push the old receiver goes from the screen");
+    s_vol_dev[2] = "9";
+    CHECK(poll_sent() == 2, "shown again");
+    s_act = "-1"; /* ends while the remote sleeps: its daily report comes with the wake */
+    rf_receiver_remote_heard(2, 1);
+    CHECK(poll_sent() == 1 && flags(0) == 0, "the activity ended before the report: nothing to show is sent");
+    s_act = "1";
+    s_vol_dev[2] = "61234567";
+    CHECK(poll_sent() == 2, "and the next activity shows it again");
+    state("[{\"device\":\"61234567\",\"volume\":0.46,\"soundMode\":\"Stereo\"}]");
+    CHECK(poll_sent() == 1, "its volume moves");
 
     g_config_push_running = true;
     s_act = "-1";

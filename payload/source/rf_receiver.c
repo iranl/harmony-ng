@@ -1,6 +1,9 @@
 /* What the receiver on a remote's volume keys reports, sent to the remote (rf_receiver.h) */
 #include "rf_receiver.h"
+#include "rf_blob.h"
+#include "rf_config_push.h"
 #include "rf_keymap.h"
+#include "rf_plugin.h"
 #include "rf_spi.h"
 #include "cJSON.h"
 
@@ -21,6 +24,8 @@ static rf_receiver_info_t s_sent[MAX_PAIRED_REMOTES + 1]; /* what each slot ackn
 static bool s_known[MAX_PAIRED_REMOTES + 1];              /* s_sent is what the remote shows */
 static bool s_kick[MAX_PAIRED_REMOTES + 1];               /* send when it differs */
 static bool s_inflight[MAX_PAIRED_REMOTES + 1];
+static bool s_silent[MAX_PAIRED_REMOTES + 1];             /* did not acknowledge: nothing until it is heard */
+static unsigned s_reports[MAX_PAIRED_REMOTES + 1];        /* its version reports: one during a send makes it unknown again */
 static uint8_t s_seq[MAX_PAIRED_REMOTES + 1];
 static bool s_polled;
 
@@ -32,6 +37,7 @@ static void forget_locked(void) {
     memset(s_sent, 0, sizeof(s_sent));
     memset(s_known, 0, sizeof(s_known));
     memset(s_kick, 0, sizeof(s_kick));
+    memset(s_silent, 0, sizeof(s_silent));
     s_polled = false;
 }
 
@@ -42,6 +48,12 @@ void rf_receiver_set_state_file(const char *path) {
     pthread_mutex_unlock(&s_lock);
 }
 
+/* A push, a remote update, a remote plugin's transfer or another blob has the radio: the state
+ * waits in the file. The same checks as rf_ha.c has for its frames. */
+static bool radio_taken(void) {
+    return is_ota_busy() || g_rf_ota.status_code == 3 || rf_plugin_busy() || rf_blob_busy() || rf_config_push_active();
+}
+
 /* hub_daemon replaces the file by rename: another inode, time or size is a new state */
 static void read_state_locked(void) {
     struct stat st;
@@ -50,15 +62,18 @@ static void read_state_locked(void) {
                                           st.st_size == s_stat.size))) return;
     cJSON *next = NULL;
     if (have) {
-        char *buf = st.st_size > 0 && st.st_size < STATE_FILE_MAX ? malloc((size_t)st.st_size + 1) : NULL;
-        FILE *f = buf ? fopen(s_path, "r") : NULL;
-        if (f) {
-            size_t n = fread(buf, 1, (size_t)st.st_size, f);
-            fclose(f);
-            buf[n] = '\0';
-            next = cJSON_Parse(buf);
+        FILE *f = fopen(s_path, "r");
+        /* the size of the file that is open: it may have been replaced since stat() */
+        if (f && fstat(fileno(f), &st) == 0 && st.st_size > 0 && st.st_size < STATE_FILE_MAX) {
+            char *buf = malloc((size_t)st.st_size + 1);
+            if (buf) {
+                size_t n = fread(buf, 1, (size_t)st.st_size, f);
+                buf[n] = '\0';
+                next = cJSON_Parse(buf);
+                free(buf);
+            }
         }
-        free(buf);
+        if (f) fclose(f);
         s_stat.ino = st.st_ino;
         s_stat.mtime = st.st_mtime;
         s_stat.size = st.st_size;
@@ -108,16 +123,20 @@ static void wanted_locked(uint8_t slot, const char *act_id, rf_receiver_info_t *
 typedef struct {
     uint8_t slot, seq;
     bool same_texts;
+    unsigned reports;
     rf_receiver_info_t info;
 } send_job_t;
+
+enum { SEND_OK = 0, SEND_NO_ACK = -1, SEND_WAIT = -2 /* the radio was taken */ };
 
 static int send_part(const send_job_t *job, const uint8_t *payload) {
     rf_frame_t f;
     rf_build_frame(&f, job->slot, RF_MSG_RECEIVER_INFO, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
     for (int attempt = 0; attempt < 3; attempt++) {
-        if (rf_send_frame_acked(&f, 300) == 0) return 0;
+        if (radio_taken()) return SEND_WAIT;
+        if (rf_send_frame_acked(&f, 300) == 0) return SEND_OK;
     }
-    return -1;
+    return SEND_NO_ACK;
 }
 
 static int send_text(const send_job_t *job, uint8_t part, const char *text) {
@@ -142,23 +161,25 @@ static int send_info(const send_job_t *job) {
         memcpy(&p[4], in->id, strlen(in->id));
         memcpy(&p[4 + RF_RCV_ID_LEN], in->level, strlen(in->level));
     }
-    if (send_part(job, p) != 0) return -1;
-    if ((p[2] & RF_RCV_HAS_MODE) && send_text(job, RF_RCV_PART_MODE, in->mode) != 0) return -1;
-    if ((p[2] & RF_RCV_HAS_SIGNAL) && send_text(job, RF_RCV_PART_SIGNAL, in->signal) != 0) return -1;
-    if ((p[2] & RF_RCV_HAS_INPUT) && send_text(job, RF_RCV_PART_INPUT, in->input) != 0) return -1;
-    return 0;
+    int rc = send_part(job, p);
+    if (rc == SEND_OK && (p[2] & RF_RCV_HAS_MODE)) rc = send_text(job, RF_RCV_PART_MODE, in->mode);
+    if (rc == SEND_OK && (p[2] & RF_RCV_HAS_SIGNAL)) rc = send_text(job, RF_RCV_PART_SIGNAL, in->signal);
+    if (rc == SEND_OK && (p[2] & RF_RCV_HAS_INPUT)) rc = send_text(job, RF_RCV_PART_INPUT, in->input);
+    return rc;
 }
 
 static void *send_worker(void *arg) {
     send_job_t job = *(send_job_t *)arg;
     free(arg);
     int rc = send_info(&job);
-    if (rc != 0) printf("[*] Receiver info to slot %d not acknowledged: again when the remote is heard\n", job.slot);
+    if (rc == SEND_NO_ACK) printf("[*] Receiver info to slot %d not acknowledged: again when the remote is heard\n", job.slot);
     pthread_mutex_lock(&s_lock);
     /* after a failure the remote may show the old state or, when only its ACK was lost, the new
      * one: the next send carries everything */
-    s_known[job.slot] = rc == 0;
-    if (rc == 0) s_sent[job.slot] = job.info;
+    s_known[job.slot] = rc == SEND_OK && job.reports == s_reports[job.slot];
+    if (rc == SEND_OK) s_sent[job.slot] = job.info;
+    else if (rc == SEND_WAIT) s_kick[job.slot] = true;
+    else s_silent[job.slot] = true;
     s_inflight[job.slot] = false;
     pthread_mutex_unlock(&s_lock);
     return NULL;
@@ -170,7 +191,7 @@ static bool slot_shows_receiver(int slot) {
 
 static void dispatch_locked(void) {
     for (int slot = 1; slot <= MAX_PAIRED_REMOTES; slot++) {
-        if (!s_kick[slot] || s_inflight[slot]) continue;
+        if (!s_kick[slot] || s_inflight[slot] || s_silent[slot]) continue;
         s_kick[slot] = false;
         const rf_receiver_info_t *want = &s_want[slot], *sent = &s_sent[slot];
         if (!slot_shows_receiver(slot) || (s_known[slot] && memcmp(want, sent, sizeof(*want)) == 0)) continue;
@@ -178,6 +199,7 @@ static void dispatch_locked(void) {
         if (!job) continue;
         job->slot = (uint8_t)slot;
         job->seq = ++s_seq[slot];
+        job->reports = s_reports[slot];
         job->info = *want;
         /* turning the volume moves one frame, not four */
         job->same_texts = s_known[slot] && (sent->flags & RF_RCV_SHOWN) && strcmp(want->id, sent->id) == 0 &&
@@ -194,7 +216,7 @@ static void dispatch_locked(void) {
 }
 
 void rf_receiver_poll(void) {
-    if (g_config_push_running) return; /* its frames come first; the state waits in the file */
+    if (radio_taken()) return;
     char act[32] = "-1";
     get_current_activity(act, sizeof(act));
     pthread_mutex_lock(&s_lock);
@@ -214,13 +236,14 @@ void rf_receiver_poll(void) {
     pthread_mutex_unlock(&s_lock);
 }
 
-void rf_receiver_remote_heard(uint8_t slot, int restarted) {
+void rf_receiver_remote_heard(uint8_t slot, int reported) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
     pthread_mutex_lock(&s_lock);
-    if (restarted) { /* a remote that started shows none */
-        memset(&s_sent[slot], 0, sizeof(s_sent[slot]));
-        s_known[slot] = true;
+    if (reported) {
+        s_known[slot] = false;
+        s_reports[slot]++;
     }
+    s_silent[slot] = false;
     s_kick[slot] = true;
     pthread_mutex_unlock(&s_lock);
 }

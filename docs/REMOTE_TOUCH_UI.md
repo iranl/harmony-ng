@@ -34,7 +34,7 @@ Colour, Day theme and Night theme open the same two-column picker. Each 54 px ta
 
 ![The receiver's level, sound mode, input and signal on four pages, and the panel in other themes](images/remote_receiver_info.png)
 
-What the device on the volume keys reports (`RF_MSG_RECEIVER_INFO`) is in the device's own row on the running activity. A page of keys, the number pad and the device's own page have a panel instead: the level over a thin meter at the left, the sound mode over the input and the signal at the right. The meter shows the volume in percent. A panel of one line has no meter, nor has a device that reports no percentage. Mute turns the level red and empties the meter. When a line is too long, the input goes first, then the signal. Render it with `--receiver "45.5/A.F.D. Multi/Dolby D+ 5.1/TV/42"`.
+What the device on the volume keys reports (`RF_MSG_RECEIVER_INFO`) is in the device's own row on the running activity. A page of keys, the number pad and the device's own page have a panel instead: the level over a thin meter at the left, the sound mode over the input and the signal at the right. The meter shows the volume in percent. A panel of one line has no meter, nor has a device that reports no percentage. Mute turns the level red and empties the meter. When a line is too long, the input goes first, then the signal. The device's own page keeps the panel's room while it is open, so its commands stay where they are when the receiver is switched off there. Render it with `--receiver "45.5/A.F.D. Multi/Dolby D+ 5.1/TV/42"`.
 
 ### Type and artwork
 

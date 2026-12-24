@@ -248,6 +248,49 @@ int activity_help_start(const cJSON *req, cJSON **out) {
     return 200;
 }
 
+int activity_restart_request(const cJSON *req, cJSON **out) {
+    char act_id[32] = {0};
+    int dry_run = 0;
+    const cJSON *ja = req ? cJSON_GetObjectItemCaseSensitive(req, "activity") : NULL;
+    if (!ja && req) ja = cJSON_GetObjectItemCaseSensitive(req, "activityId");
+    if (cJSON_IsString(ja)) snprintf(act_id, sizeof(act_id), "%s", ja->valuestring);
+    else if (cJSON_IsNumber(ja)) snprintf(act_id, sizeof(act_id), "%ld", (long)ja->valuedouble);
+    const cJSON *jd = req ? cJSON_GetObjectItemCaseSensitive(req, "dry_run") : NULL;
+    if (cJSON_IsTrue(jd) || (cJSON_IsNumber(jd) && jd->valuedouble > 0)) dry_run = 1;
+    if (!act_id[0]) snprintf(act_id, sizeof(act_id), "%s", orch_get_current_activity());
+
+    char *preview = dry_run ? (char *)malloc(PLAN_JSON_MAX) : NULL;
+    if (dry_run && !preview) {
+        *out = help_error("out of memory");
+        return 500;
+    }
+    if (preview) preview[0] = '\0';
+    int rc = orch_restart_activity(act_id, dry_run, preview, preview ? PLAN_JSON_MAX : 0);
+    if (rc != 0) {
+        free(preview);
+        *out = help_error(rc == -2 ? "Interlock busy" : rc == -3 ? "Activity is not running" : "Could not build the activity's commands");
+        return rc == -2 || rc == -3 ? 409 : 500;
+    }
+    if (dry_run) {
+        const char *plan_err = NULL;
+        cJSON *plan = plan_parse(preview, &plan_err);
+        free(preview);
+        if (!plan) {
+            *out = help_error(plan_err);
+            return 500;
+        }
+        *out = plan;
+        return 200;
+    }
+    cJSON *resp = cJSON_CreateObject();
+    cJSON_AddBoolToObject(resp, "ok", 1);
+    cJSON_AddBoolToObject(resp, "success", 1);
+    cJSON_AddStringToObject(resp, "activity", act_id);
+    cJSON_AddStringToObject(resp, "state", "starting");
+    *out = resp;
+    return 200;
+}
+
 int activity_step_answer(const cJSON *req, cJSON **out) {
     static const char *const names[] = {"retry", "skip", "abort"};
     static const orch_answer_t answers[] = {ORCH_ANSWER_RETRY, ORCH_ANSWER_SKIP, ORCH_ANSWER_ABORT};
@@ -646,8 +689,19 @@ int activity_help_fix(const cJSON *req, cJSON **out) {
         return 400;
     }
     int dry_run = req_dry_run(req);
-    /* a fix is for the running activity only, and for one of its devices */
-    char act_id[32] = "";
+    /* a fix is for the running activity only (the one the caller means, when it says so), and for
+     * one of its devices */
+    char act_id[32], want[32];
+    snprintf(act_id, sizeof(act_id), "%s", orch_get_current_activity());
+    req_activity_id(req, want, sizeof(want));
+    if (!want[0] && cJSON_HasObjectItem(req, "activity")) {
+        *out = dp_error("activity is not an activity id");
+        return 400;
+    }
+    if (want[0] && strcmp(want, act_id) != 0) {
+        *out = dp_error(HELP_FIX_ERR_OTHER_ACTIVITY);
+        return 409;
+    }
     struct activity_inventory *inv = (struct activity_inventory *)calloc(1, sizeof(*inv));
     if (!inv) return 500;
     int code = 200;
@@ -931,6 +985,20 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         return 1;
     }
 
+    /* Route: POST /api/activity-restart: run the running activity's start sequence again, without
+       its stop and without a switch (#534, docs/API.md 4.3b) */
+    if (strcmp(clean_path, "/api/activity-restart") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *req_j = body ? cJSON_Parse(body) : NULL;
+        cJSON *resp = NULL;
+        int code = activity_restart_request(req_j, &resp);
+        cJSON_Delete(req_j);
+        if (code == 200) send_cjson_resp(client_fd, 200, resp);
+        else send_json_error(client_fd, code, help_error_text(resp));
+        cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
     /* Route: GET /api/activity/help[?activity=<id>]: per device of the activity, the expected and
        the observed power and input, for single fixes (roadmap 3.8) */
     if (strcmp(clean_path, "/api/activity/help") == 0 && strcmp(method, "GET") == 0) {
@@ -1032,9 +1100,11 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
 
     /* Route: POST /api/poweroff or POST /api/activity-stop */
     if ((strcmp(clean_path, "/api/poweroff") == 0 || strcmp(clean_path, "/api/activity-stop") == 0) && strcmp(method, "POST") == 0) {
-        int dry_run = 0;
+        int dry_run = 0, resend_off = 0;
         cJSON *req_j = body ? cJSON_Parse(body) : NULL;
         if (req_j) {
+            /* while off: send the discrete power offs again (#534), only when asked */
+            resend_off = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req_j, "resendOff"));
             cJSON *jd = cJSON_GetObjectItemCaseSensitive(req_j, "dry_run");
             if (jd) {
                 if (cJSON_IsTrue(jd)) dry_run = 1;
@@ -1047,7 +1117,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         if (dry_run) {
             send_switch_plan(client_fd, ORCH_POWEROFF_ID, "busy");
         } else {
-            int rc = orch_power_off(0, NULL, 0);
+            int rc = orch_power_off_ex(0, resend_off, NULL, 0);
             if (rc == 0 || rc == 1) {
                 cJSON *suc = cJSON_CreateObject();
                 cJSON_AddBoolToObject(suc, "ok", 1);
@@ -1204,7 +1274,9 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                 hw_steps_value_check(leave_steps, NULL, "stopSequence", 1, vwhy, sizeof(vwhy)) != 0 ||
                 /* and what completes each step, and what its failure does (4.2) */
                 hw_steps_contract_check(enter_steps, NULL, "startSequence", vwhy, sizeof(vwhy)) != 0 ||
-                hw_steps_contract_check(leave_steps, NULL, "stopSequence", vwhy, sizeof(vwhy)) != 0)
+                hw_steps_contract_check(leave_steps, NULL, "stopSequence", vwhy, sizeof(vwhy)) != 0 ||
+                config_steps_verify_check(enter_steps, NULL, NULL, "startSequence", vwhy, sizeof(vwhy)) != 0 ||
+                config_steps_verify_check(leave_steps, NULL, NULL, "stopSequence", vwhy, sizeof(vwhy)) != 0)
                 vprob = vwhy;
             /* a value is stored only where it is used (a step on a Home Assistant slider or select) */
             hw_steps_drop_unused_values(enter_steps, NULL);

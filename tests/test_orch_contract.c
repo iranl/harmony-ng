@@ -1,6 +1,6 @@
 /*
- * The step contract (docs/ACTIVITY_FSM_DESIGN.md 4 and 6, orchestrator.c): a step that waits for its
- * acknowledgement, the second send, the question, the end of a transition by a failed step, and
+ * The step contract (docs/ACTIVITY_FSM_DESIGN.md 4, 5.3 and 6, orchestrator.c): a step that waits for its
+ * acknowledgement or for the device state, one the device state leaves out, the second send, the question, the end of a transition by a failed step, and
  * what happens to each when a stop, a switch or a cancel comes. The machine runs on its own thread
  * and the acknowledgements come from another one, as in hub_daemon (also under ThreadSanitizer,
  * tests/suite.d/26-unit-tests-b.sh).
@@ -10,10 +10,12 @@
 #define ORCH_ACK_MAX_MS 1000
 #define ORCH_RETRY_PAUSE_MS 300
 #define ORCH_ASK_MAX_MS 1000
+#define STATE_RULE_ASIDE_MS 600
 #include "orch_sandbox.h"
 
 #include "../payload/source/orchestrator.c"
 #include "orch_stubs.h"
+#include "../payload/source/step_contract.h"
 
 /* ---- the transport: what each command gets, and when ------------------------------------------- */
 typedef struct {
@@ -23,6 +25,8 @@ typedef struct {
     int ms;             /* the result comes this long after the send; -1: before it returns */
     const char *result; /* NULL: never */
     const char *reason;
+    int power;          /* not a result: what the state source of "tv" says then */
+    const char *input;
 } script_t;
 static script_t s_script[16];
 static int s_nscript;
@@ -45,15 +49,15 @@ int stub_send(const char *device, const char *command, int action) {
         s_nsent++;
     }
     int nth = ++s_sent[k].n;
-    for (int i = 0; i < s_nscript && !hit; i++)
-        if (strcmp(s_script[i].command, command) == 0 && (!s_script[i].nth || s_script[i].nth == nth)) hit = &s_script[i];
     unsigned token = g_ha_ctx->step_token;
-    if (hit && hit->ms >= 0) {
-        if (s_ndue < 32) {
-            s_due[s_ndue].token = token;
-            s_due[s_ndue].at = get_now_ms() + (uint64_t)hit->ms;
-            s_due[s_ndue++].s = hit;
-        }
+    for (int i = 0; i < s_nscript; i++) {
+        const script_t *s = &s_script[i];
+        if (strcmp(s->command, command) != 0 || (s->nth && s->nth != nth) || (!s->input && hit)) continue;
+        if (!s->input) hit = s;
+        if (s->ms < 0 || s_ndue == 32) continue;
+        s_due[s_ndue].token = token;
+        s_due[s_ndue].at = get_now_ms() + (uint64_t)s->ms;
+        s_due[s_ndue++].s = s;
     }
     pthread_mutex_unlock(&s_tr_lock);
     if (!hit) return 0; /* a command without an event */
@@ -78,14 +82,21 @@ static void *transport(void *arg) {
         }
         pthread_mutex_unlock(&s_tr_lock);
         if (stop) return NULL;
-        if (s && s->result) orch_step_result(token, s->result, s->reason);
+        if (s && s->input) dev_says("tv", s->power, s->input);
+        else if (s && s->result) orch_step_result(token, s->result, s->reason);
         else if (!s) usleep(500);
     }
 }
 
 static void on(const char *command, int nth, int rc, int ms, const char *result, const char *reason) {
     pthread_mutex_lock(&s_tr_lock);
-    s_script[s_nscript++] = (script_t){command, nth, rc, ms, result, reason};
+    s_script[s_nscript++] = (script_t){command, nth, rc, ms, result, reason, 0, NULL};
+    pthread_mutex_unlock(&s_tr_lock);
+}
+/* the state source of "tv" says this, ms after the send */
+static void says(const char *command, int nth, int ms, int power, const char *input) {
+    pthread_mutex_lock(&s_tr_lock);
+    s_script[s_nscript++] = (script_t){command, nth, 0, ms, NULL, NULL, power, input};
     pthread_mutex_unlock(&s_tr_lock);
 }
 
@@ -170,8 +181,6 @@ static void begin(const char *title, const char *act) {
     pthread_mutex_unlock(&s_tr_lock);
     queue_lock();
     s_nplans = 0;
-    s_dev_state = -1;
-    s_dev_read_ms = 0;
     forget();
     pthread_mutex_lock(&g_act_lock);
     snprintf(g_current_act, sizeof(g_current_act), "%s", act);
@@ -191,7 +200,10 @@ static void powers(orch_step_t *s, int dir) {
     snprintf(s->power_dev, sizeof(s->power_dev), "%s", s->device_id);
     s->power_dir = (uint8_t)dir;
 }
-static void go(const char *to) { check(orch_switch_activity(to, 0, NULL, 0) == 0, "the request is accepted"); }
+static void go(const char *to) {
+    int rc = orch_switch_activity(to, 0, NULL, 0);
+    check(rc == 0 || rc == 1, "the request is accepted"); /* 1: it waits for the command that is going out */
+}
 #define ACKED STEP_COMPLETE_ACKED
 #define SENT STEP_COMPLETE_SENT
 #define NONE 0
@@ -310,18 +322,20 @@ static void test_retry(void) {
     check_sends("send tv/First | send tv/Next", "one send");
     check(count("end Transition completed failed=1") == 1, "reported");
 
-    static const struct { int state; int read_ms; const char *sends; const char *what; } toggles[] = {
-        {-1, 0, "send tv/First | send tv/Next", "a toggle, the state unknown: one send"},
-        {1, 0, "send tv/First | send tv/Next", "a toggle, the state says it switched: one send"},
-        {0, 0, "send tv/First | send tv/First | send tv/Next", "a toggle, the state says it is still off: sent again"},
-        {0, 1, "send tv/First | send tv/Next", "a toggle, a state from before it says off: one send"},
+    static const struct { int state; int old; const char *result; const char *sends; const char *what; } toggles[] = {
+        {-1, 0, "failed", "send tv/First | send tv/Next", "a toggle, the state unknown: one send"},
+        {1, 0, "failed", "send tv/First | send tv/Next", "a toggle, the state says it switched: one send"},
+        {0, 0, "failed", "send tv/First | send tv/Next", "a toggle that may have arrived, an off right after it: one send"},
+        {0, 0, "skipped", "send tv/First | send tv/First | send tv/Next", "a toggle that never went out, still off: sent again"},
+        {0, 1, "skipped", "send tv/First | send tv/Next", "a toggle, a state from before it says off: one send"},
+        {-1, 0, "skipped", "send tv/First | send tv/Next", "a toggle that never went out, no state source: one send"},
     };
-    for (int i = 0; i < 4; i++) {
+    for (size_t i = 0; i < sizeof(toggles) / sizeof(toggles[0]); i++) {
         begin("a power toggle", "-1");
         powers(two_steps(ACKED, STEP_ON_FAIL_RETRY, ORCH_RETRY_STATE), ORCH_DIR_ON);
-        s_dev_state = toggles[i].state;
-        s_dev_read_ms = toggles[i].read_ms;
-        on("First", 0, 0, 5, "failed", "link closed");
+        if (toggles[i].old) dev_says("tv", toggles[i].state, "");
+        else if (toggles[i].state >= 0) says("First", 0, 2, toggles[i].state, "");
+        on("First", 0, 0, 5, toggles[i].result, "link closed");
         go("A");
         wait_for(NULL, 5000);
         check_sends(toggles[i].sends, toggles[i].what);
@@ -705,6 +719,492 @@ static void test_job(void) {
     s_job_complete = s_job_on_fail = 0;
 }
 
+/* A plan -1 -> A whose first step, tv/PowerOn, has to be seen in the device state within ms; then tv/Next */
+static orch_step_t *verified(int verify, uint32_t ms, int on_fail, int retry) {
+    orch_step_t *s = two_steps(STEP_COMPLETE_VERIFIED, on_fail, retry);
+    snprintf(s->command_name, sizeof(s->command_name), "PowerOn");
+    powers(s, ORCH_DIR_ON);
+    s->verify = (uint8_t)verify;
+    s->verify_ms = ms;
+    return s;
+}
+static void run_verified(void) {
+    go("A");
+    check(wait_for(NULL, 8000), "it ends");
+}
+#define DONE " | frame 2 sent | end Transition completed failed="
+
+static void test_verified(void) {
+    begin("a verified step: the device state shows it", "-1");
+    verified(STEP_VERIFY_ON, 4000, NONE, 0);
+    dev_says("tv", 0, "");
+    on("PowerOn", 0, 0, 5, "acked", NULL);
+    says("PowerOn", 0, 150, 1, "");
+    run_verified();
+    check(at("send tv/Next") >= 150 && at("send tv/Next") < 1500, "the state wakes the machine: no wait for the timeout");
+    check_frames("frame 1 waiting | frame 1 verified" DONE "0", "its frames");
+    check(count("verdict verified") == 1, "its command's event says verified");
+
+    begin("the state is there before the acknowledgement", "-1");
+    verified(STEP_VERIFY_ON, 4000, NONE, 0);
+    dev_says("tv", 0, "");
+    on("PowerOn", 0, 0, 900, "acked", NULL);
+    says("PowerOn", 0, 20, 1, "");
+    run_verified();
+    check(at("send tv/Next") < 700 && count("frame 1 verified") == 1, "nobody waits for the acknowledgement");
+
+    begin("the old state goes on after the command", "-1");
+    verified(STEP_VERIFY_ON, 300, NONE, 0);
+    dev_says("tv", 0, "");
+    says("PowerOn", 0, 50, 0, "");
+    run_verified();
+    check(at("send tv/Next") >= 300, "it waits up to its timeout");
+    check_frames("frame 1 waiting | frame 1 failed (the device state says off) error=-1" DONE "1", "then it has failed");
+    check(count("verdict failed (the device state says off)") == 1, "its event says so");
+
+    begin("only a state from before the command says that it is on", "-1");
+    verified(STEP_VERIFY_ON, 300, NONE, 0);
+    dev_says_at("tv", -1, "", 1, 0);
+    on("PowerOn", 0, 0, 5, "acked", NULL);
+    says("PowerOn", 0, 20, -1, "");
+    run_verified();
+    check_frames("frame 1 waiting | frame 1 acked (device state unknown)" DONE "0", "unknown is not failed, and not verified");
+    check(count("verdict acked (device state unknown)") == 1, "nor for its event");
+
+    begin("no state source any more", "-1");
+    verified(STEP_VERIFY_ON, 4000, STEP_ON_FAIL_ABORT, 0);
+    run_verified();
+    check_frames("frame 1 sent (no state source)" DONE "0", "no wait");
+
+    begin("a power toggle whose device has no state source", "-1");
+    powers(verified(STEP_VERIFY_ON, 300, STEP_ON_FAIL_RETRY, ORCH_RETRY_STATE), ORCH_DIR_ON);
+    run_verified();
+    check_frames("frame 1 sent (no state source)" DONE "0", "where the Hub thinks it leads does not verify it");
+    check(count("send tv/PowerOn") == 1, "and it is not sent again");
+
+    begin("the state source goes away while the step waits", "-1");
+    verified(STEP_VERIFY_ON, 4000, NONE, 0);
+    dev_says("tv", 0, "");
+    go("A");
+    wait_for("frame 1 waiting", 1000);
+    dev_silent();
+    orch_state_changed();
+    wait_for(NULL, 2000);
+    check_frames("frame 1 waiting | frame 1 sent (no state source)" DONE "0", "the wait ends");
+
+    begin("the command does not reach the device", "-1");
+    verified(STEP_VERIFY_ON, 4000, NONE, 0);
+    dev_says("tv", 0, "");
+    on("PowerOn", 0, 0, 100, "failed", "link closed");
+    run_verified();
+    check(at("send tv/Next") < 1500, "the wait ends with it");
+    check_frames("frame 1 waiting | frame 1 failed (link closed) error=-1" DONE "1", "failed, with the transport's reason");
+
+    begin("a value from before the command is no failure", "-1");
+    verified(STEP_VERIFY_ON, 300, STEP_ON_FAIL_ABORT, 0);
+    dev_says("tv", 0, "");
+    on("PowerOn", 0, 0, 5, "acked", NULL);
+    run_verified();
+    check_frames("frame 1 waiting | frame 1 acked (device state unknown)" DONE "0", "the source has not looked since: unknown");
+
+    begin("its transport says no after its time was over", "-1");
+    verified(STEP_VERIFY_ON, 100, NONE, 0)->delay_ms = 1000;
+    dev_says("tv", -1, "");
+    on("PowerOn", 0, 0, 500, "failed", "link closed");
+    run_verified();
+    check_frames("frame 1 waiting | frame 1 sent (device state unknown)" DONE "1", "it still counts as failed");
+
+    begin("the send itself fails", "-1");
+    verified(STEP_VERIFY_ON, 4000, NONE, 0);
+    dev_says("tv", 0, "");
+    on("PowerOn", 0, -1, 0, NULL, NULL);
+    run_verified();
+    check(count("frame 1 failed error=-1") == 1 && count("verdict -") == 1, "no wait, and its event does not wait either");
+
+    begin("a cancel while it goes out", "-1");
+    orch_step_t *s = verified(STEP_VERIFY_ON, 4000, NONE, 0);
+    snprintf(s->command_name, sizeof(s->command_name), "SlowSend");
+    dev_says("tv", 0, "");
+    on("SlowSend", 0, 0, -1, "sent", NULL);
+    go("A");
+    wait_for("send tv/SlowSend", 1000);
+    orch_cancel();
+    wait_for(NULL, 2000);
+    check(count("verdict -") == 1 && count("send tv/Next") == 0, "its event goes out as its transport says");
+
+    begin("a toggle: the state was not known before it", "-1");
+    s = verified(STEP_VERIFY_ON, 4000, NONE, 0);
+    snprintf(s->command_name, sizeof(s->command_name), "PowerToggle");
+    s->power_toggle = 1;
+    dev_says("tv", -1, "");
+    says("PowerToggle", 0, 50, 1, "");
+    run_verified();
+    check(at("frame 1 verified") >= 50 && at("frame 1 verified") < STATE_RULE_ASIDE_MS,
+          "the machine knows which way it goes: an on right after it counts");
+
+    begin("an input nobody knows by its command", "-1");
+    s = verified(STEP_VERIFY_INPUT, 4000, NONE, 0);
+    snprintf(s->command_name, sizeof(s->command_name), "NextSource");
+    s->power_dir = 0;
+    s->power_dev[0] = '\0';
+    s->input_part = 1;
+    s->verify_input = sr_input_key("HDMI 2");
+    dev_says("tv", 1, "");
+    says("NextSource", 0, 50, 1, "HDMI 2");
+    run_verified();
+    check(at("frame 1 verified") >= STATE_RULE_ASIDE_MS && at("frame 1 verified") < 2500,
+          "a value right after it can be the old one: it counts later, and the machine looks again by itself");
+
+    begin("failed, sent again, then seen", "-1");
+    verified(STEP_VERIFY_ON, 200, STEP_ON_FAIL_RETRY, ORCH_RETRY_YES);
+    dev_says("tv", 0, "");
+    says("PowerOn", 1, 20, 0, "");
+    says("PowerOn", 2, 60, 1, "");
+    run_verified();
+    check_sends("send tv/PowerOn | send tv/PowerOn | send tv/Next", "once more");
+    check_frames("frame 1 waiting | frame 1 waiting (the device state says off) | frame 1 waiting | frame 1 verified" DONE "0",
+                 "its frames");
+
+    begin("it comes on during the pause before the second send", "-1");
+    verified(STEP_VERIFY_ON, 200, STEP_ON_FAIL_RETRY, ORCH_RETRY_YES)->skip = ORCH_SKIP_ON;
+    dev_says("tv", 0, "");
+    says("PowerOn", 1, 20, 0, "");
+    says("PowerOn", 1, 350, 1, "");
+    run_verified();
+    check_sends("send tv/PowerOn | send tv/Next", "it is not sent again");
+    check(count("frame 1 skipped (already on)") == 1, "the state leaves it out");
+
+    begin("failed, the user is asked", "-1");
+    verified(STEP_VERIFY_ON, 200, STEP_ON_FAIL_ASK, ORCH_RETRY_YES);
+    dev_says("tv", 0, "");
+    says("PowerOn", 0, 20, 0, "");
+    go("A");
+    check(wait_for("frame 1 waiting (the device state says off) ask", 2000), "the question says why");
+    orch_step_answer("A", 1, ORCH_ANSWER_SKIP);
+    wait_for(NULL, 5000);
+
+    begin("failed, the start ends", "-1");
+    verified(STEP_VERIFY_ON, 200, STEP_ON_FAIL_ABORT, 0);
+    dev_says("tv", 0, "");
+    says("PowerOn", 0, 20, 0, "");
+    go("A");
+    check(wait_for("end Transition failed failed=1", 2000) && wait_for(NULL, 500), "as an acknowledged step");
+    check_sends("send tv/PowerOn", "nothing follows");
+
+    static const struct { int verify; int power; const char *input; const char *frame; } looks[] = {
+        {STEP_VERIFY_INPUT, 1, "HDMI 2", "frame 1 verified"},
+        {STEP_VERIFY_INPUT, -1, "HDMI 2", "frame 1 verified"},
+        {STEP_VERIFY_INPUT, 1, "Tuner", "frame 1 failed (the device state says Tuner) error=-1"},
+        {STEP_VERIFY_INPUT, 1, "", "frame 1 sent (device state unknown)"},
+        {STEP_VERIFY_INPUT, 0, "", "frame 1 failed (the device state says off) error=-1"},
+    };
+    for (size_t i = 0; i < sizeof(looks) / sizeof(looks[0]); i++) {
+        begin("a verified input", "-1");
+        s = verified(looks[i].verify, 200, NONE, 0);
+        snprintf(s->command_name, sizeof(s->command_name), "HDMI 2");
+        s->power_dir = 0;
+        s->power_dev[0] = '\0';
+        s->verify_input = sr_input_key("HDMI 2");
+        dev_says("tv", 1, "");
+        says("HDMI 2", 0, 30, looks[i].power, looks[i].input);
+        run_verified();
+        check(count(looks[i].frame) == 1, looks[i].frame);
+        if (!count(looks[i].frame)) dump();
+    }
+    for (int up = 0; up < 2; up++) {
+        begin("a verified link", "-1");
+        s = verified(STEP_VERIFY_LINK, up ? 4000 : 200, NONE, 0);
+        dev_says_at("tv", -1, "", 1, 1);
+        go("A");
+        wait_for("frame 1 waiting", 1000);
+        if (up) dev_says_at("tv", 1, "", 1, 1);
+        wait_for(NULL, 5000);
+        check(count(up ? "frame 1 verified" : "frame 1 failed (no Bluetooth link) error=-1") == 1,
+              up ? "up: verified" : "down: failed");
+    }
+    begin("a link that was up before the wake key", "-1");
+    verified(STEP_VERIFY_LINK, 4000, NONE, 0);
+    dev_says_at("tv", 1, "", 1, 1);
+    run_verified();
+    check_frames("frame 1 verified" DONE "0", "a link is live: verified at once");
+    for (int k = 0; k < 2; k++) {
+        begin(k ? "a link that comes up after a toggle: on" : "a link that comes up after a toggle: link_up", "-1");
+        s = verified(k ? STEP_VERIFY_ON : STEP_VERIFY_LINK, 4000, NONE, 0);
+        snprintf(s->command_name, sizeof(s->command_name), "PowerToggle");
+        s->power_toggle = 1;
+        dev_says_at("tv", -1, "", 1, 1);
+        go("A");
+        wait_for("frame 1 waiting", 1000);
+        dev_says_at("tv", 1, "", 1, 1);
+        wait_for(NULL, 5000);
+        check(at("frame 1 verified") >= 0 && at("frame 1 verified") < STATE_RULE_ASIDE_MS, "it was down before: verified at once");
+    }
+    begin("a link that is still up from before a power off", "-1");
+    verified(STEP_VERIFY_LINK, 4000, NONE, 0);
+    snprintf(s_plans[0].main[0].command_name, sizeof(s_plans[0].main[0].command_name), "Wake");
+    s_plans[0].main[0].power_dev[0] = '\0';
+    dev_says_at("tv", 1, "", 1, 1);
+    device_state_command("tv", NULL, SR_CMD_OFF, 0, 0);
+    run_verified();
+    check_frames("frame 1 verified" DONE "0", "link_up reads the link itself");
+
+    begin("the delay of a verified step", "-1");
+    verified(STEP_VERIFY_ON, 4000, NONE, 0)->delay_ms = 400;
+    dev_says("tv", 0, "");
+    says("PowerOn", 0, 20, 1, "");
+    run_verified();
+    check(at("frame 1 verified") < 350 && at("send tv/Next") >= 400, "still runs, from the end of the send");
+
+    /* a request ends the wait */
+    for (int cancel = 0; cancel < 2; cancel++) {
+        begin(cancel ? "a cancel while a step waits for the state" : "a power off while a step waits for the state", "-1");
+        verified(STEP_VERIFY_ON, 4000, NONE, 0);
+        cmd(plan("-1", "-1"), "tv", "PowerOff", NONE, NONE, 0);
+        dev_says("tv", 0, "");
+        go("A");
+        wait_for("frame 1 waiting", 1000);
+        uint64_t t = get_now_ms();
+        if (cancel) {
+            orch_cancel();
+            check(at_rest(), "it ends at once");
+        } else {
+            go("-1");
+            check(wait_for("send tv/PowerOff", 2000) && get_now_ms() - t < 1500, "it takes over at once");
+        }
+        wait_for(NULL, 5000);
+        check(count("verdict -") == 1, "the command's event goes out as its transport says");
+        check(count("send tv/Next") == 0, "nothing of the start follows");
+    }
+
+    begin("a verified tail step", "-1");
+    plan_t *p = plan("-1", "A");
+    main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
+    s = tail_step(p, 4, 0, "tv", "PowerOn", 20);
+    s->complete = STEP_COMPLETE_VERIFIED;
+    s->verify = STEP_VERIFY_ON;
+    s->verify_ms = 4000;
+    tail_step(p, 4, 20, "tv", "After", 20);
+    dev_says("tv", 0, "");
+    says("PowerOn", 0, 200, 1, "");
+    go("A");
+    wait_for(NULL, 5000);
+    check(at("send tv/After") >= 200 && at("send tv/After") < 1500, "the next one of its tail waits for the state");
+    check_frames("frame 2/tail waiting | end Transition completed failed=0 | frame 2/tail verified | frame 3/tail sent",
+                 "its frames");
+
+    begin("a switch while a tail step waits for the state", "-1");
+    p = plan("-1", "A");
+    main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
+    s = tail_step(p, 4, 0, "tv", "PowerOn", 20);
+    s->complete = STEP_COMPLETE_VERIFIED;
+    s->verify = STEP_VERIFY_ON;
+    s->verify_ms = 4000;
+    cmd(plan("A", "-1"), "tv", "PowerOff", NONE, NONE, 0);
+    dev_says("tv", 0, "");
+    go("A");
+    wait_for("frame 2/tail waiting", 1000);
+    go("-1");
+    wait_for(NULL, 5000);
+    check(count("verdict -") == 1, "the command's event goes out as its transport says");
+
+    orch_device_power_info_t info;
+    for (int queued = 0; queued < 2; queued++) {
+        begin(queued ? "a switch while a device-power job waits for the state" : "a device-power job whose command is verified", "-1");
+        s_job_complete = STEP_COMPLETE_VERIFIED;
+        dev_says("tv", 0, "");
+        if (!queued) says("PowerOn", 0, 150, 1, "");
+        cmd(plan("-1", "A"), "tv", "Next", NONE, NONE, 0);
+        check(orch_power_device("tv", 1, 0, &info, NULL) == 0, "it starts");
+        wait_for("frame 1 waiting", 1000);
+        if (queued) {
+            orch_switch_activity("A", 0, NULL, 0);
+            check(wait_for("send tv/Next", 1500), "the switch does not wait for it");
+        }
+        wait_for(NULL, 5000);
+        check(count(queued ? "verdict -" : "verdict verified") == 1, queued ? "the event says what the transport says" : "verified");
+        s_job_complete = 0;
+    }
+}
+
+/* What a stored step says, also one that a save would have refused */
+static void test_loaded(void) {
+    static const struct { const char *json; int verify; uint32_t ms; } steps[] = {
+        {"{\"complete\":\"verified\",\"verify\":{\"condition\":\"on\"}}", STEP_VERIFY_ON, 15000},
+        {"{\"complete\":\"verified\",\"verify\":{\"condition\":\"on\",\"timeout_ms\":2500}}", STEP_VERIFY_ON, 2500},
+        {"{\"complete\":\"verified\",\"verify\":{\"condition\":\"on\",\"timeout_ms\":5}}", STEP_VERIFY_ON, 1000},
+        {"{\"complete\":\"verified\",\"verify\":{\"condition\":\"on\",\"timeout_ms\":-1}}", STEP_VERIFY_ON, 1000},
+        {"{\"complete\":\"verified\",\"verify\":{\"condition\":\"link_up\",\"timeout_ms\":1e12}}", STEP_VERIFY_LINK, 120000},
+        {"{\"complete\":\"acked\",\"verify\":{\"condition\":\"on\"}}", STEP_VERIFY_NONE, 0},
+    };
+    printf("[-] the time limit of a stored verified step\n");
+    for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+        cJSON *st = cJSON_Parse(steps[i].json);
+        uint32_t input, ms;
+        int v = step_verify_load(st, &input, &ms);
+        check(v == steps[i].verify && ms == steps[i].ms, steps[i].json);
+        cJSON_Delete(st);
+    }
+}
+
+/* The skip table of the design, 5.3, with each state */
+static void test_state_leaves_out(void) {
+    static const struct { const char *cmd; int skip; int power; const char *input; const char *skipped; } rows[] = {
+        {"PowerOn", ORCH_SKIP_ON, 1, "", "already on"},
+        {"PowerOn", ORCH_SKIP_ON, 0, "", NULL},
+        {"PowerOn", ORCH_SKIP_ON, -1, "", NULL},
+        {"PowerOff", ORCH_SKIP_NEVER, 0, "", NULL},
+        {"PowerToggle", ORCH_SKIP_ON, 1, "", "already on"},
+        {"PowerToggle", ORCH_SKIP_ON, 0, "", NULL},
+        {"PowerToggle", ORCH_SKIP_TOGGLE_OFF, 0, "", "already off"},
+        {"PowerToggle", ORCH_SKIP_TOGGLE_OFF, 1, "", NULL},
+        {"PowerToggle", ORCH_SKIP_TOGGLE_OFF, -1, "", NULL},
+        {"Hdmi2", ORCH_SKIP_INPUT, 1, "Hdmi2", "already on Hdmi2"},
+        {"Hdmi2", ORCH_SKIP_INPUT, 1, "Hdmi1", NULL},
+        {"Hdmi2", ORCH_SKIP_INPUT, 1, "", NULL},
+        {"Hdmi2", ORCH_SKIP_INPUT, -1, "Hdmi2", NULL}, /* nobody knows that it is on */
+        {"Mute", ORCH_SKIP_NO, 1, "", NULL},
+    };
+    begin("the device state leaves steps out", "-1");
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        begin(rows[i].cmd, "-1");
+        orch_step_t *s = two_steps(NONE, NONE, 0);
+        snprintf(s->command_name, sizeof(s->command_name), "%s", rows[i].cmd);
+        s->skip = (uint8_t)rows[i].skip;
+        s->input_key = sr_input_key("Hdmi2");
+        dev_says("tv", rows[i].power, rows[i].input);
+        go("A");
+        wait_for(NULL, 5000);
+        char want[96], sent[96];
+        snprintf(sent, sizeof(sent), "send tv/%s", rows[i].cmd);
+        snprintf(want, sizeof(want), "skipped tv/%s: %s", rows[i].cmd, rows[i].skipped ? rows[i].skipped : "");
+        int ok = rows[i].skipped ? count(want) == 1 && count(sent) == 0 : count("skipped *") == 0 && count(sent) == 1;
+        check(ok && count("send tv/Next") == 1, rows[i].skipped ? want : sent);
+        if (!ok) dump();
+    }
+
+    begin("the delays after it go with it", "-1");
+    plan_t *p = plan("-1", "A");
+    cmd(p, "tv", "PowerOn", ACKED, STEP_ON_FAIL_ABORT, 0)->skip = ORCH_SKIP_ON;
+    p->main[0].delay_ms = 700;
+    main_step(p, STEP_ACT_DELAY, NULL, NULL, 700);
+    main_step(p, STEP_ACT_DELAY, NULL, NULL, 700);
+    cmd(p, "tv", "Next", NONE, NONE, 0)->delay_ms = 300;
+    main_step(p, STEP_ACT_DELAY, NULL, NULL, 200);
+    main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
+    dev_says("tv", 1, "");
+    go("A");
+    wait_for(NULL, 5000);
+    check(at("send tv/Next") < 500, "and its own: the next command goes out at once");
+    check(at("end Transition completed failed=0") >= 500, "a delay after a step that was sent stays");
+    check_frames("frame 1 skipped (already on) | frame 4 sent | frame 5 - | end Transition completed failed=0",
+                 "one frame, the delays have none, the numbers stay");
+
+    begin("a macro sent inline", "-1");
+    p = plan("-1", "A");
+    for (int i = 0; i < 2; i++) {
+        orch_step_t *s = cmd(p, "tv", i ? "Ok" : "PowerOn", NONE, NONE, 0);
+        s->macro_group = 7;
+        if (!i) s->skip = ORCH_SKIP_ON;
+    }
+    cmd(p, "tv", "Next", NONE, NONE, 0);
+    main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
+    dev_says("tv", 1, "");
+    go("A");
+    wait_for(NULL, 5000);
+    check_sends("send tv/Next", "is left out as a whole");
+
+    begin("the warm-up", "-1");
+    p = plan("-1", "A");
+    orch_step_t *a = cmd(p, "tv", "PowerOn", NONE, NONE, 0), *b = cmd(p, "amp", "PowerOn", NONE, NONE, 0);
+    a->skip = b->skip = ORCH_SKIP_ON;
+    a->warm_ms = 900;
+    b->warm_ms = 300;
+    powers(a, ORCH_DIR_ON);
+    powers(b, ORCH_DIR_ON);
+    main_step(p, STEP_ACT_DELAY, NULL, NULL, 900)->warmup = 1;
+    cmd(p, "tv", "Next", NONE, NONE, 0);
+    main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
+    plan_t two = *p;
+    dev_says("tv", 1, "");
+    go("A");
+    wait_for(NULL, 5000);
+    check(at("send tv/Next") >= 300 && at("send tv/Next") < 850, "is that of the devices that were off");
+    begin("nobody warms up", "-1");
+    *plan("-1", "A") = two;
+    dev_says("tv", 1, "");
+    dev_says("amp", 1, "");
+    go("A");
+    wait_for(NULL, 5000);
+    check(at("send tv/Next") < 250, "no wait when every device was on");
+
+    begin("the state is read at the send", "-1");
+    p = plan("-1", "A");
+    cmd(p, "amp", "Long", NONE, NONE, 0)->delay_ms = 300;
+    cmd(p, "tv", "PowerOn", NONE, NONE, 0)->skip = ORCH_SKIP_ON;
+    main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
+    dev_says("tv", 0, "");
+    says("Long", 0, 100, 1, "");
+    go("A");
+    wait_for(NULL, 5000);
+    check_sends("send amp/Long", "somebody switched the TV on meanwhile");
+
+    begin("a device used twice", "-1");
+    p = plan("-1", "A");
+    cmd(p, "tv", "PowerOff", NONE, NONE, 0);
+    cmd(p, "tv", "PowerOn", NONE, NONE, 0)->skip = ORCH_SKIP_ON;
+    main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
+    dev_says("tv", 1, "");
+    says("PowerOff", 0, 5, 1, "");
+    go("A");
+    wait_for(NULL, 5000);
+    check_sends("send tv/PowerOff | send tv/PowerOn", "the on from before the power off, and its echo, leave nothing out");
+
+    begin("a verified step that the state shows already", "-1");
+    verified(STEP_VERIFY_ON, 4000, NONE, 0)->skip = ORCH_SKIP_ON;
+    dev_says("tv", 1, "");
+    go("A");
+    wait_for(NULL, 5000);
+    check_frames("frame 1 skipped (already on)" DONE "0", "is left out");
+    begin("one whose condition is another", "-1");
+    orch_step_t *s = verified(STEP_VERIFY_INPUT, 200, NONE, 0);
+    s->skip = ORCH_SKIP_ON;
+    s->verify_input = sr_input_key("HDMI 2");
+    dev_says("tv", 1, "Tuner");
+    go("A");
+    wait_for(NULL, 5000);
+    check(count("send tv/PowerOn") == 1 && count("skipped *") == 0, "goes out, though the device is on");
+
+    begin("a tail", "A");
+    p = plan("A", "B");
+    main_step(p, STEP_ACT_STOP_SWITCHED, NULL, NULL, 0);
+    main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
+    s = tail_step(p, 1, 0, "tv", "PowerToggle", 20);
+    s->skip = ORCH_SKIP_TOGGLE_OFF;
+    tail_step(p, 1, 900, "tv", "After", 20);
+    tail_step(p, 1, 1100, "tv", "Last", 20);
+    dev_says("tv", 0, "");
+    go("B");
+    wait_for(NULL, 5000);
+    check_sends("send tv/After | send tv/Last", "the step is left out");
+    check(at("send tv/After") < 500 && at("send tv/Last") - at("send tv/After") >= 195, "the next one is due, the gaps after it stay");
+    check(count("frame 3/tail skipped (already off)") == 1, "its frame");
+
+    begin("a request that waits", "-1");
+    p = plan("-1", "A");
+    cmd(p, "amp", "SlowSend", NONE, NONE, 0);
+    cmd(p, "tv", "PowerOn", NONE, NONE, 0)->skip = ORCH_SKIP_ON;
+    cmd(p, "tv", "Next", NONE, NONE, 0);
+    main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
+    cmd(plan("-1", "-1"), "tv", "PowerOff", NONE, NONE, 0);
+    on("SlowSend", 0, 0, -1, "sent", NULL);
+    dev_says("tv", 1, "");
+    go("A");
+    wait_for("send amp/SlowSend", 1000);
+    orch_switch_activity("-1", 0, NULL, 0);
+    wait_for(NULL, 5000);
+    check_sends("send amp/SlowSend | send tv/PowerOff", "everything off always sends");
+}
+
 int main(void) {
     s_real_clock = 1;
     sandbox_make();
@@ -724,6 +1224,9 @@ int main(void) {
     test_requests();
     test_tail();
     test_job();
+    test_loaded();
+    test_verified();
+    test_state_leaves_out();
     check_rest();
     orch_thread_stop();
     pthread_mutex_lock(&s_tr_lock);

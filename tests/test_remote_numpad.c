@@ -258,6 +258,91 @@ int main(void) {
     render_frame();
     key_centre(9, &first_x, &wait_y);
     CHECK(wait_y == full_y, "a run without a state gives the room back at the next one");
+
+    /* Right after a switch the last activity's state may still be there: it makes no room */
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "40002");
+    g_receiver.shown = true;
+    render_frame();
+    g_receiver.shown = false;
+    render_frame();
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+    render_frame();
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "40002");
+    numpad_open();
+    render_frame();
+    key_centre(9, &first_x, &wait_y);
+    CHECK(wait_y == full_y, "a state of less than 3 s after a switch leaves no room behind");
+
+    /* The activity page: the receiver's own row says it, so no strip; a page of buttons has one,
+     * and whole rows of buttons above it */
+    rf_activity_t saved_act = g_rf_activities[0];
+    int saved_act_count = g_rf_activity_count, saved_screen_btns = g_rf_button_count;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "40001");
+    g_rf_activity_count = 1;
+    memset(&g_rf_activities[0], 0, sizeof(g_rf_activities[0]));
+    snprintf(g_rf_activities[0].id, sizeof(g_rf_activities[0].id), "40001");
+    g_rf_activities[0].dev_count = 1;
+    g_receiver.shown = true;
+    g_current_view = VIEW_DEVICES;
+    render_frame();
+    CHECK(receiver_strip_h() == 0, "a page with the receiver's row has no strip");
+    g_rf_activities[0].dev_count = 0;
+    CHECK(receiver_strip_h() > 0, "without that row it has one");
+    g_rf_activities[0].dev_count = 1;
+    bool saved_config = g_has_hub_config;
+    g_has_hub_config = true;
+    for (int i = 0; i < 9; i++) {
+        rf_button_t *b = &g_rf_buttons[g_rf_button_count++];
+        memset(b, 0, sizeof(*b));
+        snprintf(b->context_id, sizeof(b->context_id), "40001");
+        snprintf(b->label, sizeof(b->label), "Key %d", i);
+        b->context_type = RF_CTYPE_SCREEN_BTN;
+        b->action_type = 1;
+        b->btn_index = (uint8_t)i;
+        b->width = RF_BTN_WIDTH_FULL;
+    }
+    int whole = 1, saved_size = g_row_size;
+    for (int size = ROW_SIZE_NORMAL; size <= ROW_SIZE_XLARGE; size++) {
+        g_row_size = size;
+        render_frame();
+        int room = activity_screen_bottom() - UI_CONTENT_Y + 6, pitch = ui_screen_btn_row_h() + 6;
+        if (!receiver_strip_h() || room % pitch >= room / pitch) whole = 0;
+    }
+    g_row_size = saved_size;
+    CHECK(whole, "a page of buttons has one, below whole rows at every row size");
+    g_rf_button_count = saved_screen_btns;
+    g_has_hub_config = saved_config;
+    g_rf_activities[0] = saved_act;
+    g_rf_activity_count = saved_act_count;
+
+    /* The receiver's own page: the commands are under the panel and do not move while it is open,
+     * also when the receiver goes off and its state goes */
+    int saved_cmds = g_rf_dev_cmd_count;
+    for (int i = 0; i < 6; i++) store_rf_dev_cmd(0, (uint8_t)i, "Mode");
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+    g_receiver.shown = false;
+    render_frame();
+    g_current_view = VIEW_DEVICE_BROWSER;
+    g_browse_dev = 0;
+    render_frame();
+    int plain_y = browser_list_y();
+    g_receiver.shown = true;
+    render_frame();
+    int panel_y = browser_list_y();
+    CHECK(panel_y >= plain_y + 36, "the page's commands start under the panel");
+    g_receiver.shown = false;
+    CHECK(browser_list_y() == panel_y, "the state goes: no command moves before the next frame");
+    render_frame();
+    CHECK(browser_list_y() == panel_y, "nor after it");
+    g_browse_dev = -1;
+    render_frame();
+    g_browse_dev = 0;
+    render_frame();
+    CHECK(browser_list_y() == plain_y, "opened again without a state: no empty room");
+    g_browse_dev = -1;
+    g_rf_dev_cmd_count = saved_cmds;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "40001");
+    g_current_view = VIEW_NUMPAD;
     memset(&g_receiver, 0, sizeof(g_receiver));
     g_rf_device_count = saved_devs;
 
@@ -556,7 +641,8 @@ int main(void) {
     CHECK(g_current_view == VIEW_DEVICES, "an unknown start page (both bits): its commands");
     g_rf_activities[1].ui_flags = RF_ACT_START_NUMPAD | RF_ACT_FLAG_FAVORITES_ENABLED;
 
-    /* A tap on the running activity in the activity list opens its first page too */
+    /* OK on the running activity in the activity list opens its first page too (a long press on
+     * its tile, then a tap, restarts it, below) */
     int saved_list = g_activity_count;
     g_activity_count = 2;
     snprintf(g_activities[0].id, sizeof(g_activities[0].id), "%s", "40001");
@@ -577,6 +663,67 @@ int main(void) {
     g_current_view = VIEW_ACTIVITIES;
     request_activity_switch_with_confirm(1);
     CHECK(g_current_view == VIEW_FAVORITES, "a tap on the running activity opens its favourites");
+
+    /* A tap on the running activity's tile opens it, as before; a long press asks to restart it
+     * (#534), confirmed by a tap on the same tile: no switch screen, its first page after it */
+    g_current_view = VIEW_ACTIVITIES;
+    ui_clear_activity_confirm();
+    request_activity_tap(1, false);
+    CHECK(g_confirm_pending_idx == -1 && !activity_confirm_is_restart() && g_current_view == VIEW_FAVORITES,
+          "a tap on the running tile opens it, no restart asked");
+    g_current_view = VIEW_ACTIVITIES;
+    request_activity_tap(1, true);
+    CHECK(g_confirm_pending_idx == 1 && activity_confirm_is_restart() &&
+              strcmp(activity_confirm_prompt(), "Tap again to restart") == 0 && g_current_view == VIEW_ACTIVITIES,
+          "a long press on the running tile arms its restart, the row asks for a tap");
+    ui_clear_activity_confirm();
+    CHECK(!activity_confirm_is_restart(), "cleared: no restart pending");
+    request_activity_tap(1, true);
+    request_activity_tap(1, false);
+    CHECK(g_confirm_pending_idx == -1 && !g_is_switching_activity && g_current_view == VIEW_FAVORITES &&
+              strcmp(g_notice_msg, "Restarting activity") == 0,
+          "the tap after the long press restarts it: its first page, a notice, no switch screen");
+    /* A switch confirm stays a switch when its activity starts from elsewhere meanwhile */
+    {
+        bool saved_confirm = g_confirm_activity;
+        g_confirm_activity = true;
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+        g_current_view = VIEW_ACTIVITIES;
+        ui_clear_activity_confirm();
+        request_activity_tap(1, false);
+        CHECK(g_confirm_pending_idx == 1 && !activity_confirm_is_restart(),
+              "a tap on another activity asks to confirm the switch");
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40002"); /* started by the app */
+        CHECK(!activity_confirm_is_restart() && strcmp(activity_confirm_prompt(), "Tap again to confirm") == 0,
+              "it starts elsewhere: the row still asks to confirm, not to restart");
+        g_notice_msg[0] = '\0';
+        request_activity_tap(1, false);
+        CHECK(g_confirm_pending_idx == -1 && strcmp(g_notice_msg, "Restarting activity") != 0,
+              "the second tap opens it, no restart");
+        ui_clear_activity_confirm();
+        g_confirm_activity = saved_confirm;
+    }
+
+    /* Off while no activity runs (#534): a second press asks the Hub to send the power offs again */
+    {
+        activity_trigger_btn_t off;
+        memset(&off, 0, sizeof(off));
+        off.atype = 0x03;
+        off.rf_key_code = 0x01EC;
+        snprintf(off.button_name, sizeof(off.button_name), "%s", "PowerOff");
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "-1");
+        g_current_view = VIEW_ACTIVITIES;
+        g_confirm_pending_rf_code = 0;
+        remote_key_trigger_press(&off, 0x01EC);
+        CHECK(g_confirm_pending_rf_code == 0x01EC && strcmp(g_notice_msg, "Press again to resend Off") == 0 &&
+                  !g_is_switching_activity,
+              "Off while off: the first press asks for a second one");
+        remote_key_trigger_press(&off, 0x01EC);
+        CHECK(g_confirm_pending_rf_code == 0 && strcmp(g_notice_msg, "Sending power off again") == 0 &&
+                  !g_is_switching_activity && strcmp(g_active_activity_id, "-1") == 0,
+              "the second press sends the power off again: no switch screen, still off");
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40002");
+    }
     g_rf_button_count = saved_btns;
     g_has_hub_config = saved_cfg;
     g_activity_count = saved_list;

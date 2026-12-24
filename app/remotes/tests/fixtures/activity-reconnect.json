@@ -1,0 +1,14 @@
+{
+  "type": "snapshot",
+  "seq": 42,
+  "activity_state": {
+    "type": "activity_state", "activity": "3", "state": 2, "stateName": "running",
+    "busy": false, "sending": false, "queued": null
+  },
+  "sleep_timer": {
+    "active": true, "activity": "3", "minutes": 30, "remainingS": 895
+  },
+  "device_state": [
+    { "device": "1", "available": true, "power": "on", "input": "HDMI1" }
+  ]
+}

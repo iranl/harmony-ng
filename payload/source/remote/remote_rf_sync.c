@@ -786,7 +786,10 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             if (f->payload[20] < REMOTE_LANG_COUNT) {
                 g_language = (remote_lang_t)f->payload[20];
             }
-            if (rf_theme_name(f->payload[21])) apply_theme(rf_theme_name(f->payload[21]));
+            /* A theme this remote does not have (Dark and Light are catalog packages now) is left
+             * alone: theme_load() would load Classic, and apply_theme() keep that as the choice */
+            if (rf_theme_name(f->payload[21]) && theme_available(rf_theme_name(f->payload[21])))
+                apply_theme(rf_theme_name(f->payload[21]));
             g_physical_nav_enabled = (f->payload[23] == RF_NAV_KEYS_LEGACY);
             g_nav_keys_per_activity = (f->payload[23] == RF_NAV_KEYS_PER_ACTIVITY);
             if (nav_keys_lock_list()) {
@@ -996,8 +999,14 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             break;
         }
 
+        case RF_MSG_STEP_STATE:
+            ui_steps_on_frame(f);
+            break;
+
+        case RF_MSG_FIX_STATUS:
         case RF_MSG_HELP_STATUS: {
-            ui_help_on_status(f);
+            if (f->msg_type == RF_MSG_FIX_STATUS) ui_help_on_fix_status(f);
+            else ui_help_on_status(f);
             if (f->flags & RF_FLAG_ACK_REQ) {
                 rf_frame_t ack;
                 rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);

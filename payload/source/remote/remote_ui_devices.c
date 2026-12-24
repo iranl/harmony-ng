@@ -436,6 +436,22 @@ static receiver_room_t *receiver_room(const char *act_id) {
     return NULL;
 }
 
+/* The device whose own page keeps the panel's room. Its commands must not move while the page is
+ * open: switched off there, the receiver leaves the Hub's list and its state goes. */
+static char s_page_dev[sizeof(g_rf_devices[0].id)];
+
+static bool receiver_has_room(const char *device_id) {
+    if (receiver_row_is(device_id)) return true;
+    for (int i = 0; i < RCV_ROOMS; i++)
+        if (s_rooms[i].act[0] && !strcmp(s_rooms[i].device_id, device_id)) return true;
+    return false;
+}
+
+/* The open page's device, NULL without one */
+static const char *receiver_page_dev(void) {
+    return g_browse_dev >= 0 && g_browse_dev < g_rf_device_count ? g_rf_devices[g_browse_dev].id : NULL;
+}
+
 /* Each frame: notes the running activity's receiver. An activity that ran without one (its device
  * was changed or stopped reporting) loses its room when the next one starts. */
 void receiver_track(void) {
@@ -444,6 +460,9 @@ void receiver_track(void) {
     static bool seen;
     static int next;
     uint64_t now = get_monotonic_ms();
+    const char *page = receiver_page_dev();
+    if (!page) s_page_dev[0] = '\0';
+    else if (strcmp(s_page_dev, page) != 0) snprintf(s_page_dev, sizeof(s_page_dev), "%s", receiver_has_room(page) ? page : "");
     if (strcmp(run, g_active_activity_id) != 0) {
         receiver_room_t *old = receiver_room(run);
         if (old && !seen) old->act[0] = '\0';
@@ -536,9 +555,11 @@ bool receiver_strip_hit(int x, int y) {
     return h > 0 && g_receiver.shown && x >= 8 && x < FB_WIDTH - 8 && y >= top && y < top + h - 6;
 }
 
-/* The receiver's own page opens with its state, above the commands that change it */
+/* The receiver's own page opens with its state, above the commands that change it. The room is
+ * there without the state too, for a receiver a strip showed before and until the page closes. */
 static int receiver_page_h(void) {
-    if (g_browse_dev < 0 || g_browse_dev >= g_rf_device_count || !receiver_row_is(g_rf_devices[g_browse_dev].id)) return 0;
+    const char *page = receiver_page_dev();
+    if (!page || !(strcmp(s_page_dev, page) == 0 || receiver_has_room(page))) return 0;
     return receiver_panel_h() + 6;
 }
 
@@ -789,25 +810,50 @@ int browser_geom_key(void) {
     return 400 + g_browse_ha * 64 + (g_browse_ha == 2 ? g_browse_ha_group : 0);
 }
 
-/* A Home Assistant device's sliders, which are shown first */
-static int ha_slider_count(void) {
-    int sliders = 0;
-    if (!remote_ha_is_device(g_browse_dev)) return 0;
-    for (int i = 0; i < g_rf_dev_cmd_count; i++) {
-        if (g_rf_dev_cmds[i].dev_idx == g_browse_dev &&
-            remote_ha_kind(g_browse_dev, g_rf_dev_cmds[i].cmd_idx) == RF_HA_KIND_SLIDER) sliders++;
-    }
-    return sliders;
+static bool ha_is_slider(const rf_dev_cmd_t *c) {
+    return remote_ha_is_device(g_browse_dev) && remote_ha_kind(g_browse_dev, c->cmd_idx) == RF_HA_KIND_SLIDER;
 }
 
-/* Each slider takes two rows, one tall card: room for its label over the track, and a drag that
- * ends low does not land on the next command. Row n is the second one of a slider. */
+/* The command at row n of the browsed device's page. A Home Assistant slider takes two rows, one
+ * tall card: room for its label over the track, and a drag that ends low does not land on the next
+ * command; *lower is set on its second row. A Home Assistant page with an order chosen on the Hub
+ * keeps it; any other shows its sliders first, so the one control that needs room is never the row
+ * cut off at the bottom. The order is this remote's only, the Hub's command indexes stay as they are. */
+static const rf_dev_cmd_t *page_row(int n, bool *lower) {
+    bool sliders_first = remote_ha_is_device(g_browse_dev) && !remote_ha_own_order(g_browse_dev);
+    *lower = false;
+    if (n < 0) return NULL;
+    for (int pass = sliders_first ? 0 : 1; pass < 2; pass++) {
+        for (int i = 0; i < g_rf_dev_cmd_count; i++) {
+            const rf_dev_cmd_t *c = &g_rf_dev_cmds[i];
+            if (c->dev_idx != g_browse_dev) continue;
+            bool slider = ha_is_slider(c);
+            if (sliders_first && slider != (pass == 0)) continue;
+            *lower = slider && n == 1;
+            if (n == 0 || *lower) return c;
+            n -= slider ? 2 : 1;
+        }
+    }
+    return NULL;
+}
+
+/* Row n is the second one of a slider */
 static bool ha_gap_row(int n) {
-    return n > 0 && n % 2 == 1 && n < 2 * ha_slider_count();
+    bool lower;
+    page_row(n, &lower);
+    return lower;
+}
+
+/* The browsed device's n-th command row; NULL for the lower half of a slider's card */
+static const rf_dev_cmd_t *page_cmd(int n) {
+    bool lower;
+    const rf_dev_cmd_t *c = page_row(n, &lower);
+    return lower ? NULL : c;
 }
 
 static int page_row_span(int n) {
-    return g_browse_dev >= 0 && ha_gap_row(n + 1) ? 2 : 1;
+    const rf_dev_cmd_t *c = page_cmd(n);
+    return c && ha_is_slider(c) ? 2 : 1;
 }
 
 int browser_row_span(int n) {
@@ -818,9 +864,9 @@ int browser_row_span(int n) {
 static int page_item_count(void) {
     int n = 0;
     for (int i = 0; i < g_rf_dev_cmd_count; i++) {
-        if (g_rf_dev_cmds[i].dev_idx == g_browse_dev) n++;
+        if (g_rf_dev_cmds[i].dev_idx == g_browse_dev) n += ha_is_slider(&g_rf_dev_cmds[i]) ? 2 : 1;
     }
-    return n + ha_slider_count();
+    return n;
 }
 
 int browser_item_count(void) {
@@ -830,25 +876,6 @@ int browser_item_count(void) {
     }
     if (browser_options_cmd() < 0) return page_item_count();
     return options_select() ? remote_ha_option_count(g_browse_dev, browser_options_cmd()) : 0;
-}
-
-/* The browsed device's n-th command row. A Home Assistant device shows its sliders first, so the
- * one control that needs room is never the row cut off at the bottom; the order is this remote's
- * only, the Hub's command indexes stay as they are. */
-static const rf_dev_cmd_t *page_cmd(int n) {
-    bool ha = remote_ha_is_device(g_browse_dev);
-    int sliders = ha_slider_count();
-    if (ha_gap_row(n)) return NULL; /* the lower half of a slider's card */
-    n = n < 2 * sliders ? n / 2 : n - sliders;
-    for (int pass = ha ? 0 : 1; pass < 2; pass++) {
-        for (int i = 0; i < g_rf_dev_cmd_count; i++) {
-            if (g_rf_dev_cmds[i].dev_idx != g_browse_dev) continue;
-            bool slider = ha && remote_ha_kind(g_browse_dev, g_rf_dev_cmds[i].cmd_idx) == RF_HA_KIND_SLIDER;
-            if (ha && slider != (pass == 0)) continue;
-            if (n-- == 0) return &g_rf_dev_cmds[i];
-        }
-    }
-    return NULL;
 }
 
 const rf_dev_cmd_t *browser_cmd(int n) {
@@ -869,12 +896,12 @@ int browser_page_size(void) {
     return device_browser_in_sub() ? (p > 1 ? p - 1 : 1) : p;
 }
 
-/* Room between the back heading and a Home Assistant device's first slider: a touch meant for
- * Back that lands low falls on no row */
+/* Room between the back heading and a slider in the page's first row: a touch meant for Back that
+ * lands low falls on no row */
 #define HA_SLIDER_TOP_GAP 16
 
 static int page_list_y(void) {
-    return SETTINGS_LIST_Y + receiver_page_h() + (g_browse_dev >= 0 && ha_slider_count() > 0 ? HA_SLIDER_TOP_GAP : 0);
+    return SETTINGS_LIST_Y + receiver_page_h() + (page_row_span(0) > 1 ? HA_SLIDER_TOP_GAP : 0);
 }
 
 int browser_list_y(void) {
@@ -1072,15 +1099,35 @@ static void device_browser_send_cmd(int n, uint8_t dev_flags) {
 #define HA_SLIDER_STEP 250
 #define HA_VOLUME_STEP 50
 
-/* The slider's track inside a command row (Home Assistant devices). It starts far enough from the
- * left edge that the knob at 0 % can be taken there too, not the page's Back. */
-#define HA_BACK_EDGE 40       /* a touch that starts this near the left edge is the page's: Back */
-#define HA_TRACK_H 18
-#define HA_KNOB 28
-#define HA_TRACK_X (HA_BACK_EDGE + HA_KNOB / 2)
-#define HA_TRACK_W (FB_WIDTH - BROWSER_X - 12 - HA_TRACK_X)
+#define HA_HUE_STEPS 12 /* a key goes round the colours in as many steps */
 #define HA_VOLUME_DRAG_MAX 300 /* thousandths one drag may add to a volume */
 #define HA_OPTION_MARK 18 /* the round mark before a select's option */
+
+/* The colour of a light's white (warm to cold) or colour (once round the circle) at v, 0..1000 */
+static uint16_t ha_band_color(uint8_t field, int v) {
+    static const uint16_t white[] = { 0xFCA7, 0xFF7A, 0x963F };
+    static const uint16_t hue[] = { 0xF800, 0xFFE0, 0x07E0, 0x07FF, 0x001F, 0xF81F, 0xF800 };
+    const uint16_t *stops = field == RF_HA_FIELD_HUE ? hue : white;
+    int spans = field == RF_HA_FIELD_HUE ? 6 : 2;
+    int at = v * spans, i = at / RF_HA_SLIDER_SCALE;
+    if (i >= spans) return stops[spans];
+    return fb_mix(stops[i], stops[i + 1], (unsigned)((at - i * RF_HA_SLIDER_SCALE) * 32 / RF_HA_SLIDER_SCALE));
+}
+
+/* The track of a light's white or colour: the colours it can take. fb_round() draws the smooth edge
+ * of its round ends, the columns go over what lies inside. */
+static void ha_draw_band(uint8_t field, int x, int y, int w, int h) {
+    int r = h / 2;
+    uint16_t first = ha_band_color(field, 0), last = ha_band_color(field, RF_HA_SLIDER_SCALE);
+    fb_round(x, y, h, h, r, first, first);
+    fb_round(x + w - h, y, h, h, r, last, last);
+    for (int i = 0; i < w; i++) {
+        int in = i < w - 1 - i ? i : w - 1 - i, cut = 0;
+        int dx = in < r ? 2 * (r - in) - 1 : 0;
+        while (in < r && cut < r && 4 * r * r - dx * dx - (2 * (r - cut) - 1) * (2 * (r - cut) - 1) < 4 * r) cut++;
+        fb_fill_rect(x + i, y + cut, 1, h - 2 * cut, ha_band_color(field, i * RF_HA_SLIDER_SCALE / (w - 1)));
+    }
+}
 
 /* The slider's value (0..RF_HA_SLIDER_SCALE) at a point x of a command row */
 static long ha_slider_value_at(int x) {
@@ -1199,10 +1246,10 @@ void ha_slider_touch_cancel(void) {
 
 /* A Home Assistant command of the browsed device (docs/HARMONY_RF_PROTOCOL.md 5.3): a slider takes
  * the value a drag ended at (a tap, x >= 0, sends nothing), or from a key (x < 0) a step more, a
- * volume a small one that ends at full, and nothing while its value is not known; a select opens
- * the list of its options, or from a key takes the next one. With Confirm the value waits, shown,
- * for a second press of row n. Returns true when handled here; buttons and switches go on as any
- * command. */
+ * volume a small one that ends at full, and nothing while its value is not known (a light's white or
+ * colour then starts at 0); a select opens the list of its options, or from a key takes the next
+ * one. With Confirm the value waits, shown, for a second press of row n. Returns true when handled
+ * here; buttons and switches go on as any command. */
 static bool ha_activate(const rf_dev_cmd_t *c, int n, int x) {
     int dev = g_browse_dev;
     if (!remote_ha_is_device(dev)) return false;
@@ -1224,6 +1271,16 @@ static bool ha_activate(const rf_dev_cmd_t *c, int n, int x) {
             /* a key never jumps to full volume or to silence: nothing when the volume is not known */
             int shown = remote_ha_value(dev, c->cmd_idx);
             if (shown >= 0 && shown < RF_HA_SLIDER_SCALE) v = shown + HA_VOLUME_STEP;
+            if (v > RF_HA_SLIDER_SCALE) v = RF_HA_SLIDER_SCALE;
+        } else if (remote_ha_field(dev, c->cmd_idx) == RF_HA_FIELD_HUE) {
+            /* the next of the steps round the circle, from the first when no colour is known; the one
+             * sent comes back a little off */
+            int step = base < 0 ? 0 : ((base + HA_COLOR_ROUNDING) * HA_HUE_STEPS / RF_HA_SLIDER_SCALE + 1) % HA_HUE_STEPS;
+            v = (step * RF_HA_SLIDER_SCALE + HA_HUE_STEPS / 2) / HA_HUE_STEPS;
+        } else if (remote_ha_field(dev, c->cmd_idx) == RF_HA_FIELD_COLOR_TEMP) {
+            /* from the warmest when no white is known, and again after the coldest, which comes back a
+             * little off too */
+            v = base < 0 || base >= RF_HA_SLIDER_SCALE - HA_COLOR_ROUNDING ? 0 : base + HA_SLIDER_STEP;
             if (v > RF_HA_SLIDER_SCALE) v = RF_HA_SLIDER_SCALE;
         } else if (base >= 0) { /* not known: 0 could switch off a light that is on */
             v = base >= RF_HA_SLIDER_SCALE ? 0 : base + HA_SLIDER_STEP;
@@ -1520,10 +1577,43 @@ static void render_ha_options(const rf_dev_cmd_t *c) {
 
 static void render_device_page(bool preview);
 
+/* The command the selection was on in the last frame of a device page; row -1 none */
+static struct {
+    int row;
+    char dev_id[sizeof(((rf_device_t *)0)->id)];
+    char cmd[sizeof(((rf_dev_cmd_t *)0)->name)];
+} s_sel_cmd = { .row = -1 };
+
+/* A push may put a page's commands in another order: the selection stays on its command, or goes
+ * to the first row when that is gone. A question asked for the row ends. */
+static void page_selection_follow(void) {
+    if (g_browse_dev < 0 || browser_options_cmd() >= 0) {
+        s_sel_cmd.row = -1;
+        return;
+    }
+    const char *id = g_rf_devices[g_browse_dev].id;
+    const rf_dev_cmd_t *c = page_cmd(g_browse_sel);
+    if (s_sel_cmd.row == g_browse_sel && strcmp(s_sel_cmd.dev_id, id) == 0 &&
+        (!c || strcmp(c->name, s_sel_cmd.cmd) != 0)) {
+        int n = page_item_count(), row = 0;
+        device_confirm_drop();
+        while (row < n && (!(c = page_cmd(row)) || strcmp(c->name, s_sel_cmd.cmd) != 0)) row++;
+        g_browse_sel = row < n ? row : 0;
+        c = page_cmd(g_browse_sel);
+    }
+    s_sel_cmd.row = c ? g_browse_sel : -1;
+    snprintf(s_sel_cmd.dev_id, sizeof(s_sel_cmd.dev_id), "%s", id);
+    snprintf(s_sel_cmd.cmd, sizeof(s_sel_cmd.cmd), "%s", c ? c->name : "");
+}
+
 /* A push may take away what is shown: back to what is left of it. From render_screen(), before it
  * compares the page with the last one, so that no page slides over itself. Not during a push. */
 void device_browser_settle(void) {
-    if (g_current_view != VIEW_DEVICE_BROWSER || g_is_syncing_config) return;
+    if (g_current_view != VIEW_DEVICE_BROWSER) {
+        s_sel_cmd.row = -1; /* a page opened later starts on its first row */
+        return;
+    }
+    if (g_is_syncing_config) return;
     if (g_browse_dev >= g_rf_device_count) g_browse_dev = -1;
     ha_group_follow();
     leave_empty_ha_level();
@@ -1531,6 +1621,7 @@ void device_browser_settle(void) {
         s_opt_cmd = -1;
         g_browse_sel = 0;
     }
+    page_selection_follow();
 }
 
 /* The page device_browser_back() goes to, as a swipe shows it: the device page a select's options
@@ -1593,7 +1684,7 @@ static void command_row(int y, int width, int card_h, const char *label, uint16_
  * are the page shown and keep their own scroll. */
 static void render_device_page(bool preview) {
     ui_back_heading(g_rf_devices[g_browse_dev].name, FB_WIDTH);
-    if (receiver_page_h()) draw_receiver_panel(SETTINGS_LIST_Y, receiver_page_h() - 6);
+    if (receiver_row_is(g_rf_devices[g_browse_dev].id)) draw_receiver_panel(SETTINGS_LIST_Y, receiver_page_h() - 6);
     int total = page_item_count();
     if (!total) {
         ui_label(14, browser_list_y() + 10, FB_WIDTH - 28, 46, tr(STR_CONFIGURE_IN_WEBUI),
@@ -1663,24 +1754,37 @@ static void render_device_page(bool preview) {
             if (kind == RF_HA_KIND_SLIDER) {
                 /* A track as thick as a finger's aim allows, a knob where the value is and the
                  * value in percent left of the track, over the edge that is the page's; the whole
-                 * row takes the touch */
-                int th = HA_TRACK_H, ty = y + row_h * 3 / 5 - th / 2;
-                if (value >= 0) {
-                    char pct[16];
-                    snprintf(pct, sizeof(pct), "%d%%", (value * 100 + RF_HA_SLIDER_SCALE / 2) / RF_HA_SLIDER_SCALE);
-                    ui_label(2, ty - 6, HA_TRACK_X - HA_KNOB / 2 - 2, th + 12, pct, &g_font_main, col, true);
-                }
-                int label_h = ty - y - 6;
-                ui_label(BROWSER_X + 6, y + 1, width - 12, label_h, text, &g_font_main, col, true);
+                 * row takes the touch. A light's white has its kelvin there, or its name while the
+                 * light shows a colour, and its colour "RGB" */
+                uint8_t field = remote_ha_field(dev, c->cmd_idx);
+                bool band = field == RF_HA_FIELD_COLOR_TEMP || field == RF_HA_FIELD_HUE;
+                bool titled = confirming || !band; /* a light's white and colour: named beside the track */
+                int th = HA_TRACK_H, ty = y + (titled ? row_h * 3 / 5 : row_h / 2) - th / 2;
+                int kelvin = field == RF_HA_FIELD_COLOR_TEMP ? remote_ha_kelvin(dev, value) : -1;
+                char side[REMOTE_HA_LABEL_SIZE] = {0};
+                if (field == RF_HA_FIELD_HUE) snprintf(side, sizeof(side), "RGB");
+                else if (kelvin > 0) snprintf(side, sizeof(side), "%d K", kelvin);
+                else if (band && !confirming)
+                    snprintf(side, sizeof(side), "%s", ha_command_label(dev, c, command_label, sizeof(command_label)));
+                else if (value >= 0 && !band)
+                    snprintf(side, sizeof(side), "%d%%", (value * 100 + RF_HA_SLIDER_SCALE / 2) / RF_HA_SLIDER_SCALE);
+                ui_label(2, ty - 6, HA_TRACK_X - HA_KNOB / 2 - 2, th + 12, side, &g_font_main, col, true);
+                if (titled) ui_label(BROWSER_X + 6, y + 1, width - 12, ty - y - 6, text, &g_font_main, col, true);
                 int tx = HA_TRACK_X, tw = HA_TRACK_W;
                 uint16_t on = remote_ha_away() ? RGB_TEXT_MUTED : RGB_TEAL;
-                fb_round(tx, ty, tw, th, th / 2, fb_mix(RGB_BG, RGB_TEXT_MUTED, 14), fb_mix(RGB_BG, RGB_TEXT_MUTED, 10));
+                band = band && !remote_ha_away();
+                if (band) ha_draw_band(field, tx, ty, tw, th);
+                else fb_round(tx, ty, tw, th, th / 2, fb_mix(RGB_BG, RGB_TEXT_MUTED, 14), fb_mix(RGB_BG, RGB_TEXT_MUTED, 10));
                 if (value >= 0) {
                     int fill = tw * value / RF_HA_SLIDER_SCALE;
-                    if (fill >= th) fb_round(tx, ty, fill, th, th / 2, on, on);
+                    if (fill >= th && !band) fb_round(tx, ty, fill, th, th / 2, on, on);
                     int k = HA_KNOB, kx = tx + fill - k / 2, ky = ty + th / 2 - k / 2;
                     fb_round(kx, ky, k, k, k / 2, remote_ha_away() ? RGB_TEXT_MUTED : RGB_WHITE,
                              remote_ha_away() ? RGB_TEXT_MUTED : fb_mix(RGB_WHITE, RGB_TEAL, 6));
+                    if (band) { /* the colour chosen, inside the knob */
+                        uint16_t chosen = ha_band_color(field, value);
+                        fb_round(kx + 5, ky + 5, k - 10, k - 10, k / 2 - 5, chosen, chosen);
+                    }
                 }
             } else if (kind == RF_HA_KIND_SELECT) {
                 /* it opens the list of its options */

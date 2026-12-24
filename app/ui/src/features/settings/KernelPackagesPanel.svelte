@@ -114,14 +114,15 @@
     {#each shown as pkg (pkg.name)}
       {@const state = kernelPackageState(status!, pkg)}
       <ListRow title={t(titleKey(pkg.name))} subtitle={subtitle(pkg)}>
-        {#snippet trailing()}
+        {#snippet trailing(titleId)}
           {#if state === 'update'}
             <!-- The Hub updates from the Updates screen, before anything else. -->
-            <Button size="small" variant="tonal" href="#/settings/updates">
+            <Button context={titleId} size="small" variant="tonal" href="#/settings/updates">
               {t('kpkg.update')}
             </Button>
           {:else if state === 'needed' || state === 'missing'}
             <Button
+              context={titleId}
               size="small"
               variant="tonal"
               disabled={acting}
@@ -131,6 +132,7 @@
             </Button>
           {:else if state === 'installed' && pkg.used === false}
             <Button
+              context={titleId}
               size="small"
               variant="tonal"
               disabled={acting}
