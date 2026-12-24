@@ -19,8 +19,8 @@ kept the stock data partition in its backup (backups/<hub>-<time>/data.bin). Thi
 The stock Bluetooth pairings are a separate step: tools/stock_bt_import.py.
 
 Examples:
-  python3 tools/stock_config_import.py show backups/10.234.234.97-20261222-152707
-  python3 tools/stock_config_import.py apply backups/10.234.234.97-20261222-152707 --hub 192.168.1.20
+  python3 tools/stock_config_import.py show backups/<HUB_IP>-20261222-152707
+  python3 tools/stock_config_import.py apply backups/<HUB_IP>-20261222-152707 --hub <HUB_IP>
 """
 
 from __future__ import annotations
@@ -33,8 +33,10 @@ import pathlib
 import lzma
 import os
 import re
+import shlex
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import time
@@ -89,7 +91,9 @@ def names_of(path: pathlib.Path, key: str) -> list[str]:
     out = []
     for item in items if isinstance(items, list) else []:
         if isinstance(item, dict):
-            entry = item.get("Device") if isinstance(item.get("Device"), dict) else item
+            # {"Device": {...}} or {"Activity": {...}}, both forms the migration reads
+            inner = item.get("Device", item.get("Activity"))
+            entry = inner if isinstance(inner, dict) else item
             out.append(str(entry.get("Name") or "?"))
     return out
 
@@ -116,6 +120,8 @@ class Migrated:
         except (stock_images.ImageError, OSError) as e:
             raise SystemExit(f"Error: the backup's data.bin could not be read: {e}") from e
         self.files = extract_resources(system, self.root)
+        # nodes with a bad CRC: an older version of a file may have been read in their place
+        self.skipped = system.data.skipped
         res = self.root / "resources"
         if not (res / "DeviceList.json").is_file():
             raise SystemExit("Error: the backup's data partition holds no stock setup (/data/resources/"
@@ -160,6 +166,9 @@ def show(m: Migrated) -> None:
     print(f"Activities ({len(m.activities)}): " + (", ".join(m.activities) or "none"))
     print(f"Devices ({len(m.devices)}): " + (", ".join(m.devices) or "none"))
     print(f"Migrated: {m.stats.get('devices', 0)} device(s), {m.stats.get('activities', 0)} activities")
+    if m.skipped:
+        print(f"[!] {m.skipped} damaged node(s) in data.bin were left out: a file may be an older "
+              "version of itself. Check the lists above.")
     for w in m.warnings:
         print(f"[!] {w}")
 
@@ -187,10 +196,14 @@ def _count(data: bytes | None, key: str) -> int | None:
     return len(items) if isinstance(items, list) else None
 
 
-def hub_own_setup(hub: stock_bt_import.Hub) -> str:
-    """What the Hub has of a setup of its own, '' for none. SystemExit when it cannot be read."""
+def hub_own_setup(hub: stock_bt_import.Hub, unfinished: bool = False) -> str:
+    """What the Hub has of a setup of its own, '' for none. SystemExit when it cannot be read.
+    unfinished: an earlier import left its mark, so the activities are its own; devices go up
+    last (here and in a deploy) and still count."""
     found = []
     for name, key in (("devices", "devices"), ("activities", "activities")):
+        if unfinished and name == "activities":
+            continue
         n = _count(hub.read_file(f"{HUB_CONFIG}/{name}.json"), key)
         if n is None:
             found.append(f"a {name}.json that cannot be read")
@@ -247,16 +260,30 @@ def keep_report(m: Migrated, backups: pathlib.Path, hub: stock_bt_import.Hub) ->
 
 def swap_command(uploads: list[str], remove: list[str]) -> str:
     """One command: the services stopped, every .new moved into place, the maps the import does not
-    write removed, the marks gone, the services started. Exit 5: there is no init.sh to start them."""
+    write removed (their names printed), the marks gone, the services started. Exit 5: there is no
+    init.sh to start them."""
     moves = " && ".join(f"mv '{dst}.new' '{dst}'" for dst in uploads)
     gone = " ".join(f"'{p}'" for p in remove)
     leftovers = " ".join(f"'{dst}.new'" for dst in uploads)
+    clear = f"{{ ls -1 {gone} 2>/dev/null; true; }} && rm -f {gone} && " if remove else ""
+    # touch, not ": >": a failed redirection of a special builtin ends the whole shell, and the
+    # services would stay stopped
     return (f"if [ -x {HUB_DIR}/init.sh ]; then {HUB_DIR}/init.sh stop >/dev/null 2>&1; fi; "
             "killall -9 hub_daemon 2>/dev/null; "
-            f": > {PARTIAL_MARK} && {moves} && rm -f {gone} && rm -f {PARTIAL_MARK} {LEFT_OUT_MARK} && sync; "
+            f"touch {PARTIAL_MARK} && {moves} && {clear}rm -f {PARTIAL_MARK} {LEFT_OUT_MARK} && sync; "
             f"r=$?; rm -f {leftovers}; "
             f"if [ -x {HUB_DIR}/init.sh ]; then ({HUB_DIR}/init.sh start >/dev/null 2>&1 </dev/null &); "
             "elif [ $r = 0 ]; then r=5; fi; exit $r")
+
+
+def undo_command(hub: stock_bt_import.Hub, uploads: list[str], saved: pathlib.Path) -> str:
+    """The way back, to run on this computer: the services stopped, every file the import wrote
+    removed (a Hub that had none keeps none), the saved copy unpacked, the services started."""
+    remote = (f"if [ -x {HUB_DIR}/init.sh ]; then {HUB_DIR}/init.sh stop >/dev/null 2>&1; fi; "
+              "killall -9 hub_daemon 2>/dev/null; "
+              f"rm -f {' '.join(uploads)} && tar xzf - -C {HUB_DIR}; r=$?; "
+              f"if [ -x {HUB_DIR}/init.sh ]; then ({HUB_DIR}/init.sh start >/dev/null 2>&1 </dev/null &); fi; exit $r")
+    return f"{shlex.join([*hub.base, remote])} < {shlex.quote(str(saved))}"
 
 
 def apply(m: Migrated, hub: stock_bt_import.Hub, replace: bool, dry_run: bool, backups: pathlib.Path) -> int:
@@ -268,10 +295,10 @@ def apply(m: Migrated, hub: stock_bt_import.Hub, replace: bool, dry_run: bool, b
               "Nothing was changed.")
         return 1
     unfinished = hub.read_file(PARTIAL_MARK) is not None
-    own = hub_own_setup(hub)
-    if own and unfinished:
-        print("  The Hub's setup is the one an earlier import left unfinished: it is replaced.")
-    elif own and not replace:
+    own = hub_own_setup(hub, unfinished)
+    if unfinished:
+        print("  An earlier import left the Hub unfinished: its activities are replaced.")
+    if own and not replace:
         print(f"[!] The Hub has {own} of its own. The stock setup takes the place of its devices, "
               "activities and remote maps: run again with --replace to do that. Nothing was changed.")
         return 1
@@ -289,23 +316,45 @@ def apply(m: Migrated, hub: stock_bt_import.Hub, replace: bool, dry_run: bool, b
             print(f"  would remove {path} (if there)")
         print("Dry run: nothing was changed.")
         return 0
+    # after an unfinished import the copy saved now holds its mixed setup: the way back is the
+    # copy saved before it
+    earlier = sorted(backups.glob(f"{host_tag(hub.host)}-config-before-stock-import-*.tar.gz")) if unfinished else []
     saved = save_hub_config(hub, backups)
     print(f"The Hub's configuration was saved to {saved}")
+    if earlier:
+        print(f"  It holds what the unfinished import left; the setup before that import is in {earlier[-1]}")
+    way_back = earlier[-1] if earlier else saved
     keep_report(m, backups, hub)
     hub.text(f"mkdir -p {HUB_CONFIG}")
     try:
         for src, dst in uploads:
             hub.push(src.read_bytes(), f"{dst}.new")
-    except SystemExit:
-        hub.run("rm -f " + " ".join(f"'{dst}.new'" for _, dst in uploads))
+    except (SystemExit, subprocess.TimeoutExpired) as e:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            hub.run("rm -f " + " ".join(f"'{dst}.new'" for _, dst in uploads))
         print("[!] A copy to the Hub failed: nothing was changed.")
-        raise
-    r = hub.run(swap_command([dst for _, dst in uploads], remove))
+        if isinstance(e, SystemExit):
+            raise
+        raise SystemExit("Error: the Hub stopped answering during a copy.") from e
+    try:
+        r = hub.run(swap_command([dst for _, dst in uploads], remove))
+    except subprocess.TimeoutExpired:
+        r = subprocess.CompletedProcess("swap", 255, b"", b"no answer")
+    if r.returncode == 255:
+        # ssh's own failure: the swap may have finished, or stopped halfway
+        raise SystemExit("Error: the link to the Hub was lost while the files were moved into place: the "
+                         f"result is unknown. When {PARTIAL_MARK} is on the Hub, run the import again; when "
+                         f"not, it is complete. The Hub's configuration before it is in {way_back}.")
     if r.returncode not in (0, 5):
         raise SystemExit(f"Error: the files could not be moved into place "
                          f"({r.stderr.decode(errors='replace').strip() or f'exit {r.returncode}'}). "
                          f"{PARTIAL_MARK} marks the import as unfinished: run it again. "
-                         f"The Hub's configuration before it is in {saved}.")
+                         f"The Hub's configuration before it is in {way_back}.")
+    removed = [line.rsplit("/", 1)[-1] for line in r.stdout.decode(errors="replace").splitlines() if line.strip()]
+    if removed:
+        print("  Removed (they named the old devices; in the saved copy): " + ", ".join(removed))
+    if "bt_remote_map.json" in removed:
+        print("[!] The Bluetooth remote's keys do nothing until it is set up again in the app.")
     print(f"Stock setup imported ({m.stats.get('devices', 0)} device(s), {m.stats.get('activities', 0)} "
           "activities).")
     if r.returncode == 5:
@@ -313,9 +362,8 @@ def apply(m: Migrated, hub: stock_bt_import.Hub, replace: bool, dry_run: bool, b
               "(/data/harmony/safe_reboot.sh).")
     else:
         print("The Hub's services start again now; push the configuration to the remotes in the app.")
-    print("To undo, put the saved files back and restart the services:")
-    print(f"  ssh root@{hub.host} 'rm -f {' '.join(f'{HUB_DIR}/{n}' for n in writes)}; "
-          f"tar xzf - -C {HUB_DIR} && {HUB_DIR}/init.sh restart' < {saved}")
+    print("To undo, put the saved files back (this removes what the import wrote):")
+    print(f"  {undo_command(hub, [dst for _, dst in uploads], way_back)}")
     return 0
 
 
@@ -328,10 +376,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--key", help="SSH private key (default: the newest ~/.ssh/harmony_owner_*)")
     parser.add_argument("--out", type=pathlib.Path, help="folder to write to (export)")
     parser.add_argument("--replace", action="store_true",
-                        help="apply: also on a Hub that has activities of its own (they are replaced)")
+                        help="apply: also on a Hub that has devices or activities of its own (they are replaced)")
     parser.add_argument("--dry-run", action="store_true", help="apply: say what would change, change nothing")
     backup_location.add_option(parser)
     args = parser.parse_args(argv)
+    # a name such as テレビ in a file or pipe on Windows (cp1252) must not end the tool
+    with contextlib.suppress(AttributeError, ValueError):
+        sys.stdout.reconfigure(errors="replace")
     backup_location.use_option(args.backup_dir)
     if args.action == "apply" and not args.hub:
         parser.error("apply needs --hub")

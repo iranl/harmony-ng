@@ -12,6 +12,7 @@ import contextlib
 import io
 import json
 import pathlib
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -53,6 +54,7 @@ class ConfigHub(ShHub):
     def __init__(self, root: pathlib.Path, activities: int = 0, devices: int = 0):
         super().__init__(root)
         self.host = "fe80::1"
+        self.base = ["sh", "-c"]   # what the printed way back runs the Hub's part with
         config = self.path(sci.HUB_CONFIG)
         config.mkdir(parents=True, exist_ok=True)
         (config / "settings.json").write_text('{"hub_name": "Mine"}')
@@ -152,7 +154,7 @@ class StockConfigTest(unittest.TestCase):
         self.assertEqual(hub.leftovers(), [])
         self.assertEqual((hub.root / "init.log").read_text(), "stop\nstart\n")
         self.assertFalse(hub.path(sci.PARTIAL_MARK).exists())
-        self.assertIn("ssh root@fe80::1", said)              # the way back
+        self.assertIn("To undo", said)
 
     def test_settings_go_to_a_hub_without_them(self):
         hub = self.hub()
@@ -205,8 +207,79 @@ class StockConfigTest(unittest.TestCase):
         hub.path(sci.PARTIAL_MARK).write_text("")
         code, said = self.run_apply(hub)
         self.assertEqual(code, 0, said)
-        self.assertIn("left unfinished", said)
+        self.assertIn("left the Hub unfinished", said)
         self.assertFalse(hub.path(sci.PARTIAL_MARK).exists())
+
+    def test_the_mark_excuses_activities_only(self):
+        # a deploy's import failed, then devices were made by hand: they still need --replace
+        hub = self.hub(activities=3, devices=5)
+        hub.path(sci.PARTIAL_MARK).write_text("")
+        code, said = self.run_apply(hub)
+        self.assertEqual(code, 1, said)
+        self.assertIn("5 devices", said)
+        self.assertNotIn("activities of its own", said.replace("devices", ""))
+        self.assertEqual(len(hub.config("devices.json")["devices"]), 5)
+
+    def test_the_printed_way_back_restores_the_hub(self):
+        for kw in ({}, {"activities": 2, "devices": 2}):
+            with self.subTest(kw):
+                hub = ConfigHub(self.base / f"hub-{len(kw)}", **kw)
+                hub.path(f"{sci.HUB_DIR}/bt_remote_map.json").write_text('{"old": 1}')
+                before = {str(p.relative_to(hub.root)): p.read_bytes() for p in hub.root.rglob("*.json")}
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    code = sci.apply(self.migrated(), hub, True, False, self.base / f"my backups {len(kw)}")
+                said = out.getvalue()
+                self.assertEqual(code, 0, said)
+                self.assertIn("Removed (they named the old devices; in the saved copy): bt_remote_map.json", said)
+                self.assertIn("Bluetooth remote", said)
+                undo = said.split("To undo", 1)[1].splitlines()[1].strip()
+                (hub.root / "init.log").unlink()
+                hub_part, local = undo.rsplit(" < ", 1)   # only the Hub's paths are in its folder
+                r = subprocess.run(f"{hub.map(hub_part)} < {local}", shell=True, capture_output=True, timeout=60,
+                                   env={"PATH": f"{hub.root}/bin:/usr/bin:/bin"})
+                self.assertEqual(r.returncode, 0, r.stderr)
+                after = {str(p.relative_to(hub.root)): p.read_bytes() for p in hub.root.rglob("*.json")}
+                self.assertEqual(after, before)
+                for _ in range(200):
+                    if "start" in (hub.root / "init.log").read_text():
+                        break
+                    time.sleep(0.01)
+                self.assertEqual((hub.root / "init.log").read_text(), "stop\nstart\n")
+
+    def test_a_hung_copy_or_a_lost_swap(self):
+        hub = self.hub()
+
+        def hang(data, remote):
+            raise subprocess.TimeoutExpired("ssh", 300)
+        hub.push = hang
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as e:
+            sci.apply(self.migrated(), hub, False, False, self.base / "backups")
+        self.assertIn("stopped answering", str(e.exception))
+        self.assertEqual(hub.leftovers(), [])
+
+        hub = ConfigHub(self.base / "hub2")
+        run = hub.run
+        hub.run = lambda cmd: (subprocess.CompletedProcess(cmd, 255, b"", b"reset") if "killall" in cmd else run(cmd))
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as e:
+            sci.apply(self.migrated(), hub, False, False, self.base / "backups")
+        self.assertIn("result is unknown", str(e.exception))
+
+    def test_the_way_back_after_an_unfinished_import_is_the_first_copy(self):
+        hub = self.hub(devices=2)
+        first = self.base / "backups" / "fe80__1-config-before-stock-import-20260101-000000.tar.gz"
+        first.parent.mkdir(parents=True)
+        first.write_bytes(b"x")
+        hub.path(sci.PARTIAL_MARK).write_text("")
+        code, said = self.run_apply(hub, replace=True)
+        self.assertEqual(code, 0, said)
+        self.assertIn(f"the setup before that import is in {first}", said)
+        self.assertIn(str(first), said.split("To undo", 1)[1])
+
+    def test_names_in_the_activity_form(self):
+        path = self.base / "a.json"
+        path.write_text(json.dumps({"Activities": [{"Activity": {"Name": "TV"}}]}))
+        self.assertEqual(sci.names_of(path, "Activities"), ["TV"])
 
     def test_a_failed_copy_changes_nothing(self):
         hub = self.hub()
