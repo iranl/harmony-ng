@@ -1511,7 +1511,17 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             close(client_fd);
             return 1;
         }
-        if (hub_send_btstack_cmd_live(cmd) != 0) {
+        /* pair on the hid_host adapter (Classic Bluetooth); forget on every one (docs/API.md 6.10) */
+        int took = 0;
+        bt_inst_id_t ids[BT_ADAPTERS_MAX];
+        if (forget) {
+            int n_inst = bt_route_instances(ids);
+            for (int i = 0; i < n_inst; i++) took += hub_send_btstack_cmd_live_to(ids[i], cmd) == 0;
+        } else {
+            bt_route_role(BT_ROLE_HID_HOST, ids[0]);
+            took = hub_send_btstack_cmd_live_to(ids[0], cmd) == 0;
+        }
+        if (!took) {
             send_json_error(client_fd, 500, "Could not reach hub_btstack");
             close(client_fd);
             return 1;

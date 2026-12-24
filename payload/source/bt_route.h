@@ -49,7 +49,9 @@ int bt_route_send_all(const char *cmd);
  * big, empty or not JSON */
 cJSON *bt_route_status_of(const char *inst, int *missing);
 /* hub_btstack's status as one object. One adapter: the default instance's file as it is. More: the
- * file of the hid_host instance (else the first one there) with the hosts[] of every instance,
+ * file of the hid_host instance (else the first one there) with the Bluetooth LE remote ("state",
+ * "target", "last_button", "last_seen", "remote") of the ble_remote instance, the "classic_input"
+ * of the instance that has one (a connected or pairing one first), the hosts[] of every instance,
  * each host with "adapter": its id; "pairing": true when any instance pairs; the "pin" of an
  * instance that waits for a PIN; and "adapters": [{id, label, addr, hci, running, state,
  * local_addr (the controller's "addr"), manufacturer, roles}] for every configured one. NULL when no file parses; *missing

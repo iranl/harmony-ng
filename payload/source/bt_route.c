@@ -228,6 +228,20 @@ static void merge_hosts(cJSON *out_hosts, cJSON *st, const char *id) {
     }
 }
 
+/* key of out as st has it, or gone when st has none */
+static void take_item(cJSON *out, const cJSON *st, const char *key) {
+    cJSON_DeleteItemFromObjectCaseSensitive(out, key);
+    copy_item(out, st, key);
+}
+
+/* The Classic HID input of st is registered or being paired: 2 connected or pairing, 1 only known */
+static int classic_input_rank(const cJSON *st) {
+    const cJSON *ci = cJSON_GetObjectItemCaseSensitive(st, "classic_input");
+    if (!cJSON_IsObject(ci)) return 0;
+    return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(ci, "connected")) ||
+           cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(ci, "pairing")) ? 2 : 1;
+}
+
 static int pin_waiting(const cJSON *st) {
     const cJSON *ps = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(st, "pin"), "state");
     return cJSON_IsString(ps) && strcmp(ps->valuestring, "waiting") == 0;
@@ -285,6 +299,15 @@ cJSON *bt_route_status_merged(int *missing) {
             cJSON_DeleteItemFromObjectCaseSensitive(out, "pin");
             copy_item(out, st[i], "pin");
         }
+        if (classic_input_rank(st[i]) > classic_input_rank(out)) take_item(out, st[i], "classic_input");
+    }
+    /* the Bluetooth LE remote's link belongs to the ble_remote instance (after the loop: adapters[]
+     * takes the base instance's own state from out) */
+    const char *ble = bt_adapters_role_id(&cfg, BT_ROLE_BLE_REMOTE);
+    for (int i = 0; i < cfg.n; i++) {
+        static const char *const keys[] = { "state", "target", "last_button", "last_seen", "remote" };
+        if (!st[i] || strcmp(cfg.a[i].id, ble) != 0) continue; /* st[base] is NULL: out has its own */
+        for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) take_item(out, st[i], keys[k]);
     }
     cJSON_AddItemToObject(out, "hosts", hosts);
     if (pairing && !cJSON_GetObjectItemCaseSensitive(out, "pairing")) cJSON_AddBoolToObject(out, "pairing", 1);

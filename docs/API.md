@@ -4099,6 +4099,7 @@ With more:
 | `POST /api/bt-pairing` (enable) | the `targetDev` device's adapter, else `hid_host`; the answer names it (`"adapter"`) |
 | `POST /api/bt-pairing-pin` | the instance whose PIN request waits |
 | BLE remote scan, pair, unpair, its status (6.6) | `ble_remote` |
+| `POST /api/bt-classic-input` (6.2b) | `pair`: `hid_host`; `forget`: every instance |
 | a device's `adv` command (BLE advertising) | the device's `btAdapter`, else `adv` |
 | `pair_host_off`, `reload_map`, `stop_reconnect`, `disconnect_host` / `connect_host` without an address, `host_forget` | every instance |
 
@@ -4109,6 +4110,9 @@ its fourth argument.
 
 `GET /api/bt-status` (6.1) and the `bt_status` event are every instance's status in one object:
 the top level is the `hid_host` instance's (the first one with a status file when it has none),
+`state`, `target`, `last_button`, `last_seen` and `remote` (the Bluetooth LE remote) are the
+`ble_remote` instance's when it has a status file, `classic_input` is the one of the instance that
+has a Classic HID input (a connected or pairing one first),
 `hosts[]` holds the hosts of all of them, each with `"adapter": "<id>"` (a host paired with two
 adapters is listed once), `pairing` is `true` while any instance pairs, `pin` is the one of an
 instance waiting for a PIN, and `adapters[]` has, per configured adapter, `id`, `label`, `addr`
