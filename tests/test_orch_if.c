@@ -573,6 +573,18 @@ static void c_stop(void) {
     CHECK(strcmp(orch_get_current_activity(), "-1") == 0);
 }
 
+/* A power off soon after the device was switched on is repeated when its warm-up is over, however short the
+ * branch is that runs before it: the plan does not count on the long one */
+static void c_stop_early(void) {
+    orch_device_power_info_t info;
+    begin(ACT("a", "\"key\",\"late\"", "", IF(ON("amp", ""), "else", S("key", "A") "," WAIT(4000), S("key", "B")), ""), "a");
+    CHECK(orch_power_device("late", 1, 0, &info, NULL) == 0);
+    run_to(200);
+    go("-1");
+    run_out();
+    EXPECT("0 late PowerOn\n200 #1/6 unknown else\n200 #2-3 then left out\n200 key B\n300 late PowerOff\n3600 late PowerOff\n");
+}
+
 /* A switch takes over from a power off inside the stop sequence's branch and back: the rest of that branch
  * goes on, the If step is not decided again */
 static void c_stop_takeover(void) {
@@ -632,6 +644,24 @@ static void c_estimate(void) {
     go("b");
     run_out();
     EXPECT("5000 #1/7 true then\n5000 #3-3 else left out\n5000 key A\n5100 #4/7 unknown else\n5100 #5-5 then left out\n5100 key D\n");
+}
+
+/* A part that may take the estimate waits first: a state that comes in time counts, not the estimate */
+static void c_estimate_wait(void) {
+    begin(ACT("a", "\"key\"", IF(ON("tv", ",\"assumed\":true,\"wait_ms\":1000"), "else", S("key", "A"), S("key", "B")), "", ""), "-1");
+    go("a");
+    run_to(500);
+    dev_says("tv", 1, ""); /* the estimate says off */
+    run_out();
+    EXPECT("0 #1/4 waits\n500 #1/4 true then\n500 #3-3 else left out\n500 key A\n");
+    dev_silent();
+    go("-1");
+    run_out();
+    s_now_ms = T0_MS + 5000;
+    go("a");
+    run_out();
+    EXPECT("5000 #1/4 waits\n6000 #1/4 false else\n6000 #2-2 then left out\n6000 key B\n");
+    CHECK(strcmp(s_read, "[{\"deviceId\":\"tv\",\"from\":\"estimate\",\"power\":\"off\",\"input\":null}]") == 0);
 }
 
 /* An input walk after a branch that selects an input of the same device: worked out when it is reached */
@@ -815,6 +845,21 @@ static void c_unknown_step(void) {
     CHECK(!why[0]);
 }
 
+/* Everything off works with a step in Power Off's own sequence that the Hub cannot run; and a command of a
+ * branch that is a power command by now is left out */
+static void c_off_anyway(void) {
+    begin(ACT("-1", "", S("key", "C") ",{\"type\":\"Loop\"}", "", "") ","
+          ACT("a", "\"tv\",\"amp\"", IF(ON("amp", START), "then", S("tv", "PowerOff") "," S("key", "A"), ""), "", ""), "-1");
+    go("a");
+    run_out();
+    EXPECT("0 tv PowerOn\n250 amp PowerOn\n500 #3/5 unknown then\n500 key A\n");
+    s_now_ms = T0_MS + 5000;
+    go("-1");
+    run_out();
+    EXPECT("5000 tv PowerOff\n5250 amp PowerOff\n5500 key C\n");
+    CHECK(strcmp(orch_get_current_activity(), "-1") == 0);
+}
+
 /* what a save refuses and only the builder knows */
 static void check_seq(const char *steps, const char *want) {
     char why[256] = "";
@@ -885,10 +930,12 @@ int main(int argc, char **argv) {
         {"a switch during a tail's wait", c_tail_switch},
         {"a power off on the tail", c_tail_off},
         {"in a stop sequence", c_stop},
+        {"a power off after a short branch", c_stop_early},
         {"stop taken over", c_stop_takeover},
         {"nested", c_nested},
         {"macros", c_macro},
         {"estimate", c_estimate},
+        {"the estimate after a wait", c_estimate_wait},
         {"input walk", c_walk},
         {"Help", c_help},
         {"a start before a restart", c_restart_before},
@@ -898,6 +945,7 @@ int main(int argc, char **argv) {
         {"the other track", c_other_track},
         {"dry run", c_dry_run},
         {"unknown step", c_unknown_step},
+        {"power off anyway", c_off_anyway},
         {"save", c_save},
         {"load", c_load},
     };
