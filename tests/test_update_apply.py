@@ -667,18 +667,27 @@ class UpdateApply(unittest.TestCase):
 
     def test_plugin_stays_when_ram_is_short(self):
         """Too little RAM to hold the program: nothing moves, the refusal names the plugin, and the
-        light goes back to the led_mode colour (red)"""
+        light goes back: to hub_daemon's steady light, else the one before the update, else (the 10
+        of a killed update) the led_mode colour (red)"""
         prog = self.plugin_setup()
+        led = self.root / "sys_led"
         need = self.need_kb()
+        self.assertEqual(led.read_text().strip(), "4", "the light before the update")
+        self.write(self.root / "tmp/hub_led_steady", "0\n")
+        self.need_kb()
+        self.assertEqual(led.read_text().strip(), "0", "hub_daemon's steady light")
+        (self.root / "tmp/hub_led_steady").unlink()
         self.write(self.root / "proc_meminfo", "MemTotal: 30720 kB\nMemAvailable: 6000 kB\n")
+        self.write(led, "1\n")
         before = self.installed()
+        self.write(led, "10\n")
         r = self.run_apply(data_budget=self.data_used() + (need - 200) * 1024, cache_budget=64 * 1024 * 1024)
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertNotIn("waits in RAM", r.stdout)
         self.assertIn("largest you can remove: " + str(self.data / "plugins/big"), r.stdout)
         self.assertEqual(self.installed(), before)
         self.assertEqual((self.data / "plugins/big/bin/run").read_bytes(), prog)
-        self.assertEqual((self.root / "sys_led").read_text().strip(), "1")
+        self.assertEqual(led.read_text().strip(), "1")
 
     def test_plugin_not_moved_when_it_would_not_fit_anyway(self):
         """/data short by more than the plugin frees: refused with nothing moved"""
