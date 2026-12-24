@@ -43,7 +43,13 @@ test('the arrow keys look through the icons; only the button saves one', async (
   await page.keyboard.press('Enter');
   const sheet = page.getByRole('dialog', { name: 'Lights' });
   await sheet.getByRole('radio', { name: 'Kodi' }).focus();
-  for (let i = 0; i < 12; i += 1) await page.keyboard.press('ArrowRight');
+  // Each press goes to another icon: the one picked keeps its place in the list.
+  const seen = new Set<string>();
+  for (let i = 0; i < 12; i += 1) {
+    await page.keyboard.press('ArrowRight');
+    seen.add(await page.evaluate(() => (document.activeElement as HTMLInputElement).value));
+  }
+  expect(seen.size).toBe(12);
   await expect(sheet).toBeVisible();
   expect(saves).toEqual([]);
 
@@ -68,6 +74,14 @@ test('the arrow keys look through the icons; only the button saves one', async (
     [button.x + 20, button.y + button.height + 1, (await sheet.boundingBox())!.y + height],
   );
   expect(under).toEqual([]);
+  // And nothing of the page lies over it, such as the Save bar.
+  const over = await use.evaluate((element) => {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    return [2, height / 2, height - 2].map((y) =>
+      element.contains(document.elementFromPoint(left + width / 2, top + y)),
+    );
+  });
+  expect(over).toEqual([true, true, true]);
 
   await use.focus();
   await page.keyboard.press('Enter');

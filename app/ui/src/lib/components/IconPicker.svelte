@@ -15,7 +15,7 @@
 </script>
 
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { t, type MessageKey } from '../i18n/index.svelte';
   import {
     buildCatalog,
@@ -145,10 +145,12 @@
       })),
   ]);
   /** The stored icon's tile: the same file with or without `.png`, else a tile of its own. */
-  const selected = $derived(
-    entries.find((entry) => entry.choice.key === value) ??
-      entries.find((entry) => iconFileKey(entry.choice.key) === iconFileKey(value)),
-  );
+  const entryOf = (icon: string) =>
+    entries.find((entry) => entry.choice.key === icon) ??
+    entries.find((entry) => iconFileKey(entry.choice.key) === iconFileKey(icon));
+  const selected = $derived(entryOf(value));
+  /** The icon stored when the picker opened: only it is pinned, so a pick moves no tile. */
+  const opened = untrack(() => value);
   const current = $derived.by<Entry | null>(() => {
     if (!value || selected) return null;
     return {
@@ -162,7 +164,7 @@
     };
   });
   /** The stored icon's tile comes first, so the icon set shows without scrolling. */
-  const pinned = $derived(current ?? selected);
+  const pinned = $derived(current ?? (opened ? entryOf(opened) : undefined));
   const matches = $derived(
     filterIcons(
       pinned ? [pinned, ...entries.filter((entry) => entry !== pinned)] : entries,
