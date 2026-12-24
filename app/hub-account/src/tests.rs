@@ -894,6 +894,27 @@ fn watch_and_tv_grants_are_selected_by_verified_id_even_if_names_match() {
     assert_eq!(a.profiles().unwrap().len(), 1);
 }
 
+/// The labels depend on the system the test runs on: CI runs it on Linux, macOS and Windows.
+#[test]
+fn every_app_s_own_token_label_shows_under_other_devices() {
+    let hub = Fake::new();
+    let vault = Memory::default();
+    let a = hub.client(&vault);
+    let own = hub.save(&vault);
+    let labels = [App::Setup, App::Companion, App::Shell].map(crate::vault::token_label);
+    for (i, label) in labels.iter().enumerate() {
+        hub.labels.borrow_mut().push((
+            format!("tok_{:08x}", i + 2),
+            label.clone(),
+            "admin".into(),
+            "admin".into(),
+        ));
+    }
+    let devices = a.other_devices(&own).unwrap();
+    let names: Vec<_> = devices.iter().map(|d| d.name.clone()).collect();
+    assert_eq!(names, labels);
+}
+
 #[test]
 fn revoke_only_a_confirmed_sibling_app_for_the_same_owner_on_this_hub() {
     let hub = Fake::new();

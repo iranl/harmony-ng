@@ -1046,6 +1046,7 @@ impl Accounts<'_> {
                     "Harmony-NG Companion (Android ",
                     "Harmony-NG Desktop (Windows ",
                     "Harmony-NG Desktop (macOS ",
+                    "Harmony-NG Desktop (Linux ",
                     "Harmony-NG Companion (Windows ",
                     "Harmony-NG Companion (macOS ",
                     "Harmony-NG Companion (Linux ",
