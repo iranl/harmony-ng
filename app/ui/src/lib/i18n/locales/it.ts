@@ -2401,7 +2401,6 @@ const it: Catalog = {
     done_acked_hint:
       'Il passo successivo attende la risposta, al massimo 20 secondi. Senza risposta la sequenza continua.',
     done_acked_never: 'Nulla conferma questo comando: scegli «Appena il comando è inviato».',
-    done_verified_never: 'Questo Hub non può ancora farlo e rifiuta di salvare il passo.',
     done_no_answer: 'Nulla conferma questo comando: l’Hub sa solo se è riuscito a inviarlo.',
     if_it_fails: 'Se non riesce',
     fail_go_on: 'Continua con il passo successivo',
@@ -2445,6 +2444,8 @@ const it: Catalog = {
     problem_step_command_unknown: '{sequence}, passo {step}: {device} non ha il comando {command}.',
     problem_step_device_outside:
       '{sequence}, passo {step}: {device} non è tra i dispositivi dell’attività, quindi l’Hub non lo accende.',
+    problem_step_unconfirmed:
+      '{sequence}, passo {step}: nulla conferma {command}. Scegli «Appena il comando è inviato».',
     problem_input_twice: '{sequence}, passo {step}: {device} cambia di nuovo ingresso ({command}).',
     problem_switched_twice: '{sequence}, passo {step}: conta solo il primo punto Switched.',
     save_failed: 'L’Hub non ha salvato l’attività: {reason}',

@@ -360,6 +360,25 @@ describe('DeviceSettingsScreen', () => {
     );
   });
 
+  it('offers to send a power toggle again by the state source as it is edited', async () => {
+    const toggle = [
+      { type: 'Command', deviceId: '2002', command: 'PowerToggle' },
+      { type: 'Delay' },
+    ];
+    setup(
+      '2002',
+      undefined,
+      (device) => ({ ...device, powerOnSequence: toggle, powerOffSequence: toggle }),
+      [],
+      snapshotWith('fsm'),
+    );
+    await userEvent.click(await screen.findByRole('radio', { name: /Custom steps/ }));
+    const again = () => screen.queryByRole('option', { name: 'Send it once more', hidden: true });
+    expect(again()).toBeNull();
+    await userEvent.click(screen.getByRole('radio', { name: /^Its Bluetooth link/ }));
+    expect(again()).not.toBeNull();
+  });
+
   it('shows power steps stored without a device as steps of the device', async () => {
     setup('2001', undefined, (device) => ({
       ...device,

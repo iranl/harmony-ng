@@ -128,8 +128,12 @@ export function simulateTransition(
     return id !== '' && fromIds.includes(id) && toIds.includes(id) && isPowerStep(step, id, on);
   };
 
-  const rulesOf = (step: ActivityStep, deviceId: string): { rules?: StepRule[] } => {
-    const rules = stepRules(step, device(deviceId));
+  const rulesOf = (
+    step: ActivityStep,
+    deviceId: string,
+    powerSteps = false,
+  ): { rules?: StepRule[] } => {
+    const rules = stepRules(step, device(deviceId), powerSteps);
     return rules.length > 0 ? { rules } : {};
   };
 
@@ -145,7 +149,7 @@ export function simulateTransition(
       deviceId,
       command: step.command ?? '',
       start: now,
-      ...rulesOf(step, deviceId),
+      ...rulesOf(step, deviceId, powered !== undefined),
     });
     now += timing.delay + timing.hold;
   };

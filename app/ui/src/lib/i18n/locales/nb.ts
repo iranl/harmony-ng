@@ -2388,7 +2388,6 @@ const nb: Catalog = {
     done_acked_hint:
       'Neste trinn venter på svaret, høyst 20 sekunder. Uten svar fortsetter sekvensen.',
     done_acked_never: 'Ingenting bekrefter denne kommandoen: velg «Når kommandoen er sendt».',
-    done_verified_never: 'Denne huben kan ikke dette ennå, og nekter å lagre trinnet.',
     done_no_answer: 'Ingenting bekrefter denne kommandoen: huben vet bare om den kunne sende den.',
     if_it_fails: 'Hvis det mislykkes',
     fail_go_on: 'Fortsett med neste trinn',
@@ -2431,6 +2430,8 @@ const nb: Catalog = {
       '{sequence}, trinn {step}: {device} har ingen kommando {command}.',
     problem_step_device_outside:
       '{sequence}, trinn {step}: {device} er ikke en av aktivitetens enheter, så huben slår den ikke på.',
+    problem_step_unconfirmed:
+      '{sequence}, trinn {step}: ingenting bekrefter {command}. Velg «Når kommandoen er sendt».',
     problem_input_twice: '{sequence}, trinn {step}: {device} bytter inngang igjen ({command}).',
     problem_switched_twice: '{sequence}, trinn {step}: bare det første «Byttet»-punktet teller.',
     save_failed: 'Huben lagret ikke aktiviteten: {reason}',

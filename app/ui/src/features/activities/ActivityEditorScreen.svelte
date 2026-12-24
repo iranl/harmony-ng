@@ -112,7 +112,8 @@
   const changed = $derived(
     draft !== null && saved !== null && (draftChanged(draft, saved) || buttons.changed),
   );
-  const problems = $derived(draft ? checkDraft(draft, inventory.devices) : []);
+  const rules = $derived(hasStepRules(hub));
+  const problems = $derived(draft ? checkDraft(draft, inventory.devices, rules) : []);
   /** The first problem that keeps the activity from being saved. */
   const blocking = $derived(problems.find((problem) => problem.level === 'error'));
   const nameMissing = $derived(step === 'name' && (draft?.name.trim() ?? '') === '');
@@ -255,7 +256,7 @@
       sequence = blocking.sequence ?? 'start';
       tried = true;
       void reveal(blocking);
-    } else if (step !== 'review' && hasNewWarning(draft, saved, inventory.devices)) {
+    } else if (step !== 'review' && hasNewWarning(draft, saved, inventory.devices, rules)) {
       open(steps.indexOf('review'));
     } else {
       void save();
@@ -414,7 +415,7 @@
           {powerOff}
           {liveTest}
           bind:selected={sequence}
-          rules={hasStepRules(hub)}
+          {rules}
         />
       {:else}
         <ReviewStep

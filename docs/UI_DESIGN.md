@@ -359,7 +359,8 @@ sent with that device's "It's off".
   waits for the confirmation. A command changed to one that nothing confirms puts the first
   choice back to its default. A stored value that is not offered (`ask`, until the app can show
   its question, `verified`, or a retry that would do nothing) stays and is shown; `timed` shows as
-  the default. A device's own turn-on and turn-off steps have the same line, and the transition
+  the default. A stored wait that nothing ends shows as an error, in the folded line too, and as a
+  warning of the review step. A device's own turn-on and turn-off steps have the same line, and the transition
   preview shows the rules under each step.
 - **Buttons editor:** three tabs, On-screen (ordered list, add, reorder), Hard keys (list by
   group, each row "key → device · command", with a hold action where supported), Gestures

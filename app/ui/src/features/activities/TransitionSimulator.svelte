@@ -127,10 +127,11 @@
       : t('transition.source_start', { name: nameOf(plan.to) });
   }
 
-  /** A step waits for its confirmation, which the times cannot count. */
+  /** A step waits for its confirmation or the device's state, which the times cannot count. */
   const waits = (plan: TransitionPlan): boolean =>
     [...plan.timeline, ...plan.deferred].some(
-      (step) => 'rules' in step && step.rules?.includes('acked'),
+      (step) =>
+        'rules' in step && step.rules?.some((rule) => rule === 'acked' || rule === 'verified'),
     );
 
   /** Steps are numbered across the main queue and the background queue, markers aside. */

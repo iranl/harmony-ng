@@ -2416,7 +2416,6 @@ const nl: Catalog = {
     done_acked_hint:
       'De volgende stap wacht op het antwoord, hoogstens 20 seconden. Zonder antwoord gaat de reeks verder.',
     done_acked_never: 'Niets bevestigt dit commando: kies “Zodra het commando is verstuurd”.',
-    done_verified_never: 'Deze Hub kan dit nog niet en weigert de stap op te slaan.',
     done_no_answer: 'Niets bevestigt dit commando: de Hub weet alleen of hij het kon versturen.',
     if_it_fails: 'Als hij mislukt',
     fail_go_on: 'Doorgaan met de volgende stap',
@@ -2462,6 +2461,8 @@ const nl: Catalog = {
       '{sequence}, stap {step}: {device} heeft geen commando {command}.',
     problem_step_device_outside:
       '{sequence}, stap {step}: {device} hoort niet bij de apparaten van de activiteit, dus de Hub zet het niet aan.',
+    problem_step_unconfirmed:
+      '{sequence}, stap {step}: niets bevestigt {command}. Kies “Zodra het commando is verstuurd”.',
     problem_input_twice:
       '{sequence}, stap {step}: {device} wisselt opnieuw van ingang ({command}).',
     problem_switched_twice: '{sequence}, stap {step}: alleen het eerste Switched-punt telt.',

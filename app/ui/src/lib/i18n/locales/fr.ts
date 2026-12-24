@@ -2420,7 +2420,6 @@ const fr: Catalog = {
       'L’étape suivante attend la réponse, 20 secondes au plus. Sans réponse, la séquence continue.',
     done_acked_never:
       'Rien ne confirme cette commande : choisissez « Dès que la commande est envoyée ».',
-    done_verified_never: 'Ce Hub ne sait pas encore le faire et refuse d’enregistrer l’étape.',
     done_no_answer: 'Rien ne confirme cette commande : le Hub sait seulement s’il a pu l’envoyer.',
     if_it_fails: 'En cas d’échec',
     fail_go_on: 'Passer à l’étape suivante',
@@ -2464,6 +2463,8 @@ const fr: Catalog = {
       '{sequence}, étape {step} : {device} n’a pas de commande {command}.',
     problem_step_device_outside:
       '{sequence}, étape {step} : {device} ne fait pas partie des appareils de l’activité, le Hub ne l’allume donc pas.',
+    problem_step_unconfirmed:
+      '{sequence}, étape {step} : rien ne confirme {command}. Choisissez « Dès que la commande est envoyée ».',
     problem_input_twice: '{sequence}, étape {step} : {device} change encore d’entrée ({command}).',
     problem_switched_twice: '{sequence}, étape {step} : seul le premier point Switched compte.',
     save_failed: 'Le Hub n’a pas enregistré l’activité : {reason}',

@@ -2435,7 +2435,6 @@ const de: Catalog = {
     done_acked_hint:
       'Der nächste Schritt wartet auf die Antwort, höchstens 20 Sekunden. Ohne Antwort geht die Sequenz weiter.',
     done_acked_never: 'Nichts bestätigt diesen Befehl: „Sobald der Befehl gesendet ist“ wählen.',
-    done_verified_never: 'Dieser Hub kann das noch nicht und lehnt das Speichern des Schritts ab.',
     done_no_answer: 'Nichts bestätigt diesen Befehl: Der Hub weiß nur, ob er ihn senden konnte.',
     if_it_fails: 'Bei einem Fehler',
     fail_go_on: 'Mit dem nächsten Schritt weitermachen',
@@ -2481,6 +2480,8 @@ const de: Catalog = {
       '{sequence}, Schritt {step}: {device} hat keinen Befehl {command}.',
     problem_step_device_outside:
       '{sequence}, Schritt {step}: {device} gehört nicht zu den Geräten der Aktion, der Hub schaltet es also nicht ein.',
+    problem_step_unconfirmed:
+      '{sequence}, Schritt {step}: Nichts bestätigt {command}. „Sobald der Befehl gesendet ist“ wählen.',
     problem_input_twice:
       '{sequence}, Schritt {step}: {device} wechselt den Eingang erneut ({command}).',
     problem_switched_twice: '{sequence}, Schritt {step}: nur der erste Switched-Punkt zählt.',

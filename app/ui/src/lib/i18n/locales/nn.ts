@@ -2394,7 +2394,6 @@ const nn: Catalog = {
     done_verified: 'Når tilstanden til eininga viser det',
     done_acked_hint: 'Neste steg ventar på svaret, høgst 20 sekund. Utan svar held sekvensen fram.',
     done_acked_never: 'Ingenting stadfestar denne kommandoen: vel «Når kommandoen er send».',
-    done_verified_never: 'Denne huben kan ikkje dette enno, og nektar å lagre steget.',
     done_no_answer:
       'Ingenting stadfestar denne kommandoen: huben veit berre om han kunne sende han.',
     if_it_fails: 'Om det mislukkast',
@@ -2439,6 +2438,8 @@ const nn: Catalog = {
     problem_step_command_unknown: '{sequence}, steg {step}: {device} har ingen kommando {command}.',
     problem_step_device_outside:
       '{sequence}, steg {step}: {device} er ikkje ei av einingane i aktiviteten, så huben slår ho ikkje på.',
+    problem_step_unconfirmed:
+      '{sequence}, steg {step}: ingenting stadfestar {command}. Vel «Når kommandoen er send».',
     problem_input_twice: '{sequence}, steg {step}: {device} byter inngang igjen ({command}).',
     problem_switched_twice: '{sequence}, steg {step}: berre det første «Bytt»-punktet tel.',
     save_failed: 'Huben lagra ikkje aktiviteten: {reason}',

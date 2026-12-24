@@ -32,6 +32,18 @@
   /** The place of the Switched point, -1 without one. */
   const switchedAt = $derived(steps.findIndex((step) => stepKind(step) === 'switched'));
 
+  /**
+   * Which rows have their rules unfolded, by place: kept here, as the rows are keyed by position.
+   * Keyed by step they would move in the page, and the button just pressed would lose the focus.
+   */
+  let unfolded = $state<boolean[]>([]);
+
+  /** Changes the steps' order or number, and the unfolded lines with them. */
+  function rearrange(change: <T>(list: T[]) => T[]): void {
+    unfolded = change(steps.map((_, i) => unfolded[i] ?? false));
+    steps = change(steps);
+  }
+
   function replace(index: number, step: ActivityStep): void {
     steps = steps.map((current, i) => (i === index ? step : current));
   }
@@ -41,7 +53,6 @@
   <p class="empty">{t('activity_editor.no_steps')}</p>
 {:else}
   <ol class="steps" aria-label={label}>
-    <!-- Rows hold no state of their own, so the position is the key. -->
     {#each steps as step, index (index)}
       <StepRow
         {step}
@@ -52,9 +63,10 @@
         {switched}
         background={switchedAt >= 0 && index > switchedAt}
         {rules}
+        bind:unfolded={() => unfolded[index] ?? false, (open) => (unfolded[index] = open)}
         onchange={(next) => replace(index, next)}
-        onmove={(delta) => (steps = moveItem(steps, index, index + delta))}
-        ondelete={() => (steps = steps.filter((_, i) => i !== index))}
+        onmove={(delta) => rearrange((list) => moveItem(list, index, index + delta))}
+        ondelete={() => rearrange((list) => list.filter((_, i) => i !== index))}
       />
     {/each}
   </ol>

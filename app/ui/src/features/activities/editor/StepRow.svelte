@@ -52,6 +52,8 @@
     background?: boolean;
     /** Offers when the step is done and what its failure does (capability `fsm`). */
     rules?: boolean;
+    /** Whether the line with those choices is unfolded. */
+    unfolded?: boolean;
     onchange: (step: ActivityStep) => void;
     onmove: (delta: -1 | 1) => void;
     ondelete: () => void;
@@ -66,6 +68,7 @@
     switched = true,
     background = false,
     rules = false,
+    unfolded = $bindable(false),
     onchange,
     onmove,
     ondelete,
@@ -239,7 +242,9 @@
         onchange={(delay) => onchange({ ...step, delay })}
       />
       {#if rules && !commandMissing(step)}
-        <div class="rules"><StepRules {step} {device} {background} {onchange} /></div>
+        <div class="rules">
+          <StepRules {step} {device} {background} powerSteps={!switched} bind:unfolded {onchange} />
+        </div>
       {/if}
     {:else if kind === 'delay'}
       <Stepper

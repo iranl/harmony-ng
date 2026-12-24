@@ -25,6 +25,7 @@ const tv: Device = {
 describe('canWait', () => {
   it('needs a command of the device that something confirms', () => {
     expect(canWait(commandStep('5', 'Home'), player)).toBe(true);
+    expect(canWait(commandStep('5', 'home'), player)).toBe(true);
     expect(canWait(commandStep('3', 'PowerOn'), tv)).toBe(false);
     expect(canWait(commandStep('5', 'Gone'), player)).toBe(false);
     expect(canWait(commandStep('5', 'Home'), undefined)).toBe(false);
@@ -81,6 +82,22 @@ describe('withoutLostWait', () => {
 
 describe('resend', () => {
   const of = (device: Device, command: string) => resend(commandStep(device.id, command), device);
+  /** The TV with its state read, a toggle, and a sequence of that name. */
+  const macro = (name: string, ...names: string[]): Device => ({
+    ...tv,
+    stateSource: 'probe',
+    commands: [
+      'InputHdmi1',
+      'Mute',
+      'Menu',
+      { name: 'Toggle', class: 'power_toggle' },
+      {
+        name,
+        transport: 'macro',
+        macroSteps: names.map((command) => ({ type: 'command' as const, command })),
+      },
+    ],
+  });
 
   it('sends again only what does no harm, by the command’s class or name', () => {
     expect(['PowerOn', 'PowerOff', 'InputHdmi1'].map((name) => of(tv, name))).toEqual([
@@ -98,6 +115,7 @@ describe('resend', () => {
     expect(classed('Netflix', 'wake')).toBe('always');
     expect(classed('PowerOn', 'action')).toBe('never');
     expect(classed('Netflix', 'unknown')).toBe('never');
+    expect(classed('PowerOn', 'unknown')).toBe('always');
   });
 
   it('sends a power toggle again only with a device state to read', () => {
@@ -109,6 +127,8 @@ describe('resend', () => {
     const toggled = { ...tv, powerOnSequence: both, powerOffSequence: both };
     expect(of(toggled, 'Menu')).toBe('never');
     expect(of({ ...toggled, stateSource: 'probe' }, 'Menu')).toBe('state');
+    // Not on a Home Assistant device, where only the class says so: there it is what wakes it.
+    expect(of({ ...toggled, type: 'HomeAssistant', stateSource: 'ha' }, 'Menu')).toBe('always');
   });
 
   it('sends a key again when it is all that wakes the device, or one of its inputs', () => {
@@ -117,26 +137,28 @@ describe('resend', () => {
     expect(of({ ...player, powerOnSequence: wake }, 'Home')).toBe('always');
     const powered = [...wake, commandStep('5', 'PowerToggle')];
     expect(of({ ...player, powerOnSequence: powered }, 'Home')).toBe('never');
+    const lower = [...wake, commandStep('5', 'powertoggle')];
+    expect(of({ ...player, powerOnSequence: lower }, 'Home')).toBe('never');
     const inputs = [{ name: 'HDMI 1', command: 'menu' }];
     expect(of({ ...tv, inputs }, 'Menu')).toBe('always');
+    // Unless its own class says what it is.
+    const action = { ...tv, inputs, commands: [{ name: 'Menu', class: 'action' }] };
+    expect(of(action, 'Menu')).toBe('never');
     // A volume key stays one, also as an input.
     expect(of({ ...tv, inputs: [{ name: 'x', command: 'Mute' }] }, 'Mute')).toBe('never');
   });
 
   it('follows the commands of a sequence', () => {
-    const macro = (...names: string[]): Device => ({
-      ...tv,
-      commands: [
-        ...tv.commands,
-        {
-          name: 'Movie',
-          transport: 'macro',
-          macroSteps: names.map((command) => ({ type: 'command' as const, command })),
-        },
-      ],
-    });
-    expect(of(macro('Mute', 'InputHdmi1'), 'Movie')).toBe('always');
-    expect(of(macro('Mute', 'Menu'), 'Movie')).toBe('never');
+    expect(of(macro('Movie', 'Mute', 'InputHdmi1'), 'Movie')).toBe('always');
+    expect(of(macro('Movie', 'Mute', 'Menu'), 'Movie')).toBe('never');
+    expect(of(macro('Movie', 'Toggle', 'InputHdmi1'), 'Movie')).toBe('always');
+  });
+
+  it('sends a toggle in a sequence again only where the step is to switch the device', () => {
+    const movie = macro('Movie', 'Toggle', 'Mute');
+    expect(of(movie, 'Movie')).toBe('never');
+    expect(resend(commandStep('3', 'Movie'), movie, true)).toBe('state');
+    expect(of(macro('PowerOn', 'Toggle', 'Mute'), 'PowerOn')).toBe('state');
   });
 });
 

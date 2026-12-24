@@ -342,6 +342,22 @@ describe('checkDraft', () => {
     ]);
   });
 
+  it('finds a wait that nothing ends, on a Hub that runs the rules', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
+    draft.stopSequence = [delayStep(), { ...commandStep('3', 'InputHdmi1'), complete: 'acked' }];
+
+    expect(checkDraft(draft, devices)).toEqual([]);
+    expect(checkDraft(draft, devices, true)).toEqual([
+      {
+        level: 'warning',
+        code: 'step_unconfirmed',
+        sequence: 'stop',
+        step: 2,
+        command: 'InputHdmi1',
+      },
+    ]);
+  });
+
   it('lets the Power Off steps name any device', () => {
     const powerOff = { ...newDraft([]), id: '-1', name: 'PowerOff' };
     powerOff.startSequence = [commandStep('3', 'PowerOff')];

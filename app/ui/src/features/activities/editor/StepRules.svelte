@@ -3,7 +3,7 @@
   import SelectField, { type SelectOption } from '../../../lib/components/SelectField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import type { ActivityStep, Device } from '../../../lib/services/types';
-  import { canWait, resend, rulesText, stepRules, withRule } from '../step-rules';
+  import { canWait, hasLostWait, resend, rulesText, stepRules, withRule } from '../step-rules';
 
   /**
    * When a command step is done and what its failure does (docs/UI_DESIGN.md 7.4), folded under a
@@ -16,10 +16,13 @@
     device: Device | undefined;
     /** The step runs in the background, after the Switched point. */
     background: boolean;
+    /** The step is one of the device's own turn-on or turn-off steps. */
+    powerSteps: boolean;
+    unfolded: boolean;
     onchange: (step: ActivityStep) => void;
   }
 
-  let { step, device, background, onchange }: Props = $props();
+  let { step, device, background, powerSteps, unfolded = $bindable(), onchange }: Props = $props();
 
   // `sent` and `timed` run as no rule does: both show as the default, and are kept until changed.
   const complete = $derived(
@@ -27,7 +30,7 @@
   );
   const onFail = $derived(step.on_fail ?? '');
   const wait = $derived(canWait(step, device));
-  const again = $derived(resend(step, device));
+  const again = $derived(resend(step, device, powerSteps));
 
   /** The options offered, and the stored value when it is not one of them. */
   function options(offered: SelectOption[], kept: SelectOption[], value: string): SelectOption[] {
@@ -57,11 +60,11 @@
   );
 
   const doneError = $derived(
-    complete === 'acked' && !wait
-      ? t('activity_editor.done_acked_never')
-      : complete === 'verified'
-        ? t('activity_editor.done_verified_never')
-        : undefined,
+    hasLostWait(step, device) ? t('activity_editor.done_acked_never') : undefined,
+  );
+  // The error shows in the folded line too: the Hub can refuse to save the sequence for it.
+  const title = $derived(
+    doneError ?? (rulesText(stepRules(step, device, powerSteps)) || t('activity_editor.rules')),
   );
   const failHint = $derived.by(() => {
     const hints: string[] = [];
@@ -80,12 +83,14 @@
         t(background ? 'activity_editor.fail_abort_background' : 'activity_editor.fail_abort_hint'),
       );
     }
-    if (onFail !== '' && wait && complete !== 'acked') hints.push(t('activity_editor.fail_late'));
+    if (onFail !== '' && wait && complete !== 'acked' && complete !== 'verified') {
+      hints.push(t('activity_editor.fail_late'));
+    }
     return hints.join(' ') || undefined;
   });
 </script>
 
-<Disclosure title={rulesText(stepRules(step, device)) || t('activity_editor.rules')}>
+<Disclosure {title} bind:open={unfolded}>
   <div class="rules">
     {#if doneOptions.length > 1}
       <SelectField

@@ -96,6 +96,7 @@ describe('TransitionSimulator', () => {
     const { pick, rerender } = open([ruled, movie]);
     await pick('Movie', 'Watch TV');
     expect(screen.queryByText(/if it fails/)).toBeNull();
+    expect(screen.queryByText(/can take longer than shown/)).toBeNull();
 
     await rerender({ rules: true });
     const [main, background] = lists();
@@ -109,6 +110,15 @@ describe('TransitionSimulator', () => {
     expect(
       screen.getByText('Steps that wait for confirmation can take longer than shown.'),
     ).toBeInTheDocument();
+  });
+
+  it('says that a step waiting for the device’s state takes longer', async () => {
+    const step = { type: 'Command', deviceId: '2002', command: 'KEY_ENTER' };
+    const verified = { ...step, complete: 'verified', verify: { condition: 'on' } };
+    const { pick, rerender } = open([{ ...watchTv, startSequence: [verified] }, movie]);
+    await rerender({ rules: true });
+    await pick('Movie', 'Watch TV');
+    expect(screen.getByText(/can take longer than shown/)).toBeInTheDocument();
   });
 
   it('announces the summary only', async () => {

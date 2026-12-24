@@ -95,30 +95,64 @@ describe('StepRules', () => {
     expect(fails()).toHaveAccessibleDescription(/^Sent again only when the device’s state shows/);
   });
 
+  it('offers to send a sequence with a toggle again in the device’s own power steps only', () => {
+    const macroSteps = [{ type: 'command' as const, command: 'PowerToggle' }];
+    const device: Device = {
+      ...tv,
+      stateSource: 'probe',
+      commands: [...tv.commands, { name: 'Wake up', transport: 'macro', macroSteps }],
+    };
+    const props = { steps: [commandStep('3', 'Wake up')], devices: [device], rules: true };
+    const { unmount } = render(SequenceList, { label: 'Turn on', ...props });
+    expect(labels(fails())).not.toContain('Send it once more');
+    unmount();
+    render(SequenceList, { label: 'Turn on', ...props, switched: false });
+    expect(labels(fails())).toContain('Send it once more');
+  });
+
   it('shows a stored rule that does nothing as such, without offering it elsewhere', () => {
     row({ ...commandStep('3', 'Mute'), complete: 'acked', on_fail: 'retry' });
-    expect(summary()).toBe('When it is done, and if it fails');
+    // The Hub refuses to save it, so the folded line says so.
+    expect(summary()).toBe('Nothing confirms this command: choose “Once the command is sent”.');
     expect(done()).toHaveValue('acked');
     expect(done()).toBeInvalid();
     expect(fails()).toHaveValue('retry');
     expect(fails()).toHaveAccessibleDescription(/^The Hub does not send this command twice/);
   });
 
-  it('keeps the rules of a later version and `ask`, which it does not offer', async () => {
+  it('shows `timed` as the default', () => {
+    row({ ...commandStep('5', 'InputTv'), complete: 'timed' });
+    expect(done()).toHaveDisplayValue('Once the command is sent');
+    expect(labels(done())).toHaveLength(2);
+  });
+
+  it('says nothing of a late refusal where nothing confirms the command', () => {
+    row({ ...commandStep('3', 'Mute'), on_fail: 'abort' });
+    expect(fails()).toHaveAccessibleDescription(
+      'The steps left are not sent, and the Hub stays in the activity it was in.',
+    );
+  });
+
+  it('keeps `verified` and `ask`, which it does not offer', async () => {
     const step = {
-      ...commandStep('3', 'InputHdmi1'),
+      ...commandStep('5', 'InputTv'),
       complete: 'verified',
-      verify: { condition: 'input=HDMI 1', timeout_ms: 5000 },
+      verify: { condition: 'input=TV', timeout_ms: 5000 },
       on_fail: 'ask',
     };
     const onchange = row(step);
     expect(summary()).toBe('Waits for the device’s state · Asks if it fails');
     expect(done()).toHaveDisplayValue('Once the device’s state shows it');
+    expect(done()).toBeValid();
     expect(fails()).toHaveDisplayValue('Ask me');
     expect(fails()).toHaveAccessibleDescription(/^The app cannot ask yet/);
+    expect(fails()).not.toHaveAccessibleDescription(/A refusal that comes after the step/);
 
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Command' }), 'Mute');
-    expect(onchange).toHaveBeenLastCalledWith({ ...step, command: 'Mute' });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Command' }), 'VolumeUp');
+    expect(onchange).toHaveBeenLastCalledWith({
+      ...commandStep('5', 'VolumeUp'),
+      on_fail: 'ask',
+    });
   });
 
   it('shows a rule it does not know by its stored value', () => {
@@ -159,6 +193,30 @@ describe('StepRules', () => {
     expect(document.querySelector('details')).toBeNull();
     row(commandStep('5', ''));
     expect(document.querySelector('details')).toBeNull();
+  });
+
+  it('stays unfolded with its step when a step is moved or deleted', async () => {
+    render(SequenceList, {
+      label: 'Turn on',
+      steps: ['InputTv', 'VolumeUp', 'InputTv'].map((name) => commandStep('5', name)),
+      devices: [player],
+      rules: true,
+    });
+    const open = () =>
+      [...document.querySelectorAll('details')].map((details) => details.hasAttribute('open'));
+    await userEvent.click(document.querySelector('summary')!);
+    expect(open()).toEqual([true, false, false]);
+
+    const down = screen.getByRole('button', { name: 'Move step 1 down' });
+    await userEvent.click(down);
+    expect(open()).toEqual([false, true, false]);
+    expect(down).toHaveFocus();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete step 1' }));
+    expect(open()).toEqual([true, false]);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete step 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    expect(open()).toEqual([false]);
   });
 
   it('says what a stop drops in the background, after the Switched point', () => {

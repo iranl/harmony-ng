@@ -2364,7 +2364,6 @@ const en = {
     done_acked_hint:
       'The next step waits for the answer, 20 seconds at most. Without an answer the sequence goes on.',
     done_acked_never: 'Nothing confirms this command: choose “Once the command is sent”.',
-    done_verified_never: 'This Hub cannot do this yet, and refuses to save the step.',
     done_no_answer: 'Nothing confirms this command: the Hub only knows whether it could send it.',
     if_it_fails: 'If it fails',
     fail_go_on: 'Go on with the next step',
@@ -2405,6 +2404,8 @@ const en = {
     problem_step_command_unknown: '{sequence}, step {step}: {device} has no command {command}.',
     problem_step_device_outside:
       '{sequence}, step {step}: {device} is not one of the activity’s devices, so the Hub does not turn it on.',
+    problem_step_unconfirmed:
+      '{sequence}, step {step}: nothing confirms {command}. Choose “Once the command is sent”.',
     problem_input_twice: '{sequence}, step {step}: {device} changes input again ({command}).',
     problem_switched_twice: '{sequence}, step {step}: only the first Switched point counts.',
     save_failed: 'The Hub did not save the activity: {reason}',

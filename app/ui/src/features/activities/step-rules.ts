@@ -24,17 +24,23 @@ function stepCommand(step: ActivityStep, device: Device | undefined): DeviceComm
   return commands[commandIndex(commands, step)];
 }
 
-/** Whether the step may wait for a confirmation: the Hub refuses `acked` on any other. */
+/**
+ * Whether the step may wait for a confirmation. The Hub refuses `acked` on any other but the few
+ * whose answer never comes, which `canConfirm` leaves out.
+ */
 export function canWait(step: ActivityStep, device: Device | undefined): boolean {
   const command = stepCommand(step, device);
   return device !== undefined && command !== undefined && canConfirm(device, command);
 }
 
-/** The step without a wait for a confirmation that its command, just changed, never gets. */
+/** Whether the step waits for a confirmation that its command never gets. */
+export function hasLostWait(step: ActivityStep, device: Device | undefined): boolean {
+  return step.complete === 'acked' && !canWait(step, device);
+}
+
+/** The step without such a wait, once its command changed. */
 export function withoutLostWait(step: ActivityStep, device: Device): ActivityStep {
-  return step.complete === 'acked' && !canWait(step, device)
-    ? withRule(step, 'complete', '')
-    : step;
+  return hasLostWait(step, device) ? withRule(step, 'complete', '') : step;
 }
 
 /** The step with another rule; `''` is the default, which is stored as no field. */
@@ -65,17 +71,7 @@ const NOT_TWICE =
  */
 export type Resend = 'always' | 'state' | 'never';
 
-function resendOf(device: Device, command: DeviceCommand): Resend {
-  const commands = device.commands.map(commandOf);
-  if (isMacro(command)) {
-    // Each command of a sequence has the step's rule.
-    const each = (command.macroSteps ?? []).flatMap((step) => {
-      const target = commands[commandIndex(commands, step)];
-      return target && !isMacro(target) ? resendOf(device, target) : [];
-    });
-    return each.find((resend) => resend !== 'never') ?? 'never';
-  }
-
+function resendOf(device: Device, command: DeviceCommand, powerSteps = false): Resend {
   // The Hub sends these steps to the device itself, whatever device they name.
   const [powerOn, powerOff] = [device.powerOnSequence, device.powerOffSequence].map((stored) =>
     readSequence(stored).map((step) => ({ ...step, deviceId: device.id })),
@@ -96,6 +92,19 @@ function resendOf(device: Device, command: DeviceCommand): Resend {
   };
 
   const own = classOf(command);
+  if (isMacro(command)) {
+    // Each command of a sequence has the step's rule.
+    const commands = device.commands.map(commandOf);
+    const each = (command.macroSteps ?? []).map((step) => {
+      const target = commands[commandIndex(commands, step)];
+      return target && !isMacro(target) ? resendOf(device, target) : 'never';
+    });
+    if (each.includes('always')) return 'always';
+    // The Hub compares a toggle in it with the state only where the step itself is to switch the
+    // device: one of the device's power steps, or a sequence that is a power command.
+    const switches = powerSteps || ['power_on', 'power_off', 'power_toggle'].includes(own);
+    return switches && each.includes('state') ? 'state' : 'never';
+  }
   if (own === 'power_toggle') {
     return (device.stateSource ?? 'assumed') === 'assumed' ? 'never' : 'state';
   }
@@ -113,9 +122,10 @@ function resendOf(device: Device, command: DeviceCommand): Resend {
   return wakes ? 'always' : 'never';
 }
 
-export function resend(step: ActivityStep, device: Device | undefined): Resend {
+/** `powerSteps`: the step is one of the device's own turn-on or turn-off steps. */
+export function resend(step: ActivityStep, device: Device | undefined, powerSteps = false): Resend {
   const command = stepCommand(step, device);
-  return device && command ? resendOf(device, command) : 'never';
+  return device && command ? resendOf(device, command, powerSteps) : 'never';
 }
 
 const RULE_TEXTS = {
@@ -128,11 +138,15 @@ const RULE_TEXTS = {
 export type StepRule = keyof typeof RULE_TEXTS;
 
 /** The rules of a step that do something; none for a step that runs as it always did. */
-export function stepRules(step: ActivityStep, device: Device | undefined): StepRule[] {
+export function stepRules(
+  step: ActivityStep,
+  device: Device | undefined,
+  powerSteps = false,
+): StepRule[] {
   const rules: StepRule[] = [];
   if (step.complete === 'acked' && canWait(step, device)) rules.push('acked');
   if (step.complete === 'verified') rules.push('verified');
-  if (step.on_fail === 'retry' && resend(step, device) !== 'never') rules.push('retry');
+  if (step.on_fail === 'retry' && resend(step, device, powerSteps) !== 'never') rules.push('retry');
   if (step.on_fail === 'ask') rules.push('ask');
   if (step.on_fail === 'abort') rules.push('abort');
   return rules;
