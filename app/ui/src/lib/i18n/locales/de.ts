@@ -2480,6 +2480,13 @@ const de: Catalog = {
     led_ack: 'Bei Befehl blinken',
     led_ack_hint:
       'Blinkt die Front-LED bei jedem angenommenen Befehl kurz dunkel (aus, wenn die LED aus ist).',
+    led_night: 'Nachts aus',
+    led_night_hint:
+      'Die Front-LED ist zwischen den Zeiten unten aus, in der Zeitzone des Hubs. Kopplung und Updates nutzen sie weiterhin.',
+    led_night_now: 'Die Front-LED ist jetzt aus: es ist Nacht.',
+    led_night_start: 'Aus ab',
+    led_night_end: 'Wieder an um',
+    led_night_same: 'Wähle eine andere Endzeit als die Startzeit.',
     source: 'Update-Quelle',
     source_address: 'Adresse',
     source_hint:

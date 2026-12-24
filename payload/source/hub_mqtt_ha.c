@@ -247,7 +247,7 @@ static void build_activity_value_template(const struct daemon_activity_list *act
 static const char *const k_discovery_objects[] = {
     "select/%s_activity/config", "sensor/%s_activity_id/config", "sensor/%s_ip/config",
     "sensor/%s_firmware/config", "sensor/%s_ir_devices/config", "sensor/%s_ir_commands/config",
-    "button/%s_power_off/config", "button/%s_sync/config", NULL
+    "button/%s_power_off/config", "button/%s_sync/config", "select/%s_led/config", NULL
 };
 
 void clear_ha_discovery(const char *cid, const char *discovery_prefix) {
@@ -320,6 +320,37 @@ void publish_ha_discovery(const char *cid, const char *name, const char *hub_id,
         if (p1) {
             mqtt_publish(top, p1, 1);
             free(p1);
+        }
+    }
+
+    /* select/<ident>_led/config: the front light's colour, or off (<base>/led, docs/HUB_LED.md) */
+    snprintf(top, sizeof(top), "%s/select/%s_led/config", discovery_prefix, ident);
+    cJSON *cl = cJSON_CreateObject();
+    if (cl) {
+        char led_state[160], led_cmd[160];
+        snprintf(led_state, sizeof(led_state), "%s/led", base_topic);
+        snprintf(led_cmd, sizeof(led_cmd), "%s/led/set", base_topic);
+        cJSON_AddStringToObject(cl, "name", "Front light");
+        snprintf(uid, sizeof(uid), "%s_led", ident);
+        cJSON_AddStringToObject(cl, "unique_id", uid);
+        cJSON_AddStringToObject(cl, "command_topic", led_cmd);
+        cJSON_AddStringToObject(cl, "state_topic", led_state);
+        cJSON_AddStringToObject(cl, "value_template", "{{ value_json.mode }}");
+        cJSON *opts = cJSON_CreateArray();
+        static const char *const modes[] = { "green", "amber", "red", "off" };
+        for (int i = 0; i < 4; i++) cJSON_AddItemToArray(opts, cJSON_CreateString(modes[i]));
+        cJSON_AddItemToObject(cl, "options", opts);
+        cJSON_AddStringToObject(cl, "availability_topic", status_topic);
+        cJSON_AddStringToObject(cl, "payload_available", "online");
+        cJSON_AddStringToObject(cl, "payload_not_available", "offline");
+        cJSON_AddStringToObject(cl, "icon", "mdi:led-on");
+        cJSON_AddStringToObject(cl, "entity_category", "config");
+        cJSON_AddItemToObject(cl, "device", create_ha_device_obj(ident, hub_id, name, ip));
+        char *pl = cJSON_PrintUnformatted(cl);
+        cJSON_Delete(cl);
+        if (pl) {
+            mqtt_publish(top, pl, 1);
+            free(pl);
         }
     }
 

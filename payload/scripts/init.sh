@@ -398,6 +398,9 @@ if [ -n "$_net_mgr" ]; then
   fi
 fi
 
+# No Hub service starts in either case below: the light flashes red slowly (hub_led.h
+# HUB_LED_FAILED, docs/HUB_LED.md) instead of the green of a Hub that is starting
+[ -n "$PLATFORM_MISMATCH$SWITCH_UNFINISHED" ] && echo 3 > /sys/class/input/input0/led 2>/dev/null
 # Programs of another platform (4b): none of them is started
 [ -n "$PLATFORM_MISMATCH" ] && exit 0
 # Nor new and old ones together

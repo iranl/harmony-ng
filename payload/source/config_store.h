@@ -135,6 +135,9 @@ struct hub_settings {
     char timezone[64];              /* Timezone string e.g. "CET-1CEST,M3.5.0,M10.5.0/3" (default: empty) */
     char led_mode[32];              /* "green", "amber", "red", "off" (default: "green"); see hub_led.h */
     int led_ack;                    /* Brief dark LED blink on accepted commands (default: 0) */
+    int led_night_enabled;          /* The light is off from led_night_start to led_night_end (default: 0) */
+    char led_night_start[6];        /* "HH:MM", local time (default: "22:00") */
+    char led_night_end[6];          /* "HH:MM" (default: "07:00") */
     int mdns_enabled;               /* mDNS responder for _harmony-ng._tcp (default: 1) */
     int legacy_enabled;             /* Logitech protocol shim on port 8088 + SSDP (default: 0) */
     char update_repo[256];          /* Update source URL (default: empty = HARMONY_OTA_DEFAULT_URL) */

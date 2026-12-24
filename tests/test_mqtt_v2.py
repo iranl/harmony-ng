@@ -157,6 +157,13 @@ def main():
             check(po is not None and po.get("command_topic") == BASE + "/activity/set" and po.get("payload_press") == "PowerOff", "button Power Off", str(po)[:200])
             sy = retained_json(broker, "homeassistant/button/harmony-test_sync/config")
             check(sy is not None and sy.get("command_topic") == BASE + "/sync", "button Sync", str(sy)[:200])
+            fl = retained_json(broker, "homeassistant/select/harmony-test_led/config")
+            check(fl is not None and fl.get("command_topic") == BASE + "/led/set" and fl.get("state_topic") == BASE + "/led"
+                  and fl.get("options") == ["green", "amber", "red", "off"] and fl.get("value_template") == "{{ value_json.mode }}"
+                  and fl.get("entity_category") == "config", "select Front light: <base>/led/set, state on <base>/led", str(fl)[:300])
+            led = retained_json(broker, BASE + "/led")
+            check(led is not None and led.get("type") == "led" and led.get("mode") == "green" and led.get("night") is False
+                  and led.get("value") == 4, "<base>/led retained: mode green, value 4, not night", str(led))
             sl = retained_json(broker, "homeassistant/button/harmony-test_remote_2_sleep/config")
             check(sl is not None and sl.get("command_topic") == BASE + "/remote/2/sleep", "button Remote 2 Sleep", str(sl)[:200])
             # the birth message republishes the configs
@@ -340,6 +347,19 @@ def main():
             check(m is not None, "activity/set with an id starts the activity")
             cmd.publish(BASE + "/activity/set", "-1", qos=1)
             sub.wait_for(BASE + "/activity_state", 10, lambda p: (jload(p) or {}).get("state") == 0)
+            sub.drain()
+            cmd.publish(BASE + "/led/set", "Amber", qos=1)
+            m = sub.wait_for(BASE + "/led", 5, lambda p: (jload(p) or {}).get("mode") == "amber")
+            st, cfg = hub.http_get("/api/settings")
+            check(m is not None and (jload(m[1]) or {}).get("value") == 5 and (cfg or {}).get("led_mode") == "amber",
+                  "led/set Amber: saved as led_mode amber, <base>/led value 5", str((m, cfg))[:300])
+            cmd.publish(BASE + "/led/set", "blue", qos=1)
+            time.sleep(0.5)
+            st, cfg = hub.http_get("/api/settings")
+            check((cfg or {}).get("led_mode") == "amber", "led/set blue: refused, led_mode stays", str(cfg)[:200])
+            cmd.publish(BASE + "/led/set", "green", qos=1)
+            m = sub.wait_for(BASE + "/led", 5, lambda p: (jload(p) or {}).get("mode") == "green")
+            check(m is not None, "led/set green: back")
             st, a = hub.http_get("/api/test/ir-raw-last")
             sub.drain()
             cmd.publish(BASE + "/send_command", json.dumps({"device": "Living Room TV", "command": "VolumeUp"}), qos=1)

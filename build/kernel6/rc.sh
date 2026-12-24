@@ -383,6 +383,10 @@ for m in harmony_pimento evdev harmony_cc2544 harmony_i2s; do
     modprobe $m || echo "rc.sh: $m did not load"
 done
 
+# The light (docs/HUB_LED.md): green flashing slowly while the system starts, until hub_daemon
+# shows the led_mode colour. Dark before this point (the driver was not loaded).
+echo 12 > /sys/class/input/input0/led 2>/dev/null
+
 # Factory reset: the Pair button (harmony_pimento's button attribute) held from power on until
 # here and for 5 s more. The light flashes red fast, init erases the data partition at the
 # reboot.
@@ -572,7 +576,9 @@ if [ -f /etc/init.d/rcS.local ] && [ $RESCUE = 0 ]; then
     # and the password login of a Hub without a key would then be on its global address
     [ -x /usr/sbin/dropbear ] && /usr/sbin/dropbear -p 0.0.0.0:22 $_ssh_flags -K 300 -R
 else
-    # no Harmony-NG: Wi-Fi with the stock configuration, USB Wi-Fi/SSH setup, and SSH
+    # no Harmony-NG: Wi-Fi with the stock configuration, USB Wi-Fi/SSH setup, and SSH. The light
+    # flashes red slowly (hub_led.h HUB_LED_FAILED): nothing will set the led_mode colour.
+    echo 3 > /sys/class/input/input0/led 2>/dev/null
     if [ $ROOTFS = 1 ] && [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && [ "$skin" != 115 ] && [ -x "$T/hub_util" ]; then
         (while [ $RESCUE = 1 ] || [ ! -f /etc/init.d/rcS.local ]; do "$T/hub_util" usbwifi >> /tmp/usbwifi.log 2>&1; sleep 2; done) &
     fi

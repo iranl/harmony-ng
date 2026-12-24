@@ -2463,6 +2463,13 @@ const fr: Catalog = {
     led_ack: 'Clignoter à chaque commande',
     led_ack_hint:
       "Éteint brièvement le voyant avant lorsqu'une commande est acceptée (inactif si le voyant est éteint).",
+    led_night: 'Éteint la nuit',
+    led_night_hint:
+      "Le voyant avant est éteint entre les heures ci-dessous, dans le fuseau horaire du Hub. L'appairage et les mises à jour l'utilisent toujours.",
+    led_night_now: "Le voyant avant est éteint maintenant : c'est la nuit.",
+    led_night_start: 'Éteint à partir de',
+    led_night_end: 'Rallumé à',
+    led_night_same: "Choisissez une heure de fin différente de l'heure de début.",
     source: 'Source des mises à jour',
     source_address: 'Adresse',
     source_hint: 'Vide : la source officielle. Un miroir est une adresse http:// ou https://.',

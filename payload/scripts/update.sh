@@ -621,7 +621,8 @@ flash_free_kb() {
 # HUB_LED_ALT_FAST, 10) so nobody unplugs the Hub. /tmp/hub_led_busy keeps command-ack blinks off
 # while the update owns the light. led_restore puts back the colour of the led_mode setting
 # (hub_led.h hub_led_mode_value) when the update stops without a restart. After a successful update
-# the restarted hub_daemon sets it (apply_hub_settings); a reboot clears it.
+# the restarted hub_daemon sets it (apply_hub_settings); a reboot clears it. The codes:
+# docs/HUB_LED.md.
 HUB_LED_SYSFS=/sys/class/input/input0/led
 HUB_LED_BUSY=/tmp/hub_led_busy
 led_updating() {
@@ -632,6 +633,9 @@ led_updating() {
 led_restore() {
   rm -f "$HUB_LED_BUSY" 2>/dev/null || true
   [ -w "$HUB_LED_SYSFS" ] || return 0
+  # the light hub_daemon chose (hub_led.h HUB_LED_STEADY_FILE: off in the night window)
+  _lv=$(cat /tmp/hub_led_steady 2>/dev/null)
+  case "$_lv" in [0-9]|1[0-5]) echo "$_lv" > "$HUB_LED_SYSFS" 2>/dev/null; return 0 ;; esac
   _lm=$(sed -n 's/.*"led_mode": *"\([^"]*\)".*/\1/p' /data/harmony/config/settings.json 2>/dev/null | awk 'NR == 1 { print tolower($0) }')
   case "$_lm" in off|always_off) _lv=0 ;; red) _lv=1 ;; amber|orange) _lv=5 ;; *) _lv=4 ;; esac
   echo "$_lv" > "$HUB_LED_SYSFS" 2>/dev/null

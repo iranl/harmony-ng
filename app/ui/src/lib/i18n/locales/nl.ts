@@ -2461,6 +2461,13 @@ const nl: Catalog = {
     led_ack: 'Knipperen bij opdracht',
     led_ack_hint:
       'Laat het voorlicht kort uitgaan wanneer een opdracht wordt geaccepteerd (niet actief als het licht uit is).',
+    led_night: '’s Nachts uit',
+    led_night_hint:
+      'Het voorlicht is uit tussen de tijden hieronder, in de tijdzone van de Hub. Koppelen en updates gebruiken het nog wel.',
+    led_night_now: 'Het voorlicht is nu uit: het is nacht.',
+    led_night_start: 'Uit vanaf',
+    led_night_end: 'Weer aan om',
+    led_night_same: 'Kies een eindtijd die anders is dan de begintijd.',
     source: 'Updatebron',
     source_address: 'Adres',
     source_hint: 'Leeg: de officiële bron. Een mirror is een http://- of https://-adres.',

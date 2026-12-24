@@ -2879,7 +2879,13 @@
     "ha_icons.saved",
     "ha_icons.reset_done",
     "ha_icons.save_failed",
-    "ha_icons.load_failed"
+    "ha_icons.load_failed",
+    "hub_page.led_night",
+    "hub_page.led_night_hint",
+    "hub_page.led_night_now",
+    "hub_page.led_night_start",
+    "hub_page.led_night_end",
+    "hub_page.led_night_same"
   ],
   "es": [
     "b25.typing",
@@ -5762,7 +5768,13 @@
     "ha_icons.saved",
     "ha_icons.reset_done",
     "ha_icons.save_failed",
-    "ha_icons.load_failed"
+    "ha_icons.load_failed",
+    "hub_page.led_night",
+    "hub_page.led_night_hint",
+    "hub_page.led_night_now",
+    "hub_page.led_night_start",
+    "hub_page.led_night_end",
+    "hub_page.led_night_same"
   ],
   "fr": [
     "b25.typing",
@@ -8646,7 +8658,13 @@
     "ha_icons.saved",
     "ha_icons.reset_done",
     "ha_icons.save_failed",
-    "ha_icons.load_failed"
+    "ha_icons.load_failed",
+    "hub_page.led_night",
+    "hub_page.led_night_hint",
+    "hub_page.led_night_now",
+    "hub_page.led_night_start",
+    "hub_page.led_night_end",
+    "hub_page.led_night_same"
   ],
   "it": [
     "b25.typing",
@@ -11529,7 +11547,13 @@
     "ha_icons.saved",
     "ha_icons.reset_done",
     "ha_icons.save_failed",
-    "ha_icons.load_failed"
+    "ha_icons.load_failed",
+    "hub_page.led_night",
+    "hub_page.led_night_hint",
+    "hub_page.led_night_now",
+    "hub_page.led_night_start",
+    "hub_page.led_night_end",
+    "hub_page.led_night_same"
   ],
   "nl": [
     "b25.typing",
@@ -14413,7 +14437,13 @@
     "ha_icons.saved",
     "ha_icons.reset_done",
     "ha_icons.save_failed",
-    "ha_icons.load_failed"
+    "ha_icons.load_failed",
+    "hub_page.led_night",
+    "hub_page.led_night_hint",
+    "hub_page.led_night_now",
+    "hub_page.led_night_start",
+    "hub_page.led_night_end",
+    "hub_page.led_night_same"
   ],
   "nb": [
     "b25.typing",
@@ -17392,7 +17422,13 @@
     "ha_icons.saved",
     "ha_icons.reset_done",
     "ha_icons.save_failed",
-    "ha_icons.load_failed"
+    "ha_icons.load_failed",
+    "hub_page.led_night",
+    "hub_page.led_night_hint",
+    "hub_page.led_night_now",
+    "hub_page.led_night_start",
+    "hub_page.led_night_end",
+    "hub_page.led_night_same"
   ],
   "nn": [
     "b25.typing",
@@ -20371,6 +20407,12 @@
     "ha_icons.saved",
     "ha_icons.reset_done",
     "ha_icons.save_failed",
-    "ha_icons.load_failed"
+    "ha_icons.load_failed",
+    "hub_page.led_night",
+    "hub_page.led_night_hint",
+    "hub_page.led_night_now",
+    "hub_page.led_night_start",
+    "hub_page.led_night_end",
+    "hub_page.led_night_same"
   ]
 }

@@ -84,6 +84,10 @@ RESCUE_SCRIPTS = ("rc.sh", "udhcpc.sh", "modprobe.sh", "usb_gadget.sh")
 STOCK_FIRMWARE = ("csr8811-a06.psr", "csr8811-a08.psr", "csr8811-a08-pb1.psr")
 # boot flags that survive the switch to one data partition (build/kernel6/init.c, rc.sh)
 KEEP_FLAGS = ("usb-storage", "serial-console")
+# The front light while the tool works (docs/HUB_LED.md; payload/source/hub_led.h): red and green
+# alternating slowly while it prepares with the services stopped, fast while it writes flash
+# (do not unplug), red flashing slowly when it stopped with nothing written
+LED_WORKING, LED_WRITING, LED_FAILED = 15, 10, 3
 # Harmony-NG files a deploy puts back: always (stock-era builds, wrong C library for 6.18) ...
 STOCK_ERA = ("/data/harmony/lib", "/data/codex", "/data/test_hub_tx", "/data/rf_pair_test")
 # ... and the stock-era binaries in /data/harmony/bin except the SSH server (dropbearmulti and its
@@ -285,6 +289,14 @@ class Hub:
             raise SystemExit(f"Error: on the {self.name}: {remote.splitlines()[0][:80]}\n{r.stderr.strip()}")
         return r.stdout
 
+    def led(self, value: int) -> None:
+        """The Hub's front light (docs/HUB_LED.md, payload/source/hub_led.h), on the stock kernel as
+        on 6.18 (the same driver file); best effort: a light that does not change stops nothing."""
+        try:
+            self.run(f"echo {int(value)} > /sys/class/input/input0/led 2>/dev/null; true", check=False, timeout=20)
+        except (subprocess.TimeoutExpired, SystemExit):
+            pass
+
     def check_link(self) -> None:
         """Before a backup over USB: the link's speed, and what to try when it is slow (tools/link_speed.py)"""
         link_speed.check(self._base(), self.host)
@@ -483,6 +495,7 @@ class Installer:
         self.hub.run("touch /tmp/harmony_stop; for p in $(cat /tmp/harmony_supervisors.pid 2>/dev/null); "
                      "do kill -9 $p; done; killall -15 hub_rf 2>/dev/null; sleep 1; "
                      "killall -9 hub_rf hub_btstack hub_daemon hal luaworks 2>/dev/null; sleep 2; true")
+        self.hub.led(LED_WORKING)
 
     def prepare_staged(self, kernel6_dir: str) -> None:
         """What an earlier run of this tool left in kernel6_dir (one that stopped at the kernel
@@ -588,6 +601,7 @@ class Installer:
         """The root file system image and the rescue scripts to kernel6_dir on the Hub, then the
         rescue BusyBox when the data partition (data_top) still has room for it. Else it waits for
         the first boot of the 6.18 system (one data partition, about 10 MB; push_rescue_busybox)."""
+        self.hub.led(LED_WRITING)
         stale = " ".join(f"'{p}'" for p in self.stale)
         self.hub.run(f"mkdir -p '{kernel6_dir}'; rm -f '{kernel6_dir}/rootfs.sqfs.failed' {stale}; true")
         for s in RESCUE_SCRIPTS:
@@ -737,6 +751,7 @@ class Installer:
             self.hub.push(self.flash, self.kernel_path)
         kernel_path = self.kernel_path
         k, k2 = self.hub.mtd("kernel"), self.hub.mtd("kernel2")
+        self.hub.led(LED_WRITING)
         try:
             out = self.hub.run(f"chmod 755 /tmp/k6_hub_util; killall -9 hub_rf hub_btstack 2>/dev/null; sleep 1; "
                                f"/tmp/k6_hub_util flash-image {kernel_path} {k} {k2} 2>&1; echo \"rc=$?\"",
@@ -760,6 +775,7 @@ class Installer:
                 raise SystemExit(f"Error: flash-image wrote nothing (exit {rc}): the old kernel is whole, the staged "
                                  "root file system image was removed again and Harmony-NG started again. Run this "
                                  "tool again.")
+            self.hub.led(LED_FAILED)
             keep = (f" The backup for tools/rollback_kernel6.py is {self.backup_dir}: keep it (a run after a "
                     "restart backs up the Hub as it is now)." if self.backup_dir else "")
             raise SystemExit(f"Error: flash-image wrote nothing (exit {rc}): the old kernel is whole.{keep} The Hub "
