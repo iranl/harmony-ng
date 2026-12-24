@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.194 (2026-12-24). Status: proposal for review. It collects the
+Version 0.195 (2026-12-24). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -117,7 +117,7 @@ is done and a release candidate ran for a week on at least two setups without a 
 | 0.10 | README and remote documentation screenshots from the current Elite interface | P1 | S | done (#248) |
 | 0.11 | Remote power soak: a week of normal use with the flight recorder on, results in `REMOTE_BATTERY_OPTIMIZATION.md` | P1 | M | open (flight recorder in #109) |
 | 0.12 | Release notes and upgrade notes written per release from the merged PRs | P1 | S | done (a draft of the release notes made from the merged pull requests, with upgrade lines in their descriptions, #1003; its first run with the next release) |
-| 0.13 | CI split into firmware tests (four parallel groups) and host tool tests, one Python version | P1 | S | done (#230, #231); six firmware test groups dealt by time, docs-only pushes to main and stale pull request runs cancelled, #804 merged; stale pull request runs of the app and installer workflows cancelled too, and Rust caches saved by `main` only, #1120 merged |
+| 0.13 | CI split into firmware tests (four parallel groups) and host tool tests, one Python version | P1 | S | done (#230, #231); six firmware test groups dealt by time, docs-only pushes to main and stale pull request runs cancelled, #804 merged; stale pull request runs of the app and installer workflows cancelled too, and Rust caches saved by `main` only, #1120 merged; one run at a time on `main`, pushes compared with the last green commit, and no macOS jobs for draft pull requests, #1128 open |
 
 ## Phase 1. Plugins and network devices
 
@@ -542,3 +542,4 @@ state.
 | 0.192 | 2026-12-24 | Open pull requests recorded: 0.13 stale pull request runs of the app and installer workflows cancelled, Rust caches saved by `main` only (#1120), stays done; 5.6 the pictures of devices and activities in the lists and matched from the online icon catalog (#1121), stays done; 6.12 only the icons in use kept on the Hub, the icon archive removed (#1121), stays done |
 | 0.193 | 2026-12-24 | #1120 merged: 0.13 records stale pull request runs of the app and installer workflows cancelled and Rust caches saved by `main` only, and stays done. Open pull request recorded: 3.10 verified steps in the editors, a command step that waits until its device's state shows the result (#1124, second part), stays in progress |
 | 0.194 | 2026-12-24 | Open pull request recorded: 4.6 the page of a Home Assistant device on the touchscreen remotes keeping the order of its on-screen buttons set in the web app (#1127), stays in progress |
+| 0.195 | 2026-12-24 | Open pull request recorded: 0.13 one CI run at a time on `main`, pushes compared with the last green commit, and no macOS jobs for draft pull requests (#1128), stays done |
