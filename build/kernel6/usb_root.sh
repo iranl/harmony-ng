@@ -13,16 +13,46 @@
 #
 # It loads the USB host and storage drivers, sets the port to host mode, finds the stick and
 # mounts it on /usb, then the root file system on /rom (squashfs over a loop device). A factory
-# reset (cache/kernel6/factory-reset, set by rc.sh) empties data/ first, keeping the Bluetooth
-# chip's PSKEY files. Exit 0: /usb and /rom are mounted. The flash is not touched.
+# reset empties data/ first, keeping the Bluetooth chip's PSKEY files: on the stick system,
+# touch /cache/kernel6/factory-reset and restart (rc.sh does not set it on a stick boot: the
+# software reset there is the flash system's). Exit 0: /usb and /rom are mounted. The flash is
+# not touched.
+#
+#   usb_root.sh --reset <dir>   only the factory reset of the system in <dir>
+#                               (tests/test_usb_root_reset.py)
 SYS="$1"
 R=/sys/bus/platform/devices/1b000000.usb/ci_hdrc.0/role
+
+say() { echo "usb_root: $*" > /dev/kmsg 2>/dev/null; echo "usb_root: $*"; }
+die() { say "$*"; exit 1; }
+
+# The factory reset of the system in $1 (its cache/kernel6/factory-reset): data/ emptied but for
+# the PSKEY files, which no image has. Again after a cut, at any point: pskeys-keep holds them
+# while data/ goes, and is replaced only by a firmware/ folder that is there; the flag goes last.
+factory_reset() {
+    [ -f "$1/cache/kernel6/factory-reset" ] || return 0
+    say "factory reset: emptying data/"
+    if [ -d "$1/data/upper/kernel6/firmware" ]; then
+        rm -rf "$1/pskeys-keep"
+        mv "$1/data/upper/kernel6/firmware" "$1/pskeys-keep" || die "factory reset: cannot keep the PSKEY files"
+    fi
+    rm -rf "$1/data"
+    if [ -d "$1/pskeys-keep" ]; then
+        mkdir -p "$1/data/upper/kernel6" && mv "$1/pskeys-keep" "$1/data/upper/kernel6/firmware" ||
+            die "factory reset: cannot put the PSKEY files back"
+    fi
+    sync
+    rm -f "$1/cache/kernel6/factory-reset"
+    sync
+}
+
+if [ "$1" = --reset ]; then
+    factory_reset "$2"
+    exit
+fi
 export PATH=/bin:/sbin
 /bin/busybox --install -s /bin
 echo /sbin/modprobe > /proc/sys/kernel/modprobe
-
-say() { echo "usb_root: $*" > /dev/kmsg; echo "usb_root: $*"; }
-die() { say "$*"; exit 1; }
 
 case "$SYS" in "" | *[!A-Za-z0-9._-]*) die "bad system name '$SYS'" ;; esac
 for m in phy-ath79-usb ci_hdrc_usb2 usb-storage sd_mod ext4 loop; do
@@ -59,18 +89,7 @@ if [ -f "$S/rootfs.sqfs.new" ]; then
     mv -f "$S/rootfs.sqfs.new" "$S/rootfs.sqfs" && say "the new root file system is in place"
     sync
 fi
-if [ -f "$S/cache/kernel6/factory-reset" ]; then
-    say "factory reset: emptying data/"
-    rm -rf "$S/pskeys-keep"
-    [ -d "$S/data/upper/kernel6/firmware" ] && mv "$S/data/upper/kernel6/firmware" "$S/pskeys-keep"
-    rm -rf "$S/data"
-    rm -f "$S/cache/kernel6/factory-reset"
-    if [ -d "$S/pskeys-keep" ]; then
-        mkdir -p "$S/data/upper/kernel6"
-        mv "$S/pskeys-keep" "$S/data/upper/kernel6/firmware"
-    fi
-    sync
-fi
+factory_reset "$S"
 mkdir -p "$S/data/upper" "$S/data/work" "$S/cache/kernel6"
 mount -t squashfs -o loop,ro "$S/rootfs.sqfs" /rom || { umount /usb; die "cannot mount $S/rootfs.sqfs"; }
 exit 0

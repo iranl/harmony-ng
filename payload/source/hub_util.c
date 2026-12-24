@@ -297,8 +297,12 @@ static int run_flash_image(int argc, char **argv) {
     }
 
     /* the U-Boot-NG layout: only a kernel that takes its mtdparts= (an older one would run on the
-     * stock partitions, and its own next update would write over U-Boot-NG) */
-    if (!root && !keep && mtd_by_name("u-boot-ng") >= 0 && !ubootng_kernel_marked(img)) {
+     * stock partitions, and its own next update would write over U-Boot-NG). --keep-ubootng is for
+     * the stock kernel (no "harmony" in its name); a Linux 6.18 kernel there needs the mark too */
+    char kname[33];
+    snprintf(kname, sizeof(kname), "%.32s", (const char *)img + 32);
+    if (!root && (keep ? strstr(kname, "harmony") != NULL : mtd_by_name("u-boot-ng") >= 0) &&
+        !ubootng_kernel_marked(img)) {
         fprintf(stderr, "flash-image: %s does not know the U-Boot-NG layout (its uImage name \"%.32s\" does "
                         "not end with \"%s\": a kernel of an older release). Nothing written. With U-Boot-NG "
                         "installed, take a release that has it, or the way back to stock first "
@@ -1149,9 +1153,11 @@ static int run_ubootng_install(int argc, char **argv) {
     }
     staged = 1;
     /* the kernel this root goes with (init drops a staged root whose kernel is not in flash) */
-    FILE *tf = fopen(UBOOTNG_STAGED ".kernel", "w");
+    char tag[10];
+    ubootng_kernel_tag(kimg, klen, tag);
+    FILE *tf = tag[0] ? fopen(UBOOTNG_STAGED ".kernel", "w") : NULL;
     if (tf) {
-        fprintf(tf, "%02x%02x%02x%02x\n", kimg[24], kimg[25], kimg[26], kimg[27]);
+        fputs(tag, tf);
         fclose(tf);
     }
     sync();

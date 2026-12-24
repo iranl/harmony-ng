@@ -71,7 +71,10 @@ Wi-Fi over USB; that works in an emergency boot too, unless you turned the USB s
 
 > [!NOTE]
 > On a Hub with USB recovery (U-Boot-NG), Pair held at power on starts USB recovery (fastboot,
-> amber light), not this reset. Use the software factory reset there, or the installer app's repair.
+> amber light), not this reset. The Linux 6.18 system has no software factory reset to use
+> instead: over SSH, `touch /cache/kernel6/factory-reset`, then restart the Hub
+> (`/data/harmony/safe_reboot.sh`); the next boot empties the data partition as described below.
+> Or use the installer app's repair.
 
 If the web UI still opens, download a backup from it first (web app: **Settings**, **Backup**; legacy web UI: **Backup & Restore**): the reset erases
 everything.

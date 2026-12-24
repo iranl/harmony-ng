@@ -483,7 +483,8 @@ class WriteKernel(unittest.TestCase):
         # the old 6.18 kernel's init would write a staged root at its next boot
         hub, err = self.run_flash("3", staged_root="/cache/kernel6/rootfs.sqfs")
         self.assertIn("started again", err)
-        self.assertTrue(any(c.startswith("rm -f '/cache/kernel6/rootfs.sqfs'") for c in hub.cmds), hub.cmds)
+        self.assertTrue(any(c.startswith("rm -f '/cache/kernel6/rootfs.sqfs' '/cache/kernel6/rootfs.sqfs.kernel'")
+                            for c in hub.cmds), hub.cmds)
         self.assertTrue(any("init.sh start" in c for c in hub.cmds), "the services run again")
         _hub, err = self.run_flash("127")
         self.assertIn("wrote nothing", err, "hub_util did not run: nothing written")
@@ -965,6 +966,31 @@ class KernelPackages(unittest.TestCase):
                 self.assertEqual(list((self.root / "hub/tmp").iterdir()), [])
                 import shutil
                 shutil.rmtree(self.root / "hub")
+
+    def test_staged_root_is_tagged_with_its_kernel(self):
+        """init writes the staged root only under the kernel whose uImage data CRC (header bytes
+        24-27) is in rootfs.sqfs.kernel"""
+        import struct
+        hub, k6 = self.sandbox_hub()
+        inst = self.installer(hub)
+        hdr = struct.pack(">I", 0x27051956) + b"\0" * 20 + bytes.fromhex("12ab007f") + b"\0" * 36
+        inst.flash.write_bytes(hdr + b"K" * 100)
+        inst.scripts = self.root / "scripts"
+        inst.scripts.mkdir(exist_ok=True)
+        for name in ik.RESCUE_SCRIPTS:
+            (inst.scripts / name).write_text("#")
+        inst.rescue_bb = None
+        box = k6.parent.parent
+        copy = hub.push
+        hub.push = lambda local, remote: (pathlib.Path(f"{box}{remote}").write_bytes(local)
+                                          if isinstance(local, bytes) else copy(local, remote))
+        with contextlib.redirect_stdout(io.StringIO()):
+            inst.stage("/cache/kernel6", "/cache")
+        self.assertEqual((k6 / "rootfs.sqfs.kernel").read_text(), "12ab007f\n")
+        self.assertEqual((k6 / "rootfs.sqfs").read_bytes(), inst.rootfs.read_bytes())
+        self.assertEqual(ik.kernel_tag(inst.flash), "12ab007f")
+        inst.flash.write_bytes(b"K" * 100)
+        self.assertEqual(ik.kernel_tag(inst.flash), "", "no uImage: no tag")
 
     def test_an_image_staged_by_an_earlier_run_is_marked(self):
         # that run may have stopped before the mark: kpkg-sync would look for the release again
@@ -1519,7 +1545,7 @@ class UncutPart(unittest.TestCase):
 
 
 class ConfirmPrompt(unittest.TestCase):
-    def _run_main(self, mode_mtd, uname, answer, extra_args=()):
+    def _run_main(self, mode_mtd, uname, answer, extra_args=(), cmdline=""):
         import contextlib
         import io
         from unittest import mock
@@ -1539,6 +1565,8 @@ class ConfirmPrompt(unittest.TestCase):
                     return uname
                 if remote == "cat /proc/mtd":
                     return mode_mtd
+                if remote == "cat /proc/cmdline":
+                    return cmdline
                 return ""
 
         with tempfile.TemporaryDirectory() as d:
@@ -1581,6 +1609,18 @@ class ConfirmPrompt(unittest.TestCase):
         out, asked, proceeded = self._run_main(NEW_MTD, "6.18.65-harmony", "n", extra_args=("--yes",))
         self.assertFalse(asked)
         self.assertTrue(proceeded)
+
+    def test_stick_boot_stops_before_anything(self):
+        """booted from a USB stick: stopped before the question and before the services stop
+        (the update), not at the kernel write with Harmony-NG left stopped"""
+        stick = ('dev:    size   erasesize  name\nmtd0: 01000000 00010000 "flash"\n'
+                 'mtd1: 00010000 00010000 "mfg"\n')
+        with self.assertRaises(SystemExit) as ctx:
+            self._run_main(stick, "6.18.65-harmony", "y", cmdline="console=ttyS0,115200 harmony.usb=main rootwait\n")
+        self.assertIn("USB stick", str(ctx.exception))
+        self.assertIn("Nothing was changed", str(ctx.exception))
+        self.assertTrue(ik.stick_boot("harmony.usb=a"))
+        self.assertFalse(ik.stick_boot("xharmony.usb=a console=ttyS0"))
 
     def test_eoferror_exits_cleanly(self):
         from unittest import mock

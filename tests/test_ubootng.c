@@ -136,6 +136,19 @@ int main(void) {
     ung[100] ^= 1;
     CHECK(ubootng_uimage_len(ung, ulen) == ulen, "uImage length from the header");
 
+    printf("ubootng_kernel_tag\n");
+    char tag[10];
+    uint8_t *t = uimage(1000, 2, "Linux-6.18.65-harmony", 0x80060000u, &n);
+    t[24] = 0x12, t[25] = 0xab, t[26] = 0x00, t[27] = 0x7f;
+    ubootng_kernel_tag(t, n, tag);
+    CHECK(strcmp(tag, "12ab007f\n") == 0, "the data CRC as update.sh and install_kernel6.py write it");
+    ubootng_kernel_tag(t, 63, tag);
+    CHECK(tag[0] == '\0', "a short header: no tag");
+    t[0] = 0;
+    ubootng_kernel_tag(t, n, tag);
+    CHECK(tag[0] == '\0', "no uImage: no tag");
+    free(t);
+
     printf("ubootng_write\n");
     uint8_t *kimg = uimage(1474000, 2, "Linux-6.18.65-harmony", 0x80060000u, &klen);
     reset_parts(0x55);

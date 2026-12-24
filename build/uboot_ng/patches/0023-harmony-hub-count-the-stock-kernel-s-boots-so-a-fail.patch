@@ -1,0 +1,86 @@
+From 8b519611f649560b97f7c57b9daa98c0bebf4446 Mon Sep 17 00:00:00 2001
+From: Harmony-NG <harmony-ng@invalid>
+Date: Thu, 24 Dec 2026 06:18:42 +0000
+Subject: [PATCH] harmony-hub: count the stock kernel's boots, so a failing
+ stick gives way
+
+U-Boot-NG did not count the boots of the stock kernel (it marks no
+healthy boot), so bootcount was 0 at every start and boot_usb ran
+every time: a stick system that failed was tried again at each
+restart, and the flash never got its turn while the stick was in.
+
+Count them too, up to 1000, but keep them from leading to fastboot:
+the stick is tried at the first start after a power cut, then the
+flash boots until the next one.
+---
+ board/logitech/harmony-hub/harmony_hub.c | 25 ++++++++++++++----------
+ include/configs/harmony-hub.h            |  2 +-
+ 2 files changed, 16 insertions(+), 11 deletions(-)
+
+diff --git a/board/logitech/harmony-hub/harmony_hub.c b/board/logitech/harmony-hub/harmony_hub.c
+index 6389bf85..db6983e1 100644
+--- a/board/logitech/harmony-hub/harmony_hub.c
++++ b/board/logitech/harmony-hub/harmony_hub.c
+@@ -109,16 +109,20 @@ ulong board_linux_extra(void)
+ }
+ 
+ /*
+- * Why this boot goes to fastboot instead of Linux, or NULL; counts the boot. Not the boots of the
+- * stock kernel: it does not mark a healthy boot (harmony_bootstate.c), so only Pair and "reboot
+- * fastboot" lead to fastboot there.
++ * Why this boot goes to fastboot instead of Linux, or NULL; counts the boot. The boots of the
++ * stock kernel count too: the stick (boot_usb) is tried only at a count of 1, so a stick system
++ * that fails gives way to the flash until a power cut clears the count. But they never lead to
++ * fastboot: the stock kernel does not mark a healthy boot (harmony_bootstate.c), so only Pair and
++ * "reboot fastboot" do there.
+  */
++#define HUB_COUNT_MAX	1000	/* the stock kernel's count stops here */
++
+ static const char *hub_fastboot_reason(int pair, int count_boots)
+ {
+ 	struct hub_state *st = hub_state();
+ 	ulong limit = env_get_ulong("bootlimit", 10, 7);
+ 	const char *why = NULL;
+-	u32 count = 0, cmd = 0;
++	u32 count = 0, cmd = 0, n;
+ 
+ 	if (st->magic == HUB_STATE_MAGIC &&
+ 	    st->check == (st->magic ^ st->count ^ st->cmd ^ ~0u)) {
+@@ -134,14 +138,15 @@ static const char *hub_fastboot_reason(int pair, int count_boots)
+ 		why = "bootcount";
+ 
+ 	/* fastboot starts the count over: "fastboot reboot" gets bootlimit more tries */
+-	hub_state_write(why || !count_boots ? 0 : count + 1, 0);
++	n = why ? 0 : count < HUB_COUNT_MAX ? count + 1 : count;
++	hub_state_write(n, 0);
+ 	if (!count_boots)
+-		printf("Boot:  the stock kernel (not counted)%s%s\n", why ? ", fastboot: " : "",
+-		       why ? why : "");
++		printf("Boot:  %u since power-on, the stock kernel (no limit)%s%s\n", n,
++		       why ? ", fastboot: " : "", why ? why : "");
+ 	else
+-		printf("Boot:  %u of %lu since the last healthy boot%s%s\n", why ? 0 : count + 1,
+-		       limit, why ? ", fastboot: " : "", why ? why : "");
+-	env_set_ulong("bootcount", why || !count_boots ? 0 : count + 1);
++		printf("Boot:  %u of %lu since the last healthy boot%s%s\n", n, limit,
++		       why ? ", fastboot: " : "", why ? why : "");
++	env_set_ulong("bootcount", n);
+ 	return why;
+ }
+ 
+diff --git a/include/configs/harmony-hub.h b/include/configs/harmony-hub.h
+index 5e9f9d7e..40f09425 100644
+--- a/include/configs/harmony-hub.h
++++ b/include/configs/harmony-hub.h
+@@ -24,7 +24,7 @@
+  * mtdparts, board_late_init) and its root stays at 0x1f0000.
+  *
+  * Boot from a USB stick (an OTG Y cable or a powered hub): on the first try after a healthy boot
+- * (bootcount 1, or 0 for the stock kernel), boot_usb reads /harmony/boot.env from the stick (ext4:
++ * or a power cut (bootcount 1; the stock kernel marks no healthy boot), boot_usb reads /harmony/boot.env from the stick (ext4:
+  * the whole disk, or partition 1 or 2; hng_system=<name>) and boots /harmony/<name>/uImage with
+  * harmony.usb=<name>, the flash read-only (mtdparts_usb: one partition, and mfg for the factory
+  * data, whatever layout the flash has). No stick, no boot.env or no kernel: the flash boots.
+-- 
+2.43.0
+

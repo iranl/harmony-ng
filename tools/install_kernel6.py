@@ -26,7 +26,7 @@ What it does depends on what the Hub runs:
                           when both match and no failed kernel write is marked); --force writes both.
 
 --uboot-ng (opt-in) then installs U-Boot-NG (u-boot-ng-hub.uImage, build/build_uboot_ng.sh): a
-bootloader the stock U-Boot starts, which gives USB fastboot recovery (Pair held at power-on, three
+bootloader the stock U-Boot starts, which gives USB fastboot recovery (Pair held at power-on, seven
 failed boots, or a bad kernel) instead of the serial console. hub_util ubootng-install moves the
 kernel to 0x70000 and stages the root for 0x250000, then the Hub restarts through it; on a Hub that
 has U-Boot-NG it writes the newer one in place.
@@ -177,6 +177,16 @@ def size_walk_cmd(paths: tuple[str, ...], stock_copies: tuple[str, ...] = ()) ->
             '{ for p in ' + " ".join(f"'{p}'" for p in paths) + '; do '
             'if [ -L "$p" ]; then :; elif [ -f "$p" ]; then ls -ld "$p"; elif [ -d "$p" ]; then walk "$p"; fi; '
             f"done; {copies}}} 2>/dev/null | awk '{{ s += $5 }} END {{ print int(s / 1024) }}'")
+
+
+STICK_BOOT = ("Error: this Hub runs a system from a USB stick, and the flash is read-only there. Nothing was "
+              "changed. Update the stick system with tools/install_usb_boot.py --update; to install on the flash, "
+              "unplug the stick and restart the Hub.")
+
+
+def stick_boot(cmdline: str) -> bool:
+    """U-Boot-NG booted a system from a USB stick (harmony.usb=<name> in /proc/cmdline)"""
+    return any(arg.startswith("harmony.usb=") for arg in cmdline.split())
 
 
 def detect_mode(uname_r: str, proc_mtd: str) -> str:
@@ -799,7 +809,7 @@ class Installer:
         if rc in ("2", "3", "126", "127") and not incomplete:
             if staged_root:
                 # never a new root under the old kernel (build/kernel6/init.c writes it at any boot)
-                self.hub.run(f"rm -f '{staged_root}'; true", check=False)
+                self.hub.run(f"rm -f '{staged_root}' '{staged_root}.kernel'; true", check=False)
                 self.start_services()
                 raise SystemExit(f"Error: flash-image wrote nothing (exit {rc}): the old kernel is whole, the staged "
                                  "root file system image was removed again and Harmony-NG started again. Run this "
@@ -1228,6 +1238,10 @@ def main() -> None:
     h = inst.hub
     if not h.reachable():
         raise SystemExit(f"Error: no SSH login as root on {a.host}")
+    # booted from a USB stick (U-Boot-NG, docs/USB_BOOT.md): the flash is read-only and has no
+    # kernel partition. Before anything is asked or stopped, as update.sh does
+    if stick_boot(h.run("cat /proc/cmdline", check=False)):
+        raise SystemExit(STICK_BOOT)
     mode = detect_mode(h.run("uname -r"), h.run("cat /proc/mtd"))
     print(f"=== {a.host}: " + {STOCK: "stock kernel: switch to the Linux 6.18 system",
                                 OLD_LAYOUT: "6.18 system, old flash layout: switch to one data partition",

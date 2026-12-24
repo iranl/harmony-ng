@@ -42,6 +42,12 @@ int ubootng_image_check(const uint8_t *img, size_t len, char *err, size_t errlen
 #define UBOOTNG_KERNEL_MARK " mtdparts"
 int ubootng_kernel_marked(const uint8_t *hdr);
 
+/* The tag of the kernel a staged root file system goes with (/cache/kernel6/rootfs.sqfs.kernel,
+ * build/kernel6/init.c kernel_tag_matches): the data CRC of its uImage header (bytes 24-27) as 8
+ * lower-case hex digits and a newline, as update.sh and tools/install_kernel6.py write it. ""
+ * when hdr (len bytes) is no uImage header. */
+void ubootng_kernel_tag(const uint8_t *hdr, size_t len, char out[10]);
+
 /* bytes of the uImage at the start of buf (header + data), 0 when it is none */
 uint32_t ubootng_uimage_len(const uint8_t *buf, size_t len);
 

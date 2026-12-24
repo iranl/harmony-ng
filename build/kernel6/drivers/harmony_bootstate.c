@@ -4,8 +4,8 @@
  * RAM page (ar9330_logitech_harmony-hub.dts, bootstate@1e20000) that a warm reset keeps.
  *
  *   u32 magic   "HBNG"
- *   u32 count   boots U-Boot-NG started since the last healthy one; at bootlimit (3) it starts
- *               fastboot instead of Linux
+ *   u32 count   boots U-Boot-NG started since the last healthy one; past bootlimit (7) it
+ *               starts fastboot instead of Linux
  *   u32 cmd     one-shot command for the next start: "FAST" = fastboot
  *   u32 check   magic ^ count ^ cmd ^ ~0; U-Boot-NG starts over when it does not match
  *

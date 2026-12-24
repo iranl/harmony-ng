@@ -1645,10 +1645,16 @@ kernel6_fetch() {
   grep -q '"kernel6/harmony-hub-rootfs.sqfs"' "$TMPDIR/manifest.json" 2>/dev/null || return 0
   # Booted from a USB stick (U-Boot-NG, harmony.usb=<name>, docs/USB_BOOT.md): the flash is
   # read-only and has no kernel partition, and the stick system runs the USB kernel
-  # (harmony-hub-usb.uImage), not this one. Stopped before anything is staged or stopped.
+  # (harmony-hub-usb.uImage), not this one. A release of the kernel build it runs (kpkg.build, the
+  # build of both kernels) updates only the programs, as a release without a system image; another
+  # build stops before anything is staged or stopped.
   if grep -q '\(^\| \)harmony\.usb=' /proc/cmdline 2>/dev/null; then
-    echo "[-] This Hub runs a system from a USB stick: an update with a new Linux 6.18 system cannot be applied to it. Nothing was changed."
-    echo "    Update the stick system from a PC (python tools/install_usb_boot.py), or on the Hub with /usr/lib/kernel6/usb_boot.sh update."
+    if kpkg_release_has_build "$KPKG_BUILD"; then
+      echo "[*] This Hub runs a system from a USB stick, and the release has its Linux 6.18 build: only the programs are updated."
+      return 0
+    fi
+    echo "[-] This Hub runs a system from a USB stick: an update with another Linux 6.18 build cannot be applied to it. Nothing was changed."
+    echo "    Update the stick system from a PC (python tools/install_usb_boot.py --update, kernel6/ of the release bundle), or on the Hub with /usr/lib/kernel6/usb_boot.sh update."
     return 1
   fi
   # The switch to the one data partition (stock data + cache, build/kernel6/init.c) is done by
@@ -1937,7 +1943,7 @@ kernel6_killed() {
     _n=$((_n + 1))
   done
   { echo > /tmp/harmony_kernel_incomplete; } 2>/dev/null
-  rm -f /tmp/harmony_kernel_step /cache/kernel6/rootfs.sqfs 2>/dev/null
+  rm -f /tmp/harmony_kernel_step /cache/kernel6/rootfs.sqfs /cache/kernel6/rootfs.sqfs.kernel 2>/dev/null
   stage_drop
   echo "[-] The update was stopped during the kernel write: the kernel partition may be incomplete. Do not restart the Hub; run the update again, or the install tool from a PC (tools/install_kernel6.py)."
   rm -f /tmp/harmony_stop "$HUB_LED_BUSY" 2>/dev/null || true
@@ -1961,7 +1967,7 @@ apply_kernel6() {
   kpkg_bring_optional "$K6_PF"
   # a crossing: its stage first, then its root (stage_commit above)
   if [ -n "$STAGE" ] && ! stage_commit; then
-    rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs
+    rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs /cache/kernel6/rootfs.sqfs.kernel
     stage_drop
     kernel6_not_written "[-] The staged programs could not be put beside the root file system in /cache: the kernel was not written and the old system stays (the Hub can be restarted). Run the update again."
     return $?
@@ -1971,7 +1977,7 @@ apply_kernel6() {
   { $BB od -An -tx1 -j24 -N4 "$TMPDIR/harmony-hub-flash.uImage" | tr -d ' \n'; echo; } \
     > /cache/kernel6/rootfs.sqfs.kernel 2>/dev/null || rm -f /cache/kernel6/rootfs.sqfs.kernel
   if ! mv -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs; then
-    rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs
+    rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs /cache/kernel6/rootfs.sqfs.kernel
     stage_drop
     kernel6_not_written "[-] The root file system could not be staged in /cache: the kernel was not written and the old system stays (the Hub can be restarted). Run the update again."
     return $?
@@ -2005,7 +2011,7 @@ apply_kernel6() {
     _rc2=$?
     if [ $_rc2 != 0 ]; then
       # never a new root under an old kernel
-      rm -f /cache/kernel6/rootfs.sqfs /tmp/harmony_kernel_step
+      rm -f /cache/kernel6/rootfs.sqfs /cache/kernel6/rootfs.sqfs.kernel /tmp/harmony_kernel_step
       if [ $_rc1 = 3 ] && [ $_rc2 = 3 ]; then
         [ "$K6_WAS_INCOMPLETE" = 1 ] || rm -f /tmp/harmony_kernel_incomplete
         kernel6_not_written "[-] The kernel was not written (nothing was erased) and the old system stays (the Hub can be restarted). Run the update again."

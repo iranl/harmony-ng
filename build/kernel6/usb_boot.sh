@@ -6,17 +6,21 @@
 # (build/kernel6/usb_root.sh) mounts the rest. Without the stick the flash boots as before.
 #
 #   usb_boot.sh format <dev> --yes      erase <dev> (/dev/sdX): one ext4 file system "HARMONYNG"
-#   usb_boot.sh install <name> <uImage> <rootfs.sqfs> [--copy-data]
+#   usb_boot.sh install <name> <uImage> <rootfs.sqfs> [--copy-data] [--replace]
 #                                       put a system on the stick (harmony-hub-usb.uImage and the
 #                                       root file system of the same kernel build), the Bluetooth
 #                                       PSKEY files with it; --copy-data: the running system's data
-#                                       and cache too (Harmony-NG, settings, Wi-Fi, SSH keys)
+#                                       and cache too (Harmony-NG, settings, Wi-Fi, SSH keys).
+#                                       A system of that name is refused (update keeps its data),
+#                                       --replace starts it anew; the old one stays until the new
+#                                       one is complete
 #   usb_boot.sh default <name>          the system U-Boot-NG boots from now on
-#   usb_boot.sh off                     no system: U-Boot-NG boots the flash (the stick stays)
+#   usb_boot.sh off                     no system: U-Boot-NG boots the flash (the stick stays, and
+#                                       so does this choice when another system is installed)
 #   usb_boot.sh list                    the systems, the default one marked with *
 #   usb_boot.sh update <name> <rootfs.sqfs> [<uImage>]
 #                                       a new root file system (in place at the next boot: init
-#                                       renames rootfs.sqfs.new) and kernel
+#                                       renames rootfs.sqfs.new) and kernel; its data stay
 #
 # Booted from the stick, it is /usb; booted from the flash, the port goes to host mode
 # (usb_storage.sh scan: the USB device side goes until the next boot) and the stick is mounted on
@@ -31,7 +35,20 @@ CMDLINE=${USB_BOOT_CMDLINE:-/proc/cmdline}
 USB=${USB_BOOT_USB:-/usb}
 
 die() { echo "$ME: $*" >&2; [ "$MNT" = /tmp/usbboot ] && umount /tmp/usbboot 2>/dev/null; exit 1; }
-name_ok() { case "$1" in "" | *[!A-Za-z0-9._-]*) die "bad system name '$1' (letters, digits, . _ -)" ;; esac; }
+# a system name: 1 to 32 letters, digits, . _ -, not starting with a dot (no . or .., and the
+# folders install builds in); the Hub daemon's rule (http_api_network.c usb_boot_name_ok)
+name_ok() {
+    case "$1" in "" | .* | *[!A-Za-z0-9._-]*) die "bad system name '$1' (letters, digits, . _ -; not starting with .)" ;; esac
+    [ ${#1} -le 32 ] || die "bad system name '$1' (at most 32 characters)"
+}
+
+# room on the stick for files $@, with 1 MB to spare
+room_for() {
+    need=1024
+    for f in "$@"; do need=$((need + $(wc -c < "$f") / 1024)); done
+    free=$(df -k "$MNT" | awk 'NR == 2 { print $4 }')
+    [ "${free:-0}" -gt "$need" ] || die "not enough room on the stick (${free:-0} KB free, $need KB needed)"
+}
 
 # the stick's file system on $MNT
 stick() {
@@ -89,31 +106,53 @@ format)
 
 install)
     name_ok "$2"
-    [ -f "$3" ] && [ -f "$4" ] || die "usage: install <name> <uImage> <rootfs.sqfs> [--copy-data]"
+    [ -f "$3" ] && [ -f "$4" ] || die "usage: install <name> <uImage> <rootfs.sqfs> [--copy-data] [--replace]"
+    copy=
+    replace=
+    for o in "$5" "$6"; do
+        case "$o" in
+        --copy-data) copy=1 ;;
+        --replace) replace=1 ;;
+        "") ;;
+        *) die "usage: install <name> <uImage> <rootfs.sqfs> [--copy-data] [--replace]" ;;
+        esac
+    done
     stick
     S=$MNT/harmony/$2
+    T=$MNT/harmony/.$2.new
     [ "$MNT" = "$USB" ] && grep -q "harmony.usb=$2\( \|$\)" "$CMDLINE" && die "$2 is the running system: use update"
-    need=$(( ($(wc -c < "$3") + $(wc -c < "$4")) / 1024 + 1024 ))
-    free=$(df -k "$MNT" | awk 'NR == 2 { print $4 }')
-    [ "$free" -gt "$need" ] || die "not enough room on the stick ($free KB free, $need KB needed)"
-    rm -rf "$S"
-    mkdir -p "$S/data/upper/kernel6/firmware" "$S/data/work" "$S/cache/kernel6"
-    cp "$3" "$S/uImage.new" && mv "$S/uImage.new" "$S/uImage" || die "cannot copy the kernel"
-    cp "$4" "$S/rootfs.sqfs.new" && mv "$S/rootfs.sqfs.new" "$S/rootfs.sqfs" || die "cannot copy the root file system"
-    if [ "$5" = --copy-data ]; then
+    [ -e "$S" ] && [ -z "$replace" ] &&
+        die "$2 is on the stick already: update keeps its data (usb_boot.sh update), install --replace starts it anew"
+    rm -rf "$T"
+    room_for "$3" "$4"
+    # built aside: a copy that fails leaves the old system as it was
+    mkdir -p "$T/data/upper/kernel6/firmware" "$T/data/work" "$T/cache/kernel6"
+    cp "$3" "$T/uImage" || { rm -rf "$T"; die "cannot copy the kernel"; }
+    cp "$4" "$T/rootfs.sqfs" || { rm -rf "$T"; die "cannot copy the root file system"; }
+    if [ -n "$copy" ]; then
         echo "$ME: copying this system's data and cache"
         upper=/overlay/upper
         [ "$MNT" = "$USB" ] && upper=$(sed -n 's/.*upperdir=\([^,]*\).*/\1/p' "$MOUNTS" | head -n 1)
         # overlayfs xattrs (opaque directories) are not copied by BusyBox cp; whiteouts are
-        cp -a "$upper/." "$S/data/upper/" || die "data copy failed"
-        cp -a /cache/. "$S/cache/" || die "cache copy failed"
-        rm -rf "$S/cache/kernel6" "$S/data/upper/usb" "$S/data/upper/flash"
-        mkdir -p "$S/cache/kernel6"
+        cp -a "$upper/." "$T/data/upper/" || { rm -rf "$T"; die "data copy failed"; }
+        cp -a /cache/. "$T/cache/" || { rm -rf "$T"; die "cache copy failed"; }
+        rm -rf "$T/cache/kernel6" "$T/data/upper/usb" "$T/data/upper/flash"
+        mkdir -p "$T/cache/kernel6"
+    else
+        echo "$ME: $2 starts without this system's data: no Wi-Fi, no SSH keys (--copy-data copies them)"
     fi
     # the stock firmware's Bluetooth PSKEY files are in no image: without them the chip never starts
     for f in "$PSKEYS"/csr8811-*.psr; do
-        [ -f "$f" ] && cp "$f" "$S/data/upper/kernel6/firmware/"
+        [ -f "$f" ] && { cp "$f" "$T/data/upper/kernel6/firmware/" || { rm -rf "$T"; die "cannot copy $f"; }; }
     done
+    sync
+    if [ -e "$S" ]; then
+        rm -rf "$MNT/harmony/.$2.old"
+        mv "$S" "$MNT/harmony/.$2.old" || { rm -rf "$T"; die "cannot replace $2"; }
+    fi
+    mv "$T" "$S" || die "cannot put $2 in place (the old one: $MNT/harmony/.$2.old)"
+    rm -rf "$MNT/harmony/.$2.old"
+    # the first system boots by default; after off, the choice stays
     [ -f "$MNT/harmony/boot.env" ] || set_default "$2"
     sync
     echo "$ME: $2 installed ($(du -sk "$S" | cut -f1) KB)"
@@ -122,15 +161,24 @@ install)
 update)
     name_ok "$2"
     [ -f "$3" ] || die "usage: update <name> <rootfs.sqfs> [<uImage>]"
+    [ -z "$4" ] || [ -f "$4" ] || die "$4 not found"
     stick
     S=$MNT/harmony/$2
     [ -d "$S" ] || die "no system $2"
-    cp "$3" "$S/rootfs.sqfs.tmp" && mv -f "$S/rootfs.sqfs.tmp" "$S/rootfs.sqfs.new" || die "cannot copy the root file system"
+    room_for "$3" ${4:+"$4"}
+    # both copied first under temporary names: a copy that fails changes nothing
+    rm -f "$S/rootfs.sqfs.tmp" "$S/uImage.tmp"
+    cp "$3" "$S/rootfs.sqfs.tmp" || { rm -f "$S/rootfs.sqfs.tmp"; die "cannot copy the root file system"; }
     if [ -n "$4" ]; then
-        cp "$4" "$S/uImage.new" && mv -f "$S/uImage.new" "$S/uImage" || die "cannot copy the kernel"
+        cp "$4" "$S/uImage.tmp" || { rm -f "$S/rootfs.sqfs.tmp" "$S/uImage.tmp"; die "cannot copy the kernel"; }
     fi
     sync
-    echo "$ME: $2 updated: in place at its next boot"
+    if [ -n "$4" ]; then
+        mv -f "$S/uImage.tmp" "$S/uImage" || { rm -f "$S/rootfs.sqfs.tmp" "$S/uImage.tmp"; die "cannot copy the kernel"; }
+    fi
+    mv -f "$S/rootfs.sqfs.tmp" "$S/rootfs.sqfs.new" || die "cannot copy the root file system"
+    sync
+    echo "$ME: $2 updated: in place at its next boot (its data stay)"
     ;;
 
 default)
@@ -143,8 +191,8 @@ default)
 
 off)
     stick
-    rm -f "$MNT/harmony/boot.env"
-    sync
+    # an empty name (U-Boot-NG boots the flash), not no file: install then keeps this choice
+    set_default ""
     echo "$ME: U-Boot-NG boots the flash (the systems stay on the stick)"
     ;;
 
@@ -161,7 +209,7 @@ list)
     ;;
 
 *)
-    sed -n '7,20p' "$0" >&2
+    sed -n '8,23p' "$0" >&2
     exit 2
     ;;
 esac

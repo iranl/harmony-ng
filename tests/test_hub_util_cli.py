@@ -288,14 +288,15 @@ class FlashImageUbootNgMark(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def flash(self, name: bytes, proc_mtd: str = NG):
+    def flash(self, name: bytes, proc_mtd: str = NG, keep: bool = False):
         with tempfile.TemporaryDirectory() as root:
             r = pathlib.Path(root)
             (r / "proc").mkdir()
             (r / "proc" / "mtd").write_text(proc_mtd)
             img = r / "k.uImage"
             img.write_bytes(uimage(name, 0x80060000, b"\x5d" * 4096))
-            return subprocess.run([str(self.bin), "flash-image", "--dry-run", str(img), "/dev/mtd3"],
+            return subprocess.run([str(self.bin), "flash-image", "--dry-run", *(["--keep-ubootng"] if keep else []),
+                                   str(img), "/dev/mtd3"],
                                   capture_output=True, text=True, timeout=30,
                                   env=dict(os.environ, HUB_UTIL_TEST_ROOT=root))
 
@@ -307,6 +308,16 @@ class FlashImageUbootNgMark(unittest.TestCase):
     def test_a_marked_kernel_passes_the_mark_check(self):
         res = self.flash(b"Linux-6.18.65-harmony mtdparts")
         self.assertNotIn("does not know the U-Boot-NG layout", res.stderr)
+
+    def test_keep_ubootng_refuses_an_older_6_18_kernel(self):
+        """--keep-ubootng is for the stock kernel; a 6.18 one without the mark is refused there too"""
+        res = self.flash(b"Linux-6.18.65-harmony", keep=True)
+        self.assertEqual(res.returncode, 3, res.stderr)
+        self.assertIn("does not know the U-Boot-NG layout", res.stderr)
+        res = self.flash(b"Linux-6.18.65-harmony mtdparts", keep=True)
+        self.assertNotIn("does not know the U-Boot-NG layout", res.stderr)
+        res = self.flash(b"Linux-2.6.31-g89d565c", keep=True)
+        self.assertNotIn("does not know the U-Boot-NG layout", res.stderr, "the stock kernel")
 
     def test_the_stock_layout_takes_any_kernel(self):
         stock = self.NG.replace('"u-boot-ng"', '"kernel2"')

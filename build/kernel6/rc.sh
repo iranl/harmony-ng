@@ -599,7 +599,7 @@ else
     done
 fi
 
-# A healthy boot (the network and SSH are up): U-Boot-NG's boot count starts over. Three starts
+# A healthy boot (the network and SSH are up): U-Boot-NG's boot count starts over. Seven starts
 # in a row that never get here make it start fastboot instead (harmony_bootstate).
 echo 0 > /sys/devices/platform/bootstate/count 2>/dev/null
 up "done (rcS.local returned)"

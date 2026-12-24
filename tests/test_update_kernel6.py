@@ -196,6 +196,25 @@ echo "rc=$?"
         self.assertFalse(self.staged().exists())
         self.assertEqual(self.calls(), [])
 
+    def tag(self) -> pathlib.Path:
+        return self.root / "cache/kernel6/rootfs.sqfs.kernel"
+
+    def tagged_kernel(self) -> None:
+        """a kernel whose uImage data CRC (header bytes 24-27) is 12ab007f"""
+        (self.root / "serve/harmony-hub-flash.uImage").write_bytes(b"K" * 24 + b"\x12\xab\x00\x7f" + b"K" * 972)
+
+    def test_staged_root_is_tagged_with_its_kernel(self):
+        """init (build/kernel6/init.c) writes the staged root only under the kernel of this tag"""
+        self.tagged_kernel()
+        self.assertIn("rc=0", self.run_it())
+        self.assertEqual(self.tag().read_text(), "12ab007f\n")
+
+    def test_failed_kernel_write_removes_the_tag_with_the_root(self):
+        self.tagged_kernel()
+        self.assertIn("rc=2", self.run_it(FLASH_RC="1"))
+        self.assertFalse(self.staged().exists())
+        self.assertFalse(self.tag().exists())
+
     def test_failed_kernel_write_removes_staged_root(self):
         # two failed writes: the update fails (2) with a one-line error, no new root stays staged
         out = self.run_it(FLASH_RC="1")
@@ -348,6 +367,35 @@ class ApplyKernel6Packages(ApplyKernel6):
         (self.root / "usr/lib/kernel6").mkdir(parents=True)
         (self.root / "usr/lib/kernel6/kpkg.build").write_text(self.BUILD + "\n")
         self.release(self.NEW_BUILD)
+
+    def stick_boot(self) -> None:
+        """booted from a USB stick (U-Boot-NG): the flash read-only, no kernel partition"""
+        (self.root / "proc/cmdline").write_text("console=ttyS0,115200 harmony.usb=main rootwait\n")
+        (self.root / "proc/mtd").write_text(
+            'dev:    size   erasesize  name\nmtd0: 01000000 00010000 "flash"\nmtd1: 00010000 00010000 "mfg"\n')
+
+    def test_stick_system_with_the_releases_build_updates_the_programs(self):
+        """every release lists the system image: one of the build the stick runs is not new, and
+        updates the programs as a release without one"""
+        self.release(self.BUILD)
+        self.stick_boot()
+        out = self.run_it()
+        self.assertIn("fetch=0", out)
+        self.assertIn("only the programs are updated", out)
+        self.assertNotIn("Nothing was changed", out)
+        self.assertFalse((self.root / "downloads").exists())
+        self.assertFalse(self.staged().exists())
+        self.assertEqual(self.calls(), [])
+
+    def test_stick_system_with_another_build_stops(self):
+        self.stick_boot()
+        out = self.run_it()
+        self.assertIn("fetch=1", out)
+        self.assertIn("another Linux 6.18 build", out)
+        self.assertIn("Nothing was changed", out)
+        self.assertFalse((self.root / "downloads").exists())
+        self.assertFalse(self.staged().exists())
+        self.assertEqual(self.calls(), [])
 
     def release(self, build: str, builds: dict | None = None, platform: str = "v4", manifest_build: str | None = None):
         """the release: kernel build `build`, its packages (builds: another build in a package's

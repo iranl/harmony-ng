@@ -241,6 +241,10 @@ python3 "$SCRIPT_DIR/test_update_switch.py"
 python3 "$SCRIPT_DIR/test_update_kernel6.py"
 # usb_boot.sh (the systems on a USB stick U-Boot-NG boots) and /api/usb-boot in a host sandbox
 python3 "$SCRIPT_DIR/test_usb_boot.py"
+# usb_root.sh's factory reset of a stick system, again after a cut at each step
+python3 "$SCRIPT_DIR/test_usb_root_reset.py"
+# tools/install_usb_boot.py against a fake Hub: install, --update, --replace, names, bundle layout
+python3 "$SCRIPT_DIR/test_install_usb_boot.py"
 python3 "$SCRIPT_DIR/test_update_platform_guard.py"
 python3 "$SCRIPT_DIR/test_update_time64_crossing.py"
 

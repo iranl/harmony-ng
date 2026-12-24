@@ -74,8 +74,33 @@ class UsbBoot(unittest.TestCase):
         self.assertEqual((self.usb / "harmony/boot.env").read_text(), "hng_system=other\n")
         self.assertNotEqual(self.run_script("default", "missing").returncode, 0)
         self.assertEqual(self.run_script("off").returncode, 0)
-        self.assertFalse((self.usb / "harmony/boot.env").exists())
+        # an empty name: U-Boot-NG boots the flash (boot_usb: test -n), and the choice stays
+        self.assertEqual((self.usb / "harmony/boot.env").read_text(), "hng_system=\n")
         self.assertTrue((self.usb / "harmony/other/uImage").exists(), "the systems stay")
+        self.assertFalse(any(l.startswith("*") for l in self.run_script("list").stdout.splitlines()))
+        self.assertEqual(self.install("third").returncode, 0)
+        self.assertEqual((self.usb / "harmony/boot.env").read_text(), "hng_system=\n",
+                         "installing another system does not turn the stick boot on again")
+
+    def test_install_over_a_system_keeps_its_data(self):
+        """a second install of a name would erase its settings: refused, update keeps them"""
+        self.install("test")
+        devices = self.usb / "harmony/test/data/upper/etc/devices.json"
+        devices.parent.mkdir(parents=True)
+        devices.write_text("{}")
+        res = self.install("test")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("update keeps its data", res.stderr)
+        self.assertTrue(devices.exists())
+        res = self.run_script("install", "test", str(self.kernel), str(self.rootfs), "--replace")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertFalse(devices.exists(), "--replace starts it anew")
+        self.assertTrue((self.usb / "harmony/test/uImage").exists())
+        self.assertEqual(sorted(p.name for p in (self.usb / "harmony").iterdir()), ["boot.env", "test"],
+                         "nothing left of the folders it built in")
+
+    def test_install_without_data_says_so(self):
+        self.assertIn("--copy-data", self.install("test").stdout)
 
     def test_the_running_system_is_not_reinstalled(self):
         self.install("other")
@@ -96,8 +121,34 @@ class UsbBoot(unittest.TestCase):
         self.assertEqual((s / "rootfs.sqfs").read_bytes(), b"R" * 100, "the running root stays")
         self.assertEqual((s / "rootfs.sqfs.new").read_bytes(), b"N" * 10)
 
+    def test_update_with_a_missing_kernel_changes_nothing(self):
+        """the new root must never be in place under the old kernel"""
+        self.cmdline.write_text("console=none harmony.usb=other\n")
+        self.install("main")
+        new = self.root / "new.sqfs"
+        new.write_bytes(b"N" * 10)
+        res = self.run_script("update", "main", str(new), str(self.root / "missing.uImage"))
+        self.assertNotEqual(res.returncode, 0)
+        s = self.usb / "harmony" / "main"
+        self.assertEqual(sorted(p.name for p in s.iterdir()), ["cache", "data", "rootfs.sqfs", "uImage"])
+
+    def test_update_with_a_kernel(self):
+        self.cmdline.write_text("console=none harmony.usb=other\n")
+        self.install("main")
+        new, kernel = self.root / "new.sqfs", self.root / "new.uImage"
+        new.write_bytes(b"N" * 10)
+        kernel.write_bytes(b"L" * 10)
+        res = self.run_script("update", "main", str(new), str(kernel))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        s = self.usb / "harmony" / "main"
+        self.assertEqual((s / "uImage").read_bytes(), b"L" * 10)
+        self.assertEqual((s / "rootfs.sqfs.new").read_bytes(), b"N" * 10)
+        self.assertFalse((s / "rootfs.sqfs.tmp").exists() or (s / "uImage.tmp").exists())
+
     def test_bad_names_are_refused(self):
-        for name in ("", "a/b", "../x", "a b"):
+        # the daemon's rule (usb_boot_name_ok): at most 32, no dot names (install .. would put
+        # a system in the stick's top folder)
+        for name in ("", "a/b", "../x", "a b", ".", "..", ".x", "a" * 33):
             res = self.run_script("install", name, str(self.kernel), str(self.rootfs))
             self.assertNotEqual(res.returncode, 0, name)
         self.assertEqual(list((self.usb / "harmony").iterdir()), [])

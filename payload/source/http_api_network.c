@@ -208,10 +208,11 @@ static const char *usb_boot_script(void) {
     return "/usr/lib/kernel6/usb_boot.sh";
 }
 
-/* a system name usb_boot.sh accepts: letters, digits, . _ - */
+/* a system name usb_boot.sh accepts (name_ok): 1 to 32 letters, digits, . _ -, not starting with a
+ * dot (no . or .., nor the folders install builds in) */
 static int usb_boot_name_ok(const char *s) {
     size_t n = s ? strlen(s) : 0;
-    if (n == 0 || n > 32) return 0;
+    if (n == 0 || n > 32 || s[0] == '.') return 0;
     for (size_t i = 0; i < n; i++)
         if (!isalnum((unsigned char)s[i]) && s[i] != '.' && s[i] != '_' && s[i] != '-') return 0;
     return 1;

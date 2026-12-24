@@ -11,12 +11,14 @@ flash, so a stick system can be any size, any build, and can be thrown away by p
 ## What you need
 
 - A Hub with U-Boot-NG (`tools/install_kernel6.py --uboot-ng`). A Hub back on the stock firmware
-  keeps U-Boot-NG and boots sticks too.
+  keeps U-Boot-NG and boots sticks too, but only at the first start after a power cut: the stock
+  system never marks a healthy boot (see [How it boots](#how-it-boots)).
 - A USB stick on an **OTG Y cable** or a **powered USB hub** that also powers the Hub: the Hub has
   one micro-USB port, which is then a USB host. Fastboot over USB needs the port back (unplug the
   stick, plug in the PC).
 - The images of one build: `harmony-hub-usb.uImage` (`build/build_kernel6.sh` with `BUSYBOX`) and
-  `harmony-hub-rootfs.sqfs` (`build/build_rootfs6.sh`).
+  `harmony-hub-rootfs.sqfs` (`build/build_rootfs6.sh`), or `kernel6/` of a release bundle, which
+  has both and `tools/install_usb_boot.py`.
 
 ## Put a system on the stick
 
@@ -25,9 +27,15 @@ From a PC, with the Hub running its flash system and the stick plugged in:
     python tools/install_usb_boot.py <hub> --format /dev/sda --copy-data
 
 `--format` erases the stick (one ext4 file system, label `HARMONYNG`). `--copy-data` starts the
-stick system with the flash system's data: Harmony-NG, its settings, Wi-Fi and SSH keys. More
-systems: `--system <name>`, and `--default` to boot it. `--list` shows them, `--off` stops booting
-from the stick (the systems stay).
+stick system with the flash system's data: Harmony-NG, its settings, Wi-Fi and SSH keys; without
+it the stick system has none of them (no Wi-Fi: Ethernet or the USB network then). More systems:
+`--system <name>` (1 to 32 letters, digits, `.`, `_`, `-`, not starting with a dot), and
+`--default` to boot it. `--list` shows them, `--off` stops booting from the stick (the systems
+stay, and a system installed later does not turn it on again: `--use <name>` does).
+
+A system that is on the stick already is not installed again, as that would erase its data:
+`--update` puts a new build on it and keeps its data, `--replace` starts it anew. A new system is
+built aside and takes the name only when it is complete.
 
 On the Hub the same is `/usr/lib/kernel6/usb_boot.sh` (`format`, `install`, `default`, `off`,
 `list`, `update`).
@@ -35,9 +43,12 @@ On the Hub the same is `/usr/lib/kernel6/usb_boot.sh` (`format`, `install`, `def
 ## Updates
 
 A stick system takes updates of Harmony-NG's programs as the flash system does (they go to its
-`data/upper`). An update with a new Linux 6.18 system stops before it changes anything and says
-so: the stick runs the USB kernel, and the flash is read-only. Put the new build on the stick
-with `tools/install_usb_boot.py` or `usb_boot.sh update <name> <rootfs.sqfs> [<uImage>]`.
+`data/upper`). A release of the Linux 6.18 build the stick runs updates only the programs; one
+with another build stops before it changes anything and says so: the stick runs the USB kernel,
+and the flash is read-only. Put the new build on the stick with
+`tools/install_usb_boot.py <hub> --update` (from `kernel6/` of the release bundle) or
+`usb_boot.sh update <name> <rootfs.sqfs> [<uImage>]`, then install the release.
+`tools/install_kernel6.py` also stops at once on a stick system.
 
 ## How it boots
 
@@ -51,9 +62,16 @@ with `tools/install_usb_boot.py` or `usb_boot.sh update <name> <rootfs.sqfs> [<u
    overlay's writable layer, `cache/` is `/cache`.
 5. A healthy boot (network and SSH up) resets U-Boot-NG's boot count, as on the flash.
 
-No stick, no `boot.env`, no kernel: the flash boots. A stick system that does not reach a healthy
-boot is not tried again: the next start boots the flash, and the 8th failed start in a row after
-that (`bootlimit` 7) goes to fastboot (amber), as before. Pair at power on still starts fastboot.
+No stick, no `boot.env`, no kernel: the flash boots. U-Boot-NG tries the stick only at the first
+start after a healthy boot or a power cut (its boot count is in RAM). A stick system that does not
+reach a healthy boot is not tried at the next start: the flash boots. In a row of starts without a
+healthy boot, the stick is start 1, the flash starts 2 to 7, and start 8 goes to fastboot (amber),
+as before (`bootlimit` 7). Pair at power on still starts fastboot.
+
+A stick system that never comes up is therefore tried again after each healthy boot of the flash
+system (Linux 6.18) and after each power cut (unplugging the Hub). The way out is to pull the
+stick, or `--off`. The stock firmware never marks a healthy boot: under it, the stick is tried
+only after a power cut, and its starts never lead to fastboot.
 
 ## The stick
 
@@ -64,5 +82,7 @@ that (`bootlimit` 7) goes to fastboot (amber), as before. Pair at power on still
     /harmony/<name>/data/upper, work   the overlay's writable layer
     /harmony/<name>/cache/             /cache
 
-A factory reset of a stick system (`cache/kernel6/factory-reset`) empties its `data/` and keeps
-the Bluetooth PSKEY files, which `install` copies from the flash system (they are in no image).
+A factory reset of a stick system: on it, `touch /cache/kernel6/factory-reset`, then restart
+(`/data/harmony/safe_reboot.sh`). The next boot empties its `data/` and keeps the Bluetooth
+PSKEY files, which `install` copies from the flash system (they are in no image); a power cut
+during the reset leaves them in `pskeys-keep`, and the next boot finishes it.

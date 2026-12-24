@@ -100,6 +100,12 @@ int ubootng_kernel_marked(const uint8_t *hdr) {
     return n >= m && memcmp(name + n - m, UBOOTNG_KERNEL_MARK, m) == 0;
 }
 
+void ubootng_kernel_tag(const uint8_t *hdr, size_t len, char out[10]) {
+    out[0] = '\0';
+    if (len < 64 || hdr[0] != 0x27 || hdr[1] != 0x05 || hdr[2] != 0x19 || hdr[3] != 0x56) return;
+    snprintf(out, 10, "%02x%02x%02x%02x\n", hdr[24], hdr[25], hdr[26], hdr[27]);
+}
+
 int ubootng_write(const struct flash_part *kernel, const struct flash_part *kernel2,
                   const struct flash_ops *ops, const uint8_t *ubootng, size_t ulen,
                   const uint8_t *kimg, size_t klen, int *written, char *err, size_t errlen) {
