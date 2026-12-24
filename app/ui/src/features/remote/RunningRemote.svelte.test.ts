@@ -14,6 +14,7 @@ import { InventoryStore, type InventoryHttp } from '../../lib/services/inventory
 import type { RemoteLayouts } from '../../lib/services/remote-layouts';
 import type { Device, RemoteSlotMap, UserRole } from '../../lib/services/types';
 import { deviceStateOnFixture, deviceStateUnknownFixture } from '../../test/fixtures/deviceState';
+import { sleepTimerStartedFixture } from '../../test/fixtures/sleepTimer';
 import { snapshotFixture } from '../../test/fixtures/snapshot';
 import {
   lamp,
@@ -296,6 +297,31 @@ describe('RunningRemote', () => {
     expect(http.post).toHaveBeenCalledWith('/api/activity-stop', {});
   });
 
+  it('has the sleep timer of the Hub in the header, with the minutes left', async () => {
+    const { http, push, user } = setup();
+    await screen.findByRole('heading', { name: 'Watch a Movie' });
+    expect(screen.queryByRole('button', { name: 'Sleep timer' })).toBeNull();
+
+    const { hub } = snapshotFixture;
+    push({ snapshot: { ...snapshotFixture, hub: { ...hub, capabilities: ['sleep_timer'] } } });
+    const timer = await screen.findByRole('button', { name: 'Sleep timer' });
+    await user.click(timer);
+    await user.click(screen.getByRole('menuitem', { name: '1 hour' }));
+    expect(http.post).toHaveBeenCalledWith('/api/sleep-timer', {
+      minutes: 60,
+      activity: movieActivity.id,
+    });
+
+    push({
+      sleepTimer: { ...sleepTimerStartedFixture, activity: movieActivity.id, remainingS: 1500 },
+    });
+    // The header has no room for the words: they are the button's name and its tooltip.
+    await vi.waitFor(() => expect(timer).toHaveAccessibleName('Off in 25 minutes'));
+    expect(timer).toHaveAttribute('title', 'Off in 25 minutes');
+    expect(timer).toHaveTextContent('');
+    expect(timer.closest('[data-left]')).toHaveAttribute('data-left', '25');
+  });
+
   it('switches to another activity from the activity name', async () => {
     const { http, user } = setup();
 
@@ -317,10 +343,10 @@ describe('RunningRemote', () => {
     expect(http.post).toHaveBeenCalledWith('/api/activity-stop', {});
   });
 
-  describe('on an Expanded window, under the activity bar', () => {
+  describe('under the activity bar', () => {
     const edit = () => screen.queryByRole('link', { name: 'Edit web remote' });
 
-    it.each([840, 1100])('keeps only the heading of its header at %i px', async (width) => {
+    it.each([600, 1100])('keeps only the heading of its header at %i px', async (width) => {
       windowWidth(width);
       setup();
       await findKeypad();
@@ -336,8 +362,8 @@ describe('RunningRemote', () => {
       expect(screen.getByRole('group', { name: 'Devices' })).toBeInTheDocument();
     });
 
-    it('has the whole header just below 840 px', async () => {
-      windowWidth(839);
+    it('has the whole header on a phone', async () => {
+      windowWidth(599);
       setup();
       await findKeypad();
 
@@ -401,7 +427,7 @@ describe('RunningRemote', () => {
       expect(screen.queryByRole('button', { name: /^Resend everything/ })).toBeNull();
     });
 
-    it('is next to More keys on an expanded window, in the header below it', async () => {
+    it('is next to More keys under the activity bar, in the header on a phone', async () => {
       windowWidth(1100);
       const { push } = setup();
       push({ snapshot: supported });
@@ -409,7 +435,7 @@ describe('RunningRemote', () => {
         await screen.findByRole('button', { name: 'Fix it' }),
       );
 
-      windowWidth(839);
+      windowWidth(599);
       document.body.innerHTML = '';
       const narrow = setup();
       narrow.push({ snapshot: supported });

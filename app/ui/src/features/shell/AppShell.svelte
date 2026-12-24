@@ -32,6 +32,7 @@
   import { canChooseHub, type HubsStore } from '../../lib/services/hubs.svelte';
   import { servedByHub } from '../../lib/services/platform';
   import type { SessionStore } from '../../lib/services/session.svelte';
+  import { activityBarWindow } from '../remote/wide-window.svelte';
   import SignInCard from '../session/SignInCard.svelte';
   import { appHubUpdate, type HubUpdate } from '../update/hub-update.svelte';
   import UpdateBanner from '../update/UpdateBanner.svelte';
@@ -186,6 +187,7 @@
   const activeTab = $derived(router.route?.tab ?? '');
   /** The remote itself: its editor has a bar of its own there. */
   const onRemote = $derived(router.route?.name === 'remote');
+  const activityBar = activityBarWindow();
   const subPage = $derived(router.route?.subPage === true);
   const title = $derived(
     topBar.content?.title ?? (router.route === null ? '' : t(router.route.titleKey)),
@@ -352,7 +354,11 @@
       />
     {/if}
     <!-- The bottom bar sticks to the bottom too: what sticks in a screen (a Save bar) stays above it. -->
-    <main class="shell__content" style:--shell-bottom-inset="{shellHeight - mainHeight}px">
+    <main
+      class="shell__content"
+      class:shell__content--start={startAligned}
+      style:--shell-bottom-inset="{shellHeight - mainHeight}px"
+    >
       {#if !needsHub}
         <ConnectionBanner {hub} status={hubLine.label} />
         <ActivityAnnouncer control={activities} />
@@ -377,11 +383,11 @@
         {#if !signInNeeded}
           <!-- Only on Remote: where the user configures, a tap would change what someone watches. -->
           <ActivityBanner
-            hideSwitcher={!onRemote}
+            hideSwitcher={!onRemote || !activityBar.current}
             control={activities}
             canRepair={session.role === 'admin'}
             details={!onRemote}
-            wide={expanded}
+            wide={expanded || wide}
           />
         {/if}
       {/if}
@@ -526,6 +532,12 @@
     padding: var(--space-5) var(--gutter);
   }
 
+  /* The room a very wide window has left goes to the end: the page stays near the rail. */
+  .shell__content--start {
+    max-width: calc(var(--page-wide) + 2 * var(--gutter));
+    margin-inline-start: clamp(0px, (100% - var(--page-wide)) / 2 - var(--gutter), var(--space-7));
+  }
+
   .shell__frame {
     width: 100%;
     max-width: var(--page);
@@ -538,7 +550,7 @@
 
   /* A narrow page starts where a wide one does: titles keep their place from page to page. */
   .shell__frame--start {
-    margin-inline-start: max(0px, calc((100% - var(--page-wide)) / 2));
+    margin-inline-start: 0;
   }
 
   .shell__status,

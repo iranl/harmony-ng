@@ -155,8 +155,9 @@ Dutch run 30% longer than English: no fixed-width labels.
 | Expanded | 840 px and up, and at least 480 px high | rail on the left, 88 px, mark on top | list and detail side by side where it helps; the remote shows its grid of keys beside the block |
 
 **Widths.** Up to 839 px, lists and forms are never wider than 720 px. On expanded windows the
-page is up to 1200 px wide: the activity bar, lists, grids and list and detail use it. Forms,
-wizard steps and running text stay at 720 px, since long fields and lines are harder to read; they
+page is up to 1200 px wide: the activity bar, lists, grids and list and detail use it. It starts
+near the rail, at most 48 px after the gutter, however wide the window is: the room left over is at
+the end. The remote starts at the page's left edge too, in both control layouts. Forms, wizard steps and running text stay at 720 px, since long fields and lines are harder to read; they
 start at the page's left edge, so titles keep their place from page to page. On the remotes'
 page the drawing of the remote has a column of its own, and the scope, the keys and the remote's
 settings beside it keep up to 720 px. The remote keypad is never wider than 440 px on any window.
@@ -179,10 +180,13 @@ layout with the remote scaled to the height.
 - **Activity bar.** One button per activity, the running one marked, then the sleep timer and Power
   off. It is on the Remote tab only: a click in Activities, Devices or Settings is meant to open
   something to edit, not to switch what someone is watching. Those pages still show a start or a
-  stop as it runs, and its failure. On expanded windows the bar takes the page's width: the
-  activities wrap when they are many, and the sleep timer and Power off are icon buttons at the
-  end of the first row, each with a tooltip and an accessible name, 24 px or more away from the
-  activities. Power off keeps the power container colour.
+  stop as it runs, and its failure. The bar takes the page's width, on one row: when the activities
+  are many they scroll sideways, faded at the end where there is more, with a small arrow there for
+  the mouse, and the running one comes in view. The sleep timer and Power off do not scroll: they
+  are icon buttons at the end of the row, each with a tooltip and an accessible name, 24 px or more
+  away from the activities. Power off keeps the power container colour. Compact windows have no
+  bar: the remote's header (7.3) switches, sets the timer and turns off, and "Everything's off"
+  (7.1) has the activities as tiles.
 - **Row actions.** On expanded windows a row with room shows its actions as icon buttons, each with
   a tooltip and an accessible name; with less room they are in the row's menu. The order is the
   same in both, and Delete is last, on the power container (3.2), and asks first (10.2).
@@ -251,14 +255,16 @@ In All device commands, a pin takes effect immediately and the list reorders on 
 Top to bottom:
 
 1. **Header:** activity name with a chevron (opens Switch activity), the devices in one line
-   with a live dot, and two round buttons: Fix it, Power. Expanded windows have no header: the
-   activity bar above already names the running activity, switches and turns off, so the screen
-   starts at the state strip or the keys, and Fix it is next to More keys. The activity's name stays the page's heading for screen readers.
+   with a live dot, and round buttons: Fix it, the sleep timer with the minutes left under its
+   icon, Power. Under the activity bar (6.2) there is no header: the bar already names the running
+   activity, switches, sets the timer and turns off, so the screen starts at the state strip or the
+   keys, and Fix it is next to More keys. The activity's name stays the page's heading for screen
+   readers.
 2. **State strip** (when any device has a known or reported state): for each device of the
    activity that has a state source, its name and power with a dot ("TV · On"), then chips such as
    "HDMI 2", "Vol 35", "Playing". See section 9.
-   On compact windows the strip is one row that scrolls sideways, by keyboard too, faded at the
-   end while there is more, and the D-pad gives back its height, so the keypad stays in view.
+   On compact windows the strip is one row that scrolls sideways, by keyboard too, faded where
+   there is more, and the D-pad gives back its height, so the keypad stays in view.
 3. **Mode tabs:** Buttons, Keyboard (when the activity has a Bluetooth or text-capable device),
    Touchpad (apps with touch input).
 4. **Keypad:** transport row (rewind, play, pause, forward, more), D-pad ring with OK, a VOL
@@ -581,7 +587,8 @@ version, and plugins are built for it, so the Hub comes first.
 
 ## 12. Accessibility
 
-- Contrast as in 3.1; focus is always visible (a two-layer ring: canvas, then primary).
+- Contrast as in 3.1; focus is always visible (a two-layer ring: canvas, then primary), but
+  for a screen's title, which takes it for screen readers when the screen opens and has no ring.
 - Every control is a real button, link or input with a name; icons alone have labels; state
   chips are read as text.
 - Sheets and dialogs trap focus and return it on close; Escape closes them.

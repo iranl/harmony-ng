@@ -419,7 +419,7 @@ test('edits and saves both Power Off sequences', async ({ page }) => {
 });
 
 for (const [width, height] of [
-  [390, 844],
+  [768, 600],
   [1440, 900],
 ] as const) {
   test(`has no activity bar over the pages that configure, at ${width} px`, async ({ page }) => {

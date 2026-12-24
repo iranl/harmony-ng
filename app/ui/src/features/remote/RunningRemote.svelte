@@ -20,24 +20,32 @@
   import { layoutKey } from '../../lib/services/remote-layouts';
   import type { Activity, Device, RemoteSlotMap } from '../../lib/services/types';
   import { CommandSender } from '../devices/command-sender.svelte';
+  import SleepTimerMenu from '../shell/SleepTimerMenu.svelte';
   import ActivityStates from './ActivityStates.svelte';
   import EditRemotes from './EditRemotes.svelte';
   import FixIt from './FixIt.svelte';
   import { activityKeys, readRemoteMaps } from './mapped-keys';
   import RemoteControls from './RemoteControls.svelte';
   import SwitchActivitySheet from './SwitchActivitySheet.svelte';
-  import { expandedWindow } from './wide-window.svelte';
+  import { activityBarWindow, expandedWindow } from './wide-window.svelte';
 
   /**
    * The running activity's remote (docs/UI_DESIGN.md 7.3): its name, which opens Switch
-   * activity, its devices and Power, then the remote engine for its devices. On an Expanded
-   * window the activity bar above already shows the running activity, the others and Power Off:
-   * the header is then only a heading for screen readers, and Fix it goes next to More keys.
+   * activity, its devices, the sleep timer and Power, then the remote engine for its devices.
+   * Under the activity bar, which already shows the running activity, the others, the timer and
+   * Power Off, the header is only a heading for screen readers, and Fix it is next to More keys.
    */
   interface Props {
     control: Pick<
       ActivityControl,
-      'activities' | 'currentId' | 'startActivity' | 'powerOff' | 'dismissFailure'
+      | 'activities'
+      | 'currentId'
+      | 'startActivity'
+      | 'powerOff'
+      | 'dismissFailure'
+      | 'hub'
+      | 'setSleepTimer'
+      | 'sleepTimerSupported'
     >;
     activity: Activity;
     /** Every device of the Hub: an on-screen button may send to one outside the activity. */
@@ -51,11 +59,10 @@
     /** Reads the activity's layout; the keys send with it too. */
     http?: Pick<HubHttpClient, 'get' | 'post'>;
     sender?: CommandSender;
-    /**
-     * From 840 px (section 6.1): no header of its own, as the activity bar has it, and the grid of
-     * keys beside the block.
-     */
+    /** From 840 px (section 6.1): the grid of keys beside the block. */
     expanded?: { readonly current: boolean };
+    /** Under the activity bar (section 6.2): no header of its own. */
+    barred?: { readonly current: boolean };
     /**
      * Editing the remote and sending the whole start sequence again are for admins (API.md 11.5).
      */
@@ -72,6 +79,7 @@
     http = appHubHttp,
     sender = new CommandSender(http),
     expanded = expandedWindow(),
+    barred = activityBarWindow(),
     canEdit = false,
   }: Props = $props();
 
@@ -96,7 +104,7 @@
 </script>
 
 <div class="running">
-  {#if expanded.current}
+  {#if barred.current}
     <h1 class="unseen" tabindex="-1">{activity.name}</h1>
   {:else}
     <header class="head">
@@ -122,6 +130,7 @@
       </div>
       <div class="actions">
         {#if canFix}{@render fix()}{/if}
+        {#if control.sleepTimerSupported}<SleepTimerMenu {control} look="round" />{/if}
         <IconButton
           class="power"
           aria-label={t('terms.turn_off')}
@@ -187,7 +196,7 @@
       <Icon paths={editPaths} size={20} />{t('remote_edit.title')}
     </Button>
   {/if}
-  {#if canFix && expanded.current}{@render fix()}{/if}
+  {#if canFix && barred.current}{@render fix()}{/if}
 {/snippet}
 
 {#snippet editRemotes()}
@@ -271,10 +280,6 @@
     margin: 0;
     font-size: var(--size-remote-title);
     font-weight: 500;
-  }
-
-  .title:focus {
-    outline: none;
   }
 
   .switch {

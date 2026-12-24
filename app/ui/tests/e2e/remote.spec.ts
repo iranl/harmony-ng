@@ -367,7 +367,9 @@ test('keeps the state of four devices on one row on a phone, with the whole keyp
   for (let press = 0; press < 40; press += 1) await page.keyboard.press('ArrowRight');
   await expect(last).toBeInViewport();
   await states.blur();
-  await expect(states).toHaveCSS('mask-image', 'none');
+  // At the end of the row, only its start fades.
+  await expect(states).toHaveClass(/before/);
+  await expect(states).not.toHaveClass(/more/);
 
   // A strip that comes back starts at its beginning, so it fades again.
   hub.send({
@@ -409,7 +411,7 @@ for (const home of ['standard', 'classic'])
     await page.goto('/#/remote');
     await expect(keypad(page)).toBeVisible();
 
-    // A phone, a tablet, a phone on its side, then both layouts of an Expanded window.
+    // A phone, a tablet, a phone on its side, then two Expanded windows.
     for (const [width, height] of [
       [390, 844],
       [839, 1000],
@@ -418,10 +420,10 @@ for (const home of ['standard', 'classic'])
       [1440, 900],
     ] as const) {
       await page.setViewportSize({ width, height });
-      const compact = width >= 840 && height >= 480;
+      const barred = width >= 600 && height >= 480;
       const name = page.getByRole('heading', { name: 'Watch TV' }).getByRole('button');
-      await expect(name).toHaveCount(compact ? 0 : 1);
-      const [shown, off] = compact
+      await expect(name).toHaveCount(barred ? 0 : 1);
+      const [shown, off] = barred
         ? [
             banner(page).getByRole('button', { name: 'Watch TV' }),
             banner(page).getByRole('button', { name: 'Power Off' }),

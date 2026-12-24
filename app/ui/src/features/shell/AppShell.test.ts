@@ -28,18 +28,18 @@ interface FakeViewport {
 }
 
 class FakeMediaQuery {
-  readonly listeners = new Set<() => void>();
+  readonly listeners = new Set<(event: Event) => void>();
 
   constructor(
     readonly query: string,
     public matches: boolean,
   ) {}
 
-  addEventListener(_type: 'change', listener: () => void): void {
+  addEventListener(_type: 'change', listener: (event: Event) => void): void {
     this.listeners.add(listener);
   }
 
-  removeEventListener(_type: 'change', listener: () => void): void {
+  removeEventListener(_type: 'change', listener: (event: Event) => void): void {
     this.listeners.delete(listener);
   }
 
@@ -48,8 +48,9 @@ class FakeMediaQuery {
       return;
     }
     this.matches = matches;
+    // Svelte's own media queries read the event.
     for (const listener of this.listeners) {
-      listener();
+      listener(new Event('change'));
     }
   }
 }
@@ -234,24 +235,21 @@ describe('AppShell', () => {
     expect(container.querySelector('.bottom-bar')).toBeNull();
   });
 
-  it('has the wide activity bar on expanded screens only', async () => {
-    setWidth(1024);
-    const { control, stop } = activityHarness();
+  it('has no activity bar on a phone, whose header does its work', async () => {
+    setWidth(700);
+    const { control, stop } = activityHarness({ state: activityState('1001', 2) });
     try {
       renderWithActivities(control);
-      const banner = await screen.findByRole('region', { name: 'Activities' });
+      expect(await screen.findByRole('region', { name: 'Activities' })).toBeVisible();
 
-      const powerOff = within(banner).getByRole('button', { name: 'Power Off' });
-
-      expect(powerOff).toHaveTextContent('');
-      setWidth(700);
-      await waitFor(() => expect(powerOff).toHaveTextContent('Power Off'));
+      setWidth(599);
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Activities' })).toBeNull());
     } finally {
       stop();
     }
   });
 
-  describe.each([360, 1024])('the activity bar at %i px', (width) => {
+  describe.each([600, 1024])('the activity bar at %i px', (width) => {
     const bar = () => screen.queryByRole('region', { name: 'Activities' });
     let harness: ReturnType<typeof activityHarness>;
 
