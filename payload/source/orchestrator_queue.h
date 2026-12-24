@@ -46,6 +46,8 @@ void orch_build_set_warm(orch_warm_t *warm, size_t n);
 void orch_build_set_early(const orch_warm_t *early, size_t n);
 /* How many devices the array lists now, with those the builder added */
 size_t orch_build_warm_count(void);
+/* 1 when the last orch_build_steps() had steps that did not fit: they are not in the plan */
+int orch_build_cut(void);
 
 /* The next orch_build_steps() builds a plan that takes over (docs/ACTIVITY_FSM_DESIGN.md 3): from a
  * transition that runs, or from the tail of the last one, which is not sent. It goes from the
@@ -56,9 +58,21 @@ typedef struct {
     const char *interrupted; /* the target of the transition taken over, NULL: none, only a tail */
     int stop_done;           /* this many steps of the current activity's stop sequence are done: not
                               * sent again (ORCH_STOP_ALL: none of it is) */
+    const uint8_t *stop_branch; /* the branches its If steps took, by their place in it from 0 (STEP_BRANCH_*):
+                              * what is left of one goes on, and nothing of the other */
 } orch_takeover_t;
 #define ORCH_STOP_ALL 0x7fff
 void orch_build_set_takeover(const orch_takeover_t *t);
+
+/* What a save refuses in an activity's sequence with If steps because of the devices it names (docs/API.md
+ * 4.6c): a power command in a branch, a condition no device can meet, more steps than a plan holds with every
+ * macro's. The sequence has passed config_sequence_problem(). 0, or -1 with the step and the reason in why. */
+int orch_sequence_check(const cJSON *steps, const char *seq, char *why, size_t why_len);
+
+/* When a plan switches the activity and when its last step is over, both from its begin, without the steps
+ * of branches that are not decided or not taken */
+void orch_plan_times(const orch_step_t *steps, size_t count, const orch_bg_step_t *bg, size_t bg_count,
+                     uint32_t *switched_at_ms, uint32_t *true_end_ms);
 
 int orch_build_steps(const char *current_id, const char *target_id,
                      orch_step_t *main_steps, size_t max_main, size_t *main_count_out,

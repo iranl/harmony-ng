@@ -34,6 +34,9 @@
  *     (orch_power_off_ex), the discrete power offs go out again, stopping then idle, no switch
  *     counted; with none to send, the empty transition
  *
+ * 12. no step is copied onto itself (Help and a restart shorten their lists in place): memcpy() does here
+ *     what the one on the Hub does with such a copy, it loses the middle of the step (__wrap_memcpy)
+ *
  * The test includes orchestrator.c to reach its queue. The plans come from a stand-in for
  * orch_build_steps() (orchestrator_queue.c builds them from the configuration; other tests check
  * that), the sends are recorded with their time. The scenarios run twice: on the machine's own thread
@@ -56,6 +59,19 @@ int g_log_level = 1;
 __thread ha_send_ctx_t *g_ha_ctx;
 __thread int g_macro_step;
 __thread int g_timed_hold;
+
+/* The memcpy() of the Hub's uClibc clears the cache lines 128 to 191 bytes ahead of its writes, while 288 bytes
+ * or more are left. With the source at the same place it has not read them yet. The suite links this one, and
+ * has gcc call it for a large struct too (tests/suite.d/26-unit-tests-b.sh). */
+static int s_self_copies;
+void *__real_memcpy(void *dst, const void *src, size_t n);
+void *__wrap_memcpy(void *dst, const void *src, size_t n);
+void *__wrap_memcpy(void *dst, const void *src, size_t n) {
+    if (dst != src || n < 288) return __real_memcpy(dst, src, n);
+    __atomic_add_fetch(&s_self_copies, 1, __ATOMIC_RELAXED);
+    memset((char *)dst + 128, 0, n - 128 - 96);
+    return dst;
+}
 
 /* the activities that exist (activity_lookup) */
 static cJSON *s_acts;
@@ -192,6 +208,7 @@ static void on_progress(const char *activity_id, orch_state_t state, int current
 static int s_rec_warm;
 void orch_build_set_takeover(const orch_takeover_t *t) { (void)t; }
 size_t orch_build_warm_count(void) { return 0; }
+int orch_build_cut(void) { return 0; }
 int orch_build_input(const char *device_id, uint32_t key, const char *from, orch_step_t *steps, size_t max, size_t *count) {
     (void)device_id; (void)key; (void)from; (void)steps; (void)max;
     *count = 0;
@@ -939,6 +956,11 @@ int main(void) {
     s_real_clock = 0;
     run_all();
     reset_to("-1");
+    check(s_self_copies == 0, "no step is copied onto itself");
+    static orch_step_t one;
+    orch_step_t *volatile to = &one, *volatile from = &one;
+    *to = *from;
+    check(s_self_copies == 1, "and such a copy would have been seen");
     check(sandbox_remove(), "every file the orchestrator wrote was in the test's own folder, under a known name");
     cJSON_Delete(s_acts);
     if (g_fails) {

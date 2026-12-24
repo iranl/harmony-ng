@@ -211,7 +211,10 @@ static int g_stop_done;
  * tail, or Help: the Hub is in that activity, and asking for it again has nothing to do. Queue lock. */
 static char g_left_act[32];
 static int g_left_tail;
+static uint64_t g_left_ms; /* when */
+static uint64_t get_now_ms(void);
 static void left_set(const char *activity_id, int tail) {
+    g_left_ms = get_now_ms();
     snprintf(g_left_act, sizeof(g_left_act), "%s", activity_id);
     g_left_tail = tail;
 }
@@ -231,6 +234,8 @@ static void job_hand_over(const char *activity_id);
 static void step_power_sent(const orch_step_t *step, unsigned token, uint32_t job);
 static void power_known(const char *dev);
 static void warm_end(void);
+static void if_start_drop(void);
+static void if_forget(void);
 static int early_waits(uint64_t *next);
 static void early_steps_drop(void);
 static void early_look(uint64_t now);
@@ -257,6 +262,9 @@ static int early_start(void);
  *                                                               ──goes on──> Timed(i)
  *     Due(i), WaitAck(i), WaitState(i), Repair(i) ──failed, on_fail abort──> None, the transition
  *                                                      has failed
+ *     Due(i), If step ──its condition is decided, at once or in WaitState(i)──> Due(k), the first step of
+ *                                                      the branch that runs, or the one after both; the
+ *                                                      steps of the other branch are passed (not_taken)
  *     Due(i), Switched marker ──anchors its tail──> Due(i+1) at the next pass
  *       (the start's marker also changes the activity; the stop's only anchors its tail)
  *     Due(past the last step) ──the transition ends (Running or Idle)──> None
@@ -268,6 +276,8 @@ static int early_start(void);
  *     Anchor ──its marker is reached──> Timed ──its time──> Due ──sent──> Sent
  *     Sent, an "acked" or "verified" step: the later steps of the same tail wait for its end
  *       (g_tail_wait); failed with on_fail retry ──> Timed once more
+ *     Due, an If step ──its condition is decided──> Sent, and so are the steps of the branch that does not
+ *       run; the later ones move by its wait and by the branch that runs (tail_if())
  *     Anchor, Timed ──Help takes it (orch_take_pending_tail)──> Sent
  *     any ──a new transition──> dropped
  *
@@ -347,6 +357,8 @@ typedef struct {
     uint8_t power_noted;
     int8_t power_was;
     uint64_t was_ready_ms;
+    char input_dev[32]; /* it selected the input input_key of this device (estimate_input()) */
+    uint32_t input_key;
     int tail;
     unsigned cmd_seq; /* its number for device_state_command_failed() */
     char description[128];
@@ -378,14 +390,16 @@ static struct {
 static uint64_t g_step_began_ms; /* the main step's command began to go out (first send) */
 
 /* The two tails' steps (0 the stop's, 1 the start's) that wait for their acknowledgement or for the
- * device state: the later steps of the same tail wait too. Queue lock. */
+ * device state: the later steps of the same tail wait too. 2: a held power off in the start's
+ * (orch_step_t.held), which also goes out while an If step waits there. Queue lock. */
+#define TAIL_WAITS 3
 static struct {
     int on; /* 0: none */
     int state; /* for the device state */
     size_t pos;
     uint64_t until, next; /* as in g_wait */
     step_end_t end;
-} g_tail_wait[2];
+} g_tail_wait[TAIL_WAITS];
 
 /* A verified step waits, on either track: only then a change of the device states wakes the machine
  * (orch_state_changed(), which has no lock to look at the above). Set before the first look. */
@@ -399,6 +413,7 @@ static void verdict(step_end_t *end, const char *result, const char *reason) {
 }
 
 #define TAIL_OF(anchor) ((anchor) == 1 ? 0 : 1)
+#define TAIL_HELD 2 /* its place in g_tail_wait */
 /* The number of tail step pos in its frames and events: after the main steps of its transition */
 static size_t g_tail_first;
 #define TAIL_NR(pos) ((int)(g_tail_first + (pos)) + 1)
@@ -417,7 +432,7 @@ static pthread_mutex_t g_bg_lock = PTHREAD_MUTEX_INITIALIZER;
  * out as failed is still looked at (step_late_failure()) */
 static void flight_abandon(int tail) {
     if (tail == 0) verdict(&g_wait.end, NULL, NULL);
-    for (int a = 0; tail == 1 && a < 2; a++) verdict(&g_tail_wait[a].end, NULL, NULL);
+    for (int a = 0; tail == 1 && a < TAIL_WAITS; a++) verdict(&g_tail_wait[a].end, NULL, NULL);
     for (int i = 0; i < ORCH_FLIGHT_MAX; i++) {
         orch_flight_t *f = &g_flight[i];
         if (!f->token || !f->waited || f->tail != tail) continue;
@@ -689,6 +704,7 @@ int orch_init(void) {
     problem_clear(ORCH_PROBLEM_FAILED);
     left_set("", 0);
     g_warm_n = 0;
+    if_forget();
     memset(g_flight, 0, sizeof(g_flight));
     memset(g_tail_wait, 0, sizeof(g_tail_wait));
     g_next_deadline_ms = 0;
@@ -745,6 +761,20 @@ void orch_get_status(orch_status_t *st) {
     pthread_mutex_unlock(&g_act_lock);
 }
 
+/* The activity with that id in activities.json, NULL when there is none */
+static const cJSON *activity_node(const cJSON *root, const char *id) {
+    const cJSON *list = cJSON_IsArray(root) ? root : cJSON_GetObjectItemCaseSensitive(root, "activities");
+    const cJSON *a = NULL;
+    cJSON_ArrayForEach(a, list) {
+        const cJSON *j = cJSON_GetObjectItemCaseSensitive(a, "id");
+        char aid[32] = "";
+        if (j && cJSON_IsString(j) && j->valuestring) snprintf(aid, sizeof(aid), "%s", j->valuestring);
+        else if (j && cJSON_IsNumber(j)) snprintf(aid, sizeof(aid), "%ld", (long)j->valuedouble);
+        if (strcmp(aid, id) == 0) return a;
+    }
+    return NULL;
+}
+
 /* 1 when id names a configured activity (PowerOff's "-1" included), 0 when it does not, -1 when
  * the activities could not be loaded */
 static int activity_lookup(const char *id) {
@@ -755,21 +785,16 @@ static int activity_lookup(const char *id) {
         config_store_release(&snap);
         return -1;
     }
-    const cJSON *list = cJSON_IsArray(root) ? root : cJSON_GetObjectItemCaseSensitive(root, "activities");
-    const cJSON *a = NULL;
-    int found = 0;
-    cJSON_ArrayForEach(a, list) {
-        const cJSON *j = cJSON_GetObjectItemCaseSensitive(a, "id");
-        char aid[32] = "";
-        if (j && cJSON_IsString(j) && j->valuestring) snprintf(aid, sizeof(aid), "%s", j->valuestring);
-        else if (j && cJSON_IsNumber(j)) snprintf(aid, sizeof(aid), "%ld", (long)j->valuedouble);
-        if (strcmp(aid, id) == 0) {
-            found = 1;
-            break;
-        }
-    }
+    int found = activity_node(root, id) != NULL;
     config_store_release(&snap);
     return found;
+}
+
+void orch_sequence_problem(const char *id, char *why, size_t len) {
+    cfg_snap_t *snap = NULL;
+    const cJSON *a = activity_node(config_store_activities_acquire(&snap), id);
+    if (!a || config_activity_problem(a, why, len) == 0) why[0] = '\0';
+    config_store_release(&snap);
 }
 
 static int activity_known(const char *id) {
@@ -977,6 +1002,52 @@ static void orch_enqueue_bg_steps(const orch_bg_step_t *bg_steps, size_t count, 
     pthread_mutex_unlock(&g_bg_lock);
 }
 
+/* A pause of ms after the steps in out, at a level and in the branch of the step like */
+static void tail_take_pause(uint32_t ms, const orch_step_t *like, int level, orch_step_t *out, size_t *n, size_t max) {
+    if (!ms || *n >= max) return;
+    orch_step_t *d = &out[(*n)++];
+    memset(d, 0, sizeof(*d));
+    d->type = STEP_ACT_DELAY;
+    d->delay_ms = ms;
+    d->level = (uint8_t)level;
+    d->branch = like->branch;
+    snprintf(d->description, sizeof(d->description), "Tail of the last switch: Delay %ums", ms);
+}
+
+/* The branches of the If step at pos of the tail queue as main steps after it, their times from it as
+ * pauses; how long each one takes to its end (branch_ms) too. g_bg_lock held. */
+static void tail_take_branches(size_t pos, orch_step_t *out, size_t *n, size_t max) {
+    const orch_bg_step_t *in[STEP_IF_LEVELS + 1] = {&g_bg_queue[pos]}; /* the If step around each level */
+    uint32_t at[STEP_IF_LEVELS + 1] = {0};                             /* how far its branch is, from that If step */
+    const orch_bg_step_t *last[STEP_IF_LEVELS + 1] = {0};              /* and the last step of it, NULL none yet */
+    int level = 0;
+    for (size_t b = pos + 1;; b++) {
+        orch_bg_step_t *s = b < g_bg_len && g_bg_queue[b].step.level ? &g_bg_queue[b] : NULL;
+        const int to = s ? s->step.level : 0;
+        /* the branches that end before s */
+        for (; level > to || (s && level == to && last[to] && last[to]->step.branch != s->step.branch); level--) {
+            const uint32_t all = in[level - 1]->step.branch_ms[last[level]->step.branch - 1];
+            if (all > at[level]) tail_take_pause(all - at[level], &last[level]->step, level, out, n, max);
+            last[level] = NULL;
+        }
+        if (!s) return;
+        if (level < to || !last[to]) at[to] = 0;
+        level = to;
+        const uint32_t due = s->relative_offset_ms - in[to - 1]->relative_offset_ms;
+        if (due > at[to]) tail_take_pause(due - at[to], &s->step, to, out, n, max);
+        s->executed = 1;
+        if (*n >= max) return;
+        orch_step_t *o = &out[(*n)++];
+        *o = s->step;
+        snprintf(o->description, sizeof(o->description), "Tail of the last switch: %.100s", s->step.description);
+        at[to] = due + s->step.delay_ms + s->step.hold_ms;
+        last[to] = s;
+        if (s->step.type != STEP_ACT_IF) continue;
+        o->start_part = s->anchor_step == 4;
+        in[to] = s;
+    }
+}
+
 /*
  * The background steps of the last transition that have not gone out yet (the commands after its
  * Switched markers: the input a start selects, the devices a stop tail switches off), as main
@@ -990,8 +1061,10 @@ static size_t orch_take_pending_tail(orch_step_t *out, size_t max) {
     pthread_mutex_lock(&g_bg_lock);
     size_t idx[ORCH_MAX_STEPS];
     size_t cnt = 0;
-    for (size_t b = 0; b < g_bg_len && cnt < ORCH_MAX_STEPS; b++) {
-        if (!g_bg_queue[b].executed) idx[cnt++] = b;
+    for (int a = 0; a < TAIL_WAITS; a++) /* an If step that waits has sent nothing: it is looked at again */
+        if (g_tail_wait[a].on && g_bg_queue[g_tail_wait[a].pos].step.type == STEP_ACT_IF) g_bg_queue[g_tail_wait[a].pos].executed = 0;
+    for (size_t b = 0; b < g_bg_len && cnt < ORCH_MAX_STEPS; b++) { /* those in a branch go with their If step */
+        if (!g_bg_queue[b].executed && !g_bg_queue[b].step.level) idx[cnt++] = b;
     }
     /* by due time; a step whose marker was not reached yet (no time) keeps its place after them */
     for (size_t i = 1; i < cnt; i++) {
@@ -1028,13 +1101,16 @@ static size_t orch_take_pending_tail(orch_step_t *out, size_t max) {
         }
         snprintf(s->description, sizeof(s->description), "Tail of the last switch: %.100s", b->step.description);
         b->executed = 1;
+        if (s->type != STEP_ACT_IF) continue;
+        s->start_part = b->anchor_step == 4;
+        tail_take_branches(idx[i], out, &n, max);
+        if (i + 1 < cnt && b->target_time_ms && g_bg_queue[idx[i + 1]].target_time_ms > b->target_time_ms)
+            tail_take_pause((uint32_t)(g_bg_queue[idx[i + 1]].target_time_ms - b->target_time_ms), &b->step, 0, out, &n, max);
     }
-    for (size_t i = 0; i < cnt; i++) {
-        if (!g_bg_queue[idx[i]].executed) {
-            HUB_LOG_WARN("Orch: no room for the tail step '%s' of the last switch, dropped",
-                     g_bg_queue[idx[i]].step.description);
-            g_bg_queue[idx[i]].executed = 1;
-        }
+    for (size_t b = 0; b < g_bg_len; b++) {
+        if (g_bg_queue[b].executed) continue;
+        HUB_LOG_WARN("Orch: no room for the tail step '%s' of the last switch, dropped", g_bg_queue[b].step.description);
+        g_bg_queue[b].executed = 1;
     }
     pthread_mutex_unlock(&g_bg_lock);
     if (n > 0) {
@@ -1482,6 +1558,8 @@ static orch_flight_t *flight_add(const orch_step_t *step, unsigned token, int ta
     memcpy(f->power_dev, step->power_dev, sizeof(f->power_dev));
     f->power_dir = step->power_dir;
     f->power_toggle = step->power_toggle;
+    memcpy(f->input_dev, step->device_id, sizeof(f->input_dev));
+    f->input_key = step->input_key;
     f->tail = tail;
     memcpy(f->description, step->description, sizeof(f->description));
     return f;
@@ -1533,6 +1611,20 @@ static void power_undo(const orch_flight_t *f) {
         warm_learn(f->power_dev, !g_warm[i].on, f->was_ready_ms);
 }
 
+/* A command that went out to select this input failed. It may have arrived all the same, so the device is on
+ * that input or on the one before: unknown, unless another input was selected since. An input menu walk that
+ * was planned from it and has not begun is worked out again at its step (input_walk_again()). Queue lock held. */
+static void input_lost(const char *dev, uint32_t key) {
+    if (!key || g_dry_run || !config_input_lost(dev, key)) return;
+    for (size_t i = g_current_step; i < g_queue_len; i++) {
+        orch_step_t *s = &g_queue[i];
+        if (!s->input_revision || s->always || s->late_input || strcmp(s->device_id, dev) != 0) continue;
+        if (i > 0 && g_queue[i - 1].input_revision == s->input_revision && !g_queue[i - 1].input_end) continue;
+        s->late_input = s->input_key;
+        s->late_from = 0;
+    }
+}
+
 static int job_runs(uint32_t job) {
     return job && g_device_job[0] && job == g_job_id;
 }
@@ -1572,6 +1664,7 @@ static void results_take(void) {
             power_undo(f);
             f->power_noted = 0;
         }
+        if (bad) input_lost(f->input_dev, f->input_key);
         if (f->waited) {
             f->res = res;
             memcpy(f->reason, reason, sizeof(f->reason));
@@ -1659,6 +1752,7 @@ static int state_wait_over(const orch_step_t *step, step_end_t *end, uint64_t un
     if (seen != SEEN_IT && v.known_source && now < until) return 0;
     if (seen != SEEN_NOTHING && v.known_source) {
         end->res = seen == SEEN_IT ? RES_VERIFIED : RES_FAILED;
+        if (seen != SEEN_IT) input_lost(step->device_id, step->input_key);
         memcpy(end->reason, why, sizeof(end->reason));
         verdict(end, seen == SEEN_IT ? DCMD_VERIFIED : DCMD_FAILED, why);
         if (f) memset(f, 0, sizeof(*f)); /* whatever the transport still says */
@@ -1779,6 +1873,17 @@ static int retry_allowed(const orch_step_t *step, uint64_t sent_ms) {
            (v.read_ms > (long long)sent_ms || (v.link && get_now_ms() - sent_ms >= STATE_RULE_ASIDE_MS));
 }
 
+/* The Hub's estimate of a device's input (design 5) follows the command steps that went out, and those left out
+ * because the device is on that input. One that was refused or skipped changes nothing, one that went out and
+ * failed may have arrived: unknown, also when it fails later (input_lost()). A menu walk has its own
+ * (config_input_position()); nobody knows where the keys of a macro lead before its last one. */
+static void estimate_input(const orch_step_t *step, const step_end_t *end) {
+    if (!step->input_key || step->input_revision || g_dry_run) return;
+    if (end->left_out) config_input_note(step->device_id, step->input_key);
+    else if (end->rc == 0 && end->res != RES_SKIPPED)
+        config_input_note(step->device_id, step->input_part == 1 || end->res == RES_FAILED ? 0 : step->input_key);
+}
+
 /* Sends step (a copy: a request may rewrite the queues meanwhile) with the queue lock released;
  * nr: the number of its frame. Queue lock held once. Returns 1 when the queues
  * are still those the step came from; 0 when a cancel or a new sequence replaced them: the step's
@@ -1822,6 +1927,7 @@ static int send_step(const orch_step_t *step, int nr, int tail, step_end_t *end)
         if (job && step->power_cmd) g_job_sent = 1;
         step_power_sent(step, from.token, job);
     }
+    estimate_input(step, end);
     if (gen != g_gen || step_has_failed(step, end)) verdict(end, NULL, NULL);
     if (gen == g_gen) return 1;
     warm_end();
@@ -1848,12 +1954,26 @@ int orch_tick(void) {
  * before the main loop empties it (docs/API.md 14.6; also ORCH_BUS_WAITING_MAX) */
 #define ORCH_BG_STEPS_PER_PASS 16
 
+/* The start's tail has an If step (g_bg_lock held). When the steps behind that one go out is known only when it is
+ * decided, so a held power off and the other steps of such a tail are two parts: neither waits for the other,
+ * moves it or ends it. */
+static int tail_has_if(void) {
+    for (size_t b = 0; b < g_bg_len; b++)
+        if (g_bg_queue[b].step.type == STEP_ACT_IF && g_bg_queue[b].anchor_step != 1) return 1;
+    return 0;
+}
+
+/* Steps b and pos of a tail are of different parts of it */
+static int bg_apart(size_t b, size_t pos) {
+    return g_bg_queue[pos].step.held != g_bg_queue[b].step.held && tail_has_if();
+}
+
 /* Moves the background steps planned after step pos (same anchor, not yet sent) by ms */
 static void bg_shift_after(size_t pos, uint32_t ms) {
     pthread_mutex_lock(&g_bg_lock);
     int anchor = pos < g_bg_len ? g_bg_queue[pos].anchor_step : 0;
     for (size_t b = pos + 1; b < g_bg_len; b++) {
-        if (g_bg_queue[b].executed || g_bg_queue[b].anchor_step != anchor) continue;
+        if (g_bg_queue[b].executed || g_bg_queue[b].anchor_step != anchor || bg_apart(b, pos)) continue;
         g_bg_queue[b].relative_offset_ms += ms;
         if (g_bg_queue[b].target_time_ms > 0) g_bg_queue[b].target_time_ms += ms;
     }
@@ -1861,14 +1981,14 @@ static void bg_shift_after(size_t pos, uint32_t ms) {
 }
 
 /* The steps after step pos of its tail go out at not_before at the earliest: the next one then, the
- * later ones after it with their gaps */
+ * later ones after it with their gaps. */
 static void bg_not_before(size_t pos, uint64_t not_before) {
     uint64_t next = 0;
     pthread_mutex_lock(&g_bg_lock);
     int anchor = pos < g_bg_len ? g_bg_queue[pos].anchor_step : 0;
     for (size_t b = pos + 1; b < g_bg_len; b++) {
         uint64_t t = g_bg_queue[b].target_time_ms;
-        if (!g_bg_queue[b].executed && g_bg_queue[b].anchor_step == anchor && t && (!next || t < next)) next = t;
+        if (!g_bg_queue[b].executed && g_bg_queue[b].anchor_step == anchor && !bg_apart(b, pos) && t && (!next || t < next)) next = t;
     }
     pthread_mutex_unlock(&g_bg_lock);
     if (next && next < not_before) bg_shift_after(pos, (uint32_t)(not_before - next));
@@ -1883,7 +2003,7 @@ static void bg_next_at(size_t pos, uint64_t now) {
     for (int move = 0; move < 2; move++) {
         for (size_t b = pos + 1; b < g_bg_len && (!move || next > now); b++) {
             orch_bg_step_t *s = &g_bg_queue[b];
-            if (s->executed || s->anchor_step != anchor) continue;
+            if (s->executed || s->anchor_step != anchor || bg_apart(b, pos)) continue;
             if (!move && (!next || s->target_time_ms < next)) next = s->target_time_ms;
             if (move) s->target_time_ms -= next - now;
         }
@@ -1920,7 +2040,7 @@ static void bg_end_tail(size_t pos) {
     pthread_mutex_lock(&g_bg_lock);
     int anchor = pos < g_bg_len ? g_bg_queue[pos].anchor_step : 0;
     for (size_t b = pos + 1; b < g_bg_len; b++) {
-        if (g_bg_queue[b].executed || g_bg_queue[b].anchor_step != anchor || bg_powers(b)) continue;
+        if (g_bg_queue[b].executed || g_bg_queue[b].anchor_step != anchor || bg_powers(b) || bg_apart(b, pos)) continue;
         g_bg_queue[b].executed = 1;
         HUB_LOG_WARN("Orch: step '%s' not sent: a step before it failed", g_bg_queue[b].step.description);
     }
@@ -1933,25 +2053,17 @@ const orch_frame_t *orch_progress_frame(void) {
     return t_frame;
 }
 
+static void frame_out(const orch_step_t *step, int nr, int total, orch_frame_t *f, uint64_t began, int err);
+
 /* The frame of step number nr of total: how it ended, or that it waits (RES_NONE: "waiting", ask_ms
  * for a question) */
 static void frame_send(const orch_step_t *step, int nr, int total, int tail, const step_end_t *end, uint64_t began,
                        uint32_t ask_ms) {
     static const char *const names[] = {"waiting", "sent", "acked", "skipped", "failed", "verified"};
     if (!g_progress_cb) return;
-    int sends = step->type != STEP_ACT_DELAY;
-    orch_frame_t f = {.result = sends ? names[end->res] : NULL,
-                      .complete = step_complete_name(step->complete),
-                      .reason = end->reason,
-                      .elapsed_ms = (uint32_t)(get_now_ms() - began),
-                      .ask_ms = ask_ms,
-                      .tail = tail,
-                      .device = step->device_id,
-                      .command = step->command_name};
-    int err = !step_has_failed(step, end) ? 0 : end->rc ? end->rc : -1;
-    t_frame = &f;
-    g_progress_cb(g_target_act, g_state, nr, total, step->description, err, -1, g_cb_user_data);
-    t_frame = NULL;
+    orch_frame_t f = {.result = step->type != STEP_ACT_DELAY ? names[end->res] : NULL, .reason = end->reason,
+                      .ask_ms = ask_ms, .tail = tail};
+    frame_out(step, nr, total, &f, began, !step_has_failed(step, end) ? 0 : end->rc ? end->rc : -1);
 }
 
 static void tail_frame(size_t pos, const step_end_t *end) {
@@ -2041,6 +2153,7 @@ static uint64_t warm_up_ms(void) {
 static void seq_waits(const orch_step_t *q, size_t n, int part, uint32_t *since_ms, uint32_t *planned_ms) {
     *since_ms = *planned_ms = 0;
     for (size_t k = 0; k < n; k++) {
+        if (q[k].not_taken) continue;
         if (!q[k].warmup) *since_ms += q[k].plan_ms;
         if (q[k].start_part == part) *planned_ms += q[k].plan_ms;
     }
@@ -2233,6 +2346,508 @@ static int early_start(void) {
     return g_device_job[0] != '\0';
 }
 
+/* ---- If steps (docs/API.md 4.6c, design 4.1) ------------------------------------------------- */
+
+/* The devices that a condition reads "at start", as they were when the transition began (if_start_take()):
+ * their state and the Hub's estimate. Kept while a transition takes over from another one, and for the next one
+ * when it failed or was cancelled at most IF_START_KEPT_MS ago; dropped with g_warm (warm_end()). Queue lock. */
+#define IF_START_KEPT_MS (5 * 60 * 1000)
+typedef struct {
+    char id[32];
+    cond_read_t state, guess;
+} if_start_t;
+static if_start_t *g_if_start;
+static size_t g_if_start_n;
+
+/* The branches that the If steps of a start sequence took, by their place in it (orch_step_t.if_nr), with
+ * step_cond_key() of the condition: an edited one is decided again. Of the running activity, for Help and a restart, and
+ * of the start that runs, which become the first at its Switched marker. RAM only. Queue lock. */
+typedef struct {
+    uint32_t key; /* 0: not decided */
+    int8_t result;
+    uint8_t branch;
+} if_kept_t;
+typedef struct {
+    char activity[32];
+    if_kept_t at[MAX_ACTIVITY_STEPS];
+} if_book_t;
+static if_book_t g_if_run, g_if_new;
+/* The same of the current activity's stop sequence, for a transition that takes over in the middle of it */
+static uint8_t g_if_stop[MAX_ACTIVITY_STEPS];
+
+/* When the wait of the If step that a track is at began (IF_MAIN, IF_TAIL()), 0 not yet: it waits behind a
+ * step of the same device on another track (if_behind()) */
+static uint64_t g_if_began[3];
+#define IF_MAIN 0
+#define IF_TAIL(a) (1 + (a))
+
+/* How a condition is looked at */
+typedef enum {
+    IF_LOOK_STEP,   /* the machine is at the step: it may wait */
+    IF_LOOK_REPAIR, /* at a step of Help or a restart: no start of a transition to look back to */
+    IF_LOOK_HELP,   /* Help's list and dry run, a restart's dry run: the same, and it does not wait */
+    IF_LOOK_PLAN    /* a dry run: everything as it is now */
+} if_look_t;
+#define IF_WAITS (-2) /* no result yet */
+
+/* What a condition was decided by, and how */
+typedef struct {
+    int result;                      /* COND_* */
+    int branch;                      /* STEP_BRANCH_* */
+    int kept;                        /* decided before: by nothing now */
+    int waits;                       /* IF_WAITS: the first leaf that is waited for, from 1 */
+    cond_read_t read[STEP_COND_LEAVES];
+    uint8_t guess[STEP_COND_LEAVES]; /* the Hub's estimate */
+} if_end_t;
+
+static void cond_unknown(cond_read_t *r) {
+    memset(r, 0, sizeof(*r));
+    r->available = r->power = r->link = COND_UNKNOWN;
+}
+
+/* A device as it is now, by the one rule which state counts (device_state_view()). *again: when a value that
+ * is set aside counts, 0 none is */
+static void cond_state(const char *dev, cond_read_t *r, uint64_t *again) {
+    device_view_t v;
+    char host[32];
+    cond_unknown(r);
+    device_state_view(dev, &v);
+    if (v.known_source) r->available = v.available != 0;
+    r->power = (int8_t)v.power;
+    snprintf(r->input, sizeof(r->input), "%s", v.input);
+    if (hw_device_bt_host(dev, host, sizeof(host))) r->link = (int8_t)device_state_link(host);
+    *again = v.until_ms > 0 ? (uint64_t)v.until_ms : 0;
+}
+
+static int act_uses(const struct activity_inventory *acts, const char *act, const char *dev) {
+    for (int i = 0; i < acts->count; i++) {
+        const struct activity_item *a = &acts->items[i];
+        for (int d = 0; strcmp(a->id, act) == 0 && d < a->device_count; d++)
+            if (strcmp(a->device_ids[d], dev) == 0) return 1;
+    }
+    return 0;
+}
+
+/* The Hub's estimate (design 5), as a switch is built from it: on are the devices of the current activity,
+ * with what a transition or a device-power job has changed since; the input is the last one a command
+ * selected. */
+static void cond_guess(const struct activity_inventory *acts, const char *dev, cond_read_t *r) {
+    char cur[sizeof(g_current_act)];
+    int w = warm_find(dev);
+    cond_unknown(r);
+    current_act_copy(cur, sizeof(cur));
+    config_input_estimate(dev, r->input);
+    if (w >= 0) r->power = (int8_t)g_warm[w].on;
+    else if (strcmp(cur, ORCH_POWEROFF_ID) != 0 && act_uses(acts, cur, dev)) r->power = COND_TRUE;
+    else /* a transition that has nothing to switch at a device of its target: it is on already */
+        r->power = orch_is_busy() && strcmp(g_target_act, ORCH_POWEROFF_ID) != 0 && act_uses(acts, g_target_act, dev)
+                       ? COND_TRUE : COND_FALSE;
+}
+
+static struct activity_inventory *acts_load(void) {
+    struct activity_inventory *acts = (struct activity_inventory *)calloc(1, sizeof(*acts));
+    if (acts && load_activity_inventory(acts) == 0) return acts;
+    free(acts);
+    return NULL;
+}
+static void acts_free(struct activity_inventory *acts) {
+    if (acts) free_activity_inventory(acts);
+    free(acts);
+}
+
+static void if_start_drop(void) {
+    free(g_if_start);
+    g_if_start = NULL;
+    g_if_start_n = 0;
+}
+
+/* The daemon starts: nothing is known of what ran before */
+static void if_forget(void) {
+    if_start_drop();
+    memset(&g_if_run, 0, sizeof(g_if_run));
+    memset(&g_if_new, 0, sizeof(g_if_new));
+}
+
+static int if_start_leaf(const cJSON *leaf, void *user) {
+    (void)user;
+    char id[32];
+    size_t i = 0;
+    if (!cJSON_GetObjectItemCaseSensitive(leaf, "at")) return 0;
+    cond_device_id(cJSON_GetObjectItemCaseSensitive(leaf, "deviceId"), id, sizeof(id));
+    while (i < g_if_start_n && strcmp(g_if_start[i].id, id) != 0) i++;
+    if (i < g_if_start_n || i >= ORCH_WARM_MAX) return 0;
+    if_start_t *more = (if_start_t *)realloc(g_if_start, (i + 1) * sizeof(*more));
+    if (!more) return 0; /* unknown then */
+    g_if_start = more;
+    memset(&more[i], 0, sizeof(more[i]));
+    snprintf(more[i].id, sizeof(more[i].id), "%s", id);
+    g_if_start_n++;
+    return 0;
+}
+
+static int if_start_list(cJSON *steps, const char *name, void *user) {
+    (void)name;
+    const cJSON *st;
+    cJSON_ArrayForEach(st, steps)
+        if (step_is_if(st)) cond_leaves_each(cJSON_GetObjectItemCaseSensitive(st, "when"), 1, if_start_leaf, user);
+    return 0;
+}
+
+/* A transition begins: the devices that any activity asks for "at start" (a switch may take over from this
+ * one, and keeps what is taken here). Before anything of the plan is noted in g_warm. */
+static void if_start_take(void) {
+    static const char *const seqs[] = {"startSequence", "stopSequence"};
+    cfg_snap_t *snap = NULL;
+    const cJSON *a = NULL, *root = config_store_activities_acquire(&snap);
+    const cJSON *list = cJSON_IsArray(root) ? root : cJSON_GetObjectItemCaseSensitive(root, "activities");
+    if_start_drop();
+    cJSON_ArrayForEach(a, list)
+        for (int s = 0; s < 2; s++)
+            step_lists_each(cJSON_GetObjectItemCaseSensitive(a, seqs[s]), seqs[s], if_start_list, NULL);
+    config_store_release(&snap);
+    if (!g_if_start_n) return;
+    struct activity_inventory *acts = acts_load();
+    for (size_t i = 0; i < g_if_start_n; i++) {
+        uint64_t again;
+        cond_state(g_if_start[i].id, &g_if_start[i].state, &again);
+        if (acts) cond_guess(acts, g_if_start[i].id, &g_if_start[i].guess);
+        else cond_unknown(&g_if_start[i].guess);
+    }
+    acts_free(acts);
+}
+
+/* A leaf of the condition may wait, and another track (not slot) waits for a step of its device: what that
+ * one leads to is not known yet */
+static int if_behind(const step_cond_t *c, int slot) {
+    for (int t = IF_MAIN; t <= IF_TAIL(TAIL_HELD); t++) {
+        const orch_step_t *s = NULL;
+        if (t == slot) continue;
+        if (t == IF_MAIN) {
+            if (g_step_state == ORCH_STEP_ACK || g_step_state == ORCH_STEP_STATE || g_step_state == ORCH_STEP_REPAIR)
+                s = &g_queue[g_wait.i];
+        } else if (g_tail_wait[t - 1].on) {
+            s = &g_bg_queue[g_tail_wait[t - 1].pos].step;
+        }
+        for (int i = 0; s && s->type != STEP_ACT_IF && i < c->nleaves; i++)
+            if (c->leaf[i].wait_ms && strcmp(c->leaf[i].device_id, s->device_id) == 0) return 1;
+    }
+    return 0;
+}
+
+/* Reads the leaves and gives the condition's result, or IF_WAITS while an unknown one may still become known
+ * and matters (then *next: when to look again without a change of the state). A leaf that waits takes the
+ * Hub's estimate only when its wait is over. given: the activities, for the estimate, NULL: loaded when needed. */
+static int if_look(const step_cond_t *c, if_look_t how, int slot, uint64_t now, const struct activity_inventory *given,
+                   if_end_t *e, uint64_t *next) {
+    int8_t v[STEP_COND_LEAVES];
+    const int stands = how == IF_LOOK_STEP || how == IF_LOOK_REPAIR;
+    struct activity_inventory *acts = NULL;
+    memset(v, COND_UNKNOWN, sizeof(v));
+    memset(e, 0, sizeof(*e));
+    *next = UINT64_MAX;
+    if (stands && !g_if_began[slot] && !if_behind(c, slot)) g_if_began[slot] = now;
+    for (int i = 0; i < c->nleaves; i++) {
+        const step_leaf_t *l = &c->leaf[i];
+        cond_read_t *r = &e->read[i];
+        const if_start_t *was = NULL;
+        uint64_t again = 0;
+        int start = l->at_start && how != IF_LOOK_PLAN;
+        for (size_t k = 0; start && how == IF_LOOK_STEP && k < g_if_start_n; k++)
+            if (strcmp(g_if_start[k].id, l->device_id) == 0) was = &g_if_start[k];
+        if (!start) cond_state(l->device_id, r, &again);
+        else if (was) *r = was->state;
+        else cond_unknown(r);
+        v[i] = (int8_t)cond_leaf_value(l, r);
+        if (v[i] != COND_UNKNOWN) continue;
+        uint64_t end = !stands ? 0 : g_if_began[slot] ? g_if_began[slot] + l->wait_ms : UINT64_MAX;
+        if (l->wait_ms && now < end) {
+            if (!e->waits) e->waits = i + 1;
+            if (end < *next) *next = end;
+            if (again > now && again < *next) *next = again;
+            continue;
+        }
+        if (!l->assumed || (start && !was)) continue;
+        cond_read_t guess;
+        cond_unknown(&guess);
+        if (was) guess = was->guess;
+        else if (given || acts || (acts = acts_load())) cond_guess(given ? given : acts, l->device_id, &guess);
+        if (r->power == COND_UNKNOWN) r->power = guess.power;
+        if (!r->input[0]) memcpy(r->input, guess.input, sizeof(r->input));
+        e->guess[i] = 1;
+        v[i] = (int8_t)cond_leaf_value(l, r);
+    }
+    acts_free(acts);
+    e->result = step_cond_value(c, v);
+    e->branch = step_cond_branch(c, e->result);
+    return e->result == COND_UNKNOWN && e->waits ? IF_WAITS : e->result;
+}
+
+/* What the running activity's start decided for the If step at place nr, NULL: not known, or the condition is
+ * another one now */
+static const if_kept_t *if_kept(const char *activity, int nr, const step_cond_t *c) {
+    if (nr < 1 || nr > MAX_ACTIVITY_STEPS || strcmp(g_if_run.activity, activity) != 0) return NULL;
+    const if_kept_t *k = &g_if_run.at[nr - 1];
+    return k->key && k->key == step_cond_key(c) ? k : NULL;
+}
+
+static void if_keep(const orch_step_t *step, int of_start, const if_end_t *e) {
+    if (step->stop_idx && step->stop_idx <= MAX_ACTIVITY_STEPS) g_if_stop[step->stop_idx - 1] = (uint8_t)e->branch;
+    if (!of_start || step->if_nr < 1 || step->if_nr > MAX_ACTIVITY_STEPS) return;
+    const if_kept_t k = {.key = step_cond_key(&step->cond), .result = (int8_t)e->result, .branch = (uint8_t)e->branch};
+    char cur[sizeof(g_current_act)];
+    current_act_copy(cur, sizeof(cur));
+    if (strcmp(g_if_new.activity, g_target_act) == 0) g_if_new.at[step->if_nr - 1] = k;
+    if (strcmp(cur, g_target_act) != 0) return;
+    if (strcmp(g_if_run.activity, cur) != 0) { /* the Hub has restarted since that activity began */
+        memset(&g_if_run, 0, sizeof(g_if_run));
+        snprintf(g_if_run.activity, sizeof(g_if_run.activity), "%s", cur);
+    }
+    g_if_run.at[step->if_nr - 1] = k;
+}
+
+/* The condition of an If step the machine is at: 1 when it is decided, 0 while it waits. Help puts the
+ * activity back as it is, and a restart runs its start again: with the branch that the start took. */
+static int if_decide(const orch_step_t *step, int slot, int of_start, uint64_t now, if_end_t *e, uint64_t *next) {
+    const if_kept_t *k = step->if_again ? if_kept(g_target_act, step->if_nr, &step->cond) : NULL;
+    if (k) {
+        memset(e, 0, sizeof(*e));
+        e->result = k->result;
+        e->branch = k->branch;
+        e->kept = 1;
+    } else if (if_look(&step->cond, step->if_again ? IF_LOOK_REPAIR : IF_LOOK_STEP, slot, now, NULL, e, next) == IF_WAITS) {
+        return 0;
+    }
+    if_keep(step, of_start, e);
+    ORCH_LOG("Orch: step '%s': %s%s, %s", step->description, cond_result_name(e->result),
+             k ? " (as at the start)" : "", step_branch_name(e->branch));
+    return 1;
+}
+
+/* The steps of a queue: the main one's, or the tails' (orch_bg_step_t begins with its step) */
+#define STEP_OF(base, size, k) ((orch_step_t *)((char *)(base) + (size) * (k)))
+
+/* The branch that runs moves up to the level of its If step at i, the steps of the other one are left out
+ * (*first to *last, 0: there are none). Returns the place after both. */
+static size_t if_take(void *base, size_t size, size_t n, size_t i, int branch, size_t *first, size_t *last) {
+    const int level = STEP_OF(base, size, i)->level;
+    int b = STEP_BRANCH_NONE;
+    size_t k = i + 1;
+    *first = *last = 0;
+    for (; k < n && STEP_OF(base, size, k)->level > level; k++) {
+        orch_step_t *s = STEP_OF(base, size, k);
+        if (s->level == level + 1) b = s->branch;
+        if (b == branch) {
+            s->level--;
+            continue;
+        }
+        s->level = (uint8_t)level;
+        s->not_taken = 1;
+        if (!*first) *first = k;
+        *last = k;
+    }
+    return k;
+}
+
+/* What the devices of the condition were read as, for its frame and the dry run (docs/API.md 10.9) */
+static cJSON *if_read_json(const step_cond_t *c, const if_end_t *e) {
+    cJSON *arr = cJSON_CreateArray();
+    for (int i = 0; arr && !e->kept && i < c->nleaves; i++) {
+        const step_leaf_t *l = &c->leaf[i];
+        const cond_read_t *r = &e->read[i];
+        int before = 0; /* the same reading for an earlier leaf */
+        for (int k = 0; k < i && !before; k++)
+            before = strcmp(c->leaf[k].device_id, l->device_id) == 0 && c->leaf[k].at_start == l->at_start &&
+                     e->guess[k] == e->guess[i] && (c->leaf[k].is == COND_IS_LINK) == (l->is == COND_IS_LINK);
+        cJSON *o = before ? NULL : cJSON_CreateObject();
+        if (!o) continue;
+        cJSON_AddStringToObject(o, "deviceId", l->device_id);
+        cJSON_AddStringToObject(o, "from", e->guess[i] ? "estimate" : "state");
+        if (l->at_start) cJSON_AddStringToObject(o, "at", "start");
+        if (l->is == COND_IS_LINK) {
+            if (r->link != COND_UNKNOWN) cJSON_AddBoolToObject(o, "link_up", r->link);
+        } else {
+            if (r->available != COND_UNKNOWN) cJSON_AddBoolToObject(o, "available", r->available);
+            cJSON_AddStringToObject(o, "power", r->power == 1 ? "on" : r->power == 0 ? "off" : "unknown");
+            if (r->input[0]) cJSON_AddStringToObject(o, "input", r->input);
+            else cJSON_AddNullToObject(o, "input");
+        }
+        cJSON_AddItemToArray(arr, o);
+    }
+    return arr;
+}
+
+static void frame_out(const orch_step_t *step, int nr, int total, orch_frame_t *f, uint64_t began, int err) {
+    f->complete = step_complete_name(step->complete);
+    f->elapsed_ms = (uint32_t)(get_now_ms() - began);
+    f->device = step->type == STEP_ACT_IF ? step->cond.leaf[step->if_leaf].device_id : step->device_id;
+    f->command = step->command_name;
+    t_frame = f;
+    g_progress_cb(g_target_act, g_state, nr, total, step->description, err, -1, g_cb_user_data);
+    t_frame = NULL;
+}
+
+/* The frames of a decided If step, number nr: what it decided, and the numbers first to last of the steps that
+ * do not run (0: none) */
+static void if_frames(const orch_step_t *step, int nr, int total, int tail, const if_end_t *e, uint64_t began,
+                      int first, int last) {
+    if (!g_progress_cb) return;
+    cJSON *read = if_read_json(&step->cond, e);
+    orch_frame_t f = {.result = "decided", .reason = "", .tail = tail, .branch = step_branch_name(e->branch),
+                      .condition = cond_result_name(e->result), .read = read};
+    frame_out(step, nr, total, &f, began, 0);
+    cJSON_Delete(read);
+    if (!first) return;
+    orch_frame_t left = {.result = "not_taken", .reason = "", .tail = tail, .last_step = last,
+                         .branch = step_branch_name(e->branch == STEP_BRANCH_THEN ? STEP_BRANCH_ELSE : STEP_BRANCH_THEN)};
+    frame_out(step, first, total, &left, began, 0);
+}
+
+static void step_frame(size_t i, int nr, const step_end_t *end, uint32_t ask_ms);
+
+/* The main track is at the If step i, or still waits there: decided, the first step of its branch, or the one
+ * after both, is due */
+static void main_if(size_t i, int begins) {
+    orch_step_t *step = &g_queue[i];
+    uint64_t now = get_now_ms(), next;
+    if (begins) {
+        AT_SET(g_state_waits, 1); /* before the first look */
+        g_if_began[IF_MAIN] = 0;
+        g_step_began_ms = now;
+        memset(&g_wait, 0, sizeof(g_wait));
+        g_wait.i = i;
+        g_current_step = i + 1;
+        g_next_deadline_ms = now;
+    }
+    if_end_t e;
+    if (!if_decide(step, IF_MAIN, step->start_part, now, &e, &next)) {
+        g_wait.next = next;
+        g_step_state = ORCH_STEP_STATE;
+        step->if_leaf = (uint8_t)(e.waits - 1);
+        if (begins) step_frame(i, (int)i + 1, &(step_end_t){.res = RES_NONE}, 0);
+        return;
+    }
+    size_t first, last;
+    if_take(g_queue, sizeof(g_queue[0]), g_queue_len, i, e.branch, &first, &last);
+    if (step->stop_idx > g_stop_done) g_stop_done = step->stop_idx;
+    g_step_state = ORCH_STEP_DUE;
+    if_frames(step, (int)i + 1, (int)g_queue_len, 0, &e, g_step_began_ms, first ? (int)first + 1 : 0, (int)last + 1);
+}
+
+/* The same for the tail step pos. The later steps of its tail move by its wait, those after its branches also
+ * by the time the one that runs takes; not a power off that waits for the end of its device's warm-up. */
+static void tail_if(size_t pos, int begins) {
+    const int anchor = g_bg_queue[pos].anchor_step, a = TAIL_OF(anchor);
+    orch_step_t *step = &g_bg_queue[pos].step;
+    uint64_t now = get_now_ms(), next;
+    if (begins) {
+        AT_SET(g_state_waits, 1);
+        g_if_began[IF_TAIL(a)] = 0;
+        memset(&g_tail_wait[a], 0, sizeof(g_tail_wait[a]));
+        g_tail_wait[a].pos = pos;
+    }
+    if_end_t e;
+    if (!if_decide(step, IF_TAIL(a), step->start_part || anchor == 4, now, &e, &next)) {
+        g_tail_wait[a].next = next;
+        g_tail_wait[a].on = g_tail_wait[a].state = 1;
+        step->if_leaf = (uint8_t)(e.waits - 1);
+        if (begins) tail_frame(pos, &(step_end_t){.res = RES_NONE});
+        return;
+    }
+    g_tail_wait[a].on = 0;
+    size_t first, last;
+    pthread_mutex_lock(&g_bg_lock);
+    const uint32_t waited = (uint32_t)(now - g_bg_queue[pos].began_ms), ran = step->branch_ms[e.branch - 1];
+    const size_t end = if_take(g_bg_queue, sizeof(g_bg_queue[0]), g_bg_len, pos, e.branch, &first, &last);
+    for (size_t b = pos + 1; b < g_bg_len; b++) {
+        orch_bg_step_t *s = &g_bg_queue[b];
+        if (s->step.not_taken) s->executed = 1;
+        if (s->executed || s->anchor_step != anchor || s->step.held) continue;
+        const uint32_t plan = b < end ? 0 : ran;
+        s->plan_offset_ms += plan;
+        s->relative_offset_ms += plan + waited;
+        s->target_time_ms += plan + waited;
+    }
+    pthread_mutex_unlock(&g_bg_lock);
+    if_frames(step, TAIL_NR(pos), TAIL_NR(g_bg_len) - 1, 1, &e, g_bg_queue[pos].began_ms, first ? TAIL_NR(first) : 0, TAIL_NR(last));
+}
+
+static int tail_slot(const orch_bg_step_t *s) { return s->step.held ? TAIL_HELD : TAIL_OF(s->anchor_step); }
+
+/* A tail step whose time has come goes behind the one its tail waits for (g_bg_lock held); on a tail of two
+ * parts (tail_has_if()) behind the one of its own part */
+static int tail_behind(size_t b) {
+    const int a = TAIL_OF(g_bg_queue[b].anchor_step), held = a == TAIL_OF(4) && g_tail_wait[TAIL_HELD].on;
+    if (!held && !g_tail_wait[a].on) return 0;
+    if (a != TAIL_OF(4) || !tail_has_if()) return 1;
+    return g_bg_queue[b].step.held ? held : g_tail_wait[a].on;
+}
+
+/* When a track that waits at an If step looks again */
+static uint64_t if_next_ms(const orch_step_t *step, int slot, uint64_t next, uint64_t now) {
+    return step->type == STEP_ACT_IF && !g_if_began[slot] && !if_behind(&step->cond, slot) ? now : next;
+}
+
+int orch_branch_of(const struct activity_inventory *acts, const char *activity_id, int nr, const step_cond_t *cond, int *kept) {
+    queue_lock();
+    const if_kept_t *k = if_kept(activity_id, nr, cond);
+    int branch = k ? k->branch : STEP_BRANCH_NONE;
+    if (!k) {
+        if_end_t e;
+        uint64_t next;
+        if_look(cond, IF_LOOK_HELP, IF_MAIN, get_now_ms(), acts, &e, &next);
+        branch = e.branch;
+    }
+    queue_unlock();
+    *kept = k != NULL;
+    return branch;
+}
+
+/* The input walk at a step with late_input begins where it was planned from: the input that the state shows, else
+ * the Hub's estimate, as the builder takes it */
+static int input_walk_holds(const orch_step_t *step) {
+    device_view_t v;
+    char now[64];
+    device_state_view(step->device_id, &v);
+    if (v.input[0]) snprintf(now, sizeof(now), "%s", v.input);
+    else config_input_estimate(step->device_id, now);
+    return step->late_from && sr_input_key(now) == step->late_from;
+}
+
+/* The input walk that begins at main step i was planned from an input its device is not on: a step before it
+ * failed, or is in a branch. Worked out again now. A shorter one leaves places empty (not_taken), so the
+ * numbers of the other steps stay; a longer one moves them. */
+static void input_walk_again(size_t i) {
+    orch_step_t *was = &g_queue[i];
+    size_t n = 0, len = 1;
+    const uint32_t key = was->late_input;
+    was->late_input = 0;
+    while (was->input_revision && !g_queue[i + len - 1].input_end && i + len < g_queue_len &&
+           g_queue[i + len].input_revision == was->input_revision) len++;
+    orch_step_t *walk = (orch_step_t *)calloc(ORCH_INPUT_STEPS_MAX, sizeof(*walk));
+    int ok = walk && orch_build_input(was->device_id, key, NULL, walk, ORCH_INPUT_STEPS_MAX, &n) == 0 &&
+             (n <= len || g_queue_len + n - len <= ORCH_MAX_STEPS);
+    if (!ok) { /* the walk that was planned could end on any input */
+        HUB_LOG_WARN("Orch: step '%s' cannot be worked out again, not sent", was->description);
+        was->type = STEP_ACT_INPUT_UNAVAILABLE;
+        was->input_revision = 0;
+        was->input_end = 0;
+        n = 1;
+    } else if (n > len) {
+        memmove(&g_queue[i + n], &g_queue[i + len], (g_queue_len - i - len) * sizeof(*walk));
+        g_tail_first += n - len;
+        AT_SET(g_queue_len, g_queue_len + n - len);
+    }
+    for (size_t k = 0; ok && k < n; k++) {
+        walk[k].start_part = 1;
+        walk[k].repair = g_queue[i].repair;
+        walk[k].rerun = g_queue[i].rerun;
+        walk[k].plan_ms = walk[k].delay_ms ? walk[k].delay_ms : 50;
+    }
+    if (ok) memcpy(&g_queue[i], walk, n * sizeof(*walk));
+    free(walk);
+    for (size_t k = n; k < len; k++) g_queue[i + k].not_taken = 1;
+}
+
 /* The device state leaves the tail step pos out: the rest of its macro too. The later steps of its tail
  * move forward while nothing of its part has gone out (seq_due()), else they keep their times. */
 static void tail_step_left(size_t pos, const step_end_t *end, uint64_t now) {
@@ -2244,7 +2859,7 @@ static void tail_step_left(size_t pos, const step_end_t *end, uint64_t now) {
     g_bg_queue[pos].step.left_out = 1;
     for (; group && next < g_bg_len && g_bg_queue[next].step.macro_group == group; next++)
         g_bg_queue[next].executed = g_bg_queue[next].step.left_out = 1;
-    while (next < g_bg_len && g_bg_queue[next].anchor_step != anchor) next++;
+    while (next < g_bg_len && (g_bg_queue[next].anchor_step != anchor || g_bg_queue[next].step.not_taken || bg_apart(next, pos))) next++;
     if (next < g_bg_len && !SEQ_OF(anchor)->out)
         due = seq_due(SEQ_OF(anchor), SEQ_OF(anchor)->since_ms + g_bg_queue[next].plan_offset_ms,
                       SEQ_OF(anchor)->planned_ms + g_bg_queue[next].plan_offset_ms, now);
@@ -2261,8 +2876,12 @@ static void tail_step_left(size_t pos, const step_end_t *end, uint64_t now) {
  * ends (sending false, if the main track has ended too). */
 static void tail_track_run(uint64_t now) {
     if (g_bg_len > 0) {
-        for (int a = 0; a < 2; a++) {
+        for (int a = 0; a < TAIL_WAITS; a++) {
             if (!g_tail_wait[a].on) continue;
+            if (g_bg_queue[g_tail_wait[a].pos].step.type == STEP_ACT_IF) {
+                tail_if(g_tail_wait[a].pos, 0);
+                continue;
+            }
             if (!(g_tail_wait[a].state ? state_wait_over(&g_bg_queue[g_tail_wait[a].pos].step, &g_tail_wait[a].end,
                                                          g_tail_wait[a].until, now, &g_tail_wait[a].next)
                                        : flight_end(&g_tail_wait[a].end, g_tail_wait[a].until, now))) continue;
@@ -2284,8 +2903,7 @@ static void tail_track_run(uint64_t now) {
             for (size_t b = 0; b < g_bg_len; b++) {
                 orch_tail_state_t ts = tail_state(&g_bg_queue[b], now);
                 if (ts == ORCH_TAIL_SENT) continue;
-                if (!found && sent < ORCH_BG_STEPS_PER_PASS && ts == ORCH_TAIL_DUE &&
-                    !g_tail_wait[TAIL_OF(g_bg_queue[b].anchor_step)].on) {
+                if (!found && sent < ORCH_BG_STEPS_PER_PASS && ts == ORCH_TAIL_DUE && !tail_behind(b)) {
                     due = g_bg_queue[b].step;
                     due_target = g_bg_queue[b].target_time_ms;
                     g_bg_queue[b].executed = 1;
@@ -2301,7 +2919,12 @@ static void tail_track_run(uint64_t now) {
             ORCH_LOG("Orch bg step %zu/%zu: %s (type=%d)", pos + 1, len, due.description, due.type);
             uint64_t start = get_now_ms();
             step_end_t end;
+            if (due.type == STEP_ACT_IF) {
+                tail_if(pos, 1);
+                continue;
+            }
             if (step_left_out(&due, TAIL_NR(pos), &end)) {
+                estimate_input(&due, &end);
                 tail_step_left(pos, &end, start);
                 now = start;
                 continue;
@@ -2325,7 +2948,7 @@ static void tail_track_run(uint64_t now) {
             }
             int state = due.complete == STEP_COMPLETE_VERIFIED && !step_has_failed(&due, &end);
             if (state || end.token) {
-                int a = TAIL_OF(g_bg_queue[pos].anchor_step);
+                int a = tail_slot(&g_bg_queue[pos]);
                 uint64_t t = get_now_ms();
                 g_tail_wait[a].pos = pos;
                 g_tail_wait[a].state = state;
@@ -2340,7 +2963,7 @@ static void tail_track_run(uint64_t now) {
                 tail_frame(pos, &end); /* the later ones keep their times */
             }
         }
-        if (!any_pending && !g_tail_wait[0].on && !g_tail_wait[1].on) {
+        if (!any_pending && !g_tail_wait[0].on && !g_tail_wait[1].on && !g_tail_wait[TAIL_HELD].on) {
             pthread_mutex_lock(&g_bg_lock);
             AT_SET(g_bg_len, 0);
             pthread_mutex_unlock(&g_bg_lock);
@@ -2372,6 +2995,7 @@ static void step_marker(const orch_step_t *step, uint64_t now) {
         return;
     }
     tail_anchor(4, now);
+    if (!step->if_again) g_if_run = g_if_new;
     pthread_mutex_lock(&g_act_lock);
     strncpy(g_current_act, g_target_act, sizeof(g_current_act) - 1);
     save_current_activity(g_current_act);
@@ -2617,7 +3241,8 @@ static void main_step_end(size_t i, const step_end_t *end) {
  * menu walk (*walk: the step after them). Once something of its part s has gone out, their hold and delay
  * stay (*wait). Before that they go, with the Delay steps after them, but for what is left for a device
  * that was switched on just now (seq_due()): the last Delay step takes as much of it as they had, *wait
- * the rest. Returns the step that is due after *wait. */
+ * the rest. The steps of a branch that was not taken are not there. Returns the step that is due after
+ * *wait. */
 static size_t steps_left(orch_step_t *q, size_t n, size_t i, const orch_seq_t *s, uint64_t now, size_t *walk, uint32_t *wait) {
     size_t next = i + 1;
     uint32_t delays = 0, since, planned;
@@ -2630,10 +3255,12 @@ static size_t steps_left(orch_step_t *q, size_t n, size_t i, const orch_seq_t *s
     }
     *walk = next;
     if (s->out) return next;
-    while (next < n && q[next].type == STEP_ACT_DELAY && !q[next].warmup && !q[next].macro_group &&
-           q[next].start_part == q[i].start_part) {
-        delays += q[next].plan_ms;
-        q[next++].left_out = 1;
+    for (size_t k = next; k < n; k++) {
+        if (q[k].not_taken) continue;
+        if (q[k].type != STEP_ACT_DELAY || q[k].warmup || q[k].macro_group || q[k].start_part != q[i].start_part) break;
+        delays += q[k].plan_ms;
+        q[k].left_out = 1;
+        next = k + 1;
     }
     seq_waits(q, next, q[i].start_part, &since, &planned);
     *wait = (uint32_t)(seq_due(s, since, planned, now) - now);
@@ -2661,6 +3288,7 @@ static void main_step_left(size_t i, const step_end_t *end) {
     for (size_t k = i; k < next; k++)
         if (g_queue[k].stop_idx > g_stop_done) g_stop_done = g_queue[k].stop_idx;
     for (size_t k = i; k < walk; k++) early_note_input(&g_queue[k], now);
+    estimate_input(step, end);
     step_frame(i, (int)i + 1, end, 0);
     g_current_step = next;
     if (wait) main_track_wait(now + wait);
@@ -2700,6 +3328,15 @@ static uint32_t warmup_set(orch_step_t *q, size_t i, orch_seq_t *s, uint64_t now
  * passed, whichever comes last. */
 static void main_step_send(size_t i) {
     static orch_step_t out; /* one pass at a time (see tail_track_run()) */
+    if (g_queue[i].type == STEP_ACT_IF) {
+        main_if(i, 1);
+        return;
+    }
+    if (g_queue[i].late_input && !input_walk_holds(&g_queue[i])) input_walk_again(i);
+    if (g_queue[i].type == STEP_ACT_INPUT_STAYS || g_queue[i].not_taken) { /* it is on that input */
+        main_track_next();
+        return;
+    }
     orch_seq_t *seq = seq_begins(&g_seq[g_queue[i].start_part], get_now_ms());
     if (g_queue[i].warmup && !warmup_set(g_queue, i, seq, get_now_ms())) {
         main_track_next();
@@ -2751,8 +3388,9 @@ static void main_step_send(size_t i) {
 static int orch_tick_locked(void) {
     if (g_sender != SENDER_NONE) return 1; /* a cancel releases the held keys: it wakes the machine */
     results_take();
-    AT_SET(g_state_waits, g_step_state == ORCH_STEP_STATE || (g_tail_wait[0].on && g_tail_wait[0].state) ||
-                              (g_tail_wait[1].on && g_tail_wait[1].state));
+    int state_waits = g_step_state == ORCH_STEP_STATE;
+    for (int a = 0; a < TAIL_WAITS; a++) state_waits |= g_tail_wait[a].on && g_tail_wait[a].state;
+    AT_SET(g_state_waits, state_waits);
     uint64_t now = get_now_ms();
     int holding = hold_service(now);
 
@@ -2780,6 +3418,10 @@ static int orch_tick_locked(void) {
             step_end_t end = g_wait.end;
             main_step_end(g_wait.i, &end);
         }
+        return 1;
+    }
+    if (g_step_state == ORCH_STEP_STATE && g_queue[g_wait.i].type == STEP_ACT_IF) {
+        main_if(g_wait.i, 0);
         return 1;
     }
     if (g_step_state == ORCH_STEP_STATE) {
@@ -2814,6 +3456,7 @@ static int orch_tick_locked(void) {
         g_step_state = ORCH_STEP_DUE; /* the hold and delay are over */
     }
 
+    while (g_current_step < g_queue_len && g_queue[g_current_step].not_taken) g_current_step++;
     if (g_current_step < g_queue_len) {
         const orch_step_t *step = &g_queue[g_current_step];
         if (step->type == STEP_ACT_STOP_SWITCHED || step->type == STEP_ACT_SWITCHED) {
@@ -2835,6 +3478,7 @@ typedef struct {
     orch_bg_step_t *bg;
     size_t nmain, nbg;
     uint32_t switched_ms, end_ms;
+    int cut; /* it did not fit (orch_build_cut()) */
 } orch_plan_t;
 /* The devices the last plan was built from (g_warm then). Static: room for every device, not on a
  * request thread's stack. Queue lock. */
@@ -2871,6 +3515,14 @@ static size_t early_hint(orch_warm_t *hint) {
     return n;
 }
 
+/* The plan just built holds not all of its steps. It runs all the same, an activity can always be left, and
+ * the transition ends with a failed step (g_failed_steps). */
+static int plan_cut(const char *target_id) {
+    if (!orch_build_cut()) return 0;
+    HUB_LOG_WARN("Orch: the plan for %s has more than %d steps, the rest is not sent", target_id, ORCH_MAX_STEPS);
+    return 1;
+}
+
 /* Builds the plan from the activity the Hub is in to target_id, with the devices known to be on or
  * off; it takes over a transition that runs, and drops a tail that waits (queue lock held) */
 static int plan_build(const char *target_id, orch_plan_t *p) {
@@ -2887,7 +3539,7 @@ static int plan_build(const char *target_id, orch_plan_t *p) {
     int busy = orch_is_busy() || transition_left();
     const char *cut = orch_is_busy() ? g_target_act : g_left_act;
     orch_takeover_t take = {.interrupted = busy && strcmp(cut, cur) != 0 ? cut : NULL,
-                            .stop_done = busy ? g_stop_done : 0};
+                            .stop_done = busy ? g_stop_done : 0, .stop_branch = g_if_stop};
     g_hint_n = warm_hint(g_hint);
     orch_build_set_warm(g_hint, g_hint_n);
     static orch_warm_t early[ORCH_WARM_MAX]; /* queue lock; not on a request thread's stack */
@@ -2895,6 +3547,7 @@ static int plan_build(const char *target_id, orch_plan_t *p) {
     if (busy || (strcmp(cur, target_id) != 0 && (tail_waiting() || g_left_tail))) orch_build_set_takeover(&take);
     int rc = orch_build_steps(cur, target_id, p->main, ORCH_MAX_STEPS, &p->nmain,
                               p->bg, ORCH_MAX_STEPS, &p->nbg, &p->switched_ms, &p->end_ms);
+    p->cut = plan_cut(target_id);
     orch_build_set_takeover(NULL);
     g_hint_built = orch_build_warm_count();
     orch_build_set_warm(NULL, 0);
@@ -2971,7 +3624,7 @@ static int plan_start(const orch_plan_t *p) {
     for (size_t k = 0; k < g_hint_built; k++)
         if (g_hint[k].by_state && (g_hint[k].off || warm_find(g_hint[k].device_id) >= 0)) warm_from_state(&g_hint[k]);
     plan_note_devices(p);
-    g_failed_steps = 0;
+    g_failed_steps = p->cut;
     if (orch_enqueue_steps(p->main, p->nmain) != 0) return -1;
     orch_enqueue_bg_steps(p->bg, p->nbg, p->nmain);
     return 0;
@@ -3025,6 +3678,7 @@ static cJSON *step_json(const orch_step_t *step, int switched, const char *left_
         cJSON_AddStringToObject(st, "notSent", left_out);
     if (step->complete) cJSON_AddStringToObject(st, "complete", step_complete_name(step->complete));
     if (step->on_fail) cJSON_AddStringToObject(st, "on_fail", step_on_fail_name(step->on_fail));
+    if (step->type == STEP_ACT_IF) cJSON_AddStringToObject(st, "stepType", "If");
     cJSON_AddNumberToObject(st, "delayMs", step->delay_ms);
     /* the key held before the delay runs; trueEndMs counts it */
     if (step->hold_ms > 0) cJSON_AddNumberToObject(st, "holdMs", hw_hold_clamp_ms((long)step->hold_ms));
@@ -3055,8 +3709,52 @@ static int plan_left_out(plan_left_t *left, orch_step_t *step) {
     return 0;
 }
 
+/* The number of the If step around each step of a queue, 0 none: before any of them is decided. size: as
+ * STEP_OF(); first: the number of the first step */
+static void plan_parents(void *base, size_t size, size_t n, int first, uint8_t *parent) {
+    int in[STEP_IF_LEVELS + 1] = {0};
+    for (size_t i = 0; i < n; i++) {
+        const orch_step_t *s = STEP_OF(base, size, i);
+        parent[i] = (uint8_t)(s->level ? in[s->level - 1] : 0);
+        if (s->type == STEP_ACT_IF) in[s->level] = first + (int)i;
+    }
+}
+
+/* The If step at i of a plan as the dry run lists it: the branch it would take now, whose steps are marked as
+ * the run does it (if_take()). Help's and a restart's own takes the one the start took. *end: the place after its branches. */
+static cJSON *plan_if(const char *target_id, void *base, size_t size, size_t n, size_t i, int *branch, size_t *end) {
+    const orch_step_t *step = STEP_OF(base, size, i);
+    const if_kept_t *k = step->if_again ? if_kept(target_id, step->if_nr, &step->cond) : NULL;
+    cJSON *st = step_json(step, 1, NULL);
+    if_end_t e;
+    uint64_t next;
+    size_t first, last;
+    if (k) {
+        memset(&e, 0, sizeof(e));
+        e.kept = 1;
+        e.result = k->result;
+        e.branch = k->branch;
+    } else {
+        if_look(&step->cond, step->if_again ? IF_LOOK_HELP : IF_LOOK_PLAN, IF_MAIN, 0, NULL, &e, &next);
+    }
+    cJSON_AddStringToObject(st, "condition", cond_result_name(e.result));
+    cJSON_AddStringToObject(st, "takes", step_branch_name(e.branch));
+    cJSON_AddBoolToObject(st, "decided", k != NULL); /* else when the step is reached */
+    cJSON_AddItemToObject(st, "read", if_read_json(&step->cond, &e));
+    *branch = e.branch;
+    *end = if_take(base, size, n, i, e.branch, &first, &last);
+    return st;
+}
+
+/* Where the step is in the If steps (docs/API.md 4.3) */
+static void plan_place(cJSON *st, const orch_step_t *step, int parent) {
+    if (!parent) return;
+    cJSON_AddNumberToObject(st, "parent", parent);
+    cJSON_AddStringToObject(st, "branch", step_branch_name(step->branch));
+}
+
 /* The plan as a dry run lists it. A step that would be left out now has "notSent", and what goes with it
- * too: marked in steps as the run does it (steps_left(), warmup_set()). */
+ * too: marked in steps as the run does it (steps_left(), warmup_set(), if_take()). */
 static void orch_format_preview_json(const char *target_id,
                                      orch_step_t *steps, size_t count,
                                      orch_bg_step_t *bg_steps, size_t bg_count,
@@ -3065,16 +3763,48 @@ static void orch_format_preview_json(const char *target_id,
     if (!preview_json || preview_len == 0) return;
     cJSON *pj = cJSON_CreateObject();
     cJSON_AddStringToObject(pj, "target", target_id ? target_id : ORCH_POWEROFF_ID);
-    cJSON_AddNumberToObject(pj, "switchedDurationMs", switched_at_ms);
-    cJSON_AddNumberToObject(pj, "trueEndMs", true_end_ms);
+    cJSON *took[2] = {cJSON_AddNumberToObject(pj, "switchedDurationMs", switched_at_ms),
+                      cJSON_AddNumberToObject(pj, "trueEndMs", true_end_ms)};
 
     static plan_left_t left; /* queue lock */
+    static uint8_t parent[2][ORCH_MAX_STEPS];
+    static const char not_taken[] = "branch not taken";
+    static cJSON *ifs[2][ORCH_MAX_STEPS]; /* the If steps, decided before the rest is looked at */
+    int branch, any = 0;
+    size_t end;
+    memset(ifs, 0, sizeof(ifs));
     memset(&left, 0, sizeof(left));
+    plan_parents(steps, sizeof(steps[0]), count, 1, parent[0]);
+    plan_parents(bg_steps, sizeof(bg_steps[0]), bg_count, (int)count + 1, parent[1]);
+    for (size_t i = 0; i < count; i++) {
+        if (steps[i].type != STEP_ACT_IF || steps[i].not_taken) continue;
+        ifs[0][i] = plan_if(target_id, steps, sizeof(steps[0]), count, i, &branch, &end);
+        any = 1;
+    }
+    for (size_t i = 0; i < bg_count; i++) {
+        if (bg_steps[i].step.type != STEP_ACT_IF || bg_steps[i].step.not_taken) continue;
+        ifs[1][i] = plan_if(target_id, bg_steps, sizeof(bg_steps[0]), bg_count, i, &branch, &end);
+        any = 1;
+        for (size_t b = end; b < bg_count; b++) /* they come after the branch (tail_if()) */
+            if (bg_steps[b].anchor_step == bg_steps[i].anchor_step && !bg_steps[b].step.held)
+                bg_steps[b].relative_offset_ms += bg_steps[i].step.branch_ms[branch - 1];
+    }
+    if (any) {
+        orch_plan_times(steps, count, bg_steps, bg_count, &switched_at_ms, &true_end_ms);
+        cJSON_SetNumberValue(took[0], switched_at_ms);
+        cJSON_SetNumberValue(took[1], true_end_ms);
+    }
     cJSON *arr = cJSON_CreateArray();
     uint64_t now = get_now_ms(); /* and when step i would be due */
     left.seq[0].up_ms = left.seq[1].up_ms = warm_up_ms();
     for (size_t i = 0; i < count; i++) {
         orch_step_t *step = &steps[i];
+        if (step->type == STEP_ACT_IF || step->type == STEP_ACT_INPUT_STAYS || step->not_taken) {
+            cJSON *st = ifs[0][i] ? ifs[0][i] : step_json(step, 1, step->not_taken ? not_taken : "already on that input");
+            plan_place(st, step, parent[0][i]);
+            cJSON_AddItemToArray(arr, st);
+            continue;
+        }
         orch_seq_t *seq = seq_begins(&left.seq[step->start_part], now);
         size_t walk;
         uint32_t wait = 0;
@@ -3083,7 +3813,9 @@ static void orch_format_preview_json(const char *target_id,
         else if (!step->left_out && step->plan_ms) wait = step->type == STEP_ACT_DELAY ? step->delay_ms : step->plan_ms;
         if (!step->left_out && step->plan_ms && step->type != STEP_ACT_DELAY) seq->out = 1;
         now += wait;
-        cJSON_AddItemToArray(arr, step_json(step, 1, step->left_out ? left.why : NULL));
+        cJSON *st = step_json(step, 1, step->left_out ? left.why : NULL);
+        plan_place(st, step, parent[0][i]);
+        cJSON_AddItemToArray(arr, st);
     }
     cJSON_AddItemToObject(pj, "steps", arr);
 
@@ -3091,9 +3823,10 @@ static void orch_format_preview_json(const char *target_id,
     uint16_t group = 0; /* of the macro left out last */
     for (size_t i = 0; i < bg_count; i++) {
         orch_step_t *step = &bg_steps[i].step;
-        int out = (group && step->macro_group == group) || plan_left_out(&left, step);
+        int out = !step->not_taken && ((group && step->macro_group == group) || plan_left_out(&left, step));
         if (out) group = step->macro_group;
-        cJSON *st = step_json(step, 0, out ? left.why : NULL);
+        cJSON *st = ifs[1][i] ? ifs[1][i] : step_json(step, 0, step->not_taken ? not_taken : out ? left.why : NULL);
+        plan_place(st, step, parent[1][i]);
         cJSON_AddNumberToObject(st, "relativeOffsetMs", bg_steps[i].relative_offset_ms);
         cJSON_AddNumberToObject(st, "anchorStep", bg_steps[i].anchor_step);
         cJSON_AddItemToArray(bg_arr, st);
@@ -3174,6 +3907,15 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
      * empty preview) */
     int known = dry_run ? 1 : activity_lookup(target_activity_id);
     if (known != 1) return known == 0 ? ORCH_ERR_UNKNOWN_ACTIVITY : -1;
+    /* one with a step the Hub cannot run is not started; a power off runs the steps it knows */
+    if (strcmp(target_activity_id, ORCH_POWEROFF_ID) != 0) {
+        char why[ORCH_SEQUENCE_WHY];
+        orch_sequence_problem(target_activity_id, why, sizeof(why));
+        if (why[0]) {
+            HUB_LOG_WARN("Orch: activity %s is not started: %s", target_activity_id, why);
+            return ORCH_ERR_SEQUENCE;
+        }
+    }
     /* the queue is read and cleared by the machine (orch_start_queued) and written from the
      * request threads: the busy check and the queue update are one step under the lock */
     pthread_mutex_lock(&g_act_lock);
@@ -3289,6 +4031,9 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
         g_stop_done = 0;
     }
 
+    /* else what was taken when that transition began stays */
+    if (!busy && (!transition_left() || get_now_ms() - g_left_ms > IF_START_KEPT_MS)) if_start_take();
+
     /* busy from here on; the event follows once the steps are queued. A request queued behind
      * the transition that just ended is this one (orch_start_queued): it leaves the queue in the
      * same hold of the lock, so no reader sees the Hub between the two with nothing to do. */
@@ -3305,6 +4050,8 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
         hub_send_btstack_cmd("stop_reconnect\n");
     }
 
+    memset(&g_if_new, 0, sizeof(g_if_new));
+    snprintf(g_if_new.activity, sizeof(g_if_new.activity), "%s", target_activity_id);
     problem_clear(ORCH_PROBLEM_FAILED);
     left_set("", 0);
     plan_start(&plan);
@@ -3420,6 +4167,7 @@ static void warm_learn(const char *id, int on, uint64_t ready_ms) {
 static void warm_end(void) {
     if (g_queue_len || g_bg_len || g_device_job[0] || orch_is_busy() || g_queued_act[0] || g_left_act[0]) return;
     g_warm_n = 0;
+    if_start_drop();
     for (int i = 0; i < ORCH_FLIGHT_MAX; i++)
         if (g_flight[i].job || g_flight[i].power_was < 0) g_flight[i].power_noted = 0;
 }
@@ -3769,6 +4517,14 @@ static void note_toggle(const orch_step_t *s, orch_toggle_t *toggles, size_t max
     (*n)++;
 }
 
+/* Entry i of a list that is made shorter in place moves to its end *n. An entry that stays where it is
+ * must not be copied: the memcpy() of the Hub's uClibc clears the cache lines ahead of its writes (MIPS
+ * "pref 30"), which are the ones it still has to read when both are the same. */
+static void list_keep(void *list, size_t size, size_t *n, size_t i) {
+    if (*n != i) memcpy((char *)list + *n * size, (const char *)list + i * size, size);
+    (*n)++;
+}
+
 /* What Help does with one step (docs/ACTIVITY_FSM_DESIGN.md 10 and 5.3): 1 keep it, 0 leave it
  * out. A power toggle follows the device state; a discrete power on always goes out: it does no harm,
  * and who asks for Help may do so because the state is wrong. The first power-on step of each device is
@@ -3899,17 +4655,17 @@ static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t
     const struct ir_inventory *pinv = has_inv ? inv : NULL;
     size_t m = 0, b = 0;
     /* Help's steps: a Home Assistant command goes out with origin repair (12.4) */
-    for (size_t i = 0; i < main_count; i++) main_steps[i].repair = 1;
-    for (size_t i = 0; i < bg_count; i++) bg_steps[i].step.repair = 1;
+    for (size_t i = 0; i < main_count; i++) main_steps[i].repair = main_steps[i].if_again = 1;
+    for (size_t i = 0; i < bg_count; i++) bg_steps[i].step.repair = bg_steps[i].step.if_again = 1;
     for (size_t i = 0; i < main_count; i++) {
         if (help_keep_step(pinv, &main_steps[i], toggles, max_toggles, toggle_count, devices, max_devices,
                            device_count))
-            main_steps[m++] = main_steps[i];
+            list_keep(main_steps, sizeof(*main_steps), &m, i);
     }
     for (size_t i = 0; i < bg_count; i++) {
         if (help_keep_step(pinv, &bg_steps[i].step, toggles, max_toggles, toggle_count, devices, max_devices,
                            device_count))
-            bg_steps[b++] = bg_steps[i];
+            list_keep(bg_steps, sizeof(*bg_steps), &b, i);
     }
     if (has_inv) free_ir_inventory(inv);
     free(inv);
@@ -3923,7 +4679,7 @@ static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t
         if (all) memcpy(all + tail, main_steps, m * sizeof(orch_step_t));
         m += tail;
         strncpy(g_target_act, act_id, sizeof(g_target_act) - 1);
-        g_failed_steps = 0;
+        g_failed_steps = plan_cut(act_id);
         g_stop_done = 0;
         early_steps_drop();
         orch_enqueue_steps(all ? all : main_steps, m);
@@ -3987,10 +4743,12 @@ static int restart_activity_locked(const char *act_id, int dry_run, char *previe
     const struct ir_inventory *pinv = has_inv ? inv : NULL;
     size_t m = 0, b = 0;
     for (size_t i = 0; i < main_count; i++) {
-        if (restart_keep_step(pinv, &main_steps[i])) main_steps[m++] = main_steps[i];
+        main_steps[i].if_again = 1; /* not the steps of a tail that is taken below: those are decided for the first time */
+        if (restart_keep_step(pinv, &main_steps[i])) list_keep(main_steps, sizeof(*main_steps), &m, i);
     }
     for (size_t i = 0; i < bg_count; i++) {
-        if (restart_keep_step(pinv, &bg_steps[i].step)) bg_steps[b++] = bg_steps[i];
+        bg_steps[i].step.if_again = 1;
+        if (restart_keep_step(pinv, &bg_steps[i].step)) list_keep(bg_steps, sizeof(*bg_steps), &b, i);
     }
     if (has_inv) free_ir_inventory(inv);
     free(inv);
@@ -4008,7 +4766,7 @@ static int restart_activity_locked(const char *act_id, int dry_run, char *previe
         pthread_mutex_lock(&g_act_lock);
         snprintf(g_target_act, sizeof(g_target_act), "%s", act_id);
         pthread_mutex_unlock(&g_act_lock);
-        g_failed_steps = 0;
+        g_failed_steps = plan_cut(act_id);
         g_stop_done = 0;
         problem_clear(ORCH_PROBLEM_FAILED); /* an earlier restart's problem: this one starts anew */
         early_steps_drop();
@@ -4070,18 +4828,20 @@ static uint64_t next_move_ms(uint64_t now) {
     pthread_mutex_lock(&g_bg_lock);
     for (size_t b = 0; b < g_bg_len; b++) {
         if (g_bg_queue[b].executed || !g_bg_queue[b].target_time_ms) continue;
-        if (g_tail_wait[TAIL_OF(g_bg_queue[b].anchor_step)].on) continue; /* behind the step its tail waits for */
+        if (tail_behind(b)) continue; /* behind the step its tail waits for */
         ORCH_SOONER(g_bg_queue[b].target_time_ms);
     }
     pthread_mutex_unlock(&g_bg_lock);
     if (g_step_state == ORCH_STEP_DUE || (g_queued_act[0] && at_boundary())) ORCH_SOONER(now);
     if (g_step_state == ORCH_STEP_TIMED) ORCH_SOONER(g_next_deadline_ms);
     if (g_step_state == ORCH_STEP_ACK || g_step_state == ORCH_STEP_REPAIR) ORCH_SOONER(g_wait.until);
-    if (g_step_state == ORCH_STEP_STATE) ORCH_SOONER(g_wait.next);
+    if (g_step_state == ORCH_STEP_STATE) ORCH_SOONER(if_next_ms(&g_queue[g_wait.i], IF_MAIN, g_wait.next, now));
     if ((g_step_state == ORCH_STEP_ACK || g_step_state == ORCH_STEP_STATE) && g_device_job[0] && g_queued_act[0])
         ORCH_SOONER(now); /* nor that wait */
-    for (int a = 0; a < 2; a++) {
-        if (g_tail_wait[a].on) ORCH_SOONER(g_tail_wait[a].state ? g_tail_wait[a].next : g_tail_wait[a].until);
+    for (int a = 0; a < TAIL_WAITS; a++) {
+        if (!g_tail_wait[a].on) continue;
+        ORCH_SOONER(g_tail_wait[a].state ? if_next_ms(&g_bg_queue[g_tail_wait[a].pos].step, IF_TAIL(a), g_tail_wait[a].next, now)
+                                         : g_tail_wait[a].until);
     }
     for (int i = 0; i < ORCH_FLIGHT_MAX; i++) { /* a result came in during the pass */
         if (g_flight[i].token && g_flight[i].waited && g_flight[i].res && g_flight[i].tail != ORCH_FLIGHT_ANSWER)

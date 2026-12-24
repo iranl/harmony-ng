@@ -118,6 +118,8 @@ const nb: Catalog = {
     command: 'Kommando',
     delay: 'Forsinkelse',
     deferred_badge: 'Utsatt',
+    condition: 'Betingelse',
+    condition_row: 'Huben sjekker en enhet og kjører én av to lister med trinn',
     device_id: 'Enhet {id}',
   },
   devices: {
@@ -1741,6 +1743,15 @@ const nb: Catalog = {
     banner_push: 'Send til fjernkontrollen',
     push_save_first: 'Lagre endringene på denne siden først.',
     pending_details: 'Ventende endringer',
+    banner_changes: 'Skal sendes: {changes}',
+    pending_device_added: '{name} lagt til',
+    pending_device_changed: '{name} endret',
+    pending_device_removed: '{name} fjernet',
+    pending_activity_added: 'Aktiviteten {name} lagt til',
+    pending_activity_changed: 'Aktiviteten {name} endret',
+    pending_activity_removed: 'Aktiviteten {name} fjernet',
+    pending_other_settings: 'andre innstillinger',
+    pending_more: { one: '{count} endring til', other: '{count} endringer til' },
   },
   remote_settings: {
     long_press_shorter: 'Kortere langt trykk',
@@ -2479,6 +2490,8 @@ const nb: Catalog = {
       'Ikke noe svar fra huben: den kan fortsatt holde på å sende trinnene. «Test direkte» kommer tilbake når de skulle være ferdige.',
     test_incomplete:
       'Velg en kommando for hvert trinn for å teste dem: huben hopper over et trinn uten kommando.',
+    test_condition:
+      'Trinn med en betingelse kan ikke testes: Huben avgjør den bare under et bytte.',
     step_buttons: 'Knapper',
     buttons_question: 'Hvilken enhet styrer hver gruppe med taster?',
     buttons_help:
@@ -2527,6 +2540,9 @@ const nb: Catalog = {
     wait_after: 'Vent etterpå (ms)',
     delay_ms: 'Vent (ms)',
     switched_note: 'Aktiviteten regnes som startet her; trinnene etter dette kjører i bakgrunnen.',
+    step_if: 'Trinn {position}: betingelse',
+    if_note:
+      'Her sjekker Huben en enhet og kjører deretter én av to lister med trinn. Du kan flytte eller slette den; appen kan ikke redigere den ennå.',
     rules: 'Når det er ferdig, og hvis det mislykkes',
     done_when: 'Trinnet er ferdig',
     done_sent: 'Når kommandoen er sendt',

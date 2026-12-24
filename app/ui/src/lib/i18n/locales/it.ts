@@ -118,6 +118,8 @@ const it: Catalog = {
     command: 'Comando',
     delay: 'Ritardo',
     deferred_badge: 'Differito',
+    condition: 'Condizione',
+    condition_row: 'L’Hub controlla un dispositivo ed esegue una di due liste di passi',
     device_id: 'Dispositivo {id}',
   },
   devices: {
@@ -1747,6 +1749,15 @@ const it: Catalog = {
     banner_push: 'Invia al telecomando',
     push_save_first: 'Salva prima le modifiche di questa pagina.',
     pending_details: 'Modifiche in attesa',
+    banner_changes: 'Da inviare: {changes}',
+    pending_device_added: 'Dispositivo {name} aggiunto',
+    pending_device_changed: 'Dispositivo {name} modificato',
+    pending_device_removed: 'Dispositivo {name} rimosso',
+    pending_activity_added: 'Attività {name} aggiunta',
+    pending_activity_changed: 'Attività {name} modificata',
+    pending_activity_removed: 'Attività {name} rimossa',
+    pending_other_settings: 'altre impostazioni',
+    pending_more: { one: '{count} altra modifica', other: '{count} altre modifiche' },
   },
   remote_settings: {
     long_press_shorter: 'Pressione lunga più breve',
@@ -2491,6 +2502,8 @@ const it: Catalog = {
       'Nessuna risposta dall’Hub: potrebbe ancora inviare i passaggi. «Prova dal vivo» torna quando sarebbero finiti.',
     test_incomplete:
       'Scegli un comando per ogni passo per provarli: l’Hub salta un passo senza comando.',
+    test_condition:
+      'I passi con una condizione non si possono provare: l’Hub la decide solo durante un cambio.',
     step_buttons: 'Pulsanti',
     buttons_question: 'Quale dispositivo controlla ogni gruppo di tasti?',
     buttons_help:
@@ -2540,6 +2553,9 @@ const it: Catalog = {
     delay_ms: 'Attesa (ms)',
     switched_note:
       'Qui l’attività conta come avviata; i passi successivi vengono eseguiti in background.',
+    step_if: 'Passo {position}: condizione',
+    if_note:
+      'Qui l’Hub controlla un dispositivo, poi esegue una di due liste di passi. Puoi spostarla o eliminarla; l’app non può ancora modificarla.',
     rules: 'Quando è concluso e cosa fare se non riesce',
     done_when: 'Il passo è concluso',
     done_sent: 'Appena il comando è inviato',

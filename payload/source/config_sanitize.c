@@ -2,6 +2,7 @@
 #include "config_sanitize.h"
 #include "step_value.h"
 #include "step_contract.h"
+#include "step_condition.h"
 #include "ha_command.h"
 #include "config_store.h"
 #include "cJSON.h"
@@ -1014,7 +1015,7 @@ static cJSON *sanitize_ha_device(const cJSON *src, const char *id, int *changed,
     cJSON *seqs[2] = { cJSON_GetObjectItemCaseSensitive(d, "powerOnSequence"),
                        cJSON_GetObjectItemCaseSensitive(d, "powerOffSequence") };
     for (int i = 0; i < 2; i++) {
-        if (cJSON_IsArray(seqs[i])) sanitize_activity_steps(seqs[i]);
+        if (cJSON_IsArray(seqs[i])) sanitize_power_steps(seqs[i]);
     }
     cJSON *ccmds = cJSON_AddArrayToObject(d, "commands");
     const cJSON *c = NULL;
@@ -1642,7 +1643,7 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
         cJSON *po = cJSON_GetObjectItemCaseSensitive(src_d, "powerOnSequence");
         if (po && cJSON_IsArray(po)) {
             cJSON *po_dup = cJSON_Duplicate(po, 1);
-            sanitize_activity_steps(po_dup);
+            sanitize_power_steps(po_dup);
             cJSON_AddItemToObject(cdev, "powerOnSequence", po_dup);
         } else {
             cJSON_AddArrayToObject(cdev, "powerOnSequence");
@@ -1651,7 +1652,7 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
         cJSON *pf = cJSON_GetObjectItemCaseSensitive(src_d, "powerOffSequence");
         if (pf && cJSON_IsArray(pf)) {
             cJSON *pf_dup = cJSON_Duplicate(pf, 1);
-            sanitize_activity_steps(pf_dup);
+            sanitize_power_steps(pf_dup);
             cJSON_AddItemToObject(cdev, "powerOffSequence", pf_dup);
         } else {
             cJSON_AddArrayToObject(cdev, "powerOffSequence");
@@ -1869,19 +1870,48 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
     return changed;
 }
 
+static void sanitize_steps(cJSON *steps, int level);
+
+/* An If step (docs/API.md 4.6c): its two branches are lists of steps again; everything else is kept as sent,
+ * also what the Hub does not know, for config_sequence_problem() to name. "id" and "order" are dropped, as
+ * from any step. A branch deeper than the format allows is kept as it is, and refused. */
+static cJSON *sanitize_if_step(const cJSON *s, int level) {
+    cJSON *out = cJSON_CreateObject();
+    const cJSON *m;
+    if (!out) return NULL;
+    cJSON_AddStringToObject(out, "type", "If");
+    cJSON_ArrayForEach(m, s) {
+        if (strcmp(m->string, "type") == 0 || strcmp(m->string, "id") == 0 || strcmp(m->string, "order") == 0 ||
+            cJSON_GetObjectItemCaseSensitive(out, m->string)) continue;
+        cJSON_AddItemToObject(out, m->string, cJSON_Duplicate(m, 1));
+    }
+    for (int b = STEP_BRANCH_THEN; b <= STEP_BRANCH_ELSE; b++) {
+        cJSON *steps = cJSON_GetObjectItemCaseSensitive(out, step_branch_name(b));
+        if (!steps) cJSON_AddArrayToObject(out, step_branch_name(b));
+        else if (level <= STEP_IF_LEVELS) sanitize_steps(steps, level + 1); /* one If too deep: the save refuses it */
+    }
+    return out;
+}
+
 /* Sanitize activity step arrays (PowerOn/PowerOff sequences, startSequence, stopSequence):
  * 1. Validate fields against canonical schema (type, command, deviceId, delay, order), and keep the
  *    step contract (complete, on_fail, verify: step_contract.h) for the save's check
  * 2. Prune invalid steps without command or delay
  * 3. Normalize step types to 'Command', 'Delay', 'Switched', 'BTCommand'
+ * level: in an activity's sequence, how deep in If steps (1: not in one); such a sequence keeps its If steps
+ * and any step of a type the Hub does not know (config_sequence_problem() says so). 0: another sequence.
  */
-void sanitize_activity_steps(cJSON *steps) {
+static void sanitize_steps(cJSON *steps, int level) {
     if (!steps || !cJSON_IsArray(steps)) return;
 
     cJSON *new_arr = cJSON_CreateArray();
     cJSON *s = NULL;
     cJSON_ArrayForEach(s, steps) {
         if (!s || !cJSON_IsObject(s)) continue;
+        if (level && step_is_if(s)) {
+            cJSON_AddItemToArray(new_arr, sanitize_if_step(s, level));
+            continue;
+        }
 
         /* cJSON_GetStringValue() is NULL for a missing key and for any type but a string
          * (null, a number, a bool...), whose valuestring is NULL too */
@@ -1925,6 +1955,11 @@ void sanitize_activity_steps(cJSON *steps) {
             cJSON_AddNumberToObject(clean_step, "delay", 0);
             step_contract_copy(clean_step, s);
             cJSON_AddItemToArray(new_arr, clean_step);
+            continue;
+        }
+
+        if (level && !step_type_known(s)) {
+            cJSON_AddItemToArray(new_arr, cJSON_Duplicate(s, 1));
             continue;
         }
 
@@ -1995,6 +2030,224 @@ void sanitize_activity_steps(cJSON *steps) {
         cJSON_AddItemToArray(steps, item);
     }
     cJSON_Delete(new_arr);
+}
+
+void sanitize_activity_steps(cJSON *steps) { sanitize_steps(steps, 1); }
+
+void sanitize_power_steps(cJSON *steps) { sanitize_steps(steps, 0); }
+
+/* ---- what the Hub cannot run in an activity's sequence (docs/API.md 4.6c) ---- */
+
+static int key_in(const char *key, const char *const *keys) {
+    for (; *keys; keys++)
+        if (strcmp(key, *keys) == 0) return 1;
+    return 0;
+}
+
+static int leaf_problem(const cJSON *leaf, char *why, size_t len) {
+    static const char *const keys[] = {"deviceId", "is", "value", "at", "wait_ms", "assumed", NULL};
+    const cJSON *m, *is = cJSON_GetObjectItemCaseSensitive(leaf, "is");
+    const cJSON *value = cJSON_GetObjectItemCaseSensitive(leaf, "value"), *at = cJSON_GetObjectItemCaseSensitive(leaf, "at");
+    const cJSON *wait = cJSON_GetObjectItemCaseSensitive(leaf, "wait_ms"), *as = cJSON_GetObjectItemCaseSensitive(leaf, "assumed");
+    char id[33];
+    const char *text = NULL;
+    cJSON_ArrayForEach(m, leaf) {
+        if (key_in(m->string, keys)) continue;
+        snprintf(why, len, "unknown condition key \"%.40s\"", m->string);
+        return -1;
+    }
+    cond_device_id(cJSON_GetObjectItemCaseSensitive(leaf, "deviceId"), id, sizeof(id));
+    int kind = cond_is_of(leaf);
+    if (!id[0] || strcmp(id, "0") == 0 || strlen(id) > 31) text = "a condition needs a deviceId";
+    else if (!is) text = "a condition needs \"is\"";
+    else if (!kind) {
+        snprintf(why, len, "unknown condition \"is\": \"%.40s\"", cJSON_IsString(is) ? is->valuestring : "");
+        return -1;
+    } else if (kind == COND_IS_INPUT && (!cJSON_IsString(value) || !value->valuestring[0]))
+        text = "\"is\": \"input\" needs a value, the name of an input";
+    else if (kind != COND_IS_INPUT && value) text = "a condition takes a value only with \"is\": \"input\"";
+    else if (at && (!cJSON_IsString(at) || strcmp(at->valuestring, "start") != 0)) text = "at must be start";
+    else if (wait && !(cJSON_IsNumber(wait) && wait->valuedouble >= 0 && wait->valuedouble <= STEP_COND_WAIT_MAX_MS &&
+                       wait->valuedouble == wait->valueint))
+        text = "wait_ms must be a whole number from 0 to 30000";
+    else if (at && wait) text = "wait_ms cannot be used with \"at\": \"start\"";
+    else if (as && !cJSON_IsBool(as)) text = "assumed must be true or false";
+    else if (cJSON_IsTrue(as) && (kind == COND_IS_AVAILABLE || kind == COND_IS_LINK))
+        text = "assumed is only for on, off and input";
+    if (text) snprintf(why, len, "%s", text);
+    return text ? -1 : 0;
+}
+
+static int cond_problem(const cJSON *when, int level, int *leaves, char *why, size_t len) {
+    const cJSON *parts, *p;
+    const char *text = NULL;
+    if (!cJSON_IsObject(when)) text = "a condition must be an object";
+    else if (level > STEP_COND_LEVELS) text = "a condition has more than 3 levels";
+    if (text) {
+        snprintf(why, len, "%s", text);
+        return -1;
+    }
+    int op = cond_group_of(when, &parts);
+    if (op == COND_OP_LEAF) {
+        if (leaf_problem(when, why, len) != 0) return -1;
+        if (++*leaves <= STEP_COND_LEAVES) return 0;
+        snprintf(why, len, "a condition has more than %d parts", STEP_COND_LEAVES);
+        return -1;
+    }
+    cJSON_ArrayForEach(p, when) {
+        if (p == parts) continue;
+        snprintf(why, len, "\"%s\" stands alone in a condition, not with \"%.40s\"", parts->string, p->string);
+        return -1;
+    }
+    if (op == COND_OP_NOT) return cond_problem(parts, level + 1, leaves, why, len);
+    if (!cJSON_IsArray(parts) || !parts->child) {
+        snprintf(why, len, "\"%s\" needs a list of conditions", parts->string);
+        return -1;
+    }
+    cJSON_ArrayForEach(p, parts) if (cond_problem(p, level + 1, leaves, why, len) != 0) return -1;
+    return 0;
+}
+
+static int if_step_problem(const cJSON *step, int level, char *why, size_t len) {
+    static const char *const keys[] = {"type", "when", "on_unknown", "then", "else", NULL};
+    const cJSON *m, *when = cJSON_GetObjectItemCaseSensitive(step, "when");
+    const cJSON *then = cJSON_GetObjectItemCaseSensitive(step, "then"), *other = cJSON_GetObjectItemCaseSensitive(step, "else");
+    const char *u = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(step, "on_unknown"));
+    const char *text = NULL;
+    int leaves = 0;
+    cJSON_ArrayForEach(m, step) {
+        if (key_in(m->string, keys)) continue;
+        if (strcmp(m->string, "complete") == 0 || strcmp(m->string, "verify") == 0 || strcmp(m->string, "on_fail") == 0)
+            snprintf(why, len, "an If step takes no %s", m->string);
+        else snprintf(why, len, "unknown key \"%.40s\" in an If step", m->string);
+        return -1;
+    }
+    if (level > STEP_IF_LEVELS) text = "more than 3 If steps in each other";
+    else if (!when) text = "an If step needs a condition in \"when\"";
+    else if (cond_problem(when, 1, &leaves, why, len) != 0) return -1;
+    else if (!u || (strcmp(u, "then") != 0 && strcmp(u, "else") != 0)) text = "on_unknown must be then or else";
+    else if (!cJSON_IsArray(then) || !cJSON_IsArray(other)) text = "then and else must be lists of steps";
+    else if (!then->child && !other->child) text = "both branches of an If step are empty";
+    if (text) snprintf(why, len, "%s", text);
+    return text ? -1 : 0;
+}
+
+typedef struct {
+    char *why;
+    size_t len;
+    int steps, ifs;
+} seq_check_t;
+
+/* step_list_fn: one list of the sequence */
+static int list_problem(cJSON *steps, const char *name, void *user) {
+    seq_check_t *k = (seq_check_t *)user;
+    const cJSON *st;
+    char text[160] = "";
+    int level = 1, i = -1;
+    for (const char *c = name; (c = strchr(c, '[')); c++) level++;
+    cJSON_ArrayForEach(st, steps) {
+        i++;
+        k->steps++;
+        const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "type"));
+        const char *cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "command"));
+        if (!step_type_known(st)) snprintf(text, sizeof(text), "unknown step type \"%.40s\"", type);
+        else if (step_is_if(st)) {
+            k->ifs++;
+            if_step_problem(st, level, text, sizeof(text));
+        } else if (level > 1 && ((type && (strcasecmp(type, "Switched") == 0 || strcasecmp(type, "ActivitySwitched") == 0)) ||
+                                 (cmd && strcasecmp(cmd, "Switched") == 0)))
+            snprintf(text, sizeof(text), "a Switched step cannot be in a branch");
+        if (!text[0]) continue;
+        snprintf(k->why, k->len, "%s[%d]: %s", name, i, text);
+        return -1;
+    }
+    return 0;
+}
+
+int config_sequence_problem(const cJSON *steps, const char *seq, char *why, size_t why_len) {
+    seq_check_t k = {.why = why, .len = why_len};
+    if (why_len) why[0] = '\0';
+    if (!cJSON_IsArray(steps)) return 0;
+    if (step_lists_each((cJSON *)steps, seq, list_problem, &k) != 0) return -1;
+    if (!k.ifs || k.steps <= MAX_ACTIVITY_STEPS) return 0;
+    snprintf(why, why_len, "%s: more than %d steps with those of every branch", seq, MAX_ACTIVITY_STEPS);
+    return -1;
+}
+
+int no_if_steps(const cJSON *steps, const char *seq, char *why, size_t why_len) {
+    const cJSON *st;
+    int i = -1;
+    cJSON_ArrayForEach(st, steps) {
+        i++;
+        if (!step_is_if(st)) continue;
+        snprintf(why, why_len, "%s[%d]: an If step is only for the start and stop sequence of an activity", seq, i);
+        return -1;
+    }
+    return 0;
+}
+
+int config_activity_problem(const cJSON *activity, char *why, size_t why_len) {
+    static const char *const seqs[] = {"startSequence", "stopSequence"};
+    for (int i = 0; i < 2; i++)
+        if (config_sequence_problem(cJSON_GetObjectItemCaseSensitive(activity, seqs[i]), seqs[i], why, why_len) != 0) return -1;
+    return 0;
+}
+
+/* ---- the inputs that conditions name ---- */
+
+typedef struct {
+    const char *dev_id;
+    const cJSON *was, *now; /* the device before and after a save */
+    const char *list;       /* the steps looked at, and the place in them */
+    int at;
+    char *why;
+    size_t len;
+} dropped_t;
+
+static int has_input(const cJSON *dev, const char *name) {
+    const char *n = device_inputs_find(dev, name);
+    return n && strcmp(n, name) == 0;
+}
+
+/* cond_leaf_fn */
+static int leaf_input_dropped(const cJSON *leaf, void *user) {
+    dropped_t *k = (dropped_t *)user;
+    char id[32];
+    const char *value = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(leaf, "value"));
+    cond_device_id(cJSON_GetObjectItemCaseSensitive(leaf, "deviceId"), id, sizeof(id));
+    if (cond_is_of(leaf) != COND_IS_INPUT || !value || strcmp(id, k->dev_id) != 0 || !has_input(k->was, value) ||
+        has_input(k->now, value)) return 0;
+    snprintf(k->why, k->len, "inputs: \"%.63s\" is used by a condition, %s[%d]", value, k->list, k->at);
+    return 1;
+}
+
+/* step_list_fn */
+static int list_input_dropped(cJSON *steps, const char *name, void *user) {
+    dropped_t *k = (dropped_t *)user;
+    const cJSON *st;
+    k->list = name;
+    k->at = -1;
+    cJSON_ArrayForEach(st, steps) {
+        k->at++;
+        if (step_is_if(st) && cond_leaves_each(cJSON_GetObjectItemCaseSensitive(st, "when"), 1, leaf_input_dropped, k)) return 1;
+    }
+    return 0;
+}
+
+int config_input_dropped(const cJSON *activities, const char *dev_id, const cJSON *was, const cJSON *now, char *why, size_t why_len) {
+    static const char *const seqs[] = {"startSequence", "stopSequence"};
+    dropped_t k = {.dev_id = dev_id, .was = was, .now = now, .why = why, .len = why_len};
+    const cJSON *a = NULL, *list = cJSON_IsArray(activities) ? activities : cJSON_GetObjectItemCaseSensitive(activities, "activities");
+    cJSON_ArrayForEach(a, list) {
+        for (int s = 0; s < 2; s++) {
+            if (!step_lists_each(cJSON_GetObjectItemCaseSensitive(a, seqs[s]), seqs[s], list_input_dropped, &k)) continue;
+            const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(a, "name"));
+            size_t n = strlen(why);
+            snprintf(why + n, why_len - n, " of activity \"%.60s\"", name ? name : "");
+            return 1;
+        }
+    }
+    return 0;
 }
 
 /* The activity's Display Order; one without a number goes after all numbered ones */

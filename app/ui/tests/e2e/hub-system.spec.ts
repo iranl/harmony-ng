@@ -252,6 +252,33 @@ test.describe('Software update', () => {
     await expect(page.getByText('Version 4.2.0 is available.')).toBeVisible();
   });
 
+  for (const { locale, width, see, hide } of [
+    { locale: 'en-US', width: 360, see: 'See updates', hide: 'Hide until the next version' },
+    { locale: 'en-US', width: 390, see: 'See updates', hide: 'Hide until the next version' },
+    {
+      locale: 'fr-FR',
+      width: 430,
+      see: 'Voir les mises à jour',
+      hide: 'Masquer jusqu’à la prochaine version',
+    },
+  ]) {
+    test.describe(`in ${locale}, at ${width} px`, () => {
+      test.use({ locale, viewport: { width, height: 740 } });
+
+      test('keeps the close button of the offer beside its action', async ({ page }) => {
+        const { hub } = await fakeHub(page);
+        hub.update = { ...hub.update, update_available: true, remote_version: '4.1.0' };
+        await page.goto('/');
+        await expect(page.getByRole('status').filter({ hasText: '4.1.0' })).toBeVisible();
+
+        const action = (await page.getByRole('button', { name: see }).boundingBox())!;
+        const close = (await page.getByRole('button', { name: hide }).boundingBox())!;
+        expect(close.x).toBeGreaterThanOrEqual(action.x + action.width);
+        expect(close.y + close.height / 2).toBeCloseTo(action.y + action.height / 2, 0);
+      });
+    });
+  }
+
   test('installs from the Updates screen, blocks the app through the restart and the lost connection, then says the new version', async ({
     page,
   }) => {

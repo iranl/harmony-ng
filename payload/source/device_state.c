@@ -163,6 +163,9 @@ static bt_ack_link_t g_ev_links[BT_ACK_LINKS_MAX];
 static int g_ev_n;
 static int g_ev_on;
 static void ds_bt_links_locked(const bt_ack_link_t *links, int n, int alive, long long now);
+/* The hosts that were up when hub_btstack last said (device_state_link()); -1 it is not running */
+static char g_up_links[BT_ACK_LINKS_MAX][18];
+static int g_up_n = -1;
 static ds_reporter_t g_rep_ha;
 static ds_plugin_rep_t g_rep_plugins[DS_MAX_PLUGIN_REPORTERS];
 static long long g_report_gap_ms = DS_REPORT_GAP_MS;
@@ -506,6 +509,9 @@ static void ds_bt_entry(ds_entry_t *e, const bt_ack_link_t *links, int n, long l
 /* Every host's link (13.2), from hub_btstack's link events (bt_ack.c) or its status file.
  * alive: its process runs. Applied whole each time: a value that did not change marks nothing. */
 static void ds_bt_links_locked(const bt_ack_link_t *links, int n, int alive, long long now) {
+    g_up_n = alive ? 0 : -1;
+    for (int k = 0; alive && k < n && k < BT_ACK_LINKS_MAX; k++)
+        if (links[k].connected) snprintf(g_up_links[g_up_n++], sizeof(g_up_links[0]), "%.17s", links[k].addr);
     for (int i = 0; i < g_n; i++) {
         ds_entry_t *e = &g_ent[i];
         if (e->source != STATE_SRC_BT_LINK) continue;
@@ -1353,6 +1359,7 @@ void device_state_view(const char *device, device_view_t *v) {
         uint32_t input = 0;
         v->known_source = 1;
         v->link = s.link;
+        v->available = e->available;
         v->read_ms = s.read_ms;
         v->shown_power = s.power;
         if (s.input) snprintf(v->shown_input, sizeof(v->shown_input), "%s", e->rep.input);
@@ -1364,6 +1371,14 @@ void device_state_view(const char *device, device_view_t *v) {
         if (input) snprintf(v->input, sizeof(v->input), "%s", e->rep.input);
     }
     pthread_mutex_unlock(&g_lock);
+}
+
+int device_state_link(const char *bdaddr) {
+    pthread_mutex_lock(&g_lock);
+    int up = g_up_n < 0 ? -1 : 0;
+    for (int k = 0; k < g_up_n; k++) up = up || strcasecmp(g_up_links[k], bdaddr) == 0;
+    pthread_mutex_unlock(&g_lock);
+    return up;
 }
 
 static sr_last_on_t g_last_on; /* g_lock */

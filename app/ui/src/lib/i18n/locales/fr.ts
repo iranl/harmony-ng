@@ -118,6 +118,8 @@ const fr: Catalog = {
     command: 'Commande',
     delay: 'Délai',
     deferred_badge: 'Différée',
+    condition: 'Condition',
+    condition_row: 'Le Hub vérifie un appareil et exécute l’une des deux listes d’étapes',
     device_id: 'Appareil {id}',
   },
   devices: {
@@ -1770,6 +1772,15 @@ const fr: Catalog = {
     banner_push: 'Envoyer à la télécommande',
     push_save_first: 'Enregistrez d’abord les modifications de cette page.',
     pending_details: 'Modifications en attente',
+    banner_changes: 'À envoyer : {changes}',
+    pending_device_added: 'Appareil {name} ajouté',
+    pending_device_changed: 'Appareil {name} modifié',
+    pending_device_removed: 'Appareil {name} supprimé',
+    pending_activity_added: 'Activité {name} ajoutée',
+    pending_activity_changed: 'Activité {name} modifiée',
+    pending_activity_removed: 'Activité {name} supprimée',
+    pending_other_settings: 'autres réglages',
+    pending_more: { one: '{count} autre modification', other: '{count} autres modifications' },
   },
   remote_settings: {
     long_press_shorter: 'Appui long plus court',
@@ -2516,6 +2527,8 @@ const fr: Catalog = {
       'Pas de réponse du Hub : il envoie peut-être encore les étapes. « Tester en direct » revient une fois qu’elles seraient terminées.',
     test_incomplete:
       'Choisissez une commande pour chaque étape pour les tester : le Hub saute une étape sans commande.',
+    test_condition:
+      'Les étapes avec une condition ne peuvent pas être testées : le Hub ne la décide que pendant un changement.',
     step_buttons: 'Boutons',
     buttons_question: 'Quel appareil chaque groupe de touches commande-t-il ?',
     buttons_help:
@@ -2565,6 +2578,9 @@ const fr: Catalog = {
     delay_ms: 'Attente (ms)',
     switched_note:
       'L’activité compte comme démarrée ici ; les étapes suivantes s’exécutent en arrière-plan.',
+    step_if: 'Étape {position} : condition',
+    if_note:
+      'Le Hub vérifie ici un appareil, puis exécute l’une des deux listes d’étapes. Vous pouvez la déplacer ou la supprimer ; l’app ne peut pas encore la modifier.',
     rules: 'Quand elle est finie, et en cas d’échec',
     done_when: 'L’étape est finie',
     done_sent: 'Dès que la commande est envoyée',

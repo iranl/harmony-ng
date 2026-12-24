@@ -63,6 +63,7 @@ static int rec_file(const char *path, const char *text);
 #include "../payload/source/orchestrator.c"
 #include "../payload/source/orchestrator_queue.c"
 #define ORCH_STUBS_BUILDER 0
+#define ORCH_STUB_IFS 0 /* no activity here has an If step (test_orch_if.c) */
 #include "orch_stubs.h"
 #undef atomic_file_write_str
 static int rec_file(const char *path, const char *text) {
@@ -272,6 +273,9 @@ int load_activity_inventory(struct activity_inventory *inv) {
     return 0;
 }
 
+void free_activity_inventory(struct activity_inventory *inv) { (void)inv; }
+int config_activity_problem(const cJSON *activity, char *why, size_t why_len) { (void)activity; (void)why; (void)why_len; return 0; }
+
 static cJSON *s_inputs, *s_profile, *s_tv_inputs;
 static int s_position; /* the Hub's estimate of the input */
 const cJSON *config_input_profile(const char *id, unsigned *revision, int *position, const cJSON **inputs_out) {
@@ -289,6 +293,10 @@ int input_index(const cJSON *inputs, const char *name) {
     }
     return -1;
 }
+int config_input_exists(const char *id, const char *name) { (void)id; (void)name; return 1; }
+void config_input_note(const char *id, uint32_t key) { (void)id; (void)key; }
+int config_input_lost(const char *id, uint32_t key) { (void)id; (void)key; return 0; }
+void config_input_estimate(const char *id, char name[64]) { (void)id; name[0] = '\0'; }
 void config_store_lock(void) {}
 void config_store_unlock(void) {}
 cJSON *hw_device_command_copy_ref(const char *target, int match_mode, const char *command_id, const char *command,

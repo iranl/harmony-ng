@@ -61,7 +61,16 @@ export interface ActivityStateEvent extends ActivityCurrentState, HubEventEnvelo
 }
 
 /** What came of a step (docs/API.md 10.9). A newer firmware may send another value. */
-export type ActivityStepResult = 'waiting' | 'sent' | 'acked' | 'verified' | 'skipped' | 'failed';
+export type ActivityStepResult =
+  | 'waiting'
+  | 'sent'
+  | 'acked'
+  | 'verified'
+  | 'skipped'
+  | 'failed'
+  // An If step, and the branch that does not run (capability `step_conditions`).
+  | 'decided'
+  | 'not_taken';
 
 /**
  * docs/API.md 10.9. A step of an activity switch gives one frame when it ends, and one more for
@@ -368,6 +377,20 @@ export interface RfSlot {
   theme_api?: number;
 }
 
+/** What a push would bring the remotes, one entry per thing: data, which the app puts into words. */
+export interface RfPendingChange {
+  /** `device`, `ha_device`, `activity`, `remote_settings`, `remote_buttons`, or one yet to come. */
+  kind: string;
+  /** `added`, `changed`, `removed`, or one yet to come. */
+  action: string;
+  /** A device or an activity. */
+  id?: string;
+  name?: string;
+  /** The remote a `remote_…` change is for, with the settings that differ. */
+  slot?: number;
+  fields?: string[];
+}
+
 /** The `GET /api/rf/status` payload (docs/API.md 7.1), pushed as `rf_status` (10.12). */
 export interface RfStatus {
   ok: boolean;
@@ -382,6 +405,10 @@ export interface RfStatus {
   sync_pending?: boolean;
   sync_pending_slot?: number;
   sync_pending_diff?: string;
+  /** Left out by older Hubs, and while the Hub does not know what the remotes have. */
+  sync_pending_changes?: RfPendingChange[];
+  /** The changes beyond the ones listed. */
+  sync_pending_changes_omitted?: number;
   hub_config_version?: number;
   ota?: RfOtaState;
   slots: RfSlot[];
@@ -950,7 +977,7 @@ export interface Inventory {
  */
 export interface ActivityStep {
   id?: number;
-  type: 'Command' | 'BTCommand' | 'Delay' | 'Switched' | (string & {});
+  type: 'Command' | 'BTCommand' | 'Delay' | 'Switched' | 'If' | (string & {});
   deviceId?: string;
   command?: string;
   /** The command among several of the same name (a combined device), with its transport. */
@@ -967,6 +994,9 @@ export interface ActivityStep {
   verify?: StepVerify;
   /** What a failure does; left out, it is reported and the sequence goes on. */
   on_fail?: 'retry' | 'ask' | 'abort' | (string & {});
+  /** The branches of an `If` step (docs/API.md 4.6c); its other fields stay as they came. */
+  then?: ActivityStep[];
+  else?: ActivityStep[];
   order?: number;
   [key: string]: unknown;
 }

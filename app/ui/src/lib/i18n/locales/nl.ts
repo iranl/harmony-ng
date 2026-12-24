@@ -118,6 +118,8 @@ const nl: Catalog = {
     command: 'Opdracht',
     delay: 'Vertraging',
     deferred_badge: 'Uitgesteld',
+    condition: 'Voorwaarde',
+    condition_row: 'De Hub controleert een apparaat en voert een van twee lijsten met stappen uit',
     device_id: 'Apparaat {id}',
   },
   devices: {
@@ -1760,6 +1762,15 @@ const nl: Catalog = {
     banner_push: 'Naar afstandsbediening versturen',
     push_save_first: 'Sla eerst de wijzigingen op deze pagina op.',
     pending_details: 'Wijzigingen in afwachting',
+    banner_changes: 'Te versturen: {changes}',
+    pending_device_added: '{name} toegevoegd',
+    pending_device_changed: '{name} gewijzigd',
+    pending_device_removed: '{name} verwijderd',
+    pending_activity_added: 'Activiteit {name} toegevoegd',
+    pending_activity_changed: 'Activiteit {name} gewijzigd',
+    pending_activity_removed: 'Activiteit {name} verwijderd',
+    pending_other_settings: 'andere instellingen',
+    pending_more: { one: 'nog {count} wijziging', other: 'nog {count} wijzigingen' },
   },
   remote_settings: {
     long_press_shorter: 'Kortere lange druk',
@@ -2511,6 +2522,8 @@ const nl: Catalog = {
       'Geen antwoord van de Hub: hij stuurt de stappen misschien nog. ‘Live testen’ komt terug zodra ze voorbij zouden zijn.',
     test_incomplete:
       'Kies een commando voor elke stap om ze te testen: de Hub slaat een stap zonder commando over.',
+    test_condition:
+      'Stappen met een voorwaarde kun je niet testen: de Hub beslist die alleen tijdens een wissel.',
     step_buttons: 'Knoppen',
     buttons_question: 'Welk apparaat bedient elke groep toetsen?',
     buttons_help:
@@ -2559,6 +2572,9 @@ const nl: Catalog = {
     wait_after: 'Daarna wachten (ms)',
     delay_ms: 'Wachten (ms)',
     switched_note: 'Hier geldt de activiteit als gestart; de stappen erna lopen op de achtergrond.',
+    step_if: 'Stap {position}: voorwaarde',
+    if_note:
+      'De Hub controleert hier een apparaat en voert dan een van twee lijsten met stappen uit. Je kunt ze verplaatsen of verwijderen; de app kan ze nog niet bewerken.',
     rules: 'Wanneer hij klaar is, en als hij mislukt',
     done_when: 'De stap is klaar',
     done_sent: 'Zodra het commando is verstuurd',

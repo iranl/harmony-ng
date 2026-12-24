@@ -3,6 +3,7 @@ import { commandOf, POWER_NAMES, type PowerAction } from '../../lib/services/dev
 import type { Activity, ActivityStep, Device } from '../../lib/services/types';
 import {
   activityDeviceIds,
+  allSteps,
   commandMissing,
   commandStep,
   isPowerStep,
@@ -324,6 +325,46 @@ export interface DraftProblem {
   readonly command?: string;
 }
 
+/**
+ * The checks of one command step, its device and its command; the device when the Hub has it. A
+ * step in a branch of an If step is reported at that step (`at`).
+ */
+function checkCommand(
+  draft: ActivityDraft,
+  step: ActivityStep,
+  devices: readonly Device[] | null,
+  rules: boolean,
+  at: Pick<DraftProblem, 'sequence' | 'step'>,
+  problems: DraftProblem[],
+): Device | undefined {
+  const command = step.command ?? '';
+  if (stepKind(step) !== 'command' || RAW_BT.test(command) || devices === null) return undefined;
+  const device = devices.find((candidate) => candidate.id === step.deviceId);
+  if (!device) {
+    problems.push({ level: 'error', code: 'step_device_missing', command, ...at });
+    return undefined;
+  }
+  const known = device.commands.map((command) => commandOf(command).name);
+  if (!known.some((name) => name.toLowerCase() === command.toLowerCase())) {
+    problems.push({
+      level: 'warning',
+      code: 'step_command_unknown',
+      device: device.name,
+      command,
+      ...at,
+    });
+  } else if (rules && hasLostWait(step, device)) {
+    problems.push({ level: 'warning', code: 'step_unconfirmed', command, ...at });
+  } else if (rules && hasLostState(step, device)) {
+    problems.push({ level: 'warning', code: 'step_unverified', device: device.name, ...at });
+  }
+  // Power Off has no devices of its own: its steps may name any device.
+  if (draft.id !== POWER_OFF_ID && !draft.deviceIds.includes(device.id)) {
+    problems.push({ level: 'warning', code: 'step_device_outside', device: device.name, ...at });
+  }
+  return device;
+}
+
 function checkSequence(
   draft: ActivityDraft,
   sequence: 'start' | 'stop',
@@ -344,32 +385,14 @@ function checkSequence(
       problems.push({ level: 'error', code: 'step_command_missing', ...at });
       return;
     }
-    if (kind !== 'command') return;
-    const command = step.command ?? '';
-    if (RAW_BT.test(command) || devices === null) return;
-    const device = devices.find((candidate) => candidate.id === step.deviceId);
-    if (!device) {
-      problems.push({ level: 'error', code: 'step_device_missing', command, ...at });
+    if (kind === 'if') {
+      for (const inner of allSteps([step]))
+        checkCommand(draft, inner, devices, rules, at, problems);
       return;
     }
-    const known = device.commands.map((command) => commandOf(command).name);
-    if (!known.some((name) => name.toLowerCase() === command.toLowerCase())) {
-      problems.push({
-        level: 'warning',
-        code: 'step_command_unknown',
-        device: device.name,
-        command,
-        ...at,
-      });
-    } else if (rules && hasLostWait(step, device)) {
-      problems.push({ level: 'warning', code: 'step_unconfirmed', command, ...at });
-    } else if (rules && hasLostState(step, device)) {
-      problems.push({ level: 'warning', code: 'step_unverified', device: device.name, ...at });
-    }
-    // Power Off has no devices of its own: its steps may name any device.
-    if (draft.id !== POWER_OFF_ID && !draft.deviceIds.includes(device.id)) {
-      problems.push({ level: 'warning', code: 'step_device_outside', device: device.name, ...at });
-    }
+    const command = step.command ?? '';
+    const device = checkCommand(draft, step, devices, rules, at, problems);
+    if (!device) return;
     const isInput = inputCommands(device).some(
       (name) => name.toLowerCase() === command.toLowerCase(),
     );

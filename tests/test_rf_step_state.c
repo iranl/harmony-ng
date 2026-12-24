@@ -160,6 +160,16 @@ int main(void) {
     CHECK(take(1, &f) == 1 && !memcmp(&f.payload[5], "a b\0", 4) && !memcmp(&f.payload[13], "C D\0", 4),
           "a tab or a line end in a name does not break the file's line");
 
+    printf("an If step (docs/ACTIVITY_FSM_DESIGN.md 4.1)\n");
+    orch_frame_t cond = { .result = "decided", .complete = "", .reason = "", .device = "1234", .command = "", .branch = "then" };
+    activity_step_note("51", ORCH_STATE_STARTING, 4, 9, 0, &cond);
+    rf_step_poll("51");
+    CHECK(take(1, &f) == 1 && f.payload[0] == RF_STEP_PAUSE && !f.payload[5], "one that has decided sends nothing, so it names no device");
+    orch_frame_t out = { .result = "not_taken", .complete = "", .reason = "", .device = "", .command = "", .branch = "else", .last_step = 7 };
+    activity_step_note("51", ORCH_STATE_STARTING, 5, 9, 0, &out);
+    rf_step_poll("51");
+    CHECK(take(1, NULL) == 0, "the branch that does not run gives no frame");
+
     printf("one frame per change, and one more whenever the remote asks\n");
     fresh(path);
     step("51", 1, "sent", "", "1", "A");

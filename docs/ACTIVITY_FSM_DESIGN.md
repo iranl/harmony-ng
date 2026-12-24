@@ -1,17 +1,18 @@
 # Activity transitions as a state machine
 
-Design document, version 0.15 (2026-12-23). Status: agreed (roadmap task 3.1, discussion #452),
+Design document, version 0.16 (2026-12-24). Status: agreed (roadmap task 3.1, discussion #452),
 partly implemented (status below). Device names used as examples (a TV, a streamer, a soundbar)
 stand for any device of that transport.
 
-Status on main (2026-12-22): Bluetooth acknowledgements (8, roadmap 3.3, #466), plugin replies
+Status on main (2026-12-24): Bluetooth acknowledgements (8, roadmap 3.3, #466), plugin replies
 and state (5.4, 1.4 and 1.5, #489), the device state module and reported state (5 to 5.2, 3.4
 and 3.5, #420, #424, #436), Help that follows the device state and single fixes (10, 3.8,
 #901, #902), the power of one device (3.13, #556), device inputs (5, 3.14, #735) and the
 command event for every command the Hub sends, with its source (9, `docs/API.md` 14, 3.7,
-#996), the machine with its step contract (3, 4, 3.2, below), and the skip table in activity
-sequences and verified steps (5.3, 3.6, below). Open: step state on the remote (3.9), the editors
-(3.10, 3.11), the co-simulation (3.12) and conditions (4.1, 3.15).
+#996), the machine with its step contract (3, 4, 3.2, below), the skip table in activity
+sequences and verified steps (5.3, 3.6, below), step state and single fixes on the remote (9, 10,
+3.9, #993), and conditions and branches (4.1, 3.15, below). Open: the editors (3.10, 3.11) and the
+co-simulation (3.12).
 
 Implemented in 3.2 part 1, with no change in behaviour: the states of section 3 in today's
 orchestrator (`orchestrator.c`), still driven by the main loop: the activity's state (Idle,
@@ -32,9 +33,48 @@ Implemented in 3.6: `WaitState` and `verified` steps (3, 4), the skip table of 5
 of an activity, and the rules of 5.3 on old states, in one place (`state_rule.h`) that the machine
 reads every state through. The format is in `docs/API.md` 4.6 and 4.6b.
 
+Implemented in 3.15: `If` steps on the Hub (4.1), everything but the editor, which is 3.10. The
+format is in `docs/API.md` 4.6c, the dry run in 4.3, the frames in 10.9. The plan holds the `If`
+and the steps of both branches in their order, each with its depth and its branch. A decision moves
+the branch that runs up one level, to where the `If` was, and marks the other as not taken. So
+sending, takeover, cancel and repair handle a branch's steps like any others.
+
 Roadmap tasks covered: 3.2 (sections 3, 4), 3.3 (8), 3.4 to 3.6 (5), 3.7 (9), 3.8 and 3.9 (10),
 3.10 and 3.11 (11, 13), 3.12 (11), 3.15 (4.1); 4.1 and 4.2 use 5.1 and 9; Home Assistant
 commands (4.3 to 4.6, discussion #351) use the step contract of section 4 and the rules of 7.
+
+Changes in 0.16, from building 3.15 (4.1 unless said otherwise):
+
+- *When a start is refused.* An activity with a step the Hub cannot run is not started, whichever of its
+  two sequences has the step, nor is its dry run given. Power Off and leaving such an activity are
+  never refused: the steps that cannot run are left out and logged.
+- *Checks.* `assumed` is refused with `available` and `link_up`, which have no estimate, and an
+  unknown key on an `If` is refused. The step limits of a sequence are a refusal only when it has an `If`.
+  An import checks the form only, not what the Hub's devices decide. A branch command that became a
+  power command after the save is left out and logged.
+- *References.* A device that only a condition names cannot be deleted, but is not a device of the
+  activity: nothing is sent to it. A command in a branch can be renamed or deleted like one of a
+  top-level step. An input name in a condition keeps its entry in `inputs`.
+- *The snapshot* is also kept after a failed or cancelled transition, for a request in the 5 minutes after its
+  end; a later one takes a new one. A Power Off asked for while only a tail runs takes a new one.
+- *`input`* is false also when another input is known while the power is not.
+- *Time.* The plan's times count no branch, so a power off that is held back for a warm-up is never
+  early. An `If` that waits for a step of its device on the other track starts its own `wait_ms`
+  when that step has ended. On a start's tail with an `If`, a power off that is held back is a part of its
+  own: it goes out at its time while the `If` waits, and the other steps of that tail do not wait for its
+  `acked` or `verified` steps, move with them or end with their `on_fail: abort`. A tail without an `If` is
+  one queue, as before.
+- *A plan that does not fit* (128 main steps, 128 on the tails) ends with a failed step and a log line. It is
+  not refused: an activity can always be left.
+- *The input estimate* follows every named input command that goes out, also in activities without
+  an `If` (5). The input walk of `inputTargets` is planned from the input that the last top-level step before it
+  selects, and worked out again when its step is reached only if the device is not there: that step failed, or
+  the step that selects the input is in a branch. One that cannot be worked out then is not sent.
+- *The result and the branch* are kept with the running activity; the state that was read is only in the
+  frame. A stop sequence that goes on under a new transition keeps the decisions made in it.
+- *Help* keeps the branches of the start without waiting (10). Where it has to decide again it never uses a
+  snapshot, not even one that a cancelled transition has just left. A restart of the running activity (#534)
+  does the same: it runs the same start again, so "the TV was on already" does not hold because of that start.
 
 Changes in 0.15, decided in the review of #992 (all in 5.3): a discrete power on, a wake key in the
 device's own power-on sequence and a direct input command are always sent, because the state can be
@@ -301,15 +341,15 @@ the start of the transition (`"at": "start"`), not from the moment the step is r
 ]
 ```
 
-**Conditions.** `when` holds exactly one of: a leaf, `{"all": [...]}`, `{"any": [...]}` or
-`{"not": ...}`. A leaf is `{"deviceId": <Hub device id>, "is": <state>}`, where `is` is `on`,
-`off`, `available`, `link_up` (a device with a Bluetooth host only) or `input` with
-`"value": <name>` (one of the device's `inputs` names, 5). `input` is true when the device is
-on and on that input, false when it is off or on another input. `available` is false when the
-reporter cannot see the device or has gone silent (5.2), as the state API shows it. Conditions
-read `available`, `power` and `input` only, as every step does (5.2 rule 8): volume, playing,
-app and level stay for the UIs. A leaf reads the state when the `If` is decided, or with
-`"at": "start"` the state of the start snapshot (below).
+**Conditions.** `when` holds exactly one of: a leaf, `{"all": [...]}`, `{"any": [...]}` or `{"not":
+...}`. A leaf is `{"deviceId": <Hub device id>, "is": <state>}`, where `is` is `on`, `off`,
+`available`, `link_up` (a device with a Bluetooth host only) or `input` with `"value": <name>` (one
+of the device's `inputs` names, 5). `input` is true when the device is on and on that input, false
+when it is off or on another input (also when its power is unknown). `available` is false when the
+reporter cannot see the device or has gone silent (5.2), as the state API shows it. Conditions read
+`available`, `power` and `input` only, as every step does (5.2 rule 8): volume, playing, app and
+level stay for the UIs. A leaf reads the state when the `If` is decided, or with `"at": "start"` the
+state of the start snapshot (below).
 
 **Three results.** A leaf is true or false when the device's state is known, and unknown
 otherwise. A state is known when it is measured or reported, fresh (5.2), and neither older
@@ -343,21 +383,24 @@ off?" keeps the answer the user means when they switch twice in a row. A Power O
 while an activity runs leaves `Running` and takes a snapshot of its own; a stop that takes over a
 start keeps the start's. The snapshot lives until
 the machine is back in `Idle` or `Running` and the tails of that transition have ended or were
-dropped. RAM only.
+dropped. After a transition that failed or was cancelled it lives on for the next one, when that begins within
+5 minutes: a request hours later is no retry, and takes a new one. A transition that is taken over keeps its
+snapshot however long it has run. RAM only.
 
 **Settling.** A leaf that reads the state of now may carry `wait_ms` (0 to 30000, default 0;
 refused together with `"at": "start"`). The `If` waits in `WaitState` at most the longest
 `wait_ms` of its leaves for a known state, and decides as soon as the result is known: `all`
 with one false part, or `any` with one true part, needs no more waiting. When a step of the
-same device is still waiting on the other track, the wait first waits for that step to end. A
+same device is still waiting on the other track, the `If` first waits for that step to end, and
+only then does its `wait_ms` start. A
 TV that has just been switched to HDMI 2 reports its input a moment later; without the wait the
 condition would read unknown. The end of the wait is not a failure: the `If` decides with what
 it has, and an unknown result takes `on_unknown`.
 
-**When it is decided.** Once, when the machine reaches the `If` on its track. The result, the
-branch taken and the state read are kept with the transition, and with the running activity
-afterwards (repair, 10). Steps after an `If` on a tail run at their offsets moved by the branch
-that ran and by its wait.
+**When it is decided.** Once, when the machine reaches the `If` on its track. The result and the
+branch taken are kept with the transition, and with the running activity afterwards (repair, 10);
+the state that was read is in the frame of the decision (9). Steps after an `If` on a tail run at
+their offsets moved by the branch that ran and by its wait.
 
 **What a branch holds.** The steps of an activity sequence, with the step contract of 4 and the
 skip table of 5.3, and `If` steps again: three levels of `If` at most, and a condition of three
@@ -373,8 +416,9 @@ levels and eight leaves at most. Not allowed in a branch:
 
 An `If` with both branches empty is refused, and so are an empty `all` or `any`. The steps of
 every branch and the `If` itself count against the sequence's limit of 64 steps, as if they all
-ran, and against the plan's 128 with macros counted step by step; a save over either limit is
-refused (today the loader cuts the extra steps of a sequence). `If` steps go only in activity
+ran, and against the plan's 127 (it keeps one place free) with macros counted step by step; a save
+of a sequence with an `If` over either limit is refused (the loader cuts the extra steps of one
+without, as before). `If` steps go only in activity
 start and stop sequences, Power Off's steps included, on either track: not in a device's
 `powerOnSequence` or `powerOffSequence`, not in `POST /api/activity-test-sequence` (no
 transition, so no start snapshot), and not in the text form of a sequence. Device macros and
@@ -383,8 +427,10 @@ key presses get no conditions: a macro is a fixed sequence, and a key never wait
 **References.** A step inside a branch, and a device or input named in a condition, is a
 reference wherever a top-level step is one: the device list a save builds (`deviceIds`,
 `docs/API.md` 4.6), so a device a branch sends commands to is powered on with the activity and
-off at Power Off whichever branch runs; the refusal of a device or command delete while
-something uses it, and of a rename or an `inputs` edit that drops a name in use; the Home
+off at Power Off whichever branch runs (a device that only a condition names is not in that
+list); the refusal of a device delete while something uses it, and of an `inputs` edit that
+drops or renames a name a condition uses (the commands of any step can be renamed and deleted,
+those of a branch too); the Home
 Assistant prune of section 7; the Bluetooth link kept open for the start steps that need it;
 the expected input of the Help list (10); and the device list of the Logitech protocol.
 
@@ -393,8 +439,8 @@ has no power command, so the branch taken does not change which devices are on. 
 estimate follows the input commands that went out: an input command in the branch taken moves
 it, and the steps of the branch not taken change nothing. An estimate moved when the plan is
 built would be wrong as soon as a branch is not taken, and the next switch would act on it. For
-the same reason the input walk of `inputTargets` (5.3) is worked out when its step is reached,
-not when the plan is built.
+the same reason the input walk of `inputTargets` (5.3) is looked at again when its step is reached,
+and worked out anew when the device is not on the input the plan counted on.
 
 **Steps, progress and the plan.** Steps are numbered over the whole sequence with both branches,
 depth first (the `If`, its `then` steps, its `else` steps), so a number means the same step in
@@ -402,11 +448,11 @@ the dry run, in `activity_progress` and in `device_command` (9), and `total` cou
 The dry run (`docs/API.md` 4.3) lists the branch steps flat, each with the number of its `If`
 (`parent`) and `branch` (`then` or `else`); it reads the state of now, an `at: start` leaf
 included, marks the branch it would take now, and says that the choice is made when the step is
-reached. Its durations count the marked branch. The formats are written in `docs/API.md` 4.3,
-10.9 and 14 by the pull request of roadmap 3.15.
+reached. Its durations count the marked branch. The formats are in `docs/API.md` 4.3, 4.6c and
+10.9.
 
 **Remotes.** The step list the remotes get with the configuration (`RF_MSG_STEP_LIST_CHUNK`,
-`docs/HARMONY_RF_PROTOCOL.md`) holds one entry for an `If` (its name is the condition's device,
+`docs/HARMONY_RF_PROTOCOL.md`) holds one entry for an `If` (its name is the condition's first device,
 cut to the frame's 11 bytes), and none for the steps of its branches. A remote with the step
 state of roadmap 3.9 learns the branch taken and its steps from those frames; a remote without
 them shows the `If` entry and the steps around it on its own timers, as today.
@@ -422,7 +468,7 @@ protects them. From the release that brings `If`:
   answers 400 and names the step (`startSequence[3]: unknown step type "Loop"`);
 - at load the file is never refused for it: the sanitizer keeps what it does not know, the
   activity is kept as stored and listed, its start is refused with that error, and the other
-  activities work.
+  activities work. Leaving it and Power Off always work, without the steps the Hub cannot run.
 
 So conditions on more than device state (14) can come later behind a capability of their own.
 
@@ -459,9 +505,11 @@ The Hub's estimate, what `assumed` means, has two parts, both in RAM:
   it runs: once it has ended, the device list alone decides again, right or wrong, until a device
   state says otherwise. A job that a cancel has cut after its power command (also between its
   toggle and its input) counts for the next transition, as a cancelled transition does.
-- **Input:** the input position of `docs/API.md` 4.6a, moved by a generated input group and
-  `POST /api/input-position`, and from roadmap 3.15 by every command step that a device's
-  `inputs` name. It is unknown until one of them has run since the Hub started.
+- **Input:** the input position of `docs/API.md` 4.6a, moved by a generated input group and `POST
+  /api/input-position`, and by every command step that a device's `inputs` name (3.15). It is
+  unknown until one of them has run since the Hub started, and again when such a command fails
+  after it went out, also late: it may have arrived all the same. An input selected since stands.
+  A menu walk that was planned from the lost input and has not begun is worked out again.
 
 A device's inputs are a list in its configuration: a name and, when one command selects it
 directly, that command (an entry without one is reached through `inputSwitching`, 5.3):
@@ -933,7 +981,7 @@ that the state says are done. With the step contract the repairs become:
    whose result the device state shows is left out, and a switch goes by that state.
 3. Repair list and single repairs (on main, #901, #902); state strip and repair sheet in the
    UIs; step state on the remote (3.9, #993). Conditions and branches (4.1, roadmap 3.15), after
-   3.6: they need the same rules of 5.3.
+   3.6, whose rules of 5.3 they use.
 4. Editors, documentation, and a migration that turns delays into verified waits where a
    source exists. Grow-only command sets when the first source that creates devices exists.
 

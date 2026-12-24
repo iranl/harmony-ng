@@ -529,6 +529,48 @@ describe('ActivityEditorScreen, an existing activity', () => {
     ]);
   });
 
+  it('shows an If step as a line that cannot be edited, and saves it as it came', async () => {
+    const condition = {
+      type: 'If',
+      when: { any: [{ deviceId: '3', is: 'input', value: 'HDMI 1', wait_ms: 500 }] },
+      on_unknown: 'else',
+      then: [],
+      else: [{ type: 'Command', deviceId: '3', command: 'InputHdmi1', delay: 700 }],
+      later: { a: [1] },
+    };
+    const start = [{ type: 'Command', deviceId: '1', command: 'InputCd' }, condition];
+    const { saves } = open(
+      { id: '2' },
+      fakeHub([{ ...music, deviceIds: ['1', '3'], startSequence: start }]),
+    );
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
+
+    const [command, line] = within(screen.getByRole('list', { name: 'Turn on' })).getAllByRole(
+      'listitem',
+    );
+    expect(line).toHaveTextContent('Step 2: condition');
+    expect(within(line!).queryByRole('combobox')).toBeNull();
+    // Not offered for another step, and not in a test: the Hub decides it only during a switch.
+    const kinds = within(command!).getByRole('combobox', { name: 'Step 1' });
+    expect(
+      within(kinds)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Command', 'Delay', 'Switched']);
+    expect(screen.getByRole('button', { name: 'Test live' })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Move step 2 up' }));
+    await userEvent.click(screen.getByRole('button', { name: 'More: Wait after (ms)' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await next('Save changes');
+
+    expect(saves[0]!.startSequence).toEqual([
+      condition,
+      { type: 'Command', deviceId: '1', command: 'InputCd', delay: 50 },
+    ]);
+  });
+
   it('offers when a step is done and what its failure does only on a Hub that has it', async () => {
     const { saves, store } = open({ id: '2' });
     await screen.findByDisplayValue('Music');

@@ -118,6 +118,8 @@ const de: Catalog = {
     command: 'Befehl',
     delay: 'Verzögerung',
     deferred_badge: 'Verzögert',
+    condition: 'Bedingung',
+    condition_row: 'Der Hub prüft ein Gerät und führt eine von zwei Schrittlisten aus',
     device_id: 'Gerät {id}',
   },
   devices: {
@@ -1781,6 +1783,15 @@ const de: Catalog = {
     banner_push: 'An Fernbedienung senden',
     push_save_first: 'Speichern Sie zuerst die Änderungen auf dieser Seite.',
     pending_details: 'Ausstehende Änderungen',
+    banner_changes: 'Zu senden: {changes}',
+    pending_device_added: '{name} hinzugefügt',
+    pending_device_changed: '{name} geändert',
+    pending_device_removed: '{name} entfernt',
+    pending_activity_added: 'Aktion {name} hinzugefügt',
+    pending_activity_changed: 'Aktion {name} geändert',
+    pending_activity_removed: 'Aktion {name} entfernt',
+    pending_other_settings: 'andere Einstellungen',
+    pending_more: { one: '{count} weitere Änderung', other: '{count} weitere Änderungen' },
   },
   remote_settings: {
     long_press_shorter: 'Kürzerer langer Tastendruck',
@@ -2529,6 +2540,8 @@ const de: Catalog = {
       'Keine Antwort vom Hub: Er sendet die Schritte vielleicht noch. „Live testen“ ist wieder verfügbar, sobald sie vorbei wären.',
     test_incomplete:
       'Wähle für jeden Schritt einen Befehl, um sie zu testen: Der Hub überspringt einen Schritt ohne Befehl.',
+    test_condition:
+      'Schritte mit einer Bedingung lassen sich nicht testen: Der Hub entscheidet sie nur bei einem Wechsel.',
     step_buttons: 'Tasten',
     buttons_question: 'Welches Gerät steuert jede Tastengruppe?',
     buttons_help:
@@ -2578,6 +2591,9 @@ const de: Catalog = {
     delay_ms: 'Warten (ms)',
     switched_note:
       'Ab hier gilt die Aktion als gestartet; die folgenden Schritte laufen im Hintergrund.',
+    step_if: 'Schritt {position}: Bedingung',
+    if_note:
+      'Der Hub prüft hier ein Gerät und führt dann eine von zwei Schrittlisten aus. Du kannst sie verschieben oder löschen; bearbeiten kann die App sie noch nicht.',
     rules: 'Wann er fertig ist und was bei einem Fehler passiert',
     done_when: 'Der Schritt ist fertig',
     done_sent: 'Sobald der Befehl gesendet ist',

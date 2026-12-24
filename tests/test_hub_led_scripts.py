@@ -68,6 +68,14 @@ class LedScripts(unittest.TestCase):
         after = self.update(f"led_updating; touch -d @1000 '{busy}'; echo 0 > '{self.led}'; led_keep")
         self.assertEqual(after, "10")
         self.assertGreater(os.stat(busy).st_mtime, 1000)
+        self.update(f"led_updating; touch -d @1000 '{self.led}'; led_keep")
+        self.assertEqual(os.stat(self.led).st_mtime, 1000, "a light that shows 10 is not written: its pattern goes on")
+
+    def test_waiting_for_an_activity_switch_keeps_the_light(self):
+        self.led.write_text("4\n")
+        wait = between("payload/scripts/update.sh", "wait_activity_switch() {", "\n}\n") + "\n}\n"
+        stubs = "now_secs() { echo 0; }; since_secs() { echo 0; }; sleep() { :; }; idle() { echo '{}'; }; WGET=idle\n"
+        self.assertEqual(self.update(f"\n{wait}{stubs}led_updating; echo 0 > '{self.led}'; wait_activity_switch"), "10")
 
     def test_first_start_without_harmony_ng(self):
         block = between("build/kernel6/rc.sh", "    _led=3\n", "    if [ $ROOTFS = 1 ] && [ $USBDATA = 0 ]")

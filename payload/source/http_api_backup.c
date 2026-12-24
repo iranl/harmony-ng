@@ -82,6 +82,19 @@ static void import_take_left_out(struct import_secrets *secrets, cJSON *root) {
     else cJSON_Delete(list);
 }
 
+/* An activity with a step this Hub cannot run (docs/API.md 4.6c) refuses the import: it could not be started */
+static int import_activities_ok(const cJSON *tree) {
+    const cJSON *a;
+    char why[160];
+    cJSON_ArrayForEach(a, cJSON_GetObjectItemCaseSensitive(tree, "activities")) {
+        if (config_activity_problem(a, why, sizeof(why)) == 0) continue;
+        const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(a, "name"));
+        snprintf(g_import_refusal, sizeof(g_import_refusal), "'activities': %.60s: %s", name ? name : "", why);
+        return 0;
+    }
+    return 1;
+}
+
 /* The text for one section's file. A JSON section must be an object, sent as an object or as a
  * string that parses completely to one; devices needs a "devices" array and activities an
  * "activities" array. Returns 1 when out is ready, 0 when there is nothing to write (the empty
@@ -141,7 +154,7 @@ static int import_prepare(const char *key, const char *path, const cJSON *sec, s
         }
         if (tree) {
             sanitize_activities_json(tree);
-            out->text = cJSON_Print(tree);
+            if (import_activities_ok(tree)) out->text = cJSON_Print(tree);
             if (tree != parsed) cJSON_Delete(tree);
         }
         if (out->text && strlen(out->text) >= CONFIG_FILE_MAX_BYTES) {

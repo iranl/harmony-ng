@@ -97,6 +97,12 @@ void hubside_step(const char *activity, int step, const char *result, const char
     rf_step_poll(activity);
 }
 
+void hubside_if(const char *activity, int step, const char *result, const char *device, const char *branch, int last) {
+    orch_frame_t f = { .result = result, .complete = "", .reason = "", .device = device, .command = "", .branch = branch, .last_step = last };
+    activity_step_note(activity, ORCH_STATE_STARTING, step, 6, 0, &f);
+    rf_step_poll(activity);
+}
+
 void hubside_asked(void) { rf_step_after_switch_answer(1); }
 
 void hubside_request(const rf_frame_t *f) { rf_fix_request(f); }

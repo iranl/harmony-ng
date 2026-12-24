@@ -29,6 +29,7 @@ int load_activity_inventory(struct activity_inventory *inv) {
     *inv = s_acts;
     return 0;
 }
+void free_activity_inventory(struct activity_inventory *inv) { (void)inv; }
 int load_ir_inventory(struct ir_inventory *inv) {
     inv->device_count = s_ndevs;
     for (int i = 0; i < s_ndevs; i++) inv->devices[i] = s_devs[i];
@@ -40,6 +41,7 @@ const cJSON *config_input_profile(const char *id, unsigned *revision, int *posit
     if (inputs_out) *inputs_out = NULL;
     return NULL;
 }
+int config_input_exists(const char *id, const char *name) { (void)id; (void)name; return 1; }
 void config_store_lock(void) {}
 void config_store_unlock(void) {}
 int input_index(const cJSON *inputs, const char *name) { (void)inputs; (void)name; return -1; }

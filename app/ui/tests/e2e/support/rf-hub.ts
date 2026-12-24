@@ -70,6 +70,21 @@ export const empty = (slot: number) => ({
   config_version: 0,
 });
 
+/** What a Hub with changes to push lists (docs/API.md 7.1), in the Hub's order. */
+export const pendingChanges = [
+  { kind: 'device', action: 'changed', id: '1', name: 'Living Room TV' },
+  { kind: 'device', action: 'added', id: '3', name: 'Projector' },
+  { kind: 'activity', action: 'added', id: '101', name: 'Movie' },
+  { kind: 'activity', action: 'removed', id: '102', name: 'Radio' },
+  {
+    kind: 'remote_settings',
+    action: 'changed',
+    slot: 1,
+    fields: ['brightness', 'timeout', 'theme', 'language'],
+  },
+  { kind: 'remote_buttons', action: 'changed', slot: 1 },
+];
+
 export type RfStatus = Record<string, unknown>;
 
 export function rfStatus(extra: RfStatus = {}): RfStatus {

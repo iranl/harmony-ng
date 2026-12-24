@@ -18,3 +18,15 @@ export function keptContract(prev, type, deviceId, command) {
     (String(prev.deviceId ?? '') === String(deviceId ?? '') && String(prev.command ?? '') === String(command ?? ''));
   return same ? stepContract(prev) : {};
 }
+
+// An If step (docs/API.md 4.6c): its condition and its two branches. No editor of this UI makes or
+// changes one, so it goes back to the Hub as it came.
+export function isIfStep(step) {
+  return String(step?.type ?? '').toLowerCase() === 'if';
+}
+
+// The steps of a sequence with those in the branches of its If steps, each If before them
+export function allSteps(steps) {
+  if (!Array.isArray(steps)) return [];
+  return steps.flatMap(s => (isIfStep(s) ? [s, ...allSteps(s.then), ...allSteps(s.else)] : [s]));
+}
