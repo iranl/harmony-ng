@@ -1107,6 +1107,10 @@ const en = {
     too_long: 'Line {line}: too many digits for one sequence',
     duplicate: 'Line {line}: listed before',
     over_limit: 'Line {line}: past the 48 favourites',
+    name_taken: 'Line {line}: the device has a command of this name that is no sequence',
+    replaces: 'replaces the sequence of this name',
+    device_page:
+      'The sequences also show on the remote’s page of the device, unless that page has a list of its own.',
     no_device: 'No device has the digit commands 0 to 9: add them to the channel device first.',
     nothing: 'No channel in the list can be imported.',
     submit: 'Import',

@@ -1132,6 +1132,10 @@ const de: Catalog = {
     too_long: 'Zeile {line}: zu viele Ziffern für eine Sequenz',
     duplicate: 'Zeile {line}: schon aufgeführt',
     over_limit: 'Zeile {line}: über 48 Favoriten',
+    name_taken: 'Zeile {line}: Das Gerät hat einen Befehl dieses Namens, der keine Sequenz ist',
+    replaces: 'ersetzt die Sequenz dieses Namens',
+    device_page:
+      'Die Sequenzen erscheinen auch auf der Seite des Geräts auf der Fernbedienung, außer diese Seite hat eine eigene Liste.',
     no_device: 'Kein Gerät hat die Ziffernbefehle 0 bis 9: füge sie zuerst dem Sendergerät hinzu.',
     nothing: 'Kein Sender der Liste kann importiert werden.',
     submit: 'Importieren',

@@ -32,14 +32,21 @@ const catalog: OnlineIconItem[] = [
   { source: 'tv-logos', id: 'uk/two', name: 'Two', url: 'https://x/two.png', country: 'uk' },
 ];
 
-function setup(current = 0, customIcons: { filename: string }[] = []) {
+function setup(
+  current = 0,
+  customIcons: { filename: string }[] = [],
+  { devices = [lamp, cable], deviceId = '8' }: { devices?: Device[]; deviceId?: string } = {},
+) {
   const http = {
     post: vi.fn(async (path: string, body: { name?: string }) =>
       path === '/api/custom-icons'
         ? { ok: true, filename: `custom_${body.name}.png` }
         : { ok: true, commandId: 'new' },
     ),
-    get: vi.fn(async () => ({ ok: true, icons: customIcons })),
+    // the Hub's stock icons, then its uploaded ones
+    get: vi.fn(async (path: string) =>
+      path === '/api/icons' ? ['own_icon.png'] : { ok: true, icons: customIcons },
+    ),
   };
   const loadCatalog = vi.fn(async () => catalog);
   const iconPng = vi.fn(async (item: OnlineIconItem) => `data:image/png;base64,${item.id}`);
@@ -47,8 +54,8 @@ function setup(current = 0, customIcons: { filename: string }[] = []) {
   const onclose = vi.fn();
   render(FavoritesImportSheet, {
     props: {
-      devices: [lamp, cable],
-      deviceId: '8',
+      devices,
+      deviceId,
       current,
       http: http as unknown as HubHttpClient,
       loadCatalog,
@@ -57,7 +64,7 @@ function setup(current = 0, customIcons: { filename: string }[] = []) {
       onclose,
     },
   });
-  return { http, onimport, loadCatalog, iconPng };
+  return { http, onimport, onclose, loadCatalog, iconPng };
 }
 
 beforeEach(() => setLocale('en'));
@@ -90,8 +97,15 @@ describe('FavoritesImportSheet', () => {
     );
     expect(onimport).toHaveBeenCalledWith(
       [
-        { label: 'One', deviceId: '7', command: 'Channel 1' },
-        { label: 'Twenty-two', deviceId: '7', command: 'Channel 22' },
+        // by the sequence's id: the one there already, the one the save gave
+        { label: 'One', deviceId: '7', command: 'Channel 1', commandId: 'c1', transport: 'macro' },
+        {
+          label: 'Twenty-two',
+          deviceId: '7',
+          command: 'Channel 22',
+          commandId: 'new',
+          transport: 'macro',
+        },
       ],
       false,
       0,
@@ -111,10 +125,100 @@ describe('FavoritesImportSheet', () => {
       expect.objectContaining({
         name: 'Channel 1',
         oldName: 'Channel 1',
+        commandId: 'c1',
+        commandClass: 'fire_once',
         macroSteps: [expect.objectContaining({ command: 'Number1' })],
       }),
     );
     expect(onimport).toHaveBeenCalledWith(expect.any(Array), true, 0);
+  });
+
+  it('never saves over a command of the name that is no sequence', async () => {
+    const user = userEvent.setup();
+    const learned = { name: 'Channel 5', keyCode: 'F9470P2328S1194', id: 'l5' };
+    const { http } = setup(0, [], {
+      devices: [{ ...cable, commands: [...cable.commands, learned] }],
+    });
+    await user.type(screen.getByLabelText('Channel list'), '5,Five{enter}6,Six');
+    expect(
+      screen.getByText('Line 1: the device has a command of this name that is no sequence'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Import 1 channel' }));
+    expect(http.post).toHaveBeenCalledTimes(1);
+    expect(http.post).toHaveBeenCalledWith(
+      '/api/command-save',
+      expect.objectContaining({ name: 'Channel 6' }),
+    );
+  });
+
+  it('says in the preview when it replaces a sequence of the name with other steps', async () => {
+    const user = userEvent.setup();
+    const own = {
+      name: 'Channel 7',
+      id: 'c7',
+      transport: 'macro',
+      macroSteps: [{ type: 'command' as const, command: 'Guide' }],
+    };
+    setup(0, [], { devices: [{ ...cable, commands: [...cable.commands, own] }] });
+    await user.type(screen.getByLabelText('Channel list'), '7,Seven{enter}1,One');
+    expect(screen.getAllByText('replaces the sequence of this name')).toHaveLength(1);
+  });
+
+  it('opens on the device it is given, among those with digits', () => {
+    const second: Device = { ...cable, id: '9', name: 'Satellite' };
+    setup(0, [], { devices: [lamp, cable, second], deviceId: '9' });
+    expect(screen.getByLabelText('Device that tunes')).toHaveTextContent('Satellite');
+  });
+
+  it('reads a picked file, also one that is not UTF-8', async () => {
+    const user = userEvent.setup();
+    setup();
+    const bytes = new Uint8Array([0x31, 0x2c, 0x54, 0xe9, 0x6c, 0xe9]); // "1,Télé" in Windows-1252
+    await user.upload(
+      screen.getByLabelText('Or read a file (CSV, text, M3U)'),
+      new File([bytes], 'list.csv', { type: 'text/csv' }),
+    );
+    expect(await screen.findByText('Télé')).toBeInTheDocument();
+    expect(screen.getByLabelText('Channel list')).toHaveValue('1,Télé');
+  });
+
+  it('stops when closed while it saves, and hands nothing over', async () => {
+    const user = userEvent.setup();
+    const { http, onimport, onclose } = setup();
+    let release: () => void = () => {};
+    http.post.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ ok: true, commandId: 'first' });
+        }),
+    );
+    await user.type(screen.getByLabelText('Channel list'), '5,Five{enter}6,Six{enter}7,Seven');
+    await user.click(screen.getByRole('button', { name: 'Import 3 channels' }));
+    expect(http.post).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onclose).toHaveBeenCalled();
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(http.post).toHaveBeenCalledTimes(1);
+    expect(onimport).not.toHaveBeenCalled();
+  });
+
+  it('keeps the focus on the icon switch while the catalog loads', async () => {
+    const user = userEvent.setup();
+    const { loadCatalog } = setup();
+    let done: (items: OnlineIconItem[]) => void = () => {};
+    loadCatalog.mockImplementationOnce(() => new Promise((resolve) => (done = resolve)));
+    const toggle = screen.getByRole('switch', { name: 'Match icons from the online catalog' });
+    await user.click(toggle);
+    expect(toggle).not.toBeDisabled();
+    expect(toggle).toHaveFocus();
+    await user.click(toggle); // off again while it loads: the one download goes on
+    await user.click(toggle);
+    done(catalog);
+    await screen.findByLabelText('Prefer logos of');
+    expect(toggle).toBeChecked();
+    expect(toggle).toHaveFocus();
+    expect(loadCatalog).toHaveBeenCalledTimes(1);
   });
 
   it('says so when no device has the digit commands', () => {
@@ -168,7 +272,7 @@ describe('FavoritesImportSheet', () => {
     expect(favorites.map((f: { icon?: string }) => f.icon)).toEqual([
       'custom_one.png',
       'custom_two.png',
-      'own_icon',
+      'own_icon.png',
       undefined,
     ]);
     expect(missed).toBe(0);

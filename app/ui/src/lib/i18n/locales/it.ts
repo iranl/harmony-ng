@@ -1115,6 +1115,10 @@ const it: Catalog = {
     too_long: 'Riga {line}: troppe cifre per una sequenza',
     duplicate: 'Riga {line}: già elencato',
     over_limit: 'Riga {line}: oltre i 48 preferiti',
+    name_taken: 'Riga {line}: il dispositivo ha un comando con questo nome che non è una sequenza',
+    replaces: 'sostituisce la sequenza con questo nome',
+    device_page:
+      'Le sequenze compaiono anche nella pagina del dispositivo sul telecomando, a meno che quella pagina non abbia un proprio elenco.',
     no_device:
       'Nessun dispositivo ha i comandi delle cifre da 0 a 9: aggiungili prima al dispositivo dei canali.',
     nothing: 'Nessun canale dell’elenco può essere importato.',

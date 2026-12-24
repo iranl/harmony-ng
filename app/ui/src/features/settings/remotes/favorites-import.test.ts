@@ -8,12 +8,16 @@ import {
   channelFavorite,
   channelKeys,
   channelSteps,
+  decodeListFile,
   favoritesRoom,
   hasChannelMacro,
   importedFavorites,
+  knownIcon,
   maxChannelDigits,
   parseChannelList,
   planChannels,
+  replacesOtherMacro,
+  splitFields,
 } from './favorites-import';
 
 const digitCommands: DeviceCommand[] = Array.from({ length: 10 }, (_, d) => ({
@@ -24,14 +28,54 @@ const enterCommand: DeviceCommand = { name: 'Enter', id: 'ent' };
 
 describe('parseChannelList', () => {
   it('reads number, name and icon in any separator, and skips a header and comments', () => {
-    const lines = parseChannelList(
-      'Number,Name\n101,BBC One,bbc_one\n# comment\n\n102;"ITV"\n103\tChannel 4\n104 | Film4',
-    );
-    expect(lines).toEqual([
+    expect(parseChannelList('Number,Name\n101,BBC One,bbc_one\n# comment\n\n102,"ITV"')).toEqual([
       { line: 2, channel: '101', label: 'BBC One', icon: 'bbc_one' },
       { line: 5, channel: '102', label: 'ITV' },
-      { line: 6, channel: '103', label: 'Channel 4' },
-      { line: 7, channel: '104', label: 'Film4' },
+    ]);
+    for (const separator of [';', '\t', ' | ']) {
+      expect(parseChannelList(`103${separator}Channel 4\n104${separator}Film4`)).toEqual([
+        { line: 1, channel: '103', label: 'Channel 4' },
+        { line: 2, channel: '104', label: 'Film4' },
+      ]);
+    }
+  });
+
+  it('keeps a separator inside quotes and in a list of another separator', () => {
+    expect(parseChannelList('101,"News, 24"\n102,"Say ""hi"""')).toEqual([
+      { line: 1, channel: '101', label: 'News, 24' },
+      { line: 2, channel: '102', label: 'Say "hi"' },
+    ]);
+    expect(parseChannelList('101;Crime, Investigation\n102;Two')).toEqual([
+      { line: 1, channel: '101', label: 'Crime, Investigation' },
+      { line: 2, channel: '102', label: 'Two' },
+    ]);
+    expect(splitFields(' a , "b,c" ,d', ',')).toEqual(['a', 'b,c', 'd']);
+  });
+
+  it('keeps a third field only as a candidate icon, which the Hub must have', () => {
+    const [line] = parseChannelList('101,BBC One,HD');
+    expect(line!.icon).toBe('HD');
+    const hub = ['bbc1.png', 'custom_itv.png'];
+    expect(knownIcon('HD', hub)).toBeUndefined();
+    expect(knownIcon('bbc1', hub)).toBe('bbc1.png');
+    expect(knownIcon('CUSTOM_ITV.PNG', hub)).toBe('custom_itv.png');
+    expect(knownIcon(undefined, hub)).toBeUndefined();
+  });
+
+  it('reads a list file in UTF-8, UTF-16 and Windows-1252', () => {
+    expect(decodeListFile(new TextEncoder().encode('1,Télé'))).toBe('1,Télé');
+    // Excel's plain CSV on Windows: é is one byte, 0xE9
+    expect(decodeListFile(new Uint8Array([0x31, 0x2c, 0x54, 0xe9, 0x6c, 0xe9]))).toBe('1,Télé');
+    const le = new Uint8Array([0xff, 0xfe, ...[...'1,Tö'].flatMap((c) => [c.charCodeAt(0), 0])]);
+    expect(decodeListFile(le)).toBe('1,Tö');
+    const be = new Uint8Array([0xfe, 0xff, ...[...'2,A'].flatMap((c) => [0, c.charCodeAt(0)])]);
+    expect(decodeListFile(be)).toBe('2,A');
+  });
+
+  it('reads an M3U title after the first comma outside quotes', () => {
+    const m3u = '#EXTM3U\n#EXTINF:-1 tvg-chno="3" tvg-name="A, B",News, Sport and more\nhttp://s/3';
+    expect(parseChannelList(m3u)).toEqual([
+      { line: 2, channel: '3', label: 'News, Sport and more' },
     ]);
   });
 
@@ -119,6 +163,36 @@ describe('channel sequences', () => {
     ).toBeLessThanOrEqual(32);
   });
 
+  it('takes each name the Hub has for a digit and for Enter', () => {
+    const named = (names: string[]) => names.map((name, id) => ({ name, id: `x${id}` }));
+    const plain = channelKeys(named([...'0123456789']));
+    expect(plain.digits?.map((command) => command.name)).toEqual([...'0123456789']);
+    expect(plain.enter).toBeNull();
+    for (const enter of ['NumberEnter', 'Enter', 'Ent', '#']) {
+      expect(channelKeys(named([...'0123456789', enter])).enter?.name).toBe(enter);
+    }
+    // NumberEnter before Enter, whatever the order on the device
+    expect(channelKeys(named(['Enter', 'NumberEnter'])).enter?.name).toBe('NumberEnter');
+    expect(channelKeys(named([...'012345678'])).digits).toBeNull();
+  });
+
+  it('never saves over a command that is no sequence, and says when it replaces another one', () => {
+    const steps = channelSteps('5', digitCommands, null);
+    const learned: DeviceCommand = { name: 'Channel 5', keyCode: 'F9470P2328S1194' };
+    const [taken] = planChannels([{ line: 1, channel: '5', label: 'Five' }], 48, false, [learned]);
+    expect(taken!.problem).toBe('name_taken');
+    const other: DeviceCommand = {
+      name: 'channel 5',
+      transport: 'macro',
+      macroSteps: [{ type: 'command', command: 'Guide' }],
+    };
+    const [ok] = planChannels([{ line: 1, channel: '5', label: 'Five' }], 48, false, [other]);
+    expect(ok!.problem).toBeNull();
+    expect(replacesOtherMacro([other], '5', steps)).toBe(true);
+    expect(replacesOtherMacro([{ ...other, macroSteps: steps }], '5', steps)).toBe(false);
+    expect(replacesOtherMacro([], '5', steps)).toBe(false);
+  });
+
   it('finds a sequence an earlier import made, and not one that sends other keys', () => {
     const steps = channelSteps('7', digitCommands, null);
     const made: DeviceCommand = { name: 'Channel 7', transport: 'macro', macroSteps: steps };
@@ -138,7 +212,15 @@ describe('channel sequences', () => {
       label: 'BBC One',
       deviceId: 'd1',
       command: 'Channel 101',
+      transport: 'macro',
       icon: 'bbc',
+    });
+    expect(channelFavorite({ line: 1, channel: '5', label: 'Five' }, 'd1', 'c_9')).toEqual({
+      label: 'Five',
+      deviceId: 'd1',
+      command: 'Channel 5',
+      commandId: 'c_9',
+      transport: 'macro',
     });
     const current = [{ label: 'Old' }];
     expect(importedFavorites(current, [favorite], false)).toEqual([...current, favorite]);
@@ -162,10 +244,27 @@ describe('catalog icon match', () => {
   const netflix = item('simple-icons', 'netflix', 'Netflix');
   const index = buildIconIndex([auOne, ukOne, piconOne, earthHd, netflix]);
 
-  it('compares names by their letters and digits', () => {
+  it('compares names by their letters and digits, of any script', () => {
     expect(iconKey('  BBC One  ')).toBe('bbcone');
     expect(iconKey('Arte & Co+')).toBe('arteandcoplus');
     expect(iconKey('Télé Québec')).toBe('telequebec');
+    expect(iconKey('Россия 24')).toBe('россия24');
+    const numbers = buildIconIndex([
+      item('picons', '24', '24'),
+      item('tv-logos', 'italy/20', '20', 'italy'),
+    ]);
+    expect(matchChannelIcon(numbers, 'Россия 24')).toBeNull();
+    expect(matchChannelIcon(numbers, 'МИР 24')).toBeNull();
+    expect(matchChannelIcon(numbers, 'Наука 2.0')).toBeNull();
+  });
+
+  it('takes a full match before one without the quality ending, and brand icons last', () => {
+    const oneHd = item('picons', 'bbconehd', 'Bbc One Hd');
+    const brand = item('simple-icons', 'bbc-one', 'Bbc One');
+    expect(matchChannelIcon(buildIconIndex([ukOne, oneHd, brand]), 'BBC One HD')).toBe(oneHd);
+    expect(matchChannelIcon(buildIconIndex([brand, ukOne]), 'BBC One')).toBe(ukOne);
+    expect(matchChannelIcon(buildIconIndex([brand, piconOne]), 'BBC One')).toBe(piconOne);
+    expect(matchChannelIcon(buildIconIndex([brand]), 'BBC One')).toBe(brand);
   });
 
   it('prefers a TV logo of the chosen country, then a picon', () => {

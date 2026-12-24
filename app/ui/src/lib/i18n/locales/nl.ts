@@ -1119,6 +1119,10 @@ const nl: Catalog = {
     too_long: 'Regel {line}: te veel cijfers voor één reeks',
     duplicate: 'Regel {line}: al eerder genoemd',
     over_limit: 'Regel {line}: voorbij 48 favorieten',
+    name_taken: 'Regel {line}: het apparaat heeft een opdracht met deze naam die geen reeks is',
+    replaces: 'vervangt de reeks met deze naam',
+    device_page:
+      'De reeksen staan ook op de pagina van het apparaat op de afstandsbediening, tenzij die pagina een eigen lijst heeft.',
     no_device:
       'Geen apparaat heeft de cijferopdrachten 0 tot 9: voeg ze eerst toe aan het zenderapparaat.',
     nothing: 'Geen zender in de lijst kan worden geïmporteerd.',

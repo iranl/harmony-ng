@@ -17,12 +17,15 @@ export interface ChannelLine {
   /** Digits only; empty when the line has no channel number. */
   readonly channel: string;
   readonly label: string;
-  /** An icon id of the third column; never a picture address. */
+  /**
+   * The third field, a candidate icon: the sheet keeps it only when the Hub has that icon
+   * ({@link knownIcon}). Never a picture address.
+   */
   readonly icon?: string;
 }
 
 /** Its problem, when it is not imported. */
-export type ChannelProblem = 'no_number' | 'too_long' | 'duplicate' | 'over_limit';
+export type ChannelProblem = 'no_number' | 'too_long' | 'duplicate' | 'over_limit' | 'name_taken';
 
 export interface PlannedChannel extends ChannelLine {
   readonly problem: ChannelProblem | null;
@@ -34,7 +37,7 @@ export const DIGIT_GAP_MS = 300;
 /** The sequence name of a channel, which an import of the same channel finds again. */
 export const channelMacroName = (channel: string): string => `Channel ${channel}`;
 
-const SEPARATOR = /\s*[,;\t|]\s*/;
+const SEPARATORS = [',', ';', '\t', '|'] as const;
 const ICON_ID = /^[\w.:-]{1,64}$/;
 const DIGITS = /^\d+$/;
 
@@ -47,10 +50,69 @@ const unquote = (text: string): string =>
     .replace(/^"(.*)"$/, '$1')
     .trim();
 
+/**
+ * A line's fields at `separator`, as a CSV export writes them: a field in quotes may hold the
+ * separator, and `""` in it is one quote. Fields are trimmed.
+ */
+export function splitFields(line: string, separator: string): string[] {
+  const fields: string[] = [];
+  let field = '';
+  let quoted = false;
+  let started = false; // the field so far is only spaces: a quote there opens it
+  for (let i = 0; i < line.length; i++) {
+    const char = line[i]!;
+    if (quoted) {
+      if (char === '"' && line[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else if (char === '"') {
+        quoted = false;
+      } else {
+        field += char;
+      }
+    } else if (char === '"' && !started) {
+      quoted = true;
+      started = true;
+      field = '';
+    } else if (char === separator) {
+      fields.push(field.trim());
+      field = '';
+      started = false;
+    } else {
+      field += char;
+      if (char.trim()) started = true;
+    }
+  }
+  fields.push(field.trim());
+  return fields;
+}
+
+/** The list's separator: the one that splits the most of its first lines (a comma when none does). */
+function listSeparator(lines: readonly string[]): string {
+  const sample = lines.filter((line) => line && !line.startsWith('#')).slice(0, 20);
+  let best: string = ',';
+  let most = 0;
+  for (const separator of SEPARATORS) {
+    const count = sample.filter((line) => splitFields(line, separator).length > 1).length;
+    if (count > most) [best, most] = [separator, count];
+  }
+  return best;
+}
+
 /** The digits of a channel field ("101", "Ch 7", "007"), empty for none. */
 function channelOf(field: string): string {
   const digits = unquote(field).replace(/^(?:ch(?:annel)?\.?\s*)/i, '');
   return DIGITS.test(digits) ? digits : '';
+}
+
+/** The text after the first comma outside quotes (an M3U title), '' when there is none. */
+function afterFirstComma(text: string): string {
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '"') quoted = !quoted;
+    else if (text[i] === ',' && !quoted) return text.slice(i + 1);
+  }
+  return '';
 }
 
 /** An M3U playlist's channels: `#EXTINF:-1 tvg-chno="101" ...,Name`. */
@@ -58,8 +120,7 @@ function readM3u(lines: readonly string[]): ChannelLine[] {
   const out: ChannelLine[] = [];
   lines.forEach((text, index) => {
     if (!/^#EXTINF:/i.test(text)) return;
-    const comma = text.lastIndexOf(',');
-    const label = cut(comma < 0 ? '' : text.slice(comma + 1));
+    const label = cut(afterFirstComma(text));
     const number = /tvg-chno="([^"]*)"/i.exec(text)?.[1] ?? '';
     out.push({ line: index + 1, channel: channelOf(number), label });
   });
@@ -68,30 +129,34 @@ function readM3u(lines: readonly string[]): ChannelLine[] {
 
 /**
  * The channels of a pasted list or file: an M3U playlist, or one channel a line as
- * `number,name[,icon]` (a comma, semicolon, tab or bar between), or `name,number` when the first
- * field holds no number. Empty lines, `#` comments and a header line are skipped.
+ * `number,name[,icon]` (a comma, semicolon, tab or bar between, the same in the whole list; a
+ * field in quotes may hold it), or `name,number` when the first field holds no number. Empty
+ * lines, `#` comments and a header line are skipped.
  */
 export function parseChannelList(text: string): ChannelLine[] {
-  const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/);
-  if (lines.some((line) => /^#EXTM3U/i.test(line.trim()))) return readM3u(lines);
+  const lines = text
+    .replace(/^\uFEFF/, '')
+    .split(/\r\n|\r|\n/)
+    .map((line) => line.trim());
+  if (lines.some((line) => /^#EXTM3U/i.test(line))) return readM3u(lines);
+  const separator = listSeparator(lines);
   const out: ChannelLine[] = [];
-  lines.forEach((raw, index) => {
-    const text = raw.trim();
+  lines.forEach((text, index) => {
     if (!text || text.startsWith('#')) return;
-    const fields = text.split(SEPARATOR);
+    const fields = splitFields(text, separator);
     let channel = channelOf(fields[0] ?? '');
-    let label = unquote(fields[1] ?? '');
-    const iconField = unquote(fields[2] ?? '');
+    let label = fields[1] ?? '';
+    const iconField = fields[2] ?? '';
     if (!channel && fields.length > 1 && channelOf(fields[1] ?? '')) {
       channel = channelOf(fields[1] ?? '');
-      label = unquote(fields[0] ?? '');
+      label = fields[0] ?? '';
     } else if (!channel && fields.length === 1) {
       // "101 BBC One": the number, a space, the name
-      const spaced = /^(\d+)\s+(.+)$/.exec(text);
+      const spaced = /^(\d+)\s+(.+)$/.exec(fields[0] ?? '');
       if (spaced) [channel, label] = [spaced[1]!, spaced[2]!];
     }
     // A line without a number shows its first field
-    if (!channel) label = unquote(fields[0] ?? '') || label;
+    if (!channel) label = (fields[0] ?? '') || label;
     // A header ("Number,Name") has no number and is not reported
     if (!channel && out.length === 0 && /^[a-z #._-]+$/i.test(fields.join(''))) return;
     out.push({
@@ -104,6 +169,33 @@ export function parseChannelList(text: string): ChannelLine[] {
   return out;
 }
 
+/**
+ * The Hub's file of an icon a list names: the name as the Hub has it, or without the file's
+ * ending (`bbc1` for `bbc1.png`); undefined when the Hub has no such icon.
+ */
+export function knownIcon(name: string | undefined, known: readonly string[]): string | undefined {
+  if (!name) return undefined;
+  const wanted = name.toLowerCase();
+  return known.find(
+    (file) =>
+      file.toLowerCase() === wanted || file.toLowerCase().replace(/\.[a-z0-9]+$/, '') === wanted,
+  );
+}
+
+/**
+ * A list file's text: UTF-16 by its byte order mark ("Unicode Text" of Excel), else UTF-8, else
+ * Windows-1252 (Excel's plain "CSV" on Windows), which a UTF-8 reading would garble.
+ */
+export function decodeListFile(bytes: Uint8Array): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
 /** The longest channel a sequence holds: digits, the waits between them and an optional Enter. */
 export function maxChannelDigits(enter: boolean): number {
   // n digits + (n - 1) waits [+ 1 wait + Enter] <= the step limit
@@ -112,12 +204,15 @@ export function maxChannelDigits(enter: boolean): number {
 
 /**
  * Each line with its problem: no number, more digits than a sequence holds, a channel listed
- * before, or past the favourites the activity has room for (`room`).
+ * before, a command of the device that has the sequence's name and is no sequence (a save would
+ * turn it into one: its learned code would be lost), or past the favourites the activity has room
+ * for (`room`).
  */
 export function planChannels(
   lines: readonly ChannelLine[],
   room: number,
   enter: boolean,
+  commands: readonly DeviceCommand[] = [],
 ): PlannedChannel[] {
   const seen = new Set<string>();
   const max = maxChannelDigits(enter);
@@ -127,6 +222,7 @@ export function planChannels(
     if (!line.channel) problem = 'no_number';
     else if (line.channel.length > max) problem = 'too_long';
     else if (seen.has(line.channel)) problem = 'duplicate';
+    else if (nameTaken(commands, line.channel)) problem = 'name_taken';
     else if (taken >= room) problem = 'over_limit';
     if (!problem) {
       seen.add(line.channel);
@@ -188,6 +284,24 @@ const stepKey = (steps: readonly MacroStep[] | undefined): string =>
     .map((step) => (step.command ?? '').toLowerCase())
     .join('>');
 
+const named = (commands: readonly DeviceCommand[], channel: string) => {
+  const name = channelMacroName(channel).toLowerCase();
+  return commands.filter((command) => command.name.toLowerCase() === name);
+};
+
+/** Whether a command of the device that is no sequence has the channel's sequence name. */
+export function nameTaken(commands: readonly DeviceCommand[], channel: string): boolean {
+  return named(commands, channel).some((command) => !isMacro(command));
+}
+
+/** The device's sequence of the channel's name, if it has one. */
+export function channelMacro(
+  commands: readonly DeviceCommand[],
+  channel: string,
+): DeviceCommand | undefined {
+  return named(commands, channel).find(isMacro);
+}
+
 /**
  * Whether the device already has the channel's sequence, as an earlier import made it: its name
  * and the commands it sends. Another sequence of that name is replaced by the import.
@@ -197,21 +311,37 @@ export function hasChannelMacro(
   channel: string,
   steps: readonly MacroStep[],
 ): boolean {
-  const name = channelMacroName(channel).toLowerCase();
-  return commands.some(
-    (command) =>
-      isMacro(command) &&
-      command.name.toLowerCase() === name &&
-      stepKey(command.macroSteps) === stepKey(steps),
+  const found = channelMacro(commands, channel);
+  return found !== undefined && stepKey(found.macroSteps) === stepKey(steps);
+}
+
+/** Whether the import replaces a sequence of the channel's name that sends other commands. */
+export function replacesOtherMacro(
+  commands: readonly DeviceCommand[],
+  channel: string,
+  steps: readonly MacroStep[],
+): boolean {
+  return (
+    channelMacro(commands, channel) !== undefined && !hasChannelMacro(commands, channel, steps)
   );
 }
 
-/** The favourite of an imported channel: its label, its icon, the sequence of the device. */
-export function channelFavorite(line: ChannelLine, deviceId: string): ScreenButton {
+/**
+ * The favourite of an imported channel: its label, its icon, the sequence of the device by its id
+ * (a renamed sequence, or a command of the same name on another transport, does not change what it
+ * sends), as the favourite editor stores it.
+ */
+export function channelFavorite(
+  line: ChannelLine,
+  deviceId: string,
+  commandId?: string,
+): ScreenButton {
   return {
     label: line.label || line.channel,
     deviceId,
     command: channelMacroName(line.channel),
+    ...(commandId && { commandId }),
+    transport: 'macro',
     ...(line.icon && { icon: line.icon }),
   };
 }
@@ -228,7 +358,7 @@ export function importedFavorites(
 /** Picture quality a channel name may end with ("BBC One HD"), left out when matching. */
 const QUALITY = /(?:uhd|fhd|hd|sd|4k)$/;
 
-/** A name as the icon match compares it: letters and digits, lower case, no accents. */
+/** A name as the icon match compares it: letters and digits of any script, lower case, no accents. */
 export function iconKey(text: string): string {
   return text
     .normalize('NFKD')
@@ -236,7 +366,7 @@ export function iconKey(text: string): string {
     .toLowerCase()
     .replace(/&/g, 'and')
     .replace(/\+/g, 'plus')
-    .replace(/[^a-z0-9]/g, '');
+    .replace(/[^\p{L}\p{N}]/gu, '');
 }
 
 /** The catalog's icons by name key: name, aliases, and each without its quality ending. */

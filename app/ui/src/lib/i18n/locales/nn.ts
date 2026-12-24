@@ -1118,6 +1118,10 @@ const nn: Catalog = {
     too_long: 'Linje {line}: for mange siffer for éin sekvens',
     duplicate: 'Linje {line}: allereie oppført',
     over_limit: 'Linje {line}: forbi 48 favorittar',
+    name_taken: 'Linje {line}: eininga har ein kommando med dette namnet som ikkje er ein sekvens',
+    replaces: 'erstattar sekvensen med dette namnet',
+    device_page:
+      'Sekvensane blir òg viste på sida til eininga på fjernkontrollen, med mindre den sida har ei eiga liste.',
     no_device: 'Inga eining har sifferkommandoane 0 til 9: legg dei til kanaleininga først.',
     nothing: 'Ingen kanal i lista kan importerast.',
     submit: 'Importer',

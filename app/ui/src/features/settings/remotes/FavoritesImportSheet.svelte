@@ -13,23 +13,27 @@
     type OnlineIconItem,
   } from '../../../lib/icons/onlineCatalog';
   import { appHubHttp, appSession } from '../../../lib/services/app-hub';
-  import { isMacro, saveMacro } from '../../../lib/services/commands';
+  import { saveMacro } from '../../../lib/services/commands';
   import type { HubHttpClient } from '../../../lib/services/http';
-  import { getCustomIcons, uploadCustomIcon } from '../../../lib/services/icons';
+  import { getCustomIcons, getIconNames, uploadCustomIcon } from '../../../lib/services/icons';
   import type { Device } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
   import { commandsOf, deviceById } from './button-map';
   import {
     channelFavorite,
     channelKeys,
+    channelMacro,
     channelMacroName,
     channelSteps,
     buildIconIndex,
+    decodeListFile,
     favoritesRoom,
     hasChannelMacro,
+    knownIcon,
     matchChannelIcon,
     parseChannelList,
     planChannels,
+    replacesOtherMacro,
     type ChannelProblem,
   } from './favorites-import';
   import { catalogIconPng } from './favorites-icons';
@@ -40,7 +44,8 @@
    * from a file (CSV, text or M3U). Each channel becomes a sequence of the channel device that
    * sends its digits, saved on the Hub at once, and a favourite bound to it, which the page saves
    * with the map. On request, a channel without an icon of the list gets the online catalog's logo
-   * of its name, saved on the Hub as a custom icon: the catalog is downloaded only then.
+   * of its name, saved on the Hub as a custom icon: the catalog is downloaded only then. Closing
+   * the sheet stops an import between two saves, and nothing reaches the map then.
    */
   interface Props {
     devices: readonly Device[];
@@ -93,6 +98,27 @@
   let catalogLoading = $state(false);
   let catalogError = $state<string | null>(null);
   let country = $state('');
+  /** The Hub's icon files (stock and uploaded): a list's third field names one of them. */
+  let hubIcons = $state<readonly string[]>([]);
+  /** The sheet was closed: an import going on stops and hands nothing over. */
+  let closed = false;
+
+  $effect(() => {
+    void Promise.all([
+      getIconNames(http).catch(() => []),
+      getCustomIcons(http).catch(() => []),
+    ]).then(([names, custom]) => {
+      hubIcons = [...names, ...custom.map((icon) => icon.filename)];
+    });
+  });
+
+  function close(): void {
+    closed = true;
+    onclose();
+  }
+
+  /** The Hub's icon of a line, when its third field names one the Hub has. */
+  const lineIcon = (line: { icon?: string }) => knownIcon(line.icon, hubIcons);
 
   /** The devices with every digit command: they can tune a channel. */
   const channelDevices = $derived(
@@ -111,8 +137,12 @@
   const enter = $derived(keys.enter !== null && (sendEnter ?? true));
   const replace = $derived(mode === 'replace');
   const planned = $derived(
-    planChannels(parseChannelList(text), favoritesRoom(current, replace), enter),
+    planChannels(parseChannelList(text), favoritesRoom(current, replace), enter, commands),
   );
+  /** A long list shows its first lines; the summary counts them all. */
+  const PREVIEW_MAX = 200;
+  const stepsOf = (channel: string) =>
+    keys.digits ? channelSteps(channel, keys.digits, enter ? keys.enter : null) : [];
   const ok = $derived(planned.filter((line) => line.problem === null));
   const skipped = $derived(planned.length - ok.length);
   const iconIndex = $derived(buildIconIndex(catalog ?? []));
@@ -122,7 +152,7 @@
     const found = new SvelteMap<number, OnlineIconItem>();
     if (!matchIcons || !catalog) return found;
     for (const line of ok) {
-      if (line.icon) continue;
+      if (lineIcon(line)) continue;
       const item = matchChannelIcon(iconIndex, line.label, country);
       if (item) found.set(line.line, item);
     }
@@ -134,6 +164,7 @@
     too_long: 'favorites_import.too_long',
     duplicate: 'favorites_import.duplicate',
     over_limit: 'favorites_import.over_limit',
+    name_taken: 'favorites_import.name_taken',
   };
 
   const problem = $derived(
@@ -145,6 +176,8 @@
   );
 
   async function turnMatching(on: boolean): Promise<void> {
+    // The switch stays enabled while the catalog loads, so it keeps the focus; a press then only
+    // turns the match on or off, the one download goes on.
     matchIcons = on;
     if (!on || catalog || catalogLoading) return;
     catalogLoading = true;
@@ -174,6 +207,7 @@
     let refused = false;
     progress = { done: 0, total: matches.size };
     for (const line of ok) {
+      if (closed) break;
       const item = matches.get(line.line);
       if (!item) continue;
       const name = customIconName(line.label) || customIconName(item.id);
@@ -204,7 +238,7 @@
 
   async function readFile(event: Event): Promise<void> {
     const file = (event.currentTarget as HTMLInputElement).files?.[0];
-    if (file) text = await file.text();
+    if (file) text = decodeListFile(new Uint8Array(await file.arrayBuffer()));
   }
 
   async function submit(): Promise<void> {
@@ -215,33 +249,46 @@
     const digits = keys.digits;
     const enterKey = enter ? keys.enter : null;
     try {
-      const todo = ok.filter(
-        (line) =>
-          !hasChannelMacro(commands, line.channel, channelSteps(line.channel, digits, enterKey)),
-      );
+      /** The sequence of each channel by its id: the one there already, or the one saved. */
+      const ids = new SvelteMap<string, string>();
       phase = 'sequences';
+      progress = { done: 0, total: 0 };
+      const todo = [];
+      for (const line of ok) {
+        const steps = channelSteps(line.channel, digits, enterKey);
+        const present = channelMacro(commands, line.channel);
+        if (hasChannelMacro(commands, line.channel, steps)) {
+          if (present?.id !== undefined) ids.set(line.channel, String(present.id));
+        } else {
+          todo.push({ line, steps, present });
+        }
+      }
       progress = { done: 0, total: todo.length };
       // One at a time: each save rewrites the device's file on the Hub.
-      for (const line of todo) {
-        const name = channelMacroName(line.channel);
-        const old = commands.find(
-          (command) => isMacro(command) && command.name.toLowerCase() === name.toLowerCase(),
-        );
-        await saveMacro(http, chosen, {
-          name,
-          oldName: old?.name ?? '',
-          commandId: old?.id === undefined ? '' : String(old.id),
+      for (const { line, steps, present } of todo) {
+        if (closed) return;
+        const id = await saveMacro(http, chosen, {
+          name: channelMacroName(line.channel),
+          oldName: present?.name ?? '',
+          commandId: present?.id === undefined ? '' : String(present.id),
           commandClass: 'fire_once',
-          steps: channelSteps(line.channel, digits, enterKey),
+          steps,
         });
+        if (id) ids.set(line.channel, id);
         progress = { done: progress.done + 1, total: progress.total };
       }
       sequencesDone = true;
+      if (closed) return;
       phase = 'icons';
       const icons = await addIcons();
+      if (closed) return;
       onimport(
         ok.map((line) =>
-          channelFavorite({ ...line, icon: line.icon ?? icons.files.get(line.line) }, chosen),
+          channelFavorite(
+            { ...line, icon: lineIcon(line) ?? icons.files.get(line.line) },
+            chosen,
+            ids.get(line.channel),
+          ),
         ),
         replace,
         icons.missed,
@@ -267,7 +314,7 @@
   {busy}
   error={problem ?? error}
   onsubmit={() => void submit()}
-  {onclose}
+  onclose={close}
 >
   <TextField
     label={t('favorites_import.list')}
@@ -313,7 +360,7 @@
     ]}
   />
   <SwitchRow
-    disabled={busy || catalogLoading}
+    disabled={busy}
     label={t('favorites_import.match_icons')}
     description={t('favorites_import.match_icons_hint')}
     checked={matchIcons}
@@ -344,14 +391,19 @@
     <p class="note">
       {t('favorites_import.summary', { count: ok.length, skipped })}
     </p>
-    <ol class="preview" aria-label={t('favorites_import.preview')}>
-      {#each planned as line (line.line)}
+    <!-- a tab stop, so the keyboard can scroll it -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <ol class="preview" aria-label={t('favorites_import.preview')} tabindex="0">
+      {#each planned.slice(0, PREVIEW_MAX) as line (line.line)}
         <li class:skipped={line.problem !== null}>
           <span class="channel">{line.channel || '—'}</span>
           <span class="label">{line.label}</span>
           {#if line.problem}
             <span class="problem">{t(PROBLEMS[line.problem], { line: line.line })}</span>
-          {:else if matches.get(line.line)}
+          {:else if replacesOtherMacro(commands, line.channel, stepsOf(line.channel))}
+            <span class="icon">{t('favorites_import.replaces')}</span>
+          {/if}
+          {#if !line.problem && matches.get(line.line)}
             <span class="icon">
               {t('favorites_import.icon_match', { name: matches.get(line.line)!.name })}
             </span>
@@ -359,6 +411,7 @@
         </li>
       {/each}
     </ol>
+    <p class="note">{t('favorites_import.device_page')}</p>
   {/if}
   {#if progress && busy}
     <p class="note" role="status">

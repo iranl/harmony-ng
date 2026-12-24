@@ -1127,6 +1127,10 @@ const fr: Catalog = {
     too_long: 'Ligne {line} : trop de chiffres pour une séquence',
     duplicate: 'Ligne {line} : déjà listée',
     over_limit: 'Ligne {line} : au-delà des 48 favoris',
+    name_taken: 'Ligne {line} : l’appareil a une commande de ce nom qui n’est pas une séquence',
+    replaces: 'remplace la séquence de ce nom',
+    device_page:
+      'Les séquences apparaissent aussi sur la page de l’appareil sur la télécommande, sauf si cette page a sa propre liste.',
     no_device:
       'Aucun appareil n’a les commandes de chiffres 0 à 9 : ajoutez-les d’abord à l’appareil des chaînes.',
     nothing: 'Aucune chaîne de la liste ne peut être importée.',

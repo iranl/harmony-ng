@@ -1113,6 +1113,11 @@ const es: Catalog = {
     too_long: 'Línea {line}: demasiados dígitos para una secuencia',
     duplicate: 'Línea {line}: ya listado',
     over_limit: 'Línea {line}: pasa de 48 favoritos',
+    name_taken:
+      'Línea {line}: el dispositivo tiene un comando con este nombre que no es una secuencia',
+    replaces: 'sustituye la secuencia con este nombre',
+    device_page:
+      'Las secuencias también aparecen en la página del dispositivo en el mando, salvo que esa página tenga su propia lista.',
     no_device:
       'Ningún dispositivo tiene los comandos de dígitos 0 a 9: añádelos antes al dispositivo de canales.',
     nothing: 'Ningún canal de la lista se puede importar.',

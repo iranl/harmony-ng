@@ -1112,6 +1112,10 @@ const nb: Catalog = {
     too_long: 'Linje {line}: for mange sifre for én sekvens',
     duplicate: 'Linje {line}: allerede oppført',
     over_limit: 'Linje {line}: forbi 48 favoritter',
+    name_taken: 'Linje {line}: enheten har en kommando med dette navnet som ikke er en sekvens',
+    replaces: 'erstatter sekvensen med dette navnet',
+    device_page:
+      'Sekvensene vises også på enhetens side på fjernkontrollen, med mindre den siden har en egen liste.',
     no_device: 'Ingen enhet har sifferkommandoene 0 til 9: legg dem til kanalenheten først.',
     nothing: 'Ingen kanal i listen kan importeres.',
     submit: 'Importer',

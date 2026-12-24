@@ -39,6 +39,11 @@ export const overlays: { screen: string; button: string; name: string; role?: 'a
   { screen: '/activities/1001/edit', button: 'More icons', name: 'Icon' },
   { screen: '/settings/users', button: 'Add an account', name: 'Add an account' },
   {
+    screen: '/settings/remotes/1/buttons/1001',
+    button: 'Import channels',
+    name: 'Import channels',
+  },
+  {
     screen: '/settings/remotes',
     button: 'Unpair all',
     name: 'Unpair every remote?',
