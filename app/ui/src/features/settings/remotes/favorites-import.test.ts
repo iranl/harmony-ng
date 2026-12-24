@@ -40,7 +40,16 @@ describe('parseChannelList', () => {
     ]);
   });
 
-  it('counts plain numbers before "Channel N", and does not guess a number from the name', () => {
+  it('reads "Ch N" as the number when a channel name is a number', () => {
+    const read = (text: string) => parseChannelList(text).map((l) => [l.channel, l.label]);
+    expect(read('Ch 1,ORF1\nCh 2,24\nCh 3,ZDF')).toEqual([
+      ['1', 'ORF1'],
+      ['2', '24'],
+      ['3', 'ZDF'],
+    ]);
+  });
+
+  it('lets plain numbers settle a tie with "Channel N", and does not guess a number from the name', () => {
     const read = (text: string) => parseChannelList(text).map((l) => [l.channel, l.label]);
     const channels = [
       ['104', 'Channel 4'],

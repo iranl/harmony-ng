@@ -130,11 +130,10 @@ function readM3u(lines: readonly string[]): ChannelLine[] {
 /**
  * The channels of a pasted list or file: an M3U playlist, or one channel a line as
  * `number,name[,icon]` (a comma, semicolon, tab or bar between, the same in the whole list; a
- * field in quotes may hold it), or `name,number` when the second column holds more fields of
- * only digits than the first, or as many and more like "Ch 7" (decided once for the whole list:
+ * field in quotes may hold it), or `name,number` when the second column holds more numbers ("7" or
+ * "Ch 7") than the first, or as many and more of only digits (decided once for the whole list:
  * "Channel 4,104" is 104). A line has its number in the other column only when its own holds text
- * without a digit. Empty lines,
- * `#` comments and a header as the first line are skipped.
+ * without a digit. Empty lines, `#` comments and a header as the first line are skipped.
  */
 export function parseChannelList(text: string): ChannelLine[] {
   const lines = text
@@ -162,7 +161,7 @@ export function parseChannelList(text: string): ChannelLine[] {
       0,
     );
   const nameFirst =
-    (lead((field) => DIGITS.test(unquote(field))) || lead((field) => channelOf(field) !== '')) > 0;
+    (lead((field) => channelOf(field) !== '') || lead((field) => DIGITS.test(unquote(field)))) > 0;
   return rows.map(({ line, fields }) => {
     const own = fields[nameFirst ? 1 : 0] ?? '';
     let channel = channelOf(own);

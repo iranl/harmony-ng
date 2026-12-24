@@ -310,7 +310,8 @@ describe('FavoritesImportSheet', () => {
 
     expect(http.post.mock.calls.filter(([path]) => path === '/api/custom-icons')).toHaveLength(2);
     const icons = onimport.mock.calls[0]![0].map((f: { icon?: string }) => f.icon);
-    expect(new Set(icons).size).toBe(2);
+    // also apart without the channel number, which a later import may use again
+    expect(new Set(icons.map((icon: string) => icon.replace(/^custom_\d+_/, ''))).size).toBe(2);
   });
 
   it('counts the icons a refused upload leaves out, and tries no more after it', async () => {

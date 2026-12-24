@@ -217,10 +217,11 @@
       const item = matches.get(line.line);
       if (!item) continue;
       // a name with letters outside a-z would turn them all into "_": two channels could share
-      // one file, so such a name takes the channel number and the catalog id (which may have the
-      // same letters)
+      // one file, so such a name takes the channel number and the catalog id, with its own such
+      // letters as code points: a later import may use the same channel number
       const plain = /^[\x20-\x7e]+$/.test(line.label) ? customIconName(line.label) : '';
-      const name = plain || customIconName(`${line.channel}_${item.id}`);
+      const asciiId = item.id.replace(/[^\x20-\x7e]/gu, (c) => c.codePointAt(0)!.toString(36));
+      const name = plain || customIconName(`${line.channel}_${asciiId}`);
       const file = customIconFile(name);
       if (stored.has(file)) {
         files.set(line.line, file);
