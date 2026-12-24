@@ -51,10 +51,16 @@ const strip = (page: Page) =>
     };
   });
 
-/** Whether the element stands clear of both ends of the strip, or of its faded part. */
+/**
+ * Whether the element stands clear of both ends of the strip, or of its faded part. One too wide to
+ * clear both fades is in the middle, whatever the width of the system's font.
+ */
 async function clear(page: Page, element: Locator, fade = 0): Promise<boolean> {
   const [{ x, width }, { left, right, fades }] = [await box(element), await strip(page)];
-  return x + 1 >= left + (fades[0] ? fade : 0) && x + width <= right - (fades[1] ? fade : 0) + 1;
+  const margin = Math.min(fade, (right - left - width) / 2);
+  return (
+    x + 1 >= left + (fades[0] ? margin : 0) && x + width <= right - (fades[1] ? margin : 0) + 1
+  );
 }
 
 for (const [width, height] of [
