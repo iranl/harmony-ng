@@ -485,8 +485,11 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
                  g_hub_rf_addr[0], g_hub_rf_addr[1], g_hub_rf_addr[2], g_hub_rf_addr[3]);
     }
 
-    bool sync_pending = (access("/data/harmony/rf_sync_pending.flag", F_OK) == 0);
-    char pending_diff[256] = "Hub configuration changed. Push settings to sync.";
+    const bool notice = access("/data/harmony/rf_sync_pending.flag", F_OK) == 0;
+    bool sync_pending = notice;
+    static const char any_change[] = "Hub configuration changed. Push settings to sync.";
+    char pending_diff[256];
+    snprintf(pending_diff, sizeof(pending_diff), "%s", any_change);
     int pending_slot = rf_sync_pending_slot(pending_diff, sizeof(pending_diff));
 
     bool any_active = false, any_screen_active = false, any_ha_active = false;
@@ -502,6 +505,18 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
         /* only HomeAssistant devices changed: only a remote that takes them needs the push */
         if (!any_ha_active && rf_sync_pending_ha_only()) sync_pending = false;
     }
+    /* What changed since the last push; left out while that is not known. The notice names only the
+     * last change: one for a remote without a screen does not hide those a remote still waits for. */
+    char list[RF_PENDING_JSON_MAX] = "[]", changes[RF_PENDING_JSON_MAX + 80] = "";
+    int omitted = 0;
+    int waiting = notice ? rf_pending_changes_json(list, sizeof(list), &omitted) : 0;
+    if (waiting > 0 && !sync_pending) {
+        sync_pending = true;
+        pending_slot = 0;
+        snprintf(pending_diff, sizeof(pending_diff), "%s", any_change); /* the notice's names that slot */
+    }
+    if (waiting >= 0)
+        snprintf(changes, sizeof(changes), "\"sync_pending_changes\":%s,\"sync_pending_changes_omitted\":%d,", list, omitted);
 
     pthread_mutex_lock(&g_ota_lock);
     bool ota_in_prog = g_rf_ota.in_progress;
@@ -519,14 +534,14 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
 
     int blen = snprintf(body, len,
         "{\"running\":true,\"ok\":true,\"fw_version\":\"v%d.00\",\"paired\":%s,\"rf_address\":\"%s\",\"hub_rf_address\":\"%s\",\"pairing_active\":%s,"
-        "\"sync_pending\":%s,\"sync_pending_slot\":%d,\"sync_pending_diff\":\"%s\",\"hub_config_version\":%d,"
+        "\"sync_pending\":%s,\"sync_pending_slot\":%d,\"sync_pending_diff\":\"%s\",%s\"hub_config_version\":%d,"
         "\"ota\":{\"in_progress\":%s,\"slot\":%d,\"status\":%d,\"sent_bytes\":%u,\"total_bytes\":%u,\"sent_chunks\":%u,\"total_chunks\":%u,\"error\":\"%s\",\"image\":\"%s\"},"
         "\"slots\":[",
         g_fw_version, (g_has_paired_device || any_active) ? "true" : "false",
         hub_rf_str, hub_rf_str,
         g_pairing_mode ? "true" : "false",
         sync_pending ? "true" : "false",
-        pending_slot, pending_diff, g_config_version,
+        pending_slot, pending_diff, changes, g_config_version,
         ota_in_prog ? "true" : "false", ota_slot, ota_status, ota_sent_b, ota_tot_b, ota_sent_c, ota_tot_c, ota_err, ota_img);
     if (blen < 0 || (size_t)blen >= len) return -1;
 
@@ -1261,25 +1276,11 @@ void *api_server_worker(void *arg) {
                                                        cap_buttons, power_debug, lang_id, theme, layout, physical_nav,
                                                        font_size, numpad_enabled);
                             if (push_res == 0) {
-                                /* Successfully pushed and ACKed by remote: clear pending flag if it was for this slot */
-                                int cur_pending_slot = -1;
-                                FILE *pdf = fopen("/data/harmony/rf_sync_pending_details.json", "r");
-                                if (pdf) {
-                                    char dline[512] = {0};
-                                    if (fread(dline, 1, sizeof(dline) - 1, pdf) > 0) {
-                                        cJSON *pj = cJSON_Parse(dline);
-                                        if (pj) {
-                                            cJSON *ps = cJSON_GetObjectItem(pj, "slot");
-                                            if (ps) cur_pending_slot = ps->valueint;
-                                            cJSON_Delete(pj);
-                                        }
-                                    }
-                                    fclose(pdf);
-                                }
-                                if (cur_pending_slot == slot || cur_pending_slot == -1) {
-                                    unlink("/data/harmony/rf_sync_pending.flag");
-                                    unlink("/data/harmony/rf_sync_pending_details.json");
-                                }
+                                /* ACKed by the remote: a notice for this slot goes, unless its buttons wait too */
+                                rf_pending_settings_sent((uint8_t)slot);
+                                if (access("/data/harmony/rf_sync_pending_details.json", F_OK) != 0 ||
+                                    rf_sync_pending_slot(NULL, 0) == slot)
+                                    rf_pending_settle();
                             } else {
                                 /* Remote did not ACK (asleep or offline): record diff so banner notifies user */
                                 record_config_diff(slot, old_cfg, norm);
@@ -1449,7 +1450,7 @@ void *api_server_worker(void *arg) {
                 }
             } else {
                 /* Status endpoint */
-                char body[8192]; /* 6 slots */
+                char body[RF_STATUS_JSON_MAX];
                 int blen = rf_build_status_json(body, sizeof(body), RF_STATUS_QUERY_RADIO);
                 if (blen < 0) blen = snprintf(body, sizeof(body), "{\"ok\":false,\"error\":\"status too large\"}");
                 char header[256];

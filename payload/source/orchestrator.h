@@ -54,6 +54,7 @@ typedef struct {
     unsigned input_revision; /* generated input commands only */
     int input_end;           /* final command carries the one-based destination */
     uint8_t repair;   /* a Help step (4.11): a Home Assistant command goes out with origin repair */
+    uint8_t rerun;    /* a restart's or an Off re-send's step (#534): not a switch, as Help */
     /* a device-power job's step (3.13) that is a power command of the job's direction: by name,
      * and for a HomeAssistant device by its class (cmd_is_power() in orchestrator_queue.c) */
     uint8_t power_cmd;
@@ -289,9 +290,14 @@ void orch_get_status(orch_status_t *st);
 void orch_problem_json(const orch_problem_t *pr, cJSON *to);
 
 /*
- * Power off all devices in current activity.
+ * Power off all devices in current activity. While the Hub is already off: nothing (an empty
+ * transition, no switch).
  */
 int orch_power_off(int dry_run, char *preview_json, size_t preview_len);
+/* As orch_power_off; resend_off 1 (an explicit, confirmed request, #534): while the Hub is already
+ * off and nothing runs, the discrete power offs of the activities' devices go out again
+ * (orch_build_off_resend): no switch, the activity stays Power Off. */
+int orch_power_off_ex(int dry_run, int resend_off, char *preview_json, size_t preview_len);
 
 /* Power off, only while the Hub is in act_id or going to it (a Help re-send) with no other
  * activity queued: the check and the start are one step, so a switch that begins at the same
@@ -318,6 +324,18 @@ int orch_repair_activity(const char *act_id, int dry_run, orch_toggle_t *toggles
  * of the send. Either way the machine then knows the device as on, also after a switch that ended on
  * the way; a refusal of the toggle, now or later, leaves it off. */
 int orch_help_answer(const char *device_id, const char *command, int on);
+
+/*
+ * Restart (#534): run the running activity's start sequence again as if starting from Power Off
+ * (the discrete power ons, the warm-up, the inputs, the start steps and their tail), without its
+ * stop sequence. Not a switch: the activity stays, the switch count (/tmp/activity_target,
+ * /tmp/activity_switches) is not touched, the state goes starting and back to running. A power
+ * toggle is left out unless the device state shows the device off (it would switch it off); a
+ * discrete power on is always sent. With dry_run, nothing is sent, preview_json gets the steps,
+ * and act_id need not be running. Returns 0, -2 if busy (a transition, Help, a restart or a
+ * device-power job runs), -3 if act_id is not the running activity (or is Power Off), -1 on error.
+ */
+int orch_restart_activity(const char *act_id, int dry_run, char *preview_json, size_t preview_len);
 
 /*
  * Power one device on (on = 1) or off with the steps an activity switch would send for it

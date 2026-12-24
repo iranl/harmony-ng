@@ -120,7 +120,16 @@ describe('RemoteSettings, on the remotes’ page', () => {
     expect(row(/Theme/)).toHaveTextContent('Set on remote');
     expect(save()).toBeDisabled();
 
-    await choose(/Theme/, 'Classic');
+    // Dark and Light are catalog packages: the choice says so
+    await userEvent.click(row(/Theme/));
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByRole('radio', { name: 'Dark' })).toHaveAccessibleDescription(
+      /only if an older update installed it/,
+    );
+    expect(within(sheet).getByRole('radio', { name: 'Classic' })).not.toHaveAccessibleDescription(
+      /older update/,
+    );
+    await userEvent.click(within(sheet).getByRole('radio', { name: 'Classic' }));
     expect(row(/Theme/)).toHaveTextContent('Classic');
     await userEvent.click(save());
     expect(posts[0]?.body).toMatchObject({ theme: 'classic' });

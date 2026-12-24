@@ -42,7 +42,8 @@ late and they do no harm on a device that is that way already. Only the warm-up 
 says `on`; when that turns out to be late, the input command goes out again. A command that leads
 where the state already is does not make the state old. An `off` soon after such a power on means a
 late state also when an old `on` was repeated first, and a power off counts with the warm-up that was
-left out. Also corrected: which devices a transition powers off (3).
+left out. Help and the power of one device send a discrete power on always, too. Also corrected:
+which devices a transition powers off (3).
 
 Changes in 0.14, from building 3.6 (all in 5.3): the waits after a skipped step go only as
 long as nothing of the sequence was sent, and a device that the Hub has just switched on keeps the
@@ -566,7 +567,8 @@ or input command to the device (below):
 its source still says `on`. A discrete power on and a direct input command are harmless on a device
 that is that way already, so they always go out. A toggle and a menu walk are not, so the state
 decides. (`ORCH_SKIP_DISCRETE` in `orchestrator_queue.c` leaves the discrete ones out too. It is off,
-and there for tests.)
+and there for tests.) Help (10) and the power of one device (`docs/API.md` 4.4b) also always send a
+discrete power on: people ask for them when the state may be wrong.
 
 **The warm-up** is the one thing that the state saves here. It is left out only when the device's
 source has reported `on` and that report counts (below). A device without a state source always has
@@ -851,14 +853,14 @@ user the repair of the step, a retry of the transition, or a stop.
 
 On main (#901, #902, `docs/API.md` 4.11): Help follows the device state, asks about a power
 toggle only when the state is unknown, and offers single fixes per device with state hints;
-"everything" re-sends the whole start sequence as from Power Off, leaving out what the state
-says is done. With the step contract the repairs become:
+"everything" re-sends the whole start sequence as from Power Off, leaving out the power toggles
+that the state says are done. With the step contract the repairs become:
 
 | Repair | What it does |
 |---|---|
 | one device, power | sends that device's power-on step only ("It's off") |
 | one device, input | sends that device's input step for the running activity only ("Wrong input") |
-| everything | walks the activity's power and input steps and sends only those whose state does not match; without a state source for a device, sends its step |
+| everything | walks the activity's power and input steps and sends only those whose state does not match, and every discrete command (5.3); without a state source for a device, sends its step |
 
 - Each repair is a short sequence in the `Repairing` state, with the same criteria as a start.
   Nothing else changes: no other device is touched, the activity stays running.

@@ -14,6 +14,11 @@ exit status 255 like ssh, and the next command logs in again (a session that end
 commands is logged in again for the next one: nothing was sent to it). A target whose shell gives no session
 back (it ends without the greeting, and not as a failed login) gets one ssh per command, as before;
 HNG_SSH_SESSION=0 does the same. Standard library only: every bundle has this file next to the tools.
+
+login_wait: a login that fails on the link (link_failure: no route, timed out, reset, or exit status
+255 with no message; never a refused key or host key) is tried again for up to that many seconds. Nothing was sent to the target then, so
+it is safe for any command. A session that drops in the middle of a command is not tried again: the
+command may have run. For a remote on USB, whose link can reset for a moment (#1114).
 """
 
 from __future__ import annotations
@@ -21,6 +26,7 @@ from __future__ import annotations
 import os
 import secrets
 import subprocess
+import sys
 import threading
 import time
 
@@ -29,6 +35,54 @@ import time
 SHELL = "exec sh"
 # Bytes of the ssh client's own stderr kept for the error message
 STDERR_KEEP = 8192
+# What ssh and scp print when the link to the target is down or drops, in lower case; REFUSALS (a
+# key, a host key) are never a link problem, whatever else the message says
+LINK_ERRORS = ("connection timed out", "operation timed out", "connection refused", "no route to host",
+               "network is unreachable", "connection reset", "connection closed", "lost connection",
+               "kex_exchange_identification", "banner exchange", "broken pipe", "host is down",
+               "timeout, server")
+REFUSALS = ("permission denied", "host key", "identification has changed", "too many authentication")
+# Seconds between two logins while the link is down
+RETRY_PAUSE = 2
+
+
+def link_error(stderr: str | bytes) -> bool:
+    """Whether ssh's (or scp's) message says the link failed, not the login"""
+    text = (stderr.decode(errors="replace") if isinstance(stderr, bytes) else stderr).lower()
+    return not any(r in text for r in REFUSALS) and any(e in text for e in LINK_ERRORS)
+
+
+def link_failure(r: subprocess.CompletedProcess) -> bool:
+    """Whether a failed ssh or scp result failed on the link: its message says so, or ssh ended with
+    exit status 255 and said nothing. At LogLevel=ERROR (the tools' option) ssh prints nothing when
+    its keepalive ends a silent link or a connection is cut after the connect; a refused key or a
+    changed host key always print their message."""
+    err = r.stderr or ""
+    return link_error(err) or (r.returncode == 255 and not err.strip())
+
+
+def retry_link(attempt, wait: float, what: str = "SSH", deadline: float | None = None,
+               failed=lambda r: r.returncode == 255):
+    """attempt() again while it fails on the link (failed(r) and link_failure(r)), for up to wait
+    seconds from its first failure (and not past deadline, a time.monotonic() value): its last
+    result. Only for an attempt that is safe to repeat."""
+    give_up = None
+    while True:
+        r = attempt()
+        if not (failed(r) and link_failure(r)):
+            return r
+        now = time.monotonic()
+        if give_up is None:
+            # from the failure, not from the start: a long copy cut near its end gets the whole wait
+            give_up = now + wait
+            if now + RETRY_PAUSE <= give_up and (deadline is None or now + RETRY_PAUSE <= deadline):
+                err = r.stderr or ""
+                lines = (err.decode(errors="replace") if isinstance(err, bytes) else err).strip().splitlines()
+                print(f"  [!] {what}: no link to the target ({lines[-1] if lines else 'no answer'}); trying "
+                      f"again for up to {round(wait)} s", file=sys.stderr, flush=True)
+        if now + RETRY_PAUSE > give_up or (deadline is not None and now + RETRY_PAUSE > deadline):
+            return r
+        time.sleep(RETRY_PAUSE)
 
 
 class Login:
@@ -112,9 +166,11 @@ class Login:
 
 
 class Session:
-    def __init__(self, ssh_base: list[str]):
-        """ssh_base: the ssh command line up to and including the target (user@host)"""
+    def __init__(self, ssh_base: list[str], login_wait: float = 0):
+        """ssh_base: the ssh command line up to and including the target (user@host). login_wait: how
+        long a login that fails on the link is tried again (s)"""
         self.ssh_base = ssh_base
+        self.login_wait = login_wait
         self.per_command = os.environ.get("HNG_SSH_SESSION") == "0"
         self.logins = 0
         self.login: Login | None = None
@@ -159,15 +215,19 @@ class Session:
         self.per_command = True
         return None
 
-    def run(self, command: str, timeout: float | None = 600) -> subprocess.CompletedProcess[str]:
+    def run(self, command: str, timeout: float | None = 600,
+            login_wait: float | None = None) -> subprocess.CompletedProcess[str]:
         """command on the target, as subprocess.run(ssh_base + [command], capture_output=True,
-        text=True, timeout=timeout) gives it"""
+        text=True, timeout=timeout) gives it. login_wait: in place of the session's (0: one login)"""
         deadline = None if timeout is None else time.monotonic() + timeout
         if self.login is not None and self.login.proc.poll() is not None:
             self.close()   # it ended while idle (the target restarted): nothing was sent, log in again
         if self.login is None and not self.per_command:
-            failed = self._start(command, timeout, deadline)
-            if failed is not None:
+            wait = self.login_wait if login_wait is None else login_wait
+            # a None result (logged in, or per command from now on) is never a failure to try again
+            failed = retry_link(lambda: self._start(command, timeout, deadline)
+                                or subprocess.CompletedProcess(command, 0, "", ""), wait, deadline=deadline)
+            if failed.returncode == 255:
                 return failed
         if self.per_command:
             self.logins += 1

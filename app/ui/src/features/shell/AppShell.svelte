@@ -15,6 +15,7 @@
   import StatusDot from '../../lib/components/StatusDot.svelte';
   import TopBar from '../../lib/components/TopBar.svelte';
   import { homeLayout } from '../../lib/design/home-layout.svelte';
+  import { initTheme } from '../../lib/design/theme.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import { tabIcons } from '../../lib/icons/tab-icons';
@@ -26,6 +27,7 @@
     type ActivityHub,
   } from '../../lib/services/activity-control.svelte';
   import { redirects } from '../../lib/router/routes';
+  import { refreshAppThemes } from '../../lib/services/app-themes';
   import { pendingPushTarget } from '../../lib/services/rf-status';
   import { appHubHttp, appHubs, appSession, selectAppHub } from '../../lib/services/app-hub';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
@@ -78,6 +80,7 @@
     wrapped = !servedByHub(),
     canChoose = canChooseHub(),
     update = appHubUpdate(),
+    loadAppThemes = () => refreshAppThemes(appHubHttp, initTheme()),
   }: {
     hub?: ShellHub;
     session?: ShellSession;
@@ -90,6 +93,8 @@
     /** Whether this app can talk to another Hub: the Hubs page then needs no sign-in. */
     canChoose?: boolean;
     update?: HubUpdate;
+    /** Reads the Hub's app themes into the theme store (a chosen one takes its current colours). */
+    loadAppThemes?: () => Promise<void>;
   } = $props();
 
   const windowSize = createWindowSize();
@@ -261,6 +266,14 @@
     if (hub.connection === 'connected' && session.status === 'unknown') {
       untrack(() => void session.refresh());
     }
+  });
+
+  // The Hub's app themes: on every connection, after a resync and once signed in, so a chosen
+  // plugin theme follows its update, and one the Hub does not list shows System (the choice stays).
+  $effect(() => {
+    void hub.resyncCount;
+    void session.status;
+    if (hub.connection === 'connected') untrack(() => void loadAppThemes());
   });
 
   function focusHeading(): void {

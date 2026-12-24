@@ -1,6 +1,7 @@
 <script lang="ts">
   import eyeSlashIcon from '@phosphor-icons/core/assets/regular/eye-slash.svg?raw';
   import flaskIcon from '@phosphor-icons/core/assets/regular/flask.svg?raw';
+  import mergeIcon from '@phosphor-icons/core/assets/regular/git-merge.svg?raw';
   import keyboardIcon from '@phosphor-icons/core/assets/regular/keyboard.svg?raw';
   import menuIcon from '@phosphor-icons/core/assets/regular/dots-three-vertical.svg?raw';
   import searchIcon from '@phosphor-icons/core/assets/regular/magnifying-glass.svg?raw';
@@ -85,6 +86,7 @@
   const labPaths = phosphorPaths(flaskIcon);
   const keyboardPaths = phosphorPaths(keyboardIcon);
   const capturePaths = phosphorPaths(waveformIcon);
+  const mergePaths = phosphorPaths(mergeIcon);
   const eyeSlashPaths = phosphorPaths(eyeSlashIcon);
   const menuPaths = phosphorPaths(menuIcon);
   let moving = $state(false);
@@ -208,6 +210,12 @@
             t('ir_tools.capture_subtitle'),
             '/devices/tools/capture',
             capturePaths,
+          )}
+          {@render toolRow(
+            t('screen.combine_devices'),
+            t('ir_tools.combine_subtitle'),
+            '/devices/tools/combine',
+            mergePaths,
           )}
         {/if}
       </ListGroup>

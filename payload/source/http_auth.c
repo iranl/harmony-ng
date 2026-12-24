@@ -957,6 +957,16 @@ enum http_role http_auth_check_request(const char *req, const char *client_ip,
     return check_request(req, client_ip, out_user, out_user_len, NULL, 0);
 }
 
+int http_auth_request_is_account(const char *req, const char *client_ip) {
+    char user[MAX_USERNAME_LEN] = {0};
+    char cred[HTTP_AUTH_CRED_MAX] = {0};
+    if (!req) return 0;
+    /* no role or a user's (sign-in turned on since the request's role was given: while it is off
+     * every request is an admin's), "A" (sign-in off) and "P" (an access token) are no admin account */
+    if (check_request(req, client_ip, user, sizeof(user), cred, sizeof(cred)) != ROLE_ADMIN) return 0;
+    return cred[0] == 'S' || cred[0] == 'B' || cred[0] == 'L';
+}
+
 /* Role of one kept credential against accounts and tokens loaded once for the whole pass
  * (tokens: NULL when the file cannot be read, or not loaded because no credential needs it) */
 static enum http_role credential_role_in(const char *cred, const struct user_account *users, int count,
@@ -1064,6 +1074,7 @@ int http_auth_is_user_role_permitted(const char *method, const char *clean_path)
             strcmp(clean_path, "/api/icons") == 0 ||
             strcmp(clean_path, "/api/icons/archive") == 0 ||
             strcmp(clean_path, "/api/custom-icons") == 0 ||
+            strcmp(clean_path, "/api/plugins/app-themes") == 0 || /* the app's colours (PLUGINS.md) */
             strcmp(clean_path, "/api/ui-remote-layout") == 0 ||
             strcmp(clean_path, "/api/sleep-timer") == 0 ||
             strcmp(clean_path, "/api/ha-bridge") == 0 || /* the Home Assistant bridge's status (API.md 12.6) */
@@ -1102,6 +1113,7 @@ int http_auth_is_user_role_permitted(const char *method, const char *clean_path)
             strcmp(clean_path, "/api/activity") == 0 ||
             strcmp(clean_path, "/api/activity-start") == 0 ||
             strcmp(clean_path, "/api/activity-stop") == 0 ||
+            strcmp(clean_path, "/api/activity-restart") == 0 || /* restart the running activity (4.3b) */
             strcmp(clean_path, "/api/poweroff") == 0 ||
             strcmp(clean_path, "/api/sleep-timer") == 0 || /* start or cancel the sleep timer */
             strcmp(clean_path, "/api/activity-cancel") == 0 ||

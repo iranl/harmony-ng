@@ -83,8 +83,10 @@ The number is the section of API.md.
 | 3.8 Device MQTT test | `test_mqtt_v2.py` | asserted | |
 | 3.9 HTTP and TCP devices | `test_net_device_command.py`, `test_net_tcp_close_delay.py`, `test_net_resolve_once.c`, `test_net_queue_full.py`, `test_net_live_sends.py`, `test_tls_fetch.py` | asserted | |
 | 3.10 Combined devices | `test_combined_device.py` | asserted | |
+| 3.11 Combine devices: the new device, renamed commands, every reference moved, a failed map write puts all back | `test_device_combine.c`, `test_device_combine_hub.py` | partly | refused while an activity runs; a map saved by an editor meanwhile |
 | 4.1, 4.2, 4.3 Activities, state, start | `test_activity_queue.py`, `test_activity_double_start.py`, `test_activity_switch_timing.py`, `test_activity_restore.py`, `test_orchestrator_tail.py`, `test_orch_trace.c`, `test_activity_sim_devices.py`, `test_orch_machine.c`, `test_orch_states.c`, `test_orch_thread.c`, `test_orch_takeover.c` | asserted | |
 | 4.3a A step that failed: ask, abort, the answer | `test_orch_contract.c`, `test_step_contract.py`, `test_cmd_actions.py` (MQTT) | asserted | |
+| 4.3b Restart the running activity | `test_orch_machine.c`, `test_route_roles.py`, `test_remote_numpad.c` | asserted | `POST /api/activity-restart` over HTTP (the orchestrator and the role are tested, the route's 409 and 400 answers only by reading) |
 | 4.4 Stop, power off | `test_poweroff_activity.py`, `test_activity_queue.py`, `test_co_simulation.py`, `test_orch_trace.c`, `test_activity_sim_devices.py`, `test_orch_machine.c`, `test_orch_takeover.c` | asserted | |
 | 4.4a Sleep timer | `test_sleep_timer.c`, `test_sleep_timer_ws.py` | asserted | |
 | 4.4b Power one device | `test_device_power.py`, `test_orch_trace.c`, `test_orch_takeover.c` | asserted | |
@@ -133,6 +135,7 @@ The number is the section of API.md.
 | 9.2 Import: every part checked, all or nothing | `test_import_validate.py`, `test_backup_bundle_all.py`, `test_import_slot_map.py`, `test_request_body_limit.py` | asserted | |
 | 9.2 Import: secrets left out are kept, and never go to another address | `test_backup_secrets.py` | asserted | |
 | 9.2 Import: does not lock the owner out (network, accounts) | `test_import_lockout.py` | partly | an `auth` text section with only a `user` account |
+| 9.3 Encrypted gist backups: sealing (PBKDF2 vectors, the AES-GCM file of Python's cryptography), the rules (10 automatic, 10 manual, unchanged skipped, schedule), setup, upload, restore, decrypt, delete, a gist gone on GitHub | `test_backup_seal.c`, `test_tls_fetch.py`, `test_backup_gist.c`, `test_backup_gist.py` | partly | the automatic run from the timer (the rules are unit-tested), GitHub over TLS |
 | 10 WebSocket messages and events | `test_ws_events.py`, `test_ws_keepalive.py`, `test_cmd_actions.py`, `test_hub_events.c`, `test_step_contract.py` | asserted | |
 | 11.1 Accounts, Basic authentication | `test_auth_hardening.py`, `test_auth_switch_on_list.py`, `test_auth_lifecycle_metadata.py` | asserted | |
 | 11.2, 11.3 Sessions, access tokens | `test_app_token.py`, `test_auth_hardening.py` | asserted | |
@@ -140,6 +143,7 @@ The number is the section of API.md.
 | 11.5 Roles, every route and WebSocket action | `test_route_roles.py`, `test_route_alias_role.py` | asserted | |
 | 11.6 Account and token routes | `test_app_token.py`, `test_auth_hardening.py` | asserted | |
 | 11.7 OpenID Connect login | `test_oidc_login.py`, `test_oidc_claims.c`, `test_route_roles.py` | asserted | |
+| 11.8 SSH authorized keys | `test_ssh_keys_api.py`, `test_ssh_keys.c` | asserted | |
 | 11 Requests from other web sites and broken requests | `test_lan_request_guards.py`, `test_malformed_input.py`, `test_http_worker_timeouts.py` | asserted | |
 | 12.1, 12.2, 12.3, 12.6 Home Assistant bridge, catalog, devices | `test_ha_bridge.c`, `test_ha_bridge_api.py`, `test_ha_catalog.c`, `test_ha_bridge_wiring.c` | asserted | |
 | 12.4 Home Assistant commands | `test_ha_command.c`, `test_ha_transport.py`, `test_ha_values.py`, `test_ha_refused_press.c` | asserted | |

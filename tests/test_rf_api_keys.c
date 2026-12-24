@@ -33,6 +33,9 @@ void rf_ha_icons_changed(void) {}
 void *rf_ota_sender_worker(void *arg) { (void)arg; return NULL; }
 void record_config_diff(int slot, const char *old_json_str, cJSON *norm) { (void)slot; (void)old_json_str; (void)norm; }
 void rf_config_version_bump(void) {}
+void rf_pending_settings_sent(uint8_t slot) { (void)slot; }
+void rf_pending_settle(void) {}
+int rf_pending_changes_json(char *out, size_t len, int *omitted) { (void)out; (void)len; (void)omitted; return 0; }
 void rf_notify_update_available(uint8_t target_slot) { (void)target_slot; }
 int rf_push_custom_icon(int target_slot, const char *type_str, const char *id_str) {
     (void)target_slot; (void)type_str; (void)id_str;

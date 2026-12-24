@@ -475,17 +475,23 @@ void rf_send_button_event(uint16_t key_code, int value) {
            counter);
 }
 
-void rf_send_activity_start(const char *act_id) {
+void rf_send_activity_request(const char *act_id, uint8_t flags) {
     if (g_rf_fd < 0) return;
 
     rf_frame_t f;
     uint8_t payload[25] = {0};
     strncpy((char *)payload, act_id, 12);
-    rf_build_frame(&f, g_remote_slot, RF_MSG_ACTIVITY_REQUEST, ++g_tx_seq, 0, payload, 12);
+    payload[RF_ACT_REQ_FLAGS_OFF] = flags;
+    rf_build_frame(&f, g_remote_slot, RF_MSG_ACTIVITY_REQUEST, ++g_tx_seq, 0, payload, RF_ACT_REQ_FLAGS_OFF + 1);
 
     rf_send_frame(&f);
 
-    printf("[*] RF TX ACTIVITY_REQUEST: %s\n", act_id);
+    printf("[*] RF TX ACTIVITY_REQUEST: %s%s\n", act_id,
+           (flags & RF_ACT_REQ_RESTART) ? " (restart)" : (flags & RF_ACT_REQ_RESEND_OFF) ? " (resend off)" : "");
+}
+
+void rf_send_activity_start(const char *act_id) {
+    rf_send_activity_request(act_id, 0);
 }
 
 void rf_send_help_request(const char *act_id) {
@@ -811,7 +817,7 @@ void send_version_report_rf(void) {
      * the stock kernel).
      * payload[8] belongs to another capability (HARMONY_RF_PROTOCOL.md 5.1) and stays 0. */
     payload[7] = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_HA_DEVICES | RF_CAP_KEY_FEEDBACK | remote_ir_caps()) >> 16);
-    payload[9] = RF_CAP9_DEVICE_ICONS | RF_CAP9_STEP_STATE | RF_CAP9_HA_LIGHT_COLOR;
+    payload[9] = RF_CAP9_DEVICE_ICONS | RF_CAP9_STEP_STATE | RF_CAP9_HA_LIGHT_COLOR | RF_CAP9_HA_OWN_ORDER;
     payload[10] = remote_plugin_api_version();
     payload[11] = remote_theme_api_version();
     rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 12);
