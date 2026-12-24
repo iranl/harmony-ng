@@ -3,9 +3,9 @@
 The daemon counts the activity switches it begins in /tmp/activity_switches (orchestrator.c).
 
 hub_rf keeps a remote's key layer (rf_keymap.h) only while that count stands, so every switch
-must add one. Asking again for the activity that runs (a power off while off too) is no switch:
-nothing is sent, and a client that asks again (an automation, a second tap) must not turn a
-layer off.
+must add one. Asking again for the activity that runs is no switch: nothing is sent, and a
+client that asks again (an automation, a second tap) must not turn a layer off. A power off while
+off is no switch either (with resendOff it sends the discrete power offs again, #534).
 A daemon that starts goes on from the count in the file: hub_rf may outlive it, and a count
 that began again at 1 could come back to the one a layer was turned on at.
 The daemon runs with --dry-run.

@@ -1198,6 +1198,108 @@ paths:
         '503':
           description: The token list is busy, try again
 
+  /api/ssh-keys:
+    get:
+      tags:
+        - Authentication & Users
+      summary: List the Hub's SSH authorized keys (Admin only)
+      description: >-
+        The keys in root's .ssh/authorized_keys (docs/API.md 11.8), by type, OpenSSH SHA256
+        fingerprint and comment. Never the key data.
+      responses:
+        '200':
+          description: Keys listed
+          content:
+            application/json:
+              example:
+                ok: true
+                auth_enabled: true
+                max_keys: 32
+                keys:
+                  - type: ssh-ed25519
+                    fingerprint: "SHA256:/LJM77MPUAkXNWDuX7KyN6HF1UBUxLYxoHqGQ+7ac3I"
+                    comment: me@laptop
+                    usable: true
+        '403':
+          description: Forbidden (Admin role required)
+        '500':
+          description: The file cannot be read or is larger than 64 KB
+    post:
+      tags:
+        - Authentication & Users
+      summary: Add an SSH public key (Admin only)
+      description: >-
+        Adds one public key line (ssh-ed25519, ssh-rsa of 2048 bits or more, ecdsa-sha2-nistp256,
+        -nistp384 or -nistp521; no key options; at most 4096 bytes of printable ASCII). Refused
+        while authentication is off, and with an access token: an admin logged in with an account
+        (session or Basic). The Hub's SSH server takes Ed25519 keys only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key]
+              properties:
+                key:
+                  type: string
+                  example: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOlxnKJUyEfORZgIsnWAFutSSY7yDZtKgfWhuslh2NHO me@laptop"
+      responses:
+        '201':
+          description: Key added
+          content:
+            application/json:
+              example:
+                ok: true
+                key:
+                  type: ssh-ed25519
+                  fingerprint: "SHA256:/LJM77MPUAkXNWDuX7KyN6HF1UBUxLYxoHqGQ+7ac3I"
+                  comment: me@laptop
+                  usable: true
+        '400':
+          description: Not a key line that is taken (the error says why)
+        '403':
+          description: Not an admin, authentication is off, or called with an access token
+        '409':
+          description: >-
+            The key is already authorized, 32 keys are stored, or the key is not Ed25519 while no
+            usable key is stored ("Add an Ed25519 key first")
+        '500':
+          description: The file could not be read or written (left unchanged)
+    delete:
+      tags:
+        - Authentication & Users
+      summary: Remove an SSH public key (Admin only)
+      description: >-
+        Removes every line of the key with this fingerprint. Refused while authentication is off,
+        with an access token (an admin logged in with an account only), for the last key, and for
+        an ssh-ed25519 key when no usable key would be left.
+      parameters:
+        - name: fingerprint
+          in: query
+          required: true
+          schema:
+            type: string
+            example: "SHA256:/LJM77MPUAkXNWDuX7KyN6HF1UBUxLYxoHqGQ+7ac3I"
+      responses:
+        '200':
+          description: Key removed
+          content:
+            application/json:
+              example:
+                ok: true
+                fingerprint: "SHA256:/LJM77MPUAkXNWDuX7KyN6HF1UBUxLYxoHqGQ+7ac3I"
+        '400':
+          description: No fingerprint given
+        '403':
+          description: Not an admin, authentication is off, or called with an access token
+        '404':
+          description: No key with this fingerprint
+        '409':
+          description: It is the last key, or an ssh-ed25519 key and no usable key (one the Hub's SSH server logs in with) would be left
+        '500':
+          description: The file could not be read or written (left unchanged)
+
   /api/users/delete:
     post:
       tags:
@@ -1364,6 +1466,10 @@ paths:
                 timezone: Europe/Amsterdam
                 led_mode: green
                 led_ack: false
+                led_night_enabled: false
+                led_night_start: "22:00"
+                led_night_end: "07:00"
+                led_night_now: false
                 mdns_enabled: true
                 legacy_enabled: false
                 update_repo: ""
@@ -1394,6 +1500,9 @@ paths:
                   type: string
                   description: "Front light colour while the Hub runs normally: green, amber (also orange), red or off. The older values always_on (green) and always_off (off) are still accepted. Stored as sent without a check; a value the Hub does not know shows green."
                 led_ack: {type: boolean, default: false, description: "When true and led_mode is not off, briefly blink the front light dark (60 ms, rate-limited to 180 ms) when a command is accepted"}
+                led_night_enabled: {type: boolean, default: false, description: "The front light is off from led_night_start to led_night_end (local time; needs a set clock). Pairing and updates still use the light. docs/HUB_LED.md"}
+                led_night_start: {type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", default: "22:00", description: "HH:MM: the first minute of the night window; anything else gets 400"}
+                led_night_end: {type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", default: "07:00", description: "HH:MM: the window ends at this minute (it may pass midnight); the same as the start while enabled gets 400"}
                 mdns_enabled: {type: boolean, default: true, description: "mDNS responder for _harmony-ng._tcp; takes effect at once"}
                 legacy_enabled: {type: boolean, default: false, description: "Logitech protocol shim on port 8088 (never authenticated) and its SSDP responder; takes effect at once, off closes every 8088 client"}
                 auto_update_check: {type: boolean, default: true, description: "The Hub checks by itself for a new release, once a day at a time of its own and a few minutes after it starts (docs/API.md 2.2). It reads one small public file from the update source and sends nothing about the Hub; it never installs anything. Off: the Hub checks only when a client asks."}
@@ -1408,6 +1517,9 @@ paths:
               timezone: Europe/Amsterdam
               led_mode: green
               led_ack: false
+              led_night_enabled: false
+              led_night_start: "22:00"
+              led_night_end: "07:00"
               mdns_enabled: true
               legacy_enabled: false
               auto_update_check: true
@@ -1424,6 +1536,10 @@ paths:
                 timezone: Europe/Amsterdam
                 led_mode: green
                 led_ack: false
+                led_night_enabled: false
+                led_night_start: "22:00"
+                led_night_end: "07:00"
+                led_night_now: false
                 mdns_enabled: true
                 legacy_enabled: false
                 update_repo: ""
@@ -1735,6 +1851,47 @@ paths:
         '500':
           description: devices.json could not be written (ok false, with error)
 
+  /api/devices/combine:
+    post:
+      tags:
+        - Devices & Commands
+      summary: Combine devices into a new Combined device
+      description: |
+        2 to 8 devices become one new device of type Combined; activities, other devices, remote
+        maps and web remote layouts are pointed at it, then the old devices are deleted, all in one
+        go (a failed step puts back what was written). A command name an earlier device already has
+        on the same transport is renamed after its device. Each source keeps its own power steps and
+        inputs; an activity's input target moves too. preview answers the same and changes
+        nothing. Admin only. docs/API.md 3.11.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sources: {type: array, items: {type: string}, minItems: 2, maxItems: 8}
+                name: {type: string, maxLength: 63}
+                preview: {type: boolean, default: false}
+              required: [sources, name]
+            example: {sources: ["1", "3"], name: Living room}
+      responses:
+        '200':
+          description: Combined (or the preview)
+          content:
+            application/json:
+              example:
+                ok: true
+                id: "5"
+                device: {id: "5", name: Living room, type: Combined, transports: [ir], commands: [{id: c_1, name: PowerOn, transport: ir}]}
+                renamed: [{deviceId: "3", from: PowerOn, to: PowerOn (Soundbar)}]
+                inputs: [{deviceId: "3", from: HDMI 1, to: HDMI 1 (Soundbar)}]
+                inputSteps: 1
+                activities: 2
+                devices: 1
+                maps: [{file: remote_slot1_map.json, changes: 4}]
+        '400': {description: Devices that cannot be combined; nothing changed}
+        '409': {description: An activity runs, a catalog is applied, or a remote map could not be written; nothing changed}
   /api/device-delete:
     post:
       tags:
@@ -2165,7 +2322,7 @@ paths:
       summary: Repair the running activity
       description: |
         Re-sends the running activity's start sequence, as if starting from Power Off. Its power-on steps follow the device state (API.md 4.11):
-        a device the state shows on keeps none, a toggle the state shows off is sent, and a toggle without a known state is left out and listed in
+        a discrete power on is always sent, a toggle only when the state shows the device off, and a toggle without a known state is left out and listed in
         `toggleDevices` so the caller can ask whether it is on. `devices` lists every device with a power-on step, its state and what was done.
         With `dry_run: true`, nothing is sent and `preview` holds the steps that would be sent.
       requestBody:
@@ -2585,12 +2742,46 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KeyRefusal'
+  /api/activity-restart:
+    post:
+      tags:
+        - Activities
+      summary: Restart the running activity
+      description: |
+        Runs the running activity's start sequence again, as from Power Off (discrete power ons, warm-up, inputs, start steps),
+        without its stop sequence and without a switch: the activity stays, the switch count does not change, the state goes
+        starting and back to running. A power toggle is left out unless the device state says off. Capability activity_restart.
+        Open to the user role (docs/API.md 4.3b).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                activity: {type: string, description: "Activity ID (defaults to the running activity); it must be the running one"}
+                dry_run: {type: boolean, default: false}
+            example:
+              activity: "30"
+      responses:
+        '200':
+          description: The restart began (state starting). With dry_run the step preview instead.
+          content:
+            application/json:
+              examples:
+                starting:
+                  value: {ok: true, success: true, activity: "30", state: starting}
+        '409':
+          description: Interlock busy (a transition, Help, a restart or a device-power job runs) or Activity is not running
+        '500':
+          description: Could not build the activity's commands
   /api/poweroff:
     post:
       tags:
         - Activities
       summary: Stop activity and power off
-      description: Initiates activity shutdown sequence. Also available under /api/activity-stop. While another transition runs it takes over from it at the next step boundary and also powers off what that transition had powered on (state stopping, or queued as for a start). With dry_run true nothing is sent and the reply is the step preview, as for POST /api/activity.
+      description: >-
+        Initiates activity shutdown sequence. Also available under /api/activity-stop. While another transition runs it takes over from it at the next step boundary and also powers off what that transition had powered on (state stopping, or queued as for a start). With dry_run true nothing is sent and the reply is the step preview, as for POST /api/activity. While the Hub is already off it does nothing, unless resendOff is true: then it sends the discrete power offs of the activities' devices again (no toggle, no Bluetooth device, no isPowerAlwaysOn device), without a switch (docs/API.md 4.4, capability activity_restart).
       requestBody:
         required: false
         content:
@@ -2599,6 +2790,7 @@ paths:
               type: object
               properties:
                 dry_run: {type: boolean, default: false}
+                resendOff: {type: boolean, default: false, description: "While off: send the discrete power offs again (no switch)"}
             example:
               dry_run: false
       responses:
@@ -2837,9 +3029,9 @@ paths:
         sequence, else PowerOn / PowerOff, else PowerToggle / Power (for a HomeAssistant device by
         class: power_on / power_off, else power_toggle); on: its warm-up (powerOnDelay);
         off: the close of its Bluetooth link. When a measured device state (bt_link, probe, ha, plugin)
-        already shows the result, its toggle, and on a power on its PowerOn, are left out with the Delay
-        steps right after them, and no warm-up (a PowerOff is always sent); unknown or assumed sends
-        them. A power command that is a device macro goes out as the macro's steps, which are the
+        already shows the result, its toggle is left out with the Delay steps right after it, and on a
+        power on the warm-up (a PowerOn or PowerOff is always sent); unknown or assumed leaves nothing
+        out. A power command that is a device macro goes out as the macro's steps, which are the
         job's steps. The activity does not change; no activity_progress frames.
         Refused (409) while an activity switch or Help runs or its steps are still being sent, and while
         another device's commands go out. The running job's own device asked the same way answers 200
@@ -4159,7 +4351,13 @@ paths:
         RF_CAP_TIME64_KERNEL (switch over USB with tools/install_remote_kernel6.py, or if already on
         6.18 update once with remote/deploy_remote.py). docs/API.md 2.4, 7.1.
         An address that is not known is the string "None". sync_pending_diff is a text for the
-        user; it has a value also while sync_pending is false.
+        user; it has a value also while sync_pending is false. sync_pending_changes lists what
+        differs from what the remotes received with their last push, one entry per thing: kind
+        (device, activity, ha_device, remote_buttons, remote_settings), action (added, changed,
+        removed), id and name of a device or activity, slot of what concerns one remote, fields of
+        remote_settings (the names of GET /api/rf/remote-config). At most 20 entries and 2560
+        bytes, sync_pending_changes_omitted counts the others; both are left out while the Hub
+        does not know what the remotes have. docs/API.md 7.1.
         When hub_rf does not run, hub_daemon answers this route, and every other /api/rf/*
         request whatever its method, with 200 and
         {"ok": true, "running": false, "state": "stopped", "connected": false,
@@ -4179,9 +4377,19 @@ paths:
                 rf_address: "12345678"
                 hub_rf_address: "12345678"
                 pairing_active: false
-                sync_pending: false
+                sync_pending: true
                 sync_pending_slot: 0
-                sync_pending_diff: "Hub configuration changed. Push settings to sync."
+                sync_pending_diff: "Devices and activities updated. Push settings to sync remotes."
+                sync_pending_changes:
+                  - kind: "device"
+                    action: "changed"
+                    id: "12"
+                    name: "Living room TV"
+                  - kind: "remote_settings"
+                    action: "changed"
+                    slot: 2
+                    fields: ["brightness"]
+                sync_pending_changes_omitted: 0
                 hub_config_version: 3
                 ota:
                   in_progress: false
@@ -6183,6 +6391,145 @@ paths:
         '500':
           description: The devices or mqtt file cannot be read, so its secrets cannot be left out
 
+  /api/backup/gist:
+    get:
+      tags:
+        - Backup & Restore
+      summary: Encrypted gist backups, settings and list
+      description: |
+        Admin only. The settings (never the token or the passphrase) and the backups in the secret
+        gist: the newest 10 automatic ones, up to 10 manual ones. docs/API.md 9.3.
+      responses:
+        '200':
+          description: The status
+          content:
+            application/json:
+              example:
+                enabled: true
+                schedule: daily
+                has_token: true
+                has_passphrase: true
+                owner: octo
+                gist_id: aa5a315d61ae9438b18d
+                html_url: https://gist.github.com/aa5a315d61ae9438b18d
+                auto_keep: 10
+                manual_max: 10
+                manual_count: 1
+                running: false
+                last_try: 1800000000
+                last_ok: 1800000000
+                last_error: ""
+                next_auto: 1800086400
+                files:
+                  - {name: harmony-ng-manual-20270115-080000.json, manual: true, time: 1800000000, size: 41210, label: Before the party}
+    post:
+      tags:
+        - Backup & Restore
+      summary: Set the gist backup's token, passphrase and schedule
+      description: |
+        Any of token (checked with GitHub first), passphrase (8 to 256 characters), enabled,
+        schedule (daily or weekly), forget (clears all the Hub keeps; the gist stays). Answers the
+        status with ok. docs/API.md 9.3.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token: {type: string}
+                passphrase: {type: string}
+                enabled: {type: boolean}
+                schedule: {type: string, enum: [daily, weekly]}
+                forget: {type: boolean}
+      responses:
+        '200': {description: Saved; the status}
+        '400': {description: Not valid, or GitHub refused the token}
+        '409': {description: A backup is running}
+        '502': {description: GitHub could not be reached}
+  /api/backup/gist/run:
+    post:
+      tags:
+        - Backup & Restore
+      summary: Make a manual gist backup now
+      description: |
+        In the background; the status shows running, then last_ok or last_error. At most 10 manual
+        backups; they are never removed by the Hub. docs/API.md 9.3.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label: {type: string, maxLength: 63}
+      responses:
+        '202': {description: Started}
+        '400': {description: No token or passphrase}
+        '409': {description: 10 manual backups kept, or one is running}
+        '503': {description: hub_fetch is missing}
+  /api/backup/gist/delete:
+    post:
+      tags:
+        - Backup & Restore
+      summary: Delete one gist backup
+      description: Removes the file from the gist (GitHub keeps the gist's earlier revisions); with its last file the gist itself is deleted. docs/API.md 9.3.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string}
+              required: [name]
+      responses:
+        '200': {description: Deleted}
+        '404': {description: No such backup}
+        '409': {description: A backup is running}
+        '500': {description: "Deleted on GitHub, but the list on the Hub could not be saved"}
+        '502': {description: GitHub refused or could not be reached}
+  /api/backup/gist/restore:
+    post:
+      tags:
+        - Backup & Restore
+      summary: Open one gist backup
+      description: |
+        Downloads the file and opens it with the stored passphrase or the one given; answers the
+        bundle, which the client restores with POST /import. docs/API.md 9.3.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string}
+                passphrase: {type: string}
+              required: [name]
+      responses:
+        '200': {description: "{ok: true, bundle: {...}}"}
+        '404': {description: No such backup}
+        '422': {description: Wrong passphrase}
+        '502': {description: GitHub could not be reached}
+  /api/backup/decrypt:
+    post:
+      tags:
+        - Backup & Restore
+      summary: Open an encrypted backup file
+      description: |
+        file (the envelope as an object) or text (as text), and passphrase; answers the bundle. The
+        body may be up to 3 MB. docs/API.md 9.3.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                file: {type: object}
+                text: {type: string}
+                passphrase: {type: string}
+              required: [passphrase]
+      responses:
+        '200': {description: "{ok: true, bundle: {...}}"}
+        '400': {description: Not an encrypted Harmony-NG backup}
+        '422': {description: Wrong passphrase, or the file was changed}
   /import:
     post:
       tags:
@@ -6246,7 +6593,7 @@ paths:
       tags:
         - Plugins
       summary: List installed plugins and plugin storage
-      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. Admin role only. kind is "device" or "remote". Data-only remote input and output plugins report running without a pid. pid (of the process hub_daemon started) is present only while an executable plugin runs. stopped is true after a stop request (the watchdog does not restart it). storage.reserve_bytes is the space an install keeps free, storage.reuse_unchanged tells that identical files can be shared with the installed version, and storage.update_window_bytes (optional) is present only when an update can check the space in batches (JFFS2). docs/PLUGINS.md.'
+      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. Admin role only. kind is "device", "remote" or "app-theme" (an app theme, docs/PLUGINS.md App themes). Data-only remote input, output and app theme plugins report running without a pid. pid (of the process hub_daemon started) is present only while an executable plugin runs. stopped is true after a stop request (the watchdog does not restart it). storage.reserve_bytes is the space an install keeps free, storage.reuse_unchanged tells that identical files can be shared with the installed version, and storage.update_window_bytes (optional) is present only when an update can check the space in batches (JFFS2). docs/PLUGINS.md.'
       responses:
         '200':
           description: Installed plugins
@@ -6304,6 +6651,28 @@ paths:
           description: Plugin not installed
         '409':
           description: A plugin install is running
+
+  /api/plugins/app-themes:
+    get:
+      tags:
+        - Plugins
+      summary: List the app themes the web and mobile app can apply
+      description: 'The installed, enabled and valid app theme plugins (docs/PLUGINS.md, App themes), for every signed-in user, not only admins. Each manifest is checked again, so a theme changed by hand after its install is left out. tokens holds only CSS custom properties (--name) with a colour or length value; the app applies the ones it knows over the base theme.'
+      responses:
+        '200':
+          description: The enabled app themes
+          content:
+            application/json:
+              example:
+                ok: true
+                themes:
+                  - id: ocean-theme
+                    name: Ocean
+                    version: 1.0.0
+                    base: dark
+                    tokens:
+                      --canvas: '#06141f'
+                      --primary: '#3cc8f0'
 
   /api/plugins/uninstall:
     post:

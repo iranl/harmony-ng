@@ -338,7 +338,8 @@ cJSON *rf_get_devices_cache(void) {
     static struct stat s_devs_st;
     struct stat st;
     if (g_rf_devices_cache && stat("/data/harmony/config/devices.json", &st) == 0 &&
-        (st.st_ino != s_devs_st.st_ino || st.st_mtime != s_devs_st.st_mtime || st.st_size != s_devs_st.st_size)) {
+        (st.st_ino != s_devs_st.st_ino || st.st_mtime != s_devs_st.st_mtime ||
+         st.st_mtim.tv_nsec != s_devs_st.st_mtim.tv_nsec || st.st_size != s_devs_st.st_size)) {
         cJSON_Delete(g_rf_devices_cache);
         g_rf_devices_cache = NULL;
     }
@@ -2161,7 +2162,7 @@ void enqueue_remote_device_cmd(const char *dev_id, const char *cmd) {
     enqueue_remote_device_cmd_id(dev_id, cmd, NULL);
 }
 
-void enqueue_remote_activity(const char *act_id) {
+static void enqueue_activity_kind(const char *act_id, const char *how) {
     if (!act_id) return;
     pthread_mutex_lock(&g_rf_q_mutex);
     int next = (g_rf_q_head + 1) % RF_QUEUE_SIZE;
@@ -2170,7 +2171,9 @@ void enqueue_remote_activity(const char *act_id) {
         g_rf_queue[g_rf_q_head].slot = 1;
         strncpy(g_rf_queue[g_rf_q_head].param1, act_id, sizeof(g_rf_queue[0].param1) - 1);
         g_rf_queue[g_rf_q_head].param1[sizeof(g_rf_queue[0].param1) - 1] = '\0';
-        g_rf_queue[g_rf_q_head].param2[0] = '\0';
+        /* "" a switch or a stop, "restart" a restart of the running activity, "resend_off" a stop
+         * that sends the power offs again while off */
+        snprintf(g_rf_queue[g_rf_q_head].param2, sizeof(g_rf_queue[0].param2), "%s", how);
         g_rf_q_head = next;
         pthread_cond_signal(&g_rf_q_cond);
         rf_queue_wake();
@@ -2178,6 +2181,18 @@ void enqueue_remote_activity(const char *act_id) {
         printf("[-] Warning: RF dispatch queue overflow on activity!\n");
     }
     pthread_mutex_unlock(&g_rf_q_mutex);
+}
+
+void enqueue_remote_activity(const char *act_id) {
+    enqueue_activity_kind(act_id, "");
+}
+
+void enqueue_remote_activity_restart(const char *act_id) {
+    enqueue_activity_kind(act_id, "restart");
+}
+
+void enqueue_remote_power_off_resend(void) {
+    enqueue_activity_kind("-1", "resend_off");
 }
 
 static struct {
@@ -2464,7 +2479,9 @@ void *dispatch_worker(void *arg) {
                      ev.value[0] ? ",\"value\":" : "", ev.value, ev.slot, e_cmd);
             http_post_local(WEBUI_PORT, "/api/ir-send", body);
         } else if (ev.kind == RF_EV_ACTIVITY) {
-            dispatch_activity_to_daemon(ev.param1);
+            if (strcmp(ev.param2, "restart") == 0) dispatch_activity_restart_to_daemon(ev.param1);
+            else if (strcmp(ev.param2, "resend_off") == 0) dispatch_power_off_resend_to_daemon();
+            else dispatch_activity_to_daemon(ev.param1);
         } else if (ev.kind == RF_EV_SCREEN_BTN) {
             if (strcmp(ev.param2, "tap") == 0) {
                 dispatch_screen_stage(ev.slot, ev.param1, ev.btn_idx, ev.is_fav, KD_STAGE_SHORT, "tap", ev.ts_ms, NULL);
@@ -2513,6 +2530,18 @@ void dispatch_activity_to_daemon(const char *act_id) {
         snprintf(body, sizeof(body), "{\"activity\":\"%s\"}", json_esc(e_act, sizeof(e_act), act_id));
         http_post_local(DAEMON_PORT, "/api/activity", body);
     }
+}
+
+void dispatch_power_off_resend_to_daemon(void) {
+    printf("[*] RF Dispatching Power Off again (while off) to Hub\n");
+    http_post_local(DAEMON_PORT, "/api/poweroff", "{\"resendOff\":true}");
+}
+
+void dispatch_activity_restart_to_daemon(const char *act_id) {
+    printf("[*] RF Dispatching Activity Restart: %s to Hub\n", act_id);
+    char body[160], e_act[128];
+    snprintf(body, sizeof(body), "{\"activity\":\"%s\"}", json_esc(e_act, sizeof(e_act), act_id));
+    http_post_local(DAEMON_PORT, "/api/activity-restart", body);
 }
 
 void dispatch_device_command_to_webui(const char *payload) {

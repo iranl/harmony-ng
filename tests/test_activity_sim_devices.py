@@ -202,8 +202,8 @@ def test_switched_off_by_hand(room):
     room.forget()
     st, r = room.hub.http_post("/api/activity/help", {"activity": WATCH})
     check(st == 200 and r.get("toggleDevices") == [] and room.wait_activity(WATCH), "Help runs and asks nothing", (st, r))
-    room.check_arrived({"TV": done("PowerToggle", "InputHdmi2"), "Amp": done("InputTv"), "Box": done("Home")},
-                       "Help switches on the TV alone")
+    room.check_arrived({"TV": done("PowerToggle", "InputHdmi2"), "Amp": done("PowerOn", "InputTv"), "Box": done("PowerOn", "Home")},
+                       "Help sends the TV its toggle, and the others the power on that does no harm")
     check_watching(room, "everything is on again")
 
     room.tv.by_hand("off")
@@ -395,6 +395,24 @@ def test_answer_lost(room):
     room.check_arrived({"Player": done("PowerOn", "Play"), "Amp": done("PowerOn", "InputCd")},
                        "which a start believes at once: the Amp's input goes out without a warm-up")
     room.go(OFF)
+
+
+def test_activity_restart_late_state(room):
+    print("[-] a restart soon after a start, the TV's state still from before it: no toggle to the TV")
+    tv = room.tv
+    tv.show_delay_s = NEVER   # its reports go on, with the old state (off)
+    room.go(WATCH)
+    check(tv.power == "on", "Watch runs, the TV is on", tv.power)
+    room.forget()
+    st, r = room.hub.http_post("/api/activity-restart", {"activity": WATCH})
+    check(st == 200, "the restart is accepted", (st, r))
+    got = wait_stable(lambda: [c for c, _ in tv.received], quiet=1.0)
+    check("PowerToggle" not in got and tv.power == "on", "the TV gets no toggle and stays on", (got, tv.power))
+    tv.show_delay_s = 0.0
+    tv.show_state()
+    check_watching(room, "its state is back")
+    room.go(OFF)
+    check([d.power for d in room.devices] == ["off"] * 4, "every device is off", [(d.name, d.power) for d in room.devices])
 
 
 def test_old_state(room):
@@ -594,6 +612,19 @@ def test_late_state(room):
     check(wait_for(lambda: tv.input == "HDMI 2", 6), "it goes out again all the same", tv.received)
     room.go(OFF)
 
+    print("[-] the same, and a power request comes right before the start")
+    tv.warm_up_s = 1.0
+    off_unseen(room, tv)
+    st, r = room.hub.http_post("/api/device-power", {"device": tv.id, "power": "on"})
+    check(st == 200 and (r.get("state"), r.get("reason")) == ("started", "already_on"), "its power on goes out", (st, r))
+    room.request(GAME)
+    check(wait_for(lambda: ("InputHdmi2", "ignored") in tv.received), "the start takes it over; its input command is lost",
+          tv.received)
+    tv.show_delay_s = 0.0
+    tv.show_state()
+    check(wait_for(lambda: tv.input == "HDMI 2", 6), "it goes out again", tv.received)
+    room.go(OFF)
+
 
 def off_unseen(room, tv):
     """The TV is off, switched off by hand, and its source still says on"""
@@ -632,7 +663,8 @@ def main():
         log = os.path.join(tmp, "hub.log")
         for room_type, tests, options in (
                 (Room, (test_devices, test_start_switch_stop, test_switched_off_by_hand, test_failed_steps, test_slow_devices,
-                        test_verified_steps, test_state_from_before, test_answer_lost), {}),
+                        test_verified_steps, test_state_from_before, test_answer_lost,
+                        test_activity_restart_late_state), {}),
                 (Room, (test_old_state, test_quiet_source, test_restart, test_restart_in_a_start), {"report_stale_ms": 3000}),
                 (LateRoom, (test_late_state, test_off_after_late_start), {})):
             with room_type(log, **options) as room:

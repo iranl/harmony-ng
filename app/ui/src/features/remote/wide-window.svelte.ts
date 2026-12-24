@@ -17,3 +17,9 @@ export const expandedWindow = () => matching(EXPANDED_QUERY);
 
 /** Whether the panel of the web remote's editor stands beside the remote; a sheet otherwise. */
 export const panelWindow = () => matching(PANEL_QUERY);
+
+/**
+ * Whether the rows of Activities and Devices have room for all their buttons: an Expanded window,
+ * but not a tablet held upright.
+ */
+export const rowActionsWindow = () => matching(`${EXPANDED_QUERY} and (orientation: landscape)`);

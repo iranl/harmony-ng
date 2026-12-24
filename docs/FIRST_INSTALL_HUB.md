@@ -208,7 +208,7 @@ Root the Hub over the network with `tools/root_hub_lan.py` (in the release bundl
 > **Harmony Pro 2400 (Supported & Tested)**: The Pro 2400 has no USB data port (power-only Micro-USB) and is rooted over LAN (`Step 2.3`). Both stock-kernel Harmony-NG 3.x and Linux 6.18 / v4.0.0 (with `tag_ar9331.ko` / `CONFIG_NET_DSA_AR9331`) are supported.
 >
 > **Field notes from live Pro 2400 Ethernet installs:**
-> - **Front LED off during first Linux 6.18 boot:** Normal until Harmony-NG is deployed and starts up.
+> - **Front light during the first Linux 6.18 boot:** off while the system is written to flash, then red and green taking turns slowly until Harmony-NG is deployed and starts up ([HUB_LED.md](HUB_LED.md)).
 > - **Temporary DHCP lease change:** On the first boot into bare Linux 6.18 (before Harmony-NG deploys), the Hub may pick up a different IPv4 address on Ethernet (e.g. `.128` → `.127`) and revert to its previous lease once Harmony-NG starts. Check your router's DHCP client list if the original IP does not answer; setting a router DHCP reservation keeps the address stable across reboots.
 > - **Root lasts until the next restart:** on a stock Pro 2400, `root_hub_lan.py` root access does not survive a restart. If the Pro restarts or loses power before Linux 6.18 and Harmony-NG are installed, run `root_hub_lan.py` again.
 
@@ -301,6 +301,14 @@ later deployments leave the old setup out too, and the stock files stay on the H
 stock uses them). To bring it in after all, deploy with `--import-stock-setup` while the Hub has
 no devices or activities of its own yet. A Hub that already has a Harmony-NG setup keeps it either way.
 
+**The stock setup after the switch to Linux 6.18**: the switch erases the stock files from the Hub, but its backup keeps the stock data partition (`backups/<hub>-<time>/data.bin`). `python tools/stock_config_import.py show <backup-dir>` lists the stock activities and devices in it. `python tools/stock_config_import.py apply <backup-dir> --hub <hub-ip>` migrates them as a deploy does and puts them on the Hub:
+- It replaces the Hub's devices, activities and remote maps. It writes the maps the migration makes (it prints which map goes to which remote slot) and removes the Hub's other maps of slots 1 to 6, of the Elite and of the Bluetooth remote, which would name the old devices. The Hub's `settings.json` stays. The exported files hold no Wi-Fi passphrase: the stock setup has none.
+- It saves the Hub's configuration to the backups folder first (`<hub>-config-before-stock-import-<time>.tar.gz`, readable only by you), and keeps the migration's list of left-out stock commands there too (`migration_report_<hub>_<time>/`), as a deploy does.
+- It copies every file as `.new` first. Only when all copies arrived does it stop the Hub's services, move the files into place and start the services again, in one step: a copy that fails changes nothing. It prints the maps it removed, and the command that puts the saved configuration back (it stops the services, removes the files the import wrote, unpacks the saved copy and starts the services). After an import that stopped halfway, that command uses the copy saved before the first try.
+- It refuses a Hub that has devices or activities of its own (also a file it cannot read) unless you add `--replace`, and a backup whose migration gives no devices. After an earlier, unfinished import (its mark is on the Hub), the activities on the Hub count as that import's own; devices on the Hub still need `--replace`. When the link to the Hub is lost while the files are moved into place, the tool says the result is unknown: run it again if the mark `/data/harmony/config/.stock_import_unfinished` is on the Hub (it is set before the first file is moved and names the saved copy to go back to). The command to undo the import that the tool prints is for a Linux or macOS terminal, on Windows for WSL (PowerShell has no `<`). `--dry-run` lists the files it would write and remove, and changes nothing.
+- `export <backup-dir> --out <folder>` writes the migrated files to a folder instead.
+- The stock Bluetooth pairings are a separate step: `tools/stock_bt_import.py` (see "Bluetooth pairings of the stock Hub").
+
 The installer automatically:
 1. Validates available flash memory before writing.
 2. Installs `hub_daemon` (Hub micro-daemon) to `/data/harmony/bin/`.
@@ -338,7 +346,7 @@ Not imported; the migration prints a warning for each:
 - The button maps of stock remotes beyond the 6 RF slots.
 - Home automation bindings of the home control keys (light, plug and dimmer keys): a stock Hub mostly drove them through `AutomationConfig.json` (Hue lamps and plugs), not through the key maps. Only bindings in the key maps are migrated, and the migration gives no warning for this.
 
-**Bluetooth devices** (e.g. an NVIDIA Shield) have to be paired again: Harmony-NG uses its own Bluetooth stack, so the stock pairings are not carried over. A host paired by mistake, or one you no longer use, can be removed with **Forget** in the Bluetooth host list of the web UI.
+**Bluetooth devices** (e.g. an NVIDIA Shield) have to be paired again: Harmony-NG uses its own Bluetooth stack, so the deploy does not carry the stock pairings over. On a Linux 6.18 Hub, `tools/stock_bt_import.py` can add them from the switch's backup afterwards (see [Bluetooth pairings of the stock Hub](#bluetooth-pairings-of-the-stock-hub)). A host paired by mistake, or one you no longer use, can be removed with **Forget** in the Bluetooth host list of the web UI.
 
 The deploy only imports when the Hub has no configuration yet. To run the import again, for example to read its warnings, on a machine with this repository:
 
@@ -474,11 +482,23 @@ To check, run `ls /lib/firmware/` on the Hub over SSH. When the three files are 
 
 - **From another Hub**: copy `/lib/firmware/csr8811-*.psr` of a stock Hub, or of a Linux 6.18 Hub whose Bluetooth works, to `/kernel6/firmware/` on this one (`mkdir -p /kernel6/firmware` first), then restart it. The files hold no address or other data of a Hub: the Bluetooth address is added at each boot.
 - **From an extracted stock root file system**, or any folder that has the files in `lib/firmware/`: `python tools/install_kernel6.py <hub-ip> --stock-root <folder> --no-deploy` adds the missing ones (it also updates the kernel and system when the Hub's differ from the ones beside the tool), then restart the Hub.
-- **From the backup of the switch**: this puts the Hub back as it was on the day of the switch, so everything changed since is lost. Keep it first:
+- **From the backup of the switch, read on the PC**: `python tools/stock_bt_import.py apply <backup-dir> --hub <hub-ip>` reads the files from the stock root file system in the backup (`root.bin`; no other program needed) and copies the missing ones, and any that differ from the backup's, to `/kernel6/firmware` (each as a `.new` file first, checked, then moved). It also adds the stock Bluetooth pairings (below). Restart the Hub afterwards (the tool says so). `python tools/stock_bt_import.py export <backup-dir> --out <folder>` writes the files to a folder instead.
+- **From the backup of the switch, by going back**: this puts the Hub back as it was on the day of the switch, so everything changed since is lost. Keep it first:
   1. In the web app, download the full backup bundle with its passwords and keys (**Settings**, **Backup**, turn on **Include passwords and keys**, then **Full backup**; the legacy web UI downloads it without them). Keep the file private. It holds the devices, activities, button maps, settings and Bluetooth pairings, not the plugins.
   2. Go back to stock: `python tools/rollback_kernel6.py <hub-ip> <backup-dir>`.
   3. Switch again: `python tools/install_kernel6.py <hub-ip>`. It copies the files from the stock system and deploys Harmony-NG.
   4. Restore the bundle in the web app (**Settings**, **Backup**, **Restore**) and install your plugins again.
+
+#### Bluetooth pairings of the stock Hub
+The stock Hub kept a link key for each Bluetooth host it was paired with (a Fire TV, a computer; a PS3 keeps none, as it registers the Hub without one). The switch to Linux 6.18 keeps the stock data partition in its backup (`backups/<hub>-<time>/data.bin`), and `tools/stock_bt_import.py` reads the keys from it:
+
+- `python tools/stock_bt_import.py show <backup-dir>` lists the paired hosts and the chip's files in the backup.
+- `python tools/stock_bt_import.py apply <backup-dir> --hub <hub-ip>` adds the keys to the Hub's Bluetooth key store (`/data/harmony/btstack_keys.tlv`), and a keyboard line for each added host to `/data/harmony/bt_host_profiles`. Hosts paired with Harmony-NG since keep their own key. The Bluetooth service stops for a few seconds while the file changes; a host paired in that moment is kept (the tool reads the store again). `--dry-run` shows what would change and changes nothing.
+- What an imported host gets: the link key lets it open the link to the Hub without a new pairing, and its keyboard keys work. Media keys do not, until it pairs again: the stock Hub described them under another report than Harmony-NG, and a host keeps the description it read when it paired. The Hub sends them to such a host as keyboard keys where there is one of the same meaning, or not at all. The Hub connects to a host by itself only when the host's address is set on its device. Not yet tried with a real stock pairing.
+- The keys work only on the Hub that made them: `apply` reads the address of the Hub's own chip (the adapter `hciconfig` lists on `Bus: UART`; a USB adapter may be `hci0`), takes only the keys of that adapter from the backup, and refuses a backup that has none of it. When the address cannot be read it leaves the keys out, still checks the patch files, and ends with exit code 1; `--force` adds the keys anyway (`--adapter <address>` picks one when the backup has several).
+- The Hub keeps 16 hosts. A host with no room left is named, and has to be paired again after another one is forgotten. The imported hosts count as the oldest: when the store is full, a new pairing replaces a stock host before a host paired with Harmony-NG.
+- Damaged nodes in `data.bin` are left out, as the kernel leaves them out; `show`, `apply` and `export` say how many, since a key may then be missing or older.
+- The key store holds secrets: keep exported files private.
 
 ### Restore Stock with Full Configuration
 On a **stock-kernel** Hub, to restore all your original Wi-Fi settings, devices, and activities from your automatic backup, run `restore_stock.py` after a factory reset: the hardware reset above, or the software reset `python tools/factory_reset.py --target hub --hub-ip <YOUR_HUB_IP>` (it asks you to type `FACTORY-RESET`, `--force` skips the question; it saves a `backup_hub.py` backup first, `--no-backup` skips that; then it deletes `/data/harmony` and puts the stock boot script back). On a Hub that still runs Harmony-NG, `restore_stock.py` does not bring the stock system back by itself: it only replaces the contents of `/cache` and `/data`, so the Harmony-NG boot script (`/etc/init.d/rcS.local`) and `/data/harmony` stay. On a **Linux 6.18** Hub, `restore_stock.py` is not used—use `python tools/rollback_kernel6.py <hub-ip> <backup-dir>` instead.

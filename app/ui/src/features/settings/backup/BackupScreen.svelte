@@ -22,6 +22,7 @@
   import { getHub, type HubStore } from '../../../lib/services/hub.svelte';
   import { partLabel } from './parts';
   import { appRestoreJob, type RestoreJob } from './restore-job.svelte';
+  import GistBackupSection from './GistBackupSection.svelte';
   import RestoreSection from './RestoreSection.svelte';
   import { saveFile } from './save-file';
   import { errorMessage } from '../../../lib/util/errors';
@@ -61,6 +62,8 @@
   }
 
   let downloading = $state<string | null>(null);
+  /** A gist backup opened for the restore form */
+  let opened = $state<{ name: string; text: string } | null>(null);
   const downloadPaths = phosphorPaths(downloadIcon);
 
   async function download(target: BackupTargetInfo): Promise<void> {
@@ -113,7 +116,9 @@
   {/each}
 </ListGroup>
 
-<RestoreSection {http} {job} hubKeepsSecrets={canLeaveOut} />
+<GistBackupSection {http} onopened={(file) => (opened = file)} />
+
+<RestoreSection {http} {job} hubKeepsSecrets={canLeaveOut} {opened} />
 
 <style>
   .secrets {

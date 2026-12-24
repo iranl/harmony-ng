@@ -1,8 +1,8 @@
 <script lang="ts">
   import eyeSlashIcon from '@phosphor-icons/core/assets/regular/eye-slash.svg?raw';
   import flaskIcon from '@phosphor-icons/core/assets/regular/flask.svg?raw';
+  import mergeIcon from '@phosphor-icons/core/assets/regular/git-merge.svg?raw';
   import keyboardIcon from '@phosphor-icons/core/assets/regular/keyboard.svg?raw';
-  import menuIcon from '@phosphor-icons/core/assets/regular/dots-three-vertical.svg?raw';
   import searchIcon from '@phosphor-icons/core/assets/regular/magnifying-glass.svg?raw';
   import plusIcon from '@phosphor-icons/core/assets/regular/plus.svg?raw';
   import waveformIcon from '@phosphor-icons/core/assets/regular/waveform.svg?raw';
@@ -14,7 +14,8 @@
   import IconTile from '../../lib/components/IconTile.svelte';
   import ListGroup from '../../lib/components/ListGroup.svelte';
   import ListRow from '../../lib/components/ListRow.svelte';
-  import Menu from '../../lib/components/Menu.svelte';
+  import MoveButtons from '../../lib/components/MoveButtons.svelte';
+  import ReorderToggle from '../../lib/components/ReorderToggle.svelte';
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import TextField from '../../lib/components/TextField.svelte';
@@ -32,8 +33,9 @@
   import type { HubHttpClient } from '../../lib/services/http';
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
   import type { SessionStore } from '../../lib/services/session.svelte';
-  import type { Device } from '../../lib/services/types';
   import { errorMessage } from '../../lib/util/errors';
+  import { keepFocusOnMove } from '../../lib/util/keep-focus.svelte';
+  import { rowActionsWindow } from '../remote/wide-window.svelte';
   import { CommandSender } from './command-sender.svelte';
   import CommandList from './CommandList.svelte';
   import DeviceRow from './DeviceRow.svelte';
@@ -54,6 +56,8 @@
     sender?: Pick<CommandSender, 'send' | 'status'>;
     session?: Pick<SessionStore, 'role'>;
     snackbar?: Pick<SnackbarService, 'show'>;
+    /** Whether the rows have room for all their buttons. */
+    wide?: { readonly current: boolean };
   }
 
   let {
@@ -63,6 +67,7 @@
     sender = new CommandSender(),
     session = appSession(),
     snackbar = appSnackbar(),
+    wide = rowActionsWindow(),
   }: Props = $props();
 
   const router = getRouter();
@@ -85,9 +90,13 @@
   const labPaths = phosphorPaths(flaskIcon);
   const keyboardPaths = phosphorPaths(keyboardIcon);
   const capturePaths = phosphorPaths(waveformIcon);
+  const mergePaths = phosphorPaths(mergeIcon);
   const eyeSlashPaths = phosphorPaths(eyeSlashIcon);
-  const menuPaths = phosphorPaths(menuIcon);
   let moving = $state(false);
+  let reordering = $state(false);
+  const canMove = $derived(canAdd && !searching && results.devices.length > 1);
+
+  keepFocusOnMove(() => results.devices);
 
   /**
    * Moves the shown device at `index` one shown place up (-1) or down (+1) and stores the full
@@ -107,8 +116,8 @@
         t('devices.move_failed', { name: device?.name ?? '', error: errorMessage(error) }),
       );
     } finally {
-      moving = false;
       await inventory.load().catch(() => undefined);
+      moving = false;
     }
   }
 </script>
@@ -116,14 +125,17 @@
 <div class="screen">
   <ScreenTitle title={t('nav.devices')}>
     {#snippet action()}
-      {#if canAdd}
-        <IconButton
-          aria-label={t('device_new.add')}
-          onclick={() => void router.navigate('/devices/new')}
-        >
-          {#snippet icon()}<Icon paths={plusPaths} size={20} />{/snippet}
-        </IconButton>
-      {/if}
+      <div class="title-actions">
+        {#if canMove && !wide.current}<ReorderToggle bind:pressed={reordering} />{/if}
+        {#if canAdd}
+          <IconButton
+            aria-label={t('device_new.add')}
+            onclick={() => void router.navigate('/devices/new')}
+          >
+            {#snippet icon()}<Icon paths={plusPaths} size={20} />{/snippet}
+          </IconButton>
+        {/if}
+      </div>
     {/snippet}
   </ScreenTitle>
 
@@ -152,9 +164,19 @@
             labelledby={searching ? 'devices-label' : undefined}
           >
             {#each results.devices as device, index (device.id)}
-              <DeviceRow {device} {hub}>
-                {#snippet menu()}{@render moveMenu(device, index)}{/snippet}
-              </DeviceRow>
+              {#snippet moves()}
+                <MoveButtons
+                  name={device.name}
+                  first={index === 0}
+                  last={index === results.devices.length - 1}
+                  onmove={(delta) => void move(index, delta)}
+                />
+              {/snippet}
+              <DeviceRow
+                {device}
+                {hub}
+                trailing={canMove && (wide.current || reordering) ? moves : undefined}
+              />
             {/each}
             {#if hiddenCount > 0 && !searching}{@render hiddenRow()}{/if}
           </ListGroup>
@@ -209,6 +231,12 @@
             '/devices/tools/capture',
             capturePaths,
           )}
+          {@render toolRow(
+            t('screen.combine_devices'),
+            t('ir_tools.combine_subtitle'),
+            '/devices/tools/combine',
+            mergePaths,
+          )}
         {/if}
       </ListGroup>
     </section>
@@ -246,32 +274,15 @@
   </ListRow>
 {/snippet}
 
-{#snippet moveMenu(device: Device, index: number)}
-  {#if canAdd && !searching}
-    <Menu
-      label={t('devices.more', { name: device.name })}
-      items={[
-        { id: 'up', label: t('devices.move_up'), disabled: index === 0 || moving },
-        {
-          id: 'down',
-          label: t('devices.move_down'),
-          disabled: index === results.devices.length - 1 || moving,
-        },
-      ]}
-      onselect={(id) => {
-        if (id === 'up') void move(index, -1);
-        else if (id === 'down') void move(index, 1);
-      }}
-    >
-      {#snippet trigger()}<Icon paths={menuPaths} size={20} />{/snippet}
-    </Menu>
-  {/if}
-{/snippet}
-
 <style>
   .screen {
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+  }
+
+  .title-actions {
+    display: flex;
+    gap: var(--space-2);
   }
 </style>

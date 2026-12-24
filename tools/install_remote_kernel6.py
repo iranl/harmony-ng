@@ -93,6 +93,9 @@ SUPPORT = {"init": "init", "usb_gadget.sh": "usb_gadget.sh", "busybox": "busybox
 
 class Remote(Hub):
     name = "remote"
+    # the remote's USB link can reset for a moment (a USB port that sags, #1114): a login or a copy
+    # that fails on the link is tried again for up to a minute
+    LINK_WAIT = 60
 
 
 # What a switch without a backup loses (backup_skip.confirmed)

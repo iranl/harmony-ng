@@ -1722,7 +1722,10 @@ class HubDeployer:
                 "killall -9 hub_rf hub_daemon hub_btstack hal luaworks luadraws lua 2>/dev/null || true; fi; "
                 "for _p in $(ps | grep '/data/codex/' | sed 's/^[ ]*//' | cut -d' ' -f1 2>/dev/null); do [ -n \"$_p\" ] && [ \"$_p\" != \"$$\" ] && kill -9 \"$_p\" 2>/dev/null || true; done; "
                 "for _p in $(ps | grep 'init\\.sh' | sed 's/^[ ]*//' | cut -d' ' -f1 2>/dev/null); do [ -n \"$_p\" ] && [ \"$_p\" != \"$$\" ] && kill -9 \"$_p\" 2>/dev/null || true; done; "
-                "/cache/bin/sync 2>/dev/null || sync 2>/dev/null || true"
+                "/cache/bin/sync 2>/dev/null || sync 2>/dev/null || true; "
+                # the light (docs/HUB_LED.md): red and green alternating fast while files are
+                # written; the restarted hub_daemon shows the led_mode colour again
+                "echo 10 > /sys/class/input/input0/led 2>/dev/null || true"
             )
             if not self.dry_skip("stop hub services (init.sh stop)"):
                 self.services_stopped = True

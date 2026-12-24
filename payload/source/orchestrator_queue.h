@@ -75,14 +75,23 @@ int orch_build_input(const char *device_id, uint32_t key, const char *from, orch
  * (for a HomeAssistant device chosen by class, as an activity chooses it);
  * on: the device's warm-up (powerOnDelay) after them, unless the device state shows it on
  * already; off: the close of its Bluetooth host's link. When the measured device state already
- * shows the result, a toggle (and on a power on a PowerOn) is left out, with the delays right
- * after it; a PowerOff is always sent. A power command is one by name, and for a HomeAssistant
+ * shows the result, a toggle (or a PowerOn that is a macro with a toggle in it) is left out, with the
+ * delays right after it; any other PowerOn, and a PowerOff, is always sent. A power command is one by name, and for a HomeAssistant
  * device by class (a scene named "Power" is not one); each step that is one for that direction
  * has power_cmd set. use_state 0: the state leaves nothing out (it is still
  * reported in info). Returns 0 (count_out
  * may be 0: nothing to send, info->reason says why), -5 for an unknown device id, -1 on error. */
 int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
                             size_t *count_out, orch_device_power_info_t *info, int use_state);
+
+/* A stop while the Hub is already off that asks for it (orch_power_off_ex, #534): the power-off steps sent again, as
+ * orch_build_device_power builds them for each device an activity uses (each once, in the order
+ * the activities list them), only for a device whose power off is made of discrete power-off
+ * commands and waits: PowerOff by name, a Home Assistant power_off by class. Left out: a device
+ * with isPowerAlwaysOn, a Bluetooth device (it has a Bluetooth host), and one whose power off
+ * holds a toggle (it would switch an off device on) or any other command. The device state
+ * leaves nothing out. Returns 0 (count_out may be 0: nothing to send), -1 on error. */
+int orch_build_off_resend(orch_step_t *steps, size_t max, size_t *count_out);
 
 /* How a step powers its device on (Help, docs/ACTIVITY_FSM_DESIGN.md 10): not at all, with a
  * discrete power on, or with a toggle (ORCH_POWER_*, orchestrator.h). A Home Assistant command by

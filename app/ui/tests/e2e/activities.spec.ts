@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page, type WebSocketRoute } from '@playwright/test';
+import { snapshotWith } from '../../src/test/fixtures/snapshot.ts';
 import { rfStatus } from './support/rf-hub.ts';
 import { pendingPushEvent } from './support/rf-status.ts';
 import { expectSnackbarAbove, scrollToEnd } from './support/snackbar.ts';
@@ -327,6 +328,93 @@ test('keeps Back, Next and Save on one line, in every language', async ({ page }
   }
 });
 
+test('sets when a step is done and what its failure does with the keyboard, on a phone', async ({
+  page,
+}) => {
+  const hub = await fakeHub(page);
+  const home = { type: 'Command', deviceId: '9', command: 'InputTv' };
+  hub.activities[0]!.startSequence = [home];
+  await page.route('**/api/inventory', (route) =>
+    route.fulfill({
+      json: {
+        devices: [...devices, { id: '9', name: 'Player', type: 'BT', commands: ['InputTv'] }],
+      },
+    }),
+  );
+  await page.routeWebSocket('**/ws', (socket) => socket.send(JSON.stringify(snapshotWith('fsm'))));
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto('/#/activities/2/edit');
+  await page.getByRole('button', { name: 'Steps', exact: true }).click();
+
+  await page.getByRole('spinbutton', { name: 'Wait after (ms)' }).focus();
+  const line = page.locator('summary');
+  await expect(async () => {
+    await page.keyboard.press('Tab');
+    await expect(line).toBeFocused({ timeout: 100 });
+  }).toPass();
+  await expect(line).toHaveText('When it is done, and if it fails');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  const done = page.getByRole('combobox', { name: 'The step is done' });
+  await expect(done).toBeFocused();
+  await done.selectOption('Once the device confirms it');
+  await page.keyboard.press('Tab');
+  const fails = page.getByRole('combobox', { name: 'If it fails' });
+  await expect(fails).toBeFocused();
+  await fails.selectOption('Send it once more');
+  await expect(line).toHaveText('Waits for confirmation · Sent again if it fails');
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(0);
+
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page).toHaveURL(/#\/activities$/);
+  expect(hub.posts[0]!.body.startSequence).toEqual([
+    { ...home, complete: 'acked', on_fail: 'retry' },
+  ]);
+});
+
+test('waits for the state of a device that has a source, on a phone', async ({ page }) => {
+  const hub = await fakeHub(page);
+  const step = { type: 'Command', deviceId: '3', command: 'InputHdmi1' };
+  hub.activities[0]!.startSequence = [step];
+  const inputs = [{ name: 'HDMI 1', command: 'InputHdmi1' }];
+  await page.route('**/api/inventory', (route) =>
+    route.fulfill({
+      json: {
+        devices: devices.map((device) =>
+          device.id === '3' ? { ...device, stateSource: 'ha', inputs } : device,
+        ),
+      },
+    }),
+  );
+  await page.routeWebSocket('**/ws', (socket) => socket.send(JSON.stringify(snapshotWith('fsm'))));
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto('/#/activities/2/edit');
+  await page.getByRole('button', { name: 'Steps', exact: true }).click();
+
+  const line = page.locator('summary');
+  await line.click();
+  await page
+    .getByRole('combobox', { name: 'The step is done' })
+    .selectOption('Once the device’s state shows it');
+  await expect(line).toHaveText('Waits for the state “Input HDMI 1”');
+  const time = page.getByRole('spinbutton', { name: 'For at most (seconds)' });
+  await time.fill('20');
+  await time.press('Tab');
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(0);
+
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page).toHaveURL(/#\/activities$/);
+  expect(hub.posts[0]!.body.startSequence).toEqual([
+    { ...step, complete: 'verified', verify: { condition: 'input=HDMI 1', timeout_ms: 20000 } },
+  ]);
+});
+
 test('tests the turn-on steps live, as edited and unsaved', async ({ page }) => {
   const hub = await fakeHub(page);
   await page.goto('/#/activities/2/edit');
@@ -424,7 +512,9 @@ test('deletes an activity once confirmed', async ({ page }) => {
   const hub = await fakeHub(page);
   await page.goto('/#/activities');
 
-  await page.getByRole('button', { name: 'Delete Music' }).click();
+  await page.getByRole('link', { name: /^Music/ }).click();
+  await page.getByRole('button', { name: 'More for Music' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
   await page
     .getByRole('alertdialog', { name: 'Delete Music?' })
     .getByRole('button', {
@@ -455,17 +545,16 @@ const activityRows = (page: Page) =>
 async function expectRoom(page: Page) {
   const rows = activityRows(page);
   for (const row of await rows.all()) {
-    // Start, then Edit, Buttons, Move up, Move down, Duplicate and the menu, then Delete.
+    // Start, then Buttons, Move up and Move down.
     const buttons = row.getByRole('button');
-    await expect(buttons).toHaveCount(8);
+    await expect(buttons).toHaveCount(4);
     const boxes = await Promise.all((await buttons.all()).map(async (one) => (await box(one))!));
-    // On one line, inside the row, with room between Start, the harmless icons and Delete.
+    // On one line, inside the row, with room between Start and the others.
     expect(new Set(boxes.map(({ y, height }) => Math.round(y + height / 2))).size).toBe(1);
     const [name, whole] = [(await box(row.getByRole('link')))!, (await box(row))!];
-    expect(boxes[7]!.x + boxes[7]!.width).toBeLessThanOrEqual(whole.x + whole.width);
+    expect(boxes[3]!.x + boxes[3]!.width).toBeLessThanOrEqual(whole.x + whole.width);
     const gap = (index: number) => boxes[index + 1]!.x - boxes[index]!.x - boxes[index]!.width;
     expect(gap(0)).toBeGreaterThanOrEqual(24);
-    expect(gap(6)).toBeGreaterThanOrEqual(24);
     // A click that just misses Start is not on the row's link either.
     expect(boxes[0]!.x - name.x - name.width).toBeGreaterThanOrEqual(8);
     // Each one is hit 23 px away from its middle, on every side.
@@ -507,7 +596,7 @@ async function withRemote(page: Page) {
 
 for (const width of [840, 1300, 1728]) {
   test(`has room for each activity's icons at ${width} px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 1000 });
+    await page.setViewportSize({ width, height: 800 });
     await withRemote(page);
     await expectRoom(page);
   });
@@ -515,7 +604,7 @@ for (const width of [840, 1300, 1728]) {
 
 for (const locale of ['de', 'es', 'fr', 'it', 'nb', 'nl', 'nn'])
   test.describe(`in ${locale}`, () => {
-    test.use({ locale, viewport: { width: 840, height: 1000 } });
+    test.use({ locale, viewport: { width: 840, height: 800 } });
 
     test("has room for each activity's icons on the narrowest wide window", async ({ page }) => {
       await withRemote(page);
@@ -545,17 +634,21 @@ for (const width of [390, 1300])
     const row = page.getByRole('list', { name: 'All activities' }).getByRole('listitem');
     const start = (await box(row.getByRole('button', { name: 'Start Music' })))!;
     const whole = (await box(row))!;
-    // Just before Start, then above and below it, and at the end of the row.
+    // Just before Start, then above and below it.
     await page.mouse.click(start.x - 6, start.y + start.height / 2);
     await page.mouse.click(start.x + start.width / 2, whole.y + 2);
     await page.mouse.click(start.x + start.width / 2, whole.y + whole.height - 2);
-    await page.mouse.click(whole.x + whole.width - 4, whole.y + whole.height / 2);
     await expect(page).toHaveURL(/#\/activities$/);
 
     await row.getByRole('link', { name: /^Music/ }).press('Enter');
     await expect(page).toHaveURL(/#\/activities\/2\/edit$/);
     await page.goBack();
     await row.getByText('Music').click();
+    await expect(page).toHaveURL(/#\/activities\/2\/edit$/);
+    // The chevron, up to the end of the row.
+    await page.goBack();
+    await expect(row.getByRole('button', { name: 'Start Music' })).toBeVisible();
+    await page.mouse.click(whole.x + whole.width - 4, whole.y + whole.height / 2);
     await expect(page).toHaveURL(/#\/activities\/2\/edit$/);
     expect(hub.posts).toEqual([]);
   });
@@ -588,31 +681,30 @@ test('moves an activity several places by keyboard without losing the focus', as
 
 for (const size of [
   { width: 390, height: 844 },
-  { width: 839, height: 900 },
+  { width: 1024, height: 1366 },
   { width: 844, height: 390 },
 ])
-  test(`keeps the whole menu at ${size.width} × ${size.height}`, async ({ page }) => {
+  test(`has Start and the chevron alone at ${size.width} × ${size.height}, and the moves with Reorder`, async ({
+    page,
+  }) => {
     await page.setViewportSize(size);
-    await fakeHub(page);
-    await page.goto('/#/activities');
+    const hub = await withRemote(page);
 
-    const row = page.getByRole('list', { name: 'All activities' }).getByRole('listitem');
-    await expect(row.getByRole('button')).toHaveCount(2);
-    await row.getByRole('button', { name: 'More for Music' }).click();
-    await expect(page.getByRole('menuitem')).toHaveText([
-      'Edit',
-      'Change icon',
-      'Move up',
-      'Move down',
-      'Duplicate',
-      'Delete',
-    ]);
+    const row = activityRows(page).first();
+    await expect(row.getByRole('button')).toHaveAccessibleName('Start Music');
+    await page.getByRole('button', { name: 'Reorder' }).click();
+    await row.getByRole('button', { name: 'Move Music down' }).click();
+
+    await expect(row.locator('.title')).toHaveText('Watch a film in the living room');
+    await expect.poll(() => hub.posts.length).toBe(2);
+    await page.locator('a[aria-hidden="true"][href="#/activities/2/edit"]').click();
+    await expect(page).toHaveURL(/#\/activities\/2\/edit$/);
   });
 
 test('asks before leaving the editor with unsaved changes', async ({ page }) => {
   await fakeHub(page);
   await page.goto('/#/activities');
-  await page.getByRole('button', { name: 'Edit Music' }).click();
+  await page.getByRole('link', { name: /^Music/ }).click();
 
   await page.getByRole('textbox', { name: 'Name' }).fill('Records');
   await page.getByRole('link', { name: 'Devices' }).first().click();
@@ -669,7 +761,7 @@ test('lets the user role run activities, and not edit them even by address', asy
 
   await expect(page.getByRole('button', { name: 'Start Music' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'New activity' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'More for Music' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /^Music/ })).toHaveCount(0);
 
   for (const path of ['/#/activities/new', '/#/activities/2/edit', '/#/activities/new/2']) {
     await page.goto(path);

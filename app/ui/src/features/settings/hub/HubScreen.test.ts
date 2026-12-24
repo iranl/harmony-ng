@@ -109,6 +109,35 @@ describe('HubScreen', () => {
     expect(appSnackbar().current?.message).toBe('Hub settings saved');
   });
 
+  it('turns the light off at night, and refuses the same time twice', async () => {
+    const { http } = fakeHub({ ...hubSettingsFixture, led_night_enabled: false });
+    renderScreen(http);
+    const night = await screen.findByRole('switch', { name: /Off at night/ });
+    expect(screen.queryByRole('combobox', { name: 'Off from' })).toBeNull();
+    await userEvent.click(night);
+    const start = screen.getByRole('combobox', { name: 'Off from' });
+    const end = screen.getByRole('combobox', { name: 'On again at' });
+    expect(start).toHaveValue('22:00');
+    expect(end).toHaveValue('07:00');
+
+    await userEvent.selectOptions(end, '22:00');
+    expect(screen.getAllByText('Pick an end time other than the start time.')).not.toHaveLength(0);
+    expect(save()).toBeDisabled();
+    await userEvent.selectOptions(end, '06:30');
+    expect(save()).toBeEnabled();
+    await userEvent.click(save());
+    expect(http.post).toHaveBeenCalledWith('/api/settings', {
+      led_night_enabled: true,
+      led_night_end: '06:30',
+    });
+  });
+
+  it('has no night switch for an older Hub, which does not know the window', async () => {
+    renderScreen(fakeHub().http);
+    expect(await screen.findByRole('switch', { name: /Blink/ })).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: /Off at night/ })).toBeNull();
+  });
+
   it('locks the form while the Hub saves it', async () => {
     const { http } = fakeHub();
     let answer!: (value: unknown) => void;
