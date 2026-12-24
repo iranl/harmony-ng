@@ -418,13 +418,13 @@ def main_checks():
                   "on and asked on: the toggle is left out, the input stays, no warm-up", r)
             mark = log_len(log_path)
             st, r = power(hub, "8", "on")
-            check(st == 200 and r.get("state") == "nothing_to_send" and r.get("steps") == [] and
-                  r.get("powerState") == "on" and r.get("reason") == "already_on",
-                  "probe says on and asked on: the discrete PowerOn is left out too", r)
+            check(st == 200 and r.get("state") == "started" and descs(r) == ["Power on Box"] and
+                  r.get("powerState") == "on" and r.get("reason") is None,
+                  "probe says on and asked on: the discrete PowerOn is sent", r)
+            wait_quiet(hub)
+            check(orch_steps(log_since(log_path, mark)) == ["Power on Box"], "it went out", orch_steps(log_since(log_path, mark)))
             st, r = power(hub, "8", "off", dry=True)
             check(descs(r) == ["Power off Box"] and r.get("reason") is None, "probe says on and asked off: PowerOff sent", r)
-            time.sleep(0.3)
-            check(orch_steps(log_since(log_path, mark)) == [], "nothing was sent")
             mark = log_len(log_path)
             st, r = power(hub, "2", "on")
             check(st == 200 and r.get("state") == "nothing_to_send" and r.get("reason") == "already_on" and
@@ -843,17 +843,18 @@ def rules_checks():
             print("[-] a state that is already right")
             check(wait_power(hub, "26", "on") and wait_power(hub, "23", "on"), "the probes say on")
             st, r = power(hub, "26", "on")
-            check(st == 200 and r.get("state") == "nothing_to_send" and r.get("reason") == "already_on" and
-                  r.get("steps") == [] and r.get("powerState") == "on",
-                  "measured (probe) on, asked on: the discrete PowerOn is left out, and its warm-up", r)
+            check(st == 200 and r.get("state") == "started" and r.get("reason") == "already_on" and
+                  descs(r) == ["Power on Box2"] and r.get("powerState") == "on",
+                  "measured (probe) on, asked on: the discrete PowerOn is sent, and only its warm-up left out", r)
+            wait_quiet(hub)
             st, r = power(hub, "26", "off", dry=True)
             check(descs(r) == ["Power off Box2"] and r.get("reason") is None, "and asked off: PowerOff sent", r)
             st, r = hub.http_post("/api/device-state", {"reporter": "ha", "session": 1, "seq": 1,
                                                         "states": [{"device": "29", "available": True, "power": "on"}]})
             check(st == 200, "Home Assistant reports HaBox on", r)
             st, r = power(hub, "29", "on", dry=True)
-            check(st == 200 and r.get("steps") == [] and r.get("reason") == "already_on" and r.get("powerState") == "on",
-                  "measured (ha) on, asked on: the discrete PowerOn is left out", r)
+            check(st == 200 and descs(r) == ["Power on HaBox"] and r.get("reason") == "already_on" and r.get("powerState") == "on",
+                  "measured (ha) on, asked on: the discrete PowerOn is sent, without the warm-up", r)
             time.sleep(1.1)  # one report a second (API.md 13.4)
             st, r = hub.http_post("/api/device-state", {"reporter": "ha", "session": 1, "seq": 2,
                                                         "states": [{"device": "29", "available": True, "power": "off"}]})

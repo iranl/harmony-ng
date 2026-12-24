@@ -202,8 +202,8 @@ def test_switched_off_by_hand(room):
     room.forget()
     st, r = room.hub.http_post("/api/activity/help", {"activity": WATCH})
     check(st == 200 and r.get("toggleDevices") == [] and room.wait_activity(WATCH), "Help runs and asks nothing", (st, r))
-    room.check_arrived({"TV": done("PowerToggle", "InputHdmi2"), "Amp": done("InputTv"), "Box": done("Home")},
-                       "Help switches on the TV alone")
+    room.check_arrived({"TV": done("PowerToggle", "InputHdmi2"), "Amp": done("PowerOn", "InputTv"), "Box": done("PowerOn", "Home")},
+                       "Help sends the TV its toggle, and the others the power on that does no harm")
     check_watching(room, "everything is on again")
 
     room.tv.by_hand("off")

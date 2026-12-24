@@ -3681,8 +3681,9 @@ static void note_toggle(const orch_step_t *s, orch_toggle_t *toggles, size_t max
 }
 
 /* What Help does with one step (docs/ACTIVITY_FSM_DESIGN.md 10 and 5.3): 1 keep it, 0 leave it
- * out. A power-on step follows the device state; the first one of each device is listed in
- * devices with that state and the action. */
+ * out. A power toggle follows the device state; a discrete power on always goes out: it does no harm,
+ * and who asks for Help may do so because the state is wrong. The first power-on step of each device is
+ * listed in devices with that state and the action. */
 static int help_keep_step(const struct ir_inventory *inv, const orch_step_t *s, orch_toggle_t *toggles,
                           size_t max_toggles, size_t *toggle_count, orch_help_device_t *devices,
                           size_t max_devices, size_t *device_count) {
@@ -3692,9 +3693,8 @@ static int help_keep_step(const struct ir_inventory *inv, const orch_step_t *s, 
     device_state_view(s->device_id, &v);
     const char *state = !v.known_source ? "" : v.power == 1 ? "on" : v.power == 0 ? "off" : "unknown";
     orch_help_action_t action;
-    if (strcmp(state, "on") == 0) action = ORCH_HELP_SKIPPED;
-    else if (kind == ORCH_POWER_TOGGLE && strcmp(state, "off") != 0) action = ORCH_HELP_ASK;
-    else action = ORCH_HELP_SENT;
+    if (kind != ORCH_POWER_TOGGLE || strcmp(state, "off") == 0) action = ORCH_HELP_SENT;
+    else action = strcmp(state, "on") == 0 ? ORCH_HELP_SKIPPED : ORCH_HELP_ASK;
     if (action == ORCH_HELP_ASK) note_toggle(s, toggles, max_toggles, toggle_count);
     if (action == ORCH_HELP_SKIPPED)
         printf("[*] Orch: Help leaves out %s of device %s: its state says on\n", s->command_name, s->device_id);
