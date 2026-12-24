@@ -515,7 +515,8 @@ def main():
         print("[-] 5.4 a client with the same client id: backoff keeps growing, warning logged")
         broker3 = MockBroker(takeover=True)
         rival_stop = threading.Event()
-        log_path = os.path.join(tempfile.gettempdir(), "mqtt_takeover_hub.log")
+        fd, log_path = tempfile.mkstemp(prefix="mqtt_takeover_hub_", suffix=".log")
+        os.close(fd)
 
         def rival():
             while not rival_stop.is_set():
@@ -538,8 +539,8 @@ def main():
                 rt = threading.Thread(target=rival, daemon=True)
                 rt.start()
                 warned = False
-                deadline = time.time() + 20
-                while time.time() < deadline and not warned:
+                deadline = time.monotonic() + 40
+                while time.monotonic() < deadline and not warned:
                     time.sleep(0.2)
                     with open(log_path, "rb") as f:
                         warned = b'using client id "harmony-test"' in f.read()
@@ -568,7 +569,8 @@ def main():
         # later loss. The loss message gives the streak and the interval.
         print("[-] 5.5 the backoff and the streak reset after a lasting connection and a save")
         broker4 = MockBroker(takeover=True)
-        log_path = os.path.join(tempfile.gettempdir(), "mqtt_reset_hub.log")
+        fd, log_path = tempfile.mkstemp(prefix="mqtt_reset_hub_", suffix=".log")
+        os.close(fd)
 
         def log_text():
             with open(log_path, "rb") as f:

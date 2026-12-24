@@ -54,7 +54,8 @@ int hw_device_command_ha_class_ref(const char *target, int match_mode, const cha
     return 0;
 }
 int ha_command_bridge_connected(void) { return 0; }
-int device_state_power(const char *dev_id, long long *read_ms, int *link) { (void)dev_id; (void)read_ms; (void)link; return -1; }
+#define ORCH_STATE_STUB_QUIET
+#include "orch_state_stub.h"
 int hw_device_command_never_ir(const char *target, int match_mode, const char *command_id, const char *command,
                                const char *transport, const char *plugin_id) {
     (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
@@ -93,7 +94,14 @@ int orch_build_steps(const char *current_id, const char *target_id,
     (void)bg_steps; (void)max_bg; (void)bg_count_out; (void)switched_at_ms; (void)true_end_ms;
     return -1;
 }
+void orch_build_set_early(const orch_warm_t *early, size_t n) { (void)early; (void)n; }
 void orch_build_set_warm(orch_warm_t *warm, size_t n) { (void)warm; (void)n; }
+size_t orch_build_warm_count(void) { return 0; }
+int orch_build_input(const char *device_id, uint32_t key, const char *from, orch_step_t *steps, size_t max, size_t *count) {
+    (void)device_id; (void)key; (void)from; (void)steps; (void)max;
+    *count = 0;
+    return -1;
+}
 void orch_build_set_takeover(const orch_takeover_t *t) { (void)t; }
 int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
                             size_t *count_out, orch_device_power_info_t *info, int use_state) {

@@ -25,6 +25,27 @@ export function getHaBridge(http: Pick<HubHttpClient, 'get'>): Promise<HaBridgeS
   return http.get<HaBridgeStatus>('/api/ha-bridge');
 }
 
+/** The icons the touchscreen remotes draw for Home Assistant, by level: only those chosen. */
+export interface HaBridgeIcons {
+  ok: boolean;
+  icons: Readonly<Record<string, string>>;
+}
+
+export function getHaIcons(http: Pick<HubHttpClient, 'get'>): Promise<HaBridgeIcons> {
+  return http.get<HaBridgeIcons>('/api/ha-bridge/icons');
+}
+
+/**
+ * Sets the icon of each level named, `''` for the remote's own, and sends them to the remotes;
+ * admin only. The other levels keep theirs. The answer has all the icons then chosen.
+ */
+export function setHaIcons(
+  http: Pick<HubHttpClient, 'post'>,
+  icons: Readonly<Record<string, string>>,
+): Promise<HaBridgeIcons> {
+  return http.post<HaBridgeIcons>('/api/ha-bridge/icons', { icons });
+}
+
 /** Forgets the stored instance and disconnects the bridge; admin only (docs/API.md 12.6). */
 export function forgetHaBridge(http: Pick<HubHttpClient, 'post'>): Promise<HaBridgeForgetResponse> {
   return http.post<HaBridgeForgetResponse>('/api/ha-bridge/forget', {});

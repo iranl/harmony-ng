@@ -70,6 +70,7 @@ class FakeBtstack:
         self.out = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
         self.lines = []
         self.cmds = []
+        self.syncs = []  # when each link_sync came (time.monotonic)
         self.answer = None  # function(req_id, target, line) -> reply line or None
         self.seq = 0
         self.stop = False
@@ -96,6 +97,8 @@ class FakeBtstack:
                 data, _ = self.cmd.recvfrom(512)
                 with self.lock:
                     self.cmds.append(data.decode())
+                    if data.decode().strip() == "link_sync":
+                        self.syncs.append(time.monotonic())
                 self.asked(data.decode())
             except (socket.timeout, OSError):
                 pass
@@ -154,6 +157,28 @@ class FakeBtstack:
         with self.lock:
             out, self.cmds = self.cmds, []
         return out
+
+    def wait_sync(self, count, timeout):
+        """Waits until `count` link_sync came in all; whether they did"""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            with self.lock:
+                if len(self.syncs) >= count:
+                    return True
+            time.sleep(0.01)
+        return False
+
+    def between_syncs(self):
+        """Returns the number of link_syncs so far at a moment when an asked one goes out at once
+        and no periodic one is due: hub_daemon sends at most one a second, and here one every 10 s
+        by itself"""
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            with self.lock:
+                if self.syncs and 1.2 <= time.monotonic() - self.syncs[-1] <= 5:
+                    break
+            time.sleep(0.02)
+        return len(self.syncs)
 
     def hello(self, pid, links=()):
         self.seq += 1
@@ -301,10 +326,8 @@ def main():
         ws.close()
 
         print("[-] an older hub_btstack (no HELLO)")
-        time.sleep(0.3)
-        check("link_sync" in fake.take_cmds(), "hub_daemon asks a running hub_btstack for its links at start")
-        time.sleep(1.2)
-        check("link_sync" in fake.take_cmds(), "and asks again while no HELLO came (a HELLO missed at a start)")
+        check(fake.wait_sync(1, 5), "hub_daemon asks a running hub_btstack for its links at start")
+        check(fake.wait_sync(len(fake.syncs) + 1, 5), "and asks again while no HELLO came (a HELLO missed at a start)")
         fake.take_lines()
         st, r, dt = send(hub, {"deviceId": "3", "command": "Home", "wait": True})
         lines = fake.take_lines(1)
@@ -448,15 +471,14 @@ def main():
         check(e and e.get("power") == "on", "LINK_DOWN host: still on during the hold", str(e))
         e = wait_power(hub, "off", 3)
         check(e and e.get("power") == "off", "and off after the hold", str(e))
-        fake.take_cmds()
+        n = fake.between_syncs()
         fake.link_up(BOX, mono_ms(), seq_step=2)
-        time.sleep(0.5)
-        check("link_sync" in fake.take_cmds(), "a sequence gap (a lost event) asks for link_sync")
+        check(fake.wait_sync(n + 1, 3), "a sequence gap (a lost event) asks for link_sync")
         fake.link_up(BOX, mono_ms(), seq_step=2)
-        time.sleep(0.2)
-        check("link_sync" not in fake.take_cmds(), "a second gap within the second: not asked at once")
-        time.sleep(1.2)
-        check("link_sync" in fake.take_cmds(), "but remembered and asked once the second is over")
+        asked = fake.wait_sync(n + 2, 4)
+        apart = fake.syncs[n + 1] - fake.syncs[n] if asked else 0
+        check(asked, "a second gap within the second: remembered and asked")
+        check(not asked or apart > 0.5, "but not at once, only when the second is over", "%.2f s after the first" % apart)
 
         print("[-] hub_btstack killed, then a new one")
         fake.answer = None

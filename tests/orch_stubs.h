@@ -79,18 +79,14 @@ int run_bt_saved_script(const char *type, const char *bdaddr, const char *script
 }
 #if ORCH_STUBS_BUILDER
 int load_ir_inventory(struct ir_inventory *inv) { inv->device_count = 0; return 0; }
-/* the device state, of every device: -1 unknown, 0 off, 1 on, read at s_dev_read_ms (0: now) */
-static int s_dev_state = -1;
-static long long s_dev_read_ms;
-int device_state_power(const char *dev_id, long long *read_ms, int *link) {
-    (void)dev_id;
-    *read_ms = s_dev_read_ms ? s_dev_read_ms : (long long)get_now_ms();
-    *link = 0;
-    return s_dev_state;
-}
 void free_ir_inventory(struct ir_inventory *inv) { (void)inv; }
 int hw_device_bt_disconnect(const char *device_id) { (void)device_id; return 0; }
 int hw_device_bt_host(const char *device_id, char *out, size_t outlen) { (void)device_id; (void)out; (void)outlen; return 0; }
+int orch_build_input(const char *device_id, uint32_t key, const char *from, orch_step_t *steps, size_t max, size_t *count) {
+    (void)device_id; (void)key; (void)from; (void)steps; (void)max;
+    *count = 0;
+    return -1;
+}
 int orch_step_power_on_kind(const struct ir_inventory *inv, const orch_step_t *s) {
     (void)inv; (void)s;
     return ORCH_POWER_NONE;
@@ -100,6 +96,8 @@ void orch_device_power_state(const char *device_id, char *out, size_t len) {
     if (len) out[0] = '\0';
 }
 #endif
+
+#include "orch_state_stub.h"
 
 /* ---- the record --------------------------------------------------------------------------- */
 #define REC_MAX 1024
@@ -141,7 +139,19 @@ int hw_device_command_send_ref(const char *target, int match_mode, const char *c
     if (action != HW_BTN_ACTION_REPEAT)
         rec("%s %s/%s", action == HW_BTN_ACTION_PRESS ? "press" : action == HW_BTN_ACTION_RELEASE ? "release" : "send",
             target, command);
+    if (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) stub_command(target, command);
     return stub_send(target, command, action);
+}
+
+/* "skipped tv/PowerOn: already on", "verdict verified", "verdict - (device state unknown)": the event of a
+ * step that was left out, and what the event of a verified one waited for */
+static void stub_skipped(const char *device, const char *command, const char *reason) {
+    rec("skipped %s/%s: %s", device, command, reason);
+}
+static void stub_verdict(unsigned token, const char *result, const char *reason) {
+    (void)token;
+    rec("verdict %s%s%s%s", result ? result : "-", reason && reason[0] ? " (" : "", reason ? reason : "",
+        reason && reason[0] ? ")" : "");
 }
 
 void hub_events_emit(hub_event_type_t type, cJSON *payload) {
@@ -205,7 +215,9 @@ static orch_step_t *tail_step(plan_t *p, int anchor, uint32_t offset, const char
 
 /* what the last plan was built from: "from B stop 2 tv=1 av=0" ("-" without a takeover) */
 static char s_built_from[256];
+static size_t s_built_warm;
 void orch_build_set_warm(orch_warm_t *warm, size_t n) {
+    s_built_warm = warm ? n : 0;
     if (!warm) return;
     s_built_from[0] = '\0';
     for (size_t i = 0; i < n; i++) {
@@ -213,6 +225,8 @@ void orch_build_set_warm(orch_warm_t *warm, size_t n) {
         snprintf(s_built_from + l, sizeof(s_built_from) - l, " %s=%d", warm[i].device_id, !warm[i].off);
     }
 }
+void orch_build_set_early(const orch_warm_t *early, size_t n) { (void)early; (void)n; }
+size_t orch_build_warm_count(void) { return s_built_warm; }
 void orch_build_set_takeover(const orch_takeover_t *t) {
     if (!t) return;
     char devices[sizeof(s_built_from)];
@@ -249,6 +263,8 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
     steps[0].complete = (uint8_t)s_job_complete;
     steps[0].on_fail = (uint8_t)s_job_on_fail;
     steps[0].retry = ORCH_RETRY_YES;
+    steps[0].verify = on ? STEP_VERIFY_ON : STEP_VERIFY_OFF;
+    steps[0].verify_ms = 4000;
     steps[1] = mk(STEP_ACT_DELAY, NULL, NULL, 50);
     *count_out = 2;
     info->power_steps = 1;
@@ -267,6 +283,7 @@ static __attribute__((unused)) void forget(void) {
     g_stop_done = 0;
     memset(g_flight, 0, sizeof(g_flight));
     queue_unlock();
+    dev_forget();
 }
 
 /* ---- checks ----------------------------------------------------------------------------------- */

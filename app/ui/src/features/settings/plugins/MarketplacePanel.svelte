@@ -135,7 +135,7 @@
           </p>
         {/if}
         {#if entry.verified === false}<p class="meta">{t('plugins.unverified')}</p>{/if}
-        {#snippet actions()}
+        {#snippet actions(nameId)}
           {#if offer.kind === 'installed'}
             <Badge label={t('plugins.installed_badge')} />
           {:else if offer.kind === 'incompatible'}
@@ -143,11 +143,12 @@
             {#if offer.reason}<span class="meta">{offer.reason}</span>{/if}
           {:else if offer.kind === 'update'}
             <!-- Plugins update after the Hub, from the Updates screen (docs/UI_DESIGN.md 10.2). -->
-            <Button size="small" variant="text" href="#/settings/updates">
+            <Button context={nameId} size="small" variant="text" href="#/settings/updates">
               {t('plugins.update_in_updates', { version: offer.version })}
             </Button>
           {:else if entry.download_url}
             <Button
+              context={nameId}
               size="small"
               loading={installing === entry.id}
               disabled={!canInstall || (installing !== null && installing !== entry.id)}

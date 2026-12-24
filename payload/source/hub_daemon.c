@@ -337,6 +337,10 @@ int main(int argc, char **argv) {
     ir_i2s_set_capture_state_listener(hub_cmd_ir_capture_state_changed, NULL);
     orch_set_progress_callback(on_orch_progress, NULL);
     dcmd_set_step_listener(orch_step_result);
+    /* the commands that switch a device's power or input, for the rule on old states (state_rule.h) */
+    hw_set_state_hooks(&(hw_state_hooks_t){.sent = device_state_command, .undone = device_state_command_failed});
+    dcmd_set_undone_listener(device_state_command_failed);
+    device_state_set_change_listener(orch_state_changed);
     HUB_LOG_NOTICE("Hardware core & Activity Orchestrator initialized (current: %s)",
                orch_get_current_activity());
 

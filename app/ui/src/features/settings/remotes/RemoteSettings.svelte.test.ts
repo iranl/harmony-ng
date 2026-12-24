@@ -8,7 +8,7 @@ import { routerContext } from '../../../lib/router/context';
 import { createRouter } from '../../../lib/router/router.svelte';
 import { HubError } from '../../../lib/services/http';
 import type { HubHttpClient } from '../../../lib/services/http';
-import type { RfRemoteConfig, RfStatusEvent } from '../../../lib/services/types';
+import type { Device, RfRemoteConfig, RfStatusEvent } from '../../../lib/services/types';
 import { remoteConfigFixture } from '../../../test/fixtures/rfRemoteConfig';
 import { rfStatusFixture } from '../../../test/fixtures/rfStatus';
 import RemoteButtonsScreen from './RemoteButtonsScreen.svelte';
@@ -19,6 +19,7 @@ function setup({
   refuse = null as HubError | null,
   rfStatus = rfStatusFixture as RfStatusEvent | null,
   hub = { rfStatus } as { rfStatus: RfStatusEvent | null },
+  devices = [] as Device[],
 } = {}) {
   const posts: { path: string; body: unknown }[] = [];
   const http = {
@@ -26,6 +27,7 @@ function setup({
     get: vi.fn<(path: string) => Promise<unknown>>(async (path) => {
       if (path === '/api/rf/status') return rfStatusFixture;
       if (path === '/api/activities') return { activities: [] };
+      if (path === '/api/ha-bridge/icons') return { ok: true, icons: {} };
       if (path.startsWith('/api/rf-mapping')) return { activities: { '-1': { Guide: {} } } };
       const next = answers.length > 1 ? answers.shift()! : answers[0]!;
       if (next instanceof Error) throw next;
@@ -54,7 +56,7 @@ function setup({
         staleFiles: [],
         markFresh: vi.fn(),
       },
-      inventory: { devices: [], follow: () => undefined },
+      inventory: { devices, follow: () => undefined },
       snackbar,
       expanded: { current: true },
     },
@@ -97,6 +99,17 @@ describe('RemoteSettings, on the remotes’ page', () => {
     );
     expect(form().getByRole('spinbutton', { name: 'Brightness' })).toHaveValue(3);
     expect(save()).toBeDisabled();
+  });
+
+  it('has the Home Assistant icons, which leave the Save bar alone, once the Hub has such devices', async () => {
+    const { posts } = setup({
+      devices: [{ id: '11', name: 'Lamp', type: 'HomeAssistant', group: 'light', commands: [] }],
+    });
+    await ready();
+    expect(await form().findByText('Home Assistant icons (all remotes)')).toBeTruthy();
+    expect(row(/^Lights/)).toHaveTextContent('Standard icon');
+    expect(save()).toBeDisabled();
+    expect(posts).toEqual([]);
   });
 
   it('shows when the remote controls the theme and allows an explicit choice', async () => {
