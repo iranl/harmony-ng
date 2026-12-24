@@ -18,6 +18,7 @@ import tarfile
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 TESTS = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(TESTS.parent / "tools"))
@@ -251,7 +252,7 @@ class StockConfigTest(unittest.TestCase):
         hub = self.hub()
 
         def hang(data, remote):
-            raise subprocess.TimeoutExpired("ssh", 300)
+            raise SystemExit("Error: the Hub stopped answering")
         hub.push = hang
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as e:
             sci.apply(self.migrated(), hub, False, False, self.base / "backups")
@@ -264,17 +265,48 @@ class StockConfigTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as e:
             sci.apply(self.migrated(), hub, False, False, self.base / "backups")
         self.assertIn("result is unknown", str(e.exception))
+        # the link may have gone before the Hub got the command: the mark is there already
+        self.assertTrue(hub.path(sci.PARTIAL_MARK).exists())
 
     def test_the_way_back_after_an_unfinished_import_is_the_first_copy(self):
         hub = self.hub(devices=2)
         first = self.base / "backups" / "fe80__1-config-before-stock-import-20260101-000000.tar.gz"
         first.parent.mkdir(parents=True)
         first.write_bytes(b"x")
-        hub.path(sci.PARTIAL_MARK).write_text("")
+        hub.path(sci.PARTIAL_MARK).write_text(first.name + "\n")
         code, said = self.run_apply(hub, replace=True)
         self.assertEqual(code, 0, said)
         self.assertIn(f"the setup before that import is in {first}", said)
         self.assertIn(str(first), said.split("To undo", 1)[1])
+
+    def test_two_unfinished_imports_keep_the_first_copy(self):
+        hub = self.hub(devices=2)
+        run, stamps = hub.run, iter(range(100, 200))
+        with mock.patch.object(sci.time, "strftime", side_effect=lambda _: f"20260101-000{next(stamps)}"):
+            hub.run = lambda cmd: (subprocess.CompletedProcess(cmd, 255, b"", b"reset") if "killall" in cmd
+                                   else run(cmd))
+            for _ in range(2):
+                with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+                    sci.apply(self.migrated(), hub, True, False, self.base / "backups")
+            first = sorted((self.base / "backups").glob("*.tar.gz"))[0]
+            self.assertEqual(hub.path(sci.PARTIAL_MARK).read_text().strip(), first.name)
+            hub.run = run
+            code, said = self.run_apply(hub, replace=True)
+        self.assertEqual(code, 0, said)
+        self.assertIn(str(first), said.split("To undo", 1)[1])
+        self.assertFalse(hub.path(sci.PARTIAL_MARK).exists())
+
+    def test_a_mark_without_a_name_knows_no_earlier_copy(self):
+        # a deploy's mark; a copy of another, finished import is not the setup before it
+        hub = self.hub()
+        other = self.base / "backups" / "fe80__1-config-before-stock-import-20260101-000000.tar.gz"
+        other.parent.mkdir(parents=True)
+        other.write_bytes(b"x")
+        hub.path(sci.PARTIAL_MARK).write_text("")
+        code, said = self.run_apply(hub)
+        self.assertEqual(code, 0, said)
+        self.assertIn("in no copy this tool knows of", said)
+        self.assertNotIn(str(other), said)
 
     def test_names_in_the_activity_form(self):
         path = self.base / "a.json"

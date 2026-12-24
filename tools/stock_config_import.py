@@ -258,19 +258,24 @@ def keep_report(m: Migrated, backups: pathlib.Path, hub: stock_bt_import.Hub) ->
         print(f"[!] Stock commands left out: {dropped}, listed in {kept / 'migration_dropped.json'}")
 
 
+def set_mark(hub: stock_bt_import.Hub, way_back: pathlib.Path) -> bool:
+    """The mark of an unfinished import, before anything is moved: without it nothing was moved, or
+    everything. It names the copy to go back to; a mark that is there already keeps its text (the
+    copy from before the first import that did not finish, or nothing: a deploy's mark)."""
+    return hub.run(f"[ -f {PARTIAL_MARK} ] || echo {shlex.quote(way_back.name)} > {PARTIAL_MARK} && sync").returncode == 0
+
+
 def swap_command(uploads: list[str], remove: list[str]) -> str:
     """One command: the services stopped, every .new moved into place, the maps the import does not
-    write removed (their names printed), the marks gone, the services started. Exit 5: there is no
+    write removed (their names printed), the marks gone (set_mark() set the one of this import), the services started. Exit 5: there is no
     init.sh to start them."""
     moves = " && ".join(f"mv '{dst}.new' '{dst}'" for dst in uploads)
     gone = " ".join(f"'{p}'" for p in remove)
     leftovers = " ".join(f"'{dst}.new'" for dst in uploads)
     clear = f"{{ ls -1 {gone} 2>/dev/null; true; }} && rm -f {gone} && " if remove else ""
-    # touch, not ": >": a failed redirection of a special builtin ends the whole shell, and the
-    # services would stay stopped
     return (f"if [ -x {HUB_DIR}/init.sh ]; then {HUB_DIR}/init.sh stop >/dev/null 2>&1; fi; "
             "killall -9 hub_daemon 2>/dev/null; "
-            f"touch {PARTIAL_MARK} && {moves} && {clear}rm -f {PARTIAL_MARK} {LEFT_OUT_MARK} && sync; "
+            f"{moves} && {clear}rm -f {PARTIAL_MARK} {LEFT_OUT_MARK} && sync; "
             f"r=$?; rm -f {leftovers}; "
             f"if [ -x {HUB_DIR}/init.sh ]; then ({HUB_DIR}/init.sh start >/dev/null 2>&1 </dev/null &); "
             "elif [ $r = 0 ]; then r=5; fi; exit $r")
@@ -294,7 +299,8 @@ def apply(m: Migrated, hub: stock_bt_import.Hub, replace: bool, dry_run: bool, b
         print("[!] The migration gave no devices: the stock setup in the backup is empty or damaged. "
               "Nothing was changed.")
         return 1
-    unfinished = hub.read_file(PARTIAL_MARK) is not None
+    mark = hub.read_file(PARTIAL_MARK)
+    unfinished = mark is not None
     own = hub_own_setup(hub, unfinished)
     if unfinished:
         print("  An earlier import left the Hub unfinished: its activities are replaced.")
@@ -317,29 +323,30 @@ def apply(m: Migrated, hub: stock_bt_import.Hub, replace: bool, dry_run: bool, b
         print("Dry run: nothing was changed.")
         return 0
     # after an unfinished import the copy saved now holds its mixed setup: the way back is the
-    # copy saved before it
-    earlier = sorted(backups.glob(f"{host_tag(hub.host)}-config-before-stock-import-*.tar.gz")) if unfinished else []
+    # copy saved before it, which the mark names (set_mark())
     saved = save_hub_config(hub, backups)
     print(f"The Hub's configuration was saved to {saved}")
-    if earlier:
-        print(f"  It holds what the unfinished import left; the setup before that import is in {earlier[-1]}")
-    way_back = earlier[-1] if earlier else saved
+    way_back = saved
+    if mark is not None:
+        first = mark.decode(errors="replace").strip()
+        if first and "/" not in first and "\\" not in first and (backups / first).is_file():
+            way_back = backups / first
+            print(f"  It holds what the unfinished import left; the setup before that import is in {way_back}")
+        else:
+            print("  It holds what the unfinished import left; the setup before that import is "
+                  + (f"in {first}, which is not in {backups}" if first else "in no copy this tool knows of"))
     keep_report(m, backups, hub)
     hub.text(f"mkdir -p {HUB_CONFIG}")
     try:
         for src, dst in uploads:
             hub.push(src.read_bytes(), f"{dst}.new")
-    except (SystemExit, subprocess.TimeoutExpired) as e:
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            hub.run("rm -f " + " ".join(f"'{dst}.new'" for _, dst in uploads))
+        if not set_mark(hub, way_back):
+            raise SystemExit(f"Error: {PARTIAL_MARK} could not be written.")
+    except SystemExit:
+        hub.run("rm -f " + " ".join(f"'{dst}.new'" for _, dst in uploads) + ("" if unfinished else f" {PARTIAL_MARK}"))
         print("[!] A copy to the Hub failed: nothing was changed.")
-        if isinstance(e, SystemExit):
-            raise
-        raise SystemExit("Error: the Hub stopped answering during a copy.") from e
-    try:
-        r = hub.run(swap_command([dst for _, dst in uploads], remove))
-    except subprocess.TimeoutExpired:
-        r = subprocess.CompletedProcess("swap", 255, b"", b"no answer")
+        raise
+    r = hub.run(swap_command([dst for _, dst in uploads], remove))
     if r.returncode == 255:
         # ssh's own failure: the swap may have finished, or stopped halfway
         raise SystemExit("Error: the link to the Hub was lost while the files were moved into place: the "
@@ -362,7 +369,8 @@ def apply(m: Migrated, hub: stock_bt_import.Hub, replace: bool, dry_run: bool, b
               "(/data/harmony/safe_reboot.sh).")
     else:
         print("The Hub's services start again now; push the configuration to the remotes in the app.")
-    print("To undo, put the saved files back (this removes what the import wrote):")
+    print("To undo, put the saved files back (this removes what the import wrote; in a Linux or macOS "
+          "terminal, on Windows in WSL):")
     print(f"  {undo_command(hub, [dst for _, dst in uploads], way_back)}")
     return 0
 
