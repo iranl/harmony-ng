@@ -915,6 +915,7 @@ int main(int argc, char **argv) {
 
         if (g_confirm_pending_idx >= 0 && now_ms >= g_confirm_pending_deadline_ms) {
             g_confirm_pending_idx = -1;
+            g_confirm_restart = false;
             g_screen_dirty = true;
         }
         if (g_confirm_pending_rf_code != 0 && now_ms >= g_confirm_pending_rf_deadline_ms) {

@@ -84,6 +84,10 @@ RESCUE_SCRIPTS = ("rc.sh", "udhcpc.sh", "modprobe.sh", "usb_gadget.sh")
 STOCK_FIRMWARE = ("csr8811-a06.psr", "csr8811-a08.psr", "csr8811-a08-pb1.psr")
 # boot flags that survive the switch to one data partition (build/kernel6/init.c, rc.sh)
 KEEP_FLAGS = ("usb-storage", "serial-console")
+# The front light while the tool works (docs/HUB_LED.md; payload/source/hub_led.h): red and green
+# alternating slowly while it prepares with the services stopped, fast while it writes flash
+# (do not unplug), red flashing slowly when it stopped with nothing written
+LED_WORKING, LED_WRITING, LED_FAILED = 15, 10, 3
 # Harmony-NG files a deploy puts back: always (stock-era builds, wrong C library for 6.18) ...
 STOCK_ERA = ("/data/harmony/lib", "/data/codex", "/data/test_hub_tx", "/data/rf_pair_test")
 # ... and the stock-era binaries in /data/harmony/bin except the SSH server (dropbearmulti and its
@@ -240,14 +244,25 @@ BACKUP_BLOCK_TIMEOUT = 120
 BACKUP_STALL = 120
 
 
+class _StreamCut(Exception):
+    """A backup stream that the link cut (Hub.pull_volumes): message, and the last line ssh said"""
+
+    def __init__(self, message: str, said: str):
+        super().__init__(message)
+        self.message, self.said = message, said
+
+
 class Hub:
     name = "Hub"   # in messages (tools/install_remote_kernel6.py: "remote")
+    # how long a login or a copy that fails on the link is tried again (s, tools/ssh_session.py
+    # retry_link): none for a Hub; a remote's USB link can reset for a moment (#1114)
+    LINK_WAIT = 0
 
     def __init__(self, host: str, key: str | None):
         self._host = host
         self.key = key
         # the short commands: one login for the run (tools/ssh_session.py); transfers have their own
-        self.session = ssh_session.Session(self._base())
+        self.session = ssh_session.Session(self._base(), self.LINK_WAIT)
 
     @property
     def host(self) -> str:
@@ -258,7 +273,7 @@ class Hub:
         """The device moved to another address: the next command logs in there"""
         self.close()
         self._host = host
-        self.session = ssh_session.Session(self._base())
+        self.session = ssh_session.Session(self._base(), self.LINK_WAIT)
 
     def close(self) -> None:
         """Ends the session; the next command logs in again"""
@@ -285,6 +300,14 @@ class Hub:
             raise SystemExit(f"Error: on the {self.name}: {remote.splitlines()[0][:80]}\n{r.stderr.strip()}")
         return r.stdout
 
+    def led(self, value: int) -> None:
+        """The Hub's front light (docs/HUB_LED.md, payload/source/hub_led.h), on the stock kernel as
+        on 6.18 (the same driver file); best effort: a light that does not change stops nothing."""
+        try:
+            self.run(f"echo {int(value)} > /sys/class/input/input0/led 2>/dev/null; true", check=False, timeout=20)
+        except (subprocess.TimeoutExpired, SystemExit):
+            pass
+
     def check_link(self) -> None:
         """Before a backup over USB: the link's speed, and what to try when it is slow (tools/link_speed.py)"""
         link_speed.check(self._base(), self.host)
@@ -292,18 +315,33 @@ class Hub:
     def reachable(self) -> bool:
         """Whether root logs in; the session it opens stays for the commands that follow"""
         try:
-            return self.session.run("true", timeout=20).returncode == 0
+            return self.session.run("true", timeout=20, login_wait=0).returncode == 0
         except subprocess.TimeoutExpired:
             return False
 
     def push(self, local: pathlib.Path | bytes, remote: str) -> None:
         """Copies a file (or bytes) to the Hub and checks its MD5 there."""
         data = local if isinstance(local, bytes) else local.read_bytes()
-        meter = progress.Meter(len(data))
-        r = ssh_hostkeys.run_with_input(self._cmd(f"cat > '{remote}'"), data, timeout=900, sent=meter.add)
-        meter.end()
+        def copy() -> subprocess.CompletedProcess:
+            # a whole new copy each time (cat > replaces the file): safe to repeat
+            meter = progress.Meter(len(data))
+            r = ssh_hostkeys.run_with_input(self._cmd(f"cat > '{remote}'"), data, timeout=900, sent=meter.add)
+            meter.end()
+            r.stderr = r.stderr.decode(errors="replace") if isinstance(r.stderr, bytes) else r.stderr
+            return r
+
+        tries = [0]
+        def counted() -> subprocess.CompletedProcess:
+            tries[0] += 1
+            return copy()
+
+        r = ssh_session.retry_link(counted, self.LINK_WAIT, f"copying to {remote}")
+        if tries[0] > 1:
+            # the link dropped: the session opened before it may be dead without ssh knowing yet, and a
+            # checksum sent into it would fail with no second try. The next command logs in again.
+            self.close()
         if r.returncode != 0:
-            raise SystemExit(f"Error: copying to {remote}: {r.stderr.decode(errors='replace').strip()}")
+            raise SystemExit(f"Error: copying to {remote}: {r.stderr.strip() or 'the connection was lost'}")
         if self.run(f"md5sum '{remote}'").split()[0] != hashlib.md5(data).hexdigest():
             raise SystemExit(f"Error: {remote} on the {self.name} does not match the local file")
 
@@ -315,9 +353,18 @@ class Hub:
         f = part.open("xb")
         mtd = re.fullmatch(r"/dev/mtd[0-9]+", remote)
         try:
+            total = self.mtd_size(remote) if mtd else size
+            tries = [0]
+
+            def read() -> subprocess.CompletedProcess:
+                # a whole new read each time (reading changes nothing on the target): safe to repeat
+                tries[0] += 1
+                f.seek(0)
+                f.truncate()
+                return progress.stream(self._cmd(f"cat '{remote}'"), f, progress.Meter(total), BACKUP_STREAM_TIMEOUT)
+
             try:
-                meter = progress.Meter(self.mtd_size(remote) if mtd else size)
-                r = progress.stream(self._cmd(f"cat '{remote}'"), f, meter, BACKUP_STREAM_TIMEOUT)
+                r = ssh_session.retry_link(read, self.LINK_WAIT, f"reading {remote}")
             except subprocess.TimeoutExpired:
                 if not mtd:
                     raise
@@ -331,8 +378,11 @@ class Hub:
                 self._pull_blocks(remote, f)
             else:
                 if r.returncode != 0:
-                    raise SystemExit(f"Error: reading {remote}: {r.stderr.decode(errors='replace').strip()}")
+                    said = r.stderr.decode(errors="replace").strip()
+                    raise SystemExit(f"Error: reading {remote}: {said or 'the connection was lost'}")
             f.close()
+            if tries[0] > 1:
+                self.close()   # as in push(): the session may have died with the link
             checksum = self.run(f"md5sum '{remote}'").split()
             if not part.stat().st_size or not checksum or checksum[0] != md5_file(part):
                 raise SystemExit(f"Error: the copy of {remote} does not match the {self.name}")
@@ -352,7 +402,29 @@ class Hub:
         8.6), cut at their sizes; then each device's MD5 on the target against its copy. The devices
         whose copy differs; None when stop() asked to end it (the files are then incomplete: the
         caller deletes them). An error when the stream ends short or stalls BACKUP_STALL seconds. bb:
-        the BusyBox prefix of md5sum."""
+        the BusyBox prefix of md5sum. A stream that the link cut is read again from the start (reading
+        changes nothing on the target), for up to LINK_WAIT seconds from the cut."""
+        give_up = None
+        while True:
+            try:
+                return self._pull_volumes_once(parts, stop, bb)
+            except _StreamCut as cut:
+                now = time.monotonic()
+                if give_up is None:
+                    give_up = now + self.LINK_WAIT
+                    if now + ssh_session.RETRY_PAUSE <= give_up:
+                        print(f"  [!] the backup stream: no link to the target ({cut.said or 'no answer'}); "
+                              f"reading it again for up to {round(self.LINK_WAIT)} s", file=sys.stderr, flush=True)
+                if now + ssh_session.RETRY_PAUSE > give_up:
+                    raise SystemExit(cut.message) from None
+                for _, _, local in parts:
+                    local.unlink(missing_ok=True)
+                self.close()   # the session may have died with the link: the checksums log in again
+                time.sleep(ssh_session.RETRY_PAUSE)
+
+    def _pull_volumes_once(self, parts: list[tuple[str, int, pathlib.Path]],
+                           stop: Callable[[], bool], bb: str) -> list[str] | None:
+        """pull_volumes() without the second try: _StreamCut when the link cut the stream"""
         total = sum(size for _, size, _ in parts)
         proc = subprocess.Popen(self._cmd("cat " + " ".join(f"'{dev}'" for dev, _, _ in parts)),
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -374,6 +446,7 @@ class Hub:
         reader.start()
         threading.Thread(target=errors, daemon=True).start()
         moved, moved_at, meter = 0, time.monotonic(), progress.Meter(total)
+        rc = None
         try:
             while reader.is_alive():
                 reader.join(0.5)
@@ -388,6 +461,10 @@ class Hub:
                                      "incomplete. Check the connection and retry.")
             meter.update(done[0])
             meter.end()
+            try:
+                rc = proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
         finally:
             proc.kill()
             proc.wait()
@@ -396,8 +473,13 @@ class Hub:
                 proc.stdout.close()
         if done[0] != total:
             said = bytes(err).decode(errors="replace").strip()
-            raise SystemExit(f"Error: the backup stream ended at {done[0]} of {total} bytes. Backup incomplete."
-                             + (f" {said}" if said else ""))
+            message = (f"Error: the backup stream ended at {done[0]} of {total} bytes. Backup incomplete."
+                       + (f" {said}" if said else ""))
+            # ssh says nothing at LogLevel=ERROR when its keepalive ends a silent link (exit status
+            # 255); a cat that ends early by itself is no link failure
+            if (not said and rc == 255) or ssh_session.link_error(said):
+                raise _StreamCut(message, said.splitlines()[-1] if said else "")
+            raise SystemExit(message)
         return [dev for dev, _, local in parts
                 if self.run(f"{bb}md5sum '{dev}'").split()[:1] != [md5_file(local)]]
 
@@ -456,6 +538,7 @@ class Installer:
         # where write_kernel copies the kernel image: RAM, or /cache when the switch from stock emptied it
         self.kernel_path = "/tmp/k6_flash.uImage"
         self.unsafe = contextlib.ExitStack()   # the part a stop must not cut (stop_services)
+        self.services_down = False   # stopped by this run, and the kernel not touched yet: failed_light()
 
     def same_as_hub(self) -> tuple[bool, bool]:
         """(the kernel partitions hold this kernel and no failed write is marked, the root partition
@@ -479,10 +562,12 @@ class Installer:
         nothing stops the run (uncut.section, closed by main()): a cut would leave the Hub without
         services, half emptied or with a half-written kernel."""
         self.unsafe.enter_context(uncut.section("installing the Linux 6.18 system, then restarting the Hub on it"))
+        self.services_down = True
         # hub_rf first, gracefully: the CC2544 shares the SPI bus with the flash (AGENTS.md)
         self.hub.run("touch /tmp/harmony_stop; for p in $(cat /tmp/harmony_supervisors.pid 2>/dev/null); "
                      "do kill -9 $p; done; killall -15 hub_rf 2>/dev/null; sleep 1; "
                      "killall -9 hub_rf hub_btstack hub_daemon hal luaworks 2>/dev/null; sleep 2; true")
+        self.hub.led(LED_WORKING)
 
     def prepare_staged(self, kernel6_dir: str) -> None:
         """What an earlier run of this tool left in kernel6_dir (one that stopped at the kernel
@@ -518,6 +603,18 @@ class Installer:
     def start_services(self) -> None:
         """After a refusal on a 6.18 Hub: Harmony-NG back (best effort)."""
         self.hub.run("rm -f /tmp/harmony_stop; (/data/harmony/init.sh start >/dev/null 2>&1 &); true", check=False)
+        self.services_down = False
+
+    @contextlib.contextmanager
+    def failed_light(self):
+        """A run that ends with an error between stop_services() and the kernel write, without the
+        services started again: the light says so, not "busy" or "writing" until the restart."""
+        try:
+            yield
+        except BaseException:
+            if self.services_down:
+                self.hub.led(LED_FAILED)
+            raise
 
     def free_kb(self, path: str) -> int:
         # the stock BusyBox has no df: Harmony-NG's own in /cache/bin, else (a freshly rooted stock
@@ -588,6 +685,7 @@ class Installer:
         """The root file system image and the rescue scripts to kernel6_dir on the Hub, then the
         rescue BusyBox when the data partition (data_top) still has room for it. Else it waits for
         the first boot of the 6.18 system (one data partition, about 10 MB; push_rescue_busybox)."""
+        self.hub.led(LED_WRITING)
         stale = " ".join(f"'{p}'" for p in self.stale)
         self.hub.run(f"mkdir -p '{kernel6_dir}'; rm -f '{kernel6_dir}/rootfs.sqfs.failed' {stale}; true")
         for s in RESCUE_SCRIPTS:
@@ -737,6 +835,8 @@ class Installer:
             self.hub.push(self.flash, self.kernel_path)
         kernel_path = self.kernel_path
         k, k2 = self.hub.mtd("kernel"), self.hub.mtd("kernel2")
+        self.hub.led(LED_WRITING)
+        self.services_down = False   # from here on the result below says what the light shows
         try:
             out = self.hub.run(f"chmod 755 /tmp/k6_hub_util; killall -9 hub_rf hub_btstack 2>/dev/null; sleep 1; "
                                f"/tmp/k6_hub_util flash-image {kernel_path} {k} {k2} 2>&1; echo \"rc=$?\"",
@@ -760,6 +860,7 @@ class Installer:
                 raise SystemExit(f"Error: flash-image wrote nothing (exit {rc}): the old kernel is whole, the staged "
                                  "root file system image was removed again and Harmony-NG started again. Run this "
                                  "tool again.")
+            self.hub.led(LED_FAILED)
             keep = (f" The backup for tools/rollback_kernel6.py is {self.backup_dir}: keep it (a run after a "
                     "restart backs up the Hub as it is now)." if self.backup_dir else "")
             raise SystemExit(f"Error: flash-image wrote nothing (exit {rc}): the old kernel is whole.{keep} The Hub "
@@ -772,6 +873,7 @@ class Installer:
                          "harmony-hub-recovery.uImage (see docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
 
     def restart(self) -> None:
+        self.services_down = False   # an error after this is no failed copy: the restarted Hub sets its light
         self.hub.run("(/data/harmony/bin/hub_sync || /cache/bin/busybox sync || sync) 2>/dev/null || true; sleep 2; "
                      "for m in $(awk '$3 == \"jffs2\" { print $2 }' /proc/mounts); do mount -o remount,ro $m 2>/dev/null; done; "
                      "/bin/sh -c true && (sleep 1; echo b > /proc/sysrq-trigger 2>/dev/null; reboot -f) >/dev/null 2>&1 &",
@@ -952,6 +1054,8 @@ class Installer:
         self.hub.run('for p in /cache/* /cache/.[!.]*; do [ "$p" = /cache/bin ] || rm -rf "$p"; done; true',
                      check=False)
         self.stage("/cache-import/kernel6", "/data")
+        # the first 6.18 start has no Harmony-NG yet (the deploy follows): rc.sh shows "busy", not "failed"
+        h.run("touch /cache-import/kernel6/installing; true", check=False)
         h.run("mkdir -p /kernel6/firmware && cp " + " ".join(f"/lib/firmware/{n}" for n in STOCK_FIRMWARE)
               + " /kernel6/firmware/")
         print("=== Writing the 6.18 kernel ===")
@@ -1111,7 +1215,7 @@ def main() -> None:
                                 OLD_LAYOUT: "6.18 system, old flash layout: switch to one data partition",
                                 CURRENT: "6.18 system: update"}[mode] + " ===")
     inst.refuse_during_update()
-    with inst.unsafe:
+    with inst.unsafe, inst.failed_light():
         if mode == CURRENT:
             changed = inst.update(confirm=None if a.yes else lambda: confirm_install(CURRENT))
         else:

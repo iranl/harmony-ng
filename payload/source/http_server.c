@@ -6,13 +6,16 @@
 #include "http_oidc.h"
 #include "http_api_activities.h"
 #include "http_api_devices.h"
+#include "http_api_device_combine.h"
 #include "http_api_commands.h"
 #include "http_api_custom_icons.h"
 #include "http_api_network.h"
 #include "http_api_remotes.h"
 #include "http_api_ota.h"
 #include "http_api_backup.h"
+#include "http_api_backup_gist.h"
 #include "http_api_system.h"
+#include "http_api_ssh_keys.h"
 #include "http_api_plugins.h"
 #include "http_api_remote_plugins.h"
 #include "hub_ws.h"
@@ -286,9 +289,13 @@ static int is_http_keep_alive(const char *req) {
 #define HTTP_BODY_MAX (64 * 1024)
 #define HTTP_BODY_MAX_MAP REMOTE_MAP_FILE_MAX
 #define HTTP_BODY_MAX_LARGE (2 * 1024 * 1024 - 1)
+/* an encrypted backup: a 2 MB bundle grows by a third in base64 */
+#define HTTP_BODY_MAX_SEALED (3 * 1024 * 1024 - 1)
 static long http_body_limit(const char *req) {
     static const struct { const char *route; long max; } limits[] = {
         { "POST /import", HTTP_BODY_MAX_LARGE },
+        /* an encrypted backup (docs/API.md 9.3) of a bundle up to the 2 MB an import takes */
+        { "POST /api/backup/decrypt", HTTP_BODY_MAX_SEALED },
         { "POST /api/custom-icons", HTTP_BODY_MAX_LARGE },
         /* a plugin archive sent as base64 JSON: the android-tv archive alone is over 64 KB */
         { "POST /api/plugins/install", HTTP_BODY_MAX_LARGE },
@@ -363,6 +370,17 @@ static int app_installed(void) {
     return 0;
 }
 
+/* An uploaded icon keeps its name when another picture replaces it (device_<id>.png): the browser
+ * asks again. The other files under /assets/ never change under one name. */
+static const char *cache_header(const char *rel_path) {
+    const char *icon = strncmp(rel_path, "/assets/icons/", 14) == 0 ? rel_path + 14 : "";
+    if (strncmp(icon, "device_", 7) == 0 || strncmp(icon, "activity_", 9) == 0 || strncmp(icon, "custom_", 7) == 0)
+        return "Cache-Control: no-cache\r\n";
+    return strstr(rel_path, "/assets/") ?
+        "Cache-Control: public, max-age=31536000, immutable\r\n" :
+        "Cache-Control: no-cache, no-store, must-revalidate\r\nPragma: no-cache\r\nExpires: 0\r\n";
+}
+
 static int serve_static_file(int client_fd, const char *req, const char *path, int keep_alive) {
     if (strstr(path, "..")) return 0;
     /* An address with no file name opens a page: the new app's under /app/ (and for /, when the
@@ -400,9 +418,7 @@ static int serve_static_file(int client_fd, const char *req, const char *path, i
     }
 
     if (cached) {
-        const char *cache_hdr = (strstr(rel_path, "/assets/") != NULL) ?
-            "Cache-Control: public, max-age=31536000, immutable\r\n" :
-            "Cache-Control: no-cache, no-store, must-revalidate\r\nPragma: no-cache\r\nExpires: 0\r\n";
+        const char *cache_hdr = cache_header(rel_path);
         char header[512];
         int hlen = snprintf(header, sizeof(header),
             "HTTP/1.1 200 OK\r\n"
@@ -448,23 +464,16 @@ static int serve_static_file(int client_fd, const char *req, const char *path, i
                     snprintf(file_path, sizeof(file_path), ICON_TRIM_STOCK_DIR "/%s", rel_path + 14);
                 if (access(file_path, F_OK) != 0) {
                     const char *ifn = rel_path + 14;
-                    const char *mapped = NULL;
-                    if (strcmp(ifn, "watchtv.png") == 0 || strcmp(ifn, "smarttv.png") == 0) mapped = "tv.png";
-                    else if (strcmp(ifn, "movie.png") == 0) mapped = "BAB09C4A-E61D-4284-B1F3-84135F562217_small.png";
-                    else if (strcmp(ifn, "music.png") == 0) mapped = "72D0AAB4-2ED8-4644-84D2-0031BDAE356E_small.png";
-                    else if (strcmp(ifn, "apple.png") == 0) mapped = "0F40F257-68C8-4F24-9561-3CB3441DA395_small.png";
-                    else if (strcmp(ifn, "roku.png") == 0) mapped = "6EBD03B8-C815-48BE-ADBB-D36E06CAAC5E_small.png";
-                    else if (strcmp(ifn, "pc.png") == 0) mapped = "computer.png";
-                    else if (strcmp(ifn, "receiver.png") == 0) mapped = "heos.png";
-                    else if (strcmp(ifn, "light.png") == 0) mapped = "bulb.png";
-                    else if (strcmp(ifn, "poweroff.png") == 0) mapped = "power_off.png";
-                    else if (strcmp(ifn, "generic.png") == 0) mapped = "default.png";
+                    const char *mapped = icon_trim_alias(ifn);
 
                     if (mapped && serve_packed_icon(client_fd, req, mapped, keep_alive)) return 1;
                     if (mapped) {
                         snprintf(file_path, sizeof(file_path), HARMONY_TMP_WWW "/assets/icons/%s", mapped);
                         if (access(file_path, F_OK) != 0) {
                             snprintf(file_path, sizeof(file_path), "/cache/www/assets/icons/%s", mapped);
+                        }
+                        if (access(file_path, F_OK) != 0) {
+                            snprintf(file_path, sizeof(file_path), ICON_TRIM_STOCK_DIR "/%s", mapped);
                         }
                     }
                 }
@@ -535,9 +544,7 @@ static int serve_static_file(int client_fd, const char *req, const char *path, i
     fseek(f, 0, SEEK_SET);
 
     const char *mime = get_mime_type(rel_path);
-    const char *cache_hdr = (strstr(rel_path, "/assets/") != NULL) ?
-        "Cache-Control: public, max-age=31536000, immutable\r\n" :
-        "Cache-Control: no-cache, no-store, must-revalidate\r\nPragma: no-cache\r\nExpires: 0\r\n";
+    const char *cache_hdr = cache_header(rel_path);
     char header[512];
     int hlen = snprintf(header, sizeof(header),
         "HTTP/1.1 200 OK\r\n"
@@ -770,6 +777,7 @@ static void http_process_request(int client_fd, const char *req) {
     if (http_oidc_handle(client_fd, method, clean_path, body, req, client_ip, auth_role)) return;
     if (http_api_auth_handle(client_fd, method, clean_path, query, body, req, client_ip, auth_role)) return;
     if (http_api_activities_handle(client_fd, method, clean_path, query, body, req)) return;
+    if (http_api_device_combine_handle(client_fd, method, clean_path, body)) return;
     if (http_api_devices_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_commands_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_custom_icons_handle(client_fd, method, clean_path, query, body, req)) return;
@@ -779,7 +787,9 @@ static void http_process_request(int client_fd, const char *req) {
     if (http_api_remotes_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_ota_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_backup_handle(client_fd, method, clean_path, query, body, req)) return;
+    if (http_api_backup_gist_handle(client_fd, method, clean_path, body)) return;
     if (http_api_plugins_handle(client_fd, method, clean_path, query, body, req)) return;
+    if (http_api_ssh_keys_handle(client_fd, method, clean_path, query, body, req, client_ip, auth_role, auth_user)) return;
     if (http_api_system_handle(client_fd, method, clean_path, query, body, req, auth_role, auth_user)) return;
 
     /* Unmatched route: 404 */
@@ -919,7 +929,7 @@ void http_handle_client(int client_fd) {
                     free(init_buf);
                     return;
                 }
-                if (cl > 0 && cl < 2 * 1024 * 1024 && (size_t)cl > body_recvd) {
+                if (cl > 0 && (size_t)cl > body_recvd) {   /* cl is within the route's limit */
                     size_t total_needed = hdr_len + (size_t)cl;
                     dyn_buf = (char *)malloc(total_needed + 1);
                     if (dyn_buf) {

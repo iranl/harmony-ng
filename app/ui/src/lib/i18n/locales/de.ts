@@ -32,6 +32,7 @@ const de: Catalog = {
     route_error: 'Dieser Bildschirm konnte nicht geladen werden.',
   },
   screen: {
+    combine_devices: 'Geräte kombinieren',
     device_settings: 'Geräteeinstellungen',
     activity_editor: 'Aktion bearbeiten',
     activity_new: 'Neue Aktion',
@@ -61,6 +62,7 @@ const de: Catalog = {
     back: 'Zurück',
     show_password: 'Passwort anzeigen',
     hide_password: 'Passwort ausblenden',
+    reorder: 'Neu anordnen',
   },
   counts: {
     activities: {
@@ -518,6 +520,40 @@ const de: Catalog = {
     revoke_message:
       'Was dieses Token nutzt, etwa Home Assistant oder ein Skript, funktioniert nicht mehr.',
     revoked: 'Zugriffstoken {name} widerrufen',
+  },
+  ssh_keys: {
+    title: 'SSH-Schlüssel',
+    intro:
+      'Öffentliche Schlüssel, die sich per SSH als root am Hub anmelden dürfen. Der SSH-Server des Hubs nimmt nur Ed25519-Schlüssel.',
+    need_sign_in:
+      'Schalte die Anmeldung ein, um SSH-Schlüssel hinzuzufügen oder zu entfernen: Ein Schlüssel gibt eine root-Shell auf dem Hub.',
+    load_failed: 'Die SSH-Schlüssel konnten nicht gelesen werden.',
+    none: 'Keine SSH-Schlüssel',
+    not_for_server: 'vom SSH-Server des Hubs nicht angenommen',
+    has_options: 'mit Schlüsseloptionen',
+    add: 'SSH-Schlüssel hinzufügen',
+    add_detail: 'Füge einen öffentlichen Schlüssel ein, etwa die Zeile aus ~/.ssh/id_ed25519.pub',
+    add_message:
+      'Wer den privaten Schlüssel zu diesem öffentlichen Schlüssel hat, kann sich als root am Hub anmelden.',
+    add_submit: 'Hinzufügen',
+    key: 'Öffentlicher Schlüssel',
+    key_hint: 'Eine Zeile: ssh-ed25519 AAAA… und ein optionaler Kommentar.',
+    key_required: 'Füge einen öffentlichen Schlüssel ein.',
+    key_one_line: 'Füge einen Schlüssel in einer Zeile ein.',
+    key_type:
+      'Beginne mit dem Schlüsseltyp (ssh-ed25519, ssh-rsa oder ecdsa-sha2-nistp256/384/521), ohne Optionen davor.',
+    added: 'SSH-Schlüssel {name} hinzugefügt',
+    remove: 'Entfernen',
+    remove_named: '{name} entfernen',
+    remove_title: '{name} entfernen?',
+    remove_message:
+      'Computer, die sich mit diesem Schlüssel anmelden, können SSH auf dem Hub nicht mehr nutzen.',
+    removed: 'SSH-Schlüssel {name} entfernt',
+    keep_last: 'Der letzte SSH-Schlüssel bleibt: Füge zuerst einen weiteren hinzu.',
+    keep_last_ed25519:
+      'Der letzte Ed25519-Schlüssel bleibt: Der SSH-Server des Hubs nimmt nur diese. Füge zuerst einen weiteren hinzu.',
+    ed25519_first:
+      'Füge zuerst einen Ed25519-Schlüssel hinzu: Der SSH-Server des Hubs nimmt nur diese, und die Anmeldung mit Passwort endet, sobald die Datei einen Schlüssel enthält.',
   },
   access_check: {
     banner:
@@ -1119,6 +1155,58 @@ const de: Catalog = {
       other: '{count} Tasten belegen',
     },
   },
+  favorites_import: {
+    open: 'Sender importieren',
+    title: 'Sender importieren',
+    message:
+      'Füge eine Senderliste ein oder wähle eine Datei. Jeder Sender wird ein Favorit, der seine Nummer sendet: eine Sequenz „Channel <Nummer>“ des Geräts, sofort auf dem Hub gespeichert. Die Favoriten selbst kommen mit „Auf dem Hub speichern“ auf den Hub.',
+    list: 'Senderliste',
+    list_hint:
+      'Ein Sender pro Zeile: Nummer, Name und optional eine Symbol-ID (dazwischen Komma, Semikolon oder Tab). M3U-Playlists mit tvg-chno gehen auch.',
+    file: 'Oder eine Datei lesen (CSV, Text, M3U)',
+    device: 'Gerät, das umschaltet',
+    enter: 'Nach der Nummer {command} senden',
+    mode: 'Favoriten',
+    append: {
+      one: 'Nach dem {count} vorhandenen Favoriten anfügen',
+      other: 'Nach den {count} vorhandenen Favoriten anfügen',
+    },
+    replace: 'Vorhandene Favoriten ersetzen',
+    preview: 'Gefundene Sender',
+    summary: {
+      one: '{count} Sender zum Importieren, {skipped} übersprungen.',
+      other: '{count} Sender zum Importieren, {skipped} übersprungen.',
+    },
+    no_number: 'Zeile {line}: keine Sendernummer',
+    too_long: 'Zeile {line}: zu viele Ziffern für eine Sequenz',
+    duplicate: 'Zeile {line}: schon aufgeführt',
+    over_limit: 'Zeile {line}: über 48 Favoriten',
+    name_taken: 'Zeile {line}: Das Gerät hat einen Befehl dieses Namens, der keine Sequenz ist',
+    replaces: 'ersetzt die Sequenz dieses Namens',
+    device_page:
+      'Die Sequenzen erscheinen auch auf der Seite des Geräts auf der Fernbedienung, außer diese Seite hat eine eigene Liste.',
+    no_device: 'Kein Gerät hat die Ziffernbefehle 0 bis 9: füge sie zuerst dem Sendergerät hinzu.',
+    nothing: 'Kein Sender der Liste kann importiert werden.',
+    submit: 'Importieren',
+    submit_count: { one: '{count} Sender importieren', other: '{count} Sender importieren' },
+    saving: 'Sequenzen werden gespeichert: {done} von {total}',
+    failed: 'Der Import brach nach {done} Sequenzen ab: {error}',
+    match_icons: 'Symbole aus dem Online-Katalog zuordnen',
+    match_icons_hint:
+      'Lädt den Harmony-NG-Symbolkatalog einmal herunter. Ein Sender ohne Symbol bekommt das TV-Logo seines Namens, auf dem Hub als eigenes Symbol gespeichert.',
+    catalog_loading: 'Symbolkatalog wird geladen…',
+    catalog_failed: 'Der Symbolkatalog konnte nicht geladen werden: {error}',
+    country: 'Logos bevorzugen aus',
+    country_any: 'Jedes Land',
+    icons_found: 'Symbole für {count} von {total} Sendern gefunden.',
+    icon_match: 'Symbol: {name}',
+    icons_saving: 'Symbole werden hinzugefügt: {done} von {total}',
+    icons_missed: {
+      one: '{count} gefundenes Symbol konnte nicht hinzugefügt werden: der Platz für Symbole auf dem Hub ist vielleicht voll.',
+      other:
+        '{count} gefundene Symbole konnten nicht hinzugefügt werden: der Platz für Symbole auf dem Hub ist vielleicht voll.',
+    },
+  },
   screen_buttons: {
     add_favorite: 'Favorit hinzufügen',
     help_favorites:
@@ -1530,6 +1618,61 @@ const de: Catalog = {
     ha_icons: 'Home-Assistant-Symbole',
     btstack_keys: 'Bluetooth-Verbindungsschlüssel',
   },
+  backup_gist: {
+    title: 'Sicherungen auf GitHub (verschlüsselt)',
+    intro:
+      'Der Hub lädt seine Konfiguration samt Passwörtern und Schlüsseln in einen geheimen Gist deines GitHub-Kontos hoch, verschlüsselt mit deiner Passphrase. Nur wer die Passphrase kennt, kann eine Sicherung öffnen.',
+    token: 'GitHub-Token',
+    token_hint:
+      'Ein klassisches Token nur mit dem Bereich gist oder ein feingranulares Token mit Gists Lesen und Schreiben.',
+    token_saved:
+      'Ein Token ist gespeichert (Konto {account}). Gib ein neues ein, um es zu ersetzen.',
+    passphrase: 'Passphrase',
+    passphrase_hint:
+      'Mindestens 8 Zeichen. Ohne sie lassen sich die Sicherungen nicht öffnen, auch nicht vom Hub: bewahre sie sicher auf.',
+    passphrase_saved: 'Eine Passphrase ist gespeichert. Gib eine neue ein, um sie zu ändern.',
+    passphrase_short: 'Die Passphrase braucht mindestens {min} Zeichen.',
+    passphrase_repeat: 'Passphrase wiederholen',
+    passphrase_mismatch: 'Die beiden Passphrasen sind verschieden.',
+    passphrase_change:
+      'Die Sicherungen, die schon im Gist liegen, bleiben mit der alten Passphrase verschlüsselt: Um eine davon wiederherzustellen, gibst du diese Passphrase ein.',
+    auto: 'Automatische Sicherung',
+    auto_hint:
+      'Die neuesten {keep} automatischen Sicherungen bleiben erhalten; eine neue entsteht nur, wenn sich die Konfiguration geändert hat.',
+    schedule: 'Wie oft',
+    daily: 'Jeden Tag',
+    weekly: 'Jede Woche',
+    running: 'Eine Sicherung läuft …',
+    last_ok: 'Letzte Sicherung: {when}',
+    none_yet: 'Noch keine Sicherung.',
+    last_error: 'Die letzte Sicherung ist fehlgeschlagen: {error}',
+    label: 'Name der Sicherung (optional)',
+    manual_count: 'Manuelle Sicherungen: {used} von {max}. Der Hub ersetzt oder löscht sie nie.',
+    back_up_now: 'Jetzt sichern',
+    manual_full:
+      '{max} manuelle Sicherungen sind gespeichert: Lösche eine, bevor du eine weitere anlegst.',
+    open_gist: 'Gist auf GitHub öffnen',
+    kind_manual: 'Manuelle Sicherung',
+    kind_auto: 'Automatische Sicherung',
+    size_kb: '{size} KB',
+    restore: 'Wiederherstellen',
+    delete_title: 'Diese Sicherung löschen?',
+    delete_message:
+      'Sie wird aus dem Gist entfernt. GitHub behält die früheren Versionen des Gists: Lösche den ganzen Gist auf GitHub, um auch sie zu entfernen.',
+    delete_message_last:
+      'Es ist die letzte Sicherung: Der ganze Gist wird auf GitHub gelöscht, mit seinen früheren Versionen. Ein Gist, der auch andere Dateien enthält, bleibt.',
+    forget: 'Token und Passphrase vergessen',
+    forget_title: 'Token und Passphrase vergessen?',
+    forget_message:
+      'Der Hub beendet die automatischen Sicherungen und vergisst die Liste. Der Gist und seine Sicherungen bleiben auf GitHub.',
+    other_passphrase_title: 'Andere Passphrase',
+    other_passphrase_message:
+      'Diese Sicherung wurde mit einer anderen Passphrase erstellt. Gib diese ein, um sie zu öffnen.',
+    wrong_passphrase: 'Falsche Passphrase, oder die Datei wurde verändert.',
+    encrypted_file:
+      'Dies ist eine verschlüsselte Sicherung. Der Hub öffnet sie mit ihrer Passphrase; danach wird sie wie jede andere Datei geprüft.',
+    decrypt: 'Öffnen',
+  },
   rf: {
     service_off:
       'Der RF-Dienst ist aus: Fernbedienungen koppeln sich nicht und ihre Tasten bewirken nichts.',
@@ -1677,6 +1820,10 @@ const de: Catalog = {
     night_end: 'Nacht endet',
     theme: 'Design',
     theme_on_remote: 'Auf der Fernbedienung festgelegt',
+    theme_package:
+      'Ein Paket: Fehlt es auf der Fernbedienung, unter „Designs und Apps“ installieren.',
+    theme_package_old:
+      'Nicht eingebaut: Diese Fernbedienung kann es nur nutzen, wenn ein älteres Update es installiert hat.',
     theme_classic: 'Klassisch',
     theme_dark: 'Dunkel',
     theme_light: 'Hell',
@@ -1983,6 +2130,10 @@ const de: Catalog = {
     power_off_failed: 'Ausschalten fehlgeschlagen: {error}',
     cancel_failed: 'Abbrechen fehlgeschlagen: {error}',
     resend_failed: 'Erneutes Senden fehlgeschlagen: {error}',
+    restart: 'Neu starten',
+    restart_title: '{name} neu starten?',
+    restart_message: 'Die Startsequenz wird erneut gesendet, ohne vorher etwas auszuschalten.',
+    restart_failed: 'Neustart nicht möglich: {error}',
     sleep_timer: 'Sleep-Timer',
     sleep_left: {
       one: 'Aus in {count} Minute',
@@ -2036,26 +2187,16 @@ const de: Catalog = {
     power_off: 'Power Off',
     power_off_detail: 'Schaltet alles aus',
     turn_off_all: 'Alles ausschalten',
-    edit_power_off: 'Ausschalt-Schritte bearbeiten',
     start_name: '{name} starten',
     turn_off_name: '{name} ausschalten',
     more: 'Mehr zu {name}',
-    edit: 'Bearbeiten',
-    edit_name: '{name} bearbeiten',
-    buttons: 'Tasten',
     buttons_name: 'Tasten von {name}',
-    change_icon: 'Symbol ändern',
     duplicate: 'Duplizieren',
-    duplicate_name: '{name} duplizieren',
-    move_up: 'Nach oben',
     move_up_name: '{name} nach oben verschieben',
-    move_down: 'Nach unten',
     move_down_name: '{name} nach unten verschieben',
     delete_title: '{name} löschen?',
-    delete_name: '{name} löschen',
     delete_message: 'Ihre Schritte werden mitgelöscht; ihre Geräte bleiben.',
     deleted: '{name} gelöscht',
-    icon_saved: 'Symbol von {name} geändert',
     save_failed: 'Die Änderung konnte nicht gespeichert werden: {reason}',
     delete_failed: '{name} konnte nicht gelöscht werden: {reason}',
     save_failed_named: '{name} konnte nicht gespeichert werden: {reason}',
@@ -2546,6 +2687,13 @@ const de: Catalog = {
     led_ack: 'Bei Befehl blinken',
     led_ack_hint:
       'Blinkt die Front-LED bei jedem angenommenen Befehl kurz dunkel (aus, wenn die LED aus ist).',
+    led_night: 'Nachts aus',
+    led_night_hint:
+      'Die Front-LED ist zwischen den Zeiten unten aus, in der Zeitzone des Hubs. Kopplung und Updates nutzen sie weiterhin.',
+    led_night_now: 'Die Front-LED ist jetzt aus: es ist Nacht.',
+    led_night_start: 'Aus ab',
+    led_night_end: 'Wieder an um',
+    led_night_same: 'Wähle eine andere Endzeit als die Startzeit.',
     source: 'Update-Quelle',
     source_address: 'Adresse',
     source_hint:
@@ -3467,6 +3615,7 @@ const de: Catalog = {
     saved: 'Belegung auf dem Hub gespeichert.',
   },
   ir_tools: {
+    combine_subtitle: 'Mehrere Geräte zu einem machen',
     title: 'Werkzeuge',
     lab_subtitle: 'Einige Befehle eines Geräts nacheinander senden',
     capture_subtitle: 'Die Infrarotcodes sehen, die der Hub empfängt',
@@ -3532,6 +3681,37 @@ const de: Catalog = {
     copied: 'Zeiten kopiert',
     copy_failed: 'Die Zeiten konnten nicht kopiert werden',
   },
+  combine: {
+    intro:
+      'Mache aus zwei oder mehr Geräten ein Gerät, das jeden Befehl auf seinem eigenen Weg sendet: Infrarot, Bluetooth, Netzwerk oder Plugin. Aktivitäten, Fernbedienungstasten, Favoriten und Layouts wechseln zu ihm, und die alten Geräte werden gelöscht.',
+    backup_first:
+      'Lade zuerst eine vollständige Sicherung herunter: Ohne sie lassen sich die alten Geräte nicht zurückholen.',
+    backup_done:
+      'Sicherung heruntergeladen. Halte die Datei privat: Sie enthält Passwörter und Schlüssel.',
+    backup: 'Vollständige Sicherung herunterladen',
+    devices: 'Zu kombinierende Geräte',
+    order_note:
+      'Wähle 2 bis {max} Geräte. Das zuerst gewählte führt: Seine Verzögerungen und Einstellungen bleiben. Jedes Gerät behält seine Einschaltbefehle und Eingänge.',
+    name: 'Name des neuen Geräts',
+    name_long: 'Der Name ist zu lang.',
+    refused: 'Der Hub hat abgelehnt: {error}. Es wurde nichts geändert.',
+    preview: 'Vorschau',
+    combine: 'Kombinieren',
+    preview_title: 'Was sich ändert',
+    new_device: '{commands} Befehle · {transports}',
+    moves:
+      'Aktivitäten: {activities} · Andere Geräte: {devices} · Tastenbelegungen und Layouts: {maps}',
+    renamed: '„{from}“ wird zu „{to}“',
+    confirm_title: { one: '{count} Gerät kombinieren?', other: '{count} Geräte kombinieren?' },
+    confirm_message:
+      '{names} werden zu einem Gerät und gelöscht. Ohne die Sicherung lässt sich das nicht rückgängig machen.',
+    done: '{name} ist bereit.',
+    unknown:
+      'Der Hub hat nicht geantwortet: {error}. Vielleicht hat er die Geräte schon zusammengelegt: Prüfe die Geräteliste, bevor du es noch einmal versuchst.',
+    input_renamed: 'Eingang „{from}“ wird zu „{to}“',
+    input_steps: 'Aktivitäten, in denen ein Eingang zu einem Startschritt wird: {count}',
+    power_steps: 'Aktivitäten, die Ein-/Aus-Schritte für die anderen Geräte bekommen: {count}',
+  },
   usb: {
     title: 'USB-Speicher',
     data_on: 'Daten, Symbole und Plugins',
@@ -3578,6 +3758,9 @@ const de: Catalog = {
     theme: 'Design',
     theme_system: 'System',
     theme_system_hint: 'Folgt der hellen oder dunklen Einstellung des Geräts.',
+    theme_plugin_hint: 'Ein Theme-Plugin dieses Hubs.',
+    theme_plugin_missing:
+      'Dieser Hub führt dieses Theme gerade nicht. Es kommt zurück, wenn der Hub es wieder hat.',
     about: 'Über',
     version: 'Version',
     licences: 'Lizenzen',

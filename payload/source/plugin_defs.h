@@ -4,6 +4,7 @@
 /* The plugin manager publishes a bounded, prevalidated Classic HID report decoder in tmpfs.
  * Both processes run on the same Hub. No Bluetooth handles, pairing credentials,
  * executable code, device commands or activity bindings cross this interface. */
+#include <ctype.h>
 #include <stdint.h>
 #include <string.h>
 #include <strings.h>
@@ -85,6 +86,70 @@ static inline int output_definition_ok(const cJSON *m, const char **why) {
         const cJSON *n = cJSON_GetObjectItemCaseSensitive(c, "name");
         if (!cJSON_IsString(n) || !n->valuestring[0] ||
             !output_keycode_ok(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "keyCode"))))
+            return 0;
+    }
+    return 1;
+}
+
+/* An app theme: data only, the colours of the Hub's web and mobile app (docs/PLUGINS.md, App
+ * themes). "app_theme": {"base": "dark" | "light", "tokens": {"--canvas": "#0a0e17", ...}}. The app
+ * sets each token as a CSS custom property on <html>: a name is "--" and lower case letters,
+ * digits and hyphens; a value is a colour or a length in a small character set, so that no
+ * url(), image, quote, semicolon or brace can reach a style sheet. The app applies only the
+ * tokens it knows. */
+#define APP_THEME_MAX_TOKENS 96
+#define APP_THEME_MAX_VALUE 64
+static inline int app_theme_token_name_ok(const char *n) {
+    size_t len = n ? strlen(n) : 0;
+    if (len < 3 || len > 48 || n[0] != '-' || n[1] != '-' || !(n[2] >= 'a' && n[2] <= 'z')) return 0;
+    return strspn(n + 2, "abcdefghijklmnopqrstuvwxyz0123456789-") == len - 2;
+}
+static inline int app_theme_token_value_ok(const char *v) {
+    size_t len = v ? strlen(v) : 0;
+    if (!len || len > APP_THEME_MAX_VALUE) return 0;
+    if (strspn(v, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%.,()/ -") != len) return 0;
+    /* a '#' only as a whole hex colour of 3, 4, 6 or 8 digits: "#12345" is the likely typo */
+    if (strchr(v, '#')) {
+        size_t hex = strspn(v + 1, "0123456789abcdefABCDEF");
+        if (v[0] != '#' || hex + 1 != len || !(hex == 3 || hex == 4 || hex == 6 || hex == 8)) return 0;
+    }
+    /* functions other than colours: url(), image-set(), element(), var() of another name, ...;
+     * a name is letters and hyphens, as the app reads it (app-theme.ts FUNCTION): no -rgb( */
+    const char *allowed[] = { "rgb(", "rgba(", "hsl(", "hsla(", NULL };
+    for (const char *p = strchr(v, '('); p; p = strchr(p + 1, '(')) {
+        int ok = 0;
+        for (int i = 0; allowed[i] && !ok; i++) {
+            size_t n = strlen(allowed[i]) - 1;
+            ok = (size_t)(p - v) >= n && strncasecmp(p - n, allowed[i], n) == 0 &&
+                 (p - n == v || (!isalpha((unsigned char)p[-(long)n - 1]) && p[-(long)n - 1] != '-'));
+        }
+        if (!ok) return 0;
+    }
+    return 1;
+}
+
+/* 1: a valid app theme manifest. why gets the reason otherwise. */
+static inline int app_theme_definition_ok(const cJSON *m, const char **why) {
+    const cJSON *t = cJSON_GetObjectItemCaseSensitive(m, "app_theme");
+    const cJSON *tokens = cJSON_GetObjectItemCaseSensitive(t, "tokens");
+    *why = "App themes are data only: no entrypoint, files, needs, device, remote or output definition";
+    if (cJSON_GetObjectItemCaseSensitive(m, "entrypoint") || cJSON_GetObjectItemCaseSensitive(m, "files") ||
+        cJSON_GetObjectItemCaseSensitive(m, "dev_files") || cJSON_GetObjectItemCaseSensitive(m, "needs") ||
+        cJSON_GetObjectItemCaseSensitive(m, "requires_libs") ||
+        cJSON_GetObjectItemCaseSensitive(m, "device_definition") ||
+        cJSON_GetObjectItemCaseSensitive(m, "remote_definition") ||
+        cJSON_GetObjectItemCaseSensitive(m, "output_definition"))
+        return 0;
+    *why = "An app theme needs \"base\": \"dark\" or \"light\"";
+    if (!cJSON_IsObject(t) || !(input_string_is(t, "base", "dark") || input_string_is(t, "base", "light")))
+        return 0;
+    *why = "An app theme's tokens: 1 to 96 CSS custom properties (--name) with a colour or length";
+    if (!cJSON_IsObject(tokens) || !cJSON_GetArraySize(tokens) || cJSON_GetArraySize(tokens) > APP_THEME_MAX_TOKENS)
+        return 0;
+    const cJSON *tok;
+    cJSON_ArrayForEach(tok, tokens) {
+        if (!app_theme_token_name_ok(tok->string) || !cJSON_IsString(tok) ||
+            !app_theme_token_value_ok(tok->valuestring))
             return 0;
     }
     return 1;

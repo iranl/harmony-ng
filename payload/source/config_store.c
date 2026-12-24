@@ -1049,6 +1049,9 @@ int config_store_get_settings(struct hub_settings *settings) {
     strncpy(settings->timezone, "UTC", sizeof(settings->timezone) - 1);
     strncpy(settings->led_mode, HUB_LED_DEFAULT_MODE, sizeof(settings->led_mode) - 1);
     settings->led_ack = 0;
+    settings->led_night_enabled = 0;
+    snprintf(settings->led_night_start, sizeof(settings->led_night_start), "22:00");
+    snprintf(settings->led_night_end, sizeof(settings->led_night_end), "07:00");
     settings->mdns_enabled = 1;
     settings->legacy_enabled = 0;
     settings->update_repo[0] = '\0';
@@ -1094,6 +1097,15 @@ int config_store_get_settings(struct hub_settings *settings) {
         if (cJSON_IsBool(item)) settings->led_ack = cJSON_IsTrue(item) ? 1 : 0;
         else if (cJSON_IsNumber(item)) settings->led_ack = item->valueint ? 1 : 0;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "led_night_enabled");
+    if (cJSON_IsBool(item)) settings->led_night_enabled = cJSON_IsTrue(item) ? 1 : 0;
+    /* a time that is not HH:MM keeps the default */
+    item = cJSON_GetObjectItemCaseSensitive(root, "led_night_start");
+    if (cJSON_IsString(item) && hub_led_hhmm(item->valuestring) >= 0)
+        snprintf(settings->led_night_start, sizeof(settings->led_night_start), "%s", item->valuestring);
+    item = cJSON_GetObjectItemCaseSensitive(root, "led_night_end");
+    if (cJSON_IsString(item) && hub_led_hhmm(item->valuestring) >= 0)
+        snprintf(settings->led_night_end, sizeof(settings->led_night_end), "%s", item->valuestring);
     item = cJSON_GetObjectItemCaseSensitive(root, "mdns_enabled");
     if (item) {
         if (cJSON_IsBool(item)) settings->mdns_enabled = cJSON_IsTrue(item) ? 1 : 0;
@@ -1133,6 +1145,11 @@ int config_store_get_settings(struct hub_settings *settings) {
     return 0;
 }
 
+static pthread_mutex_t g_settings_lock = PTHREAD_MUTEX_INITIALIZER;
+
+void config_store_settings_lock(void) { pthread_mutex_lock(&g_settings_lock); }
+void config_store_settings_unlock(void) { pthread_mutex_unlock(&g_settings_lock); }
+
 int config_store_save_settings(const struct hub_settings *settings) {
     if (!settings) return -1;
     cJSON *root = cJSON_CreateObject();
@@ -1145,6 +1162,9 @@ int config_store_save_settings(const struct hub_settings *settings) {
     cJSON_AddStringToObject(root, "timezone", settings->timezone[0] ? settings->timezone : "UTC");
     cJSON_AddStringToObject(root, "led_mode", settings->led_mode[0] ? settings->led_mode : HUB_LED_DEFAULT_MODE);
     cJSON_AddBoolToObject(root, "led_ack", settings->led_ack ? 1 : 0);
+    cJSON_AddBoolToObject(root, "led_night_enabled", settings->led_night_enabled ? 1 : 0);
+    cJSON_AddStringToObject(root, "led_night_start", settings->led_night_start[0] ? settings->led_night_start : "22:00");
+    cJSON_AddStringToObject(root, "led_night_end", settings->led_night_end[0] ? settings->led_night_end : "07:00");
     cJSON_AddBoolToObject(root, "mdns_enabled", settings->mdns_enabled ? 1 : 0);
     cJSON_AddBoolToObject(root, "legacy_enabled", settings->legacy_enabled ? 1 : 0);
     cJSON_AddStringToObject(root, "update_repo", settings->update_repo);

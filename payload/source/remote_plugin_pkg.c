@@ -62,9 +62,11 @@ int rpkg_theme_reserved(const char *id) {
     /* The firmware's own themes, "classic" (drawn without files) and the shared folders. The
      * firmware's bundled themes (aurora, dusk, tide and the original-* variants, a manifest.json
      * with "bundled": true) are plugin themes: a package of the same id updates or replaces
-     * them, and they can be removed. "original" stays: the original-* variants take its assets. */
+     * them, and they can be removed. So are dark and light, which the firmware no longer ships
+     * (an older update left them without manifest.json). "colourful" and "original" stay: the
+     * bundled variants take their assets. */
     static const char *const names[] = {
-        "classic", "colourful", "dark", "light", "original", "icons", "custom", "default",
+        "classic", "colourful", "original", "icons", "custom", "default",
         "harmony", "logitech", NULL
     };
     if (!id) return 1;
@@ -75,8 +77,9 @@ int rpkg_theme_reserved(const char *id) {
 }
 
 int rpkg_theme_bundled_id(const char *id) {
+    /* dark and light: built-in until the firmware stopped shipping them, now catalog plugins */
     static const char *const names[] = {
-        "aurora", "dusk", "tide", "original-aurora", "original-dusk", "original-tide", NULL
+        "aurora", "dusk", "tide", "original-aurora", "original-dusk", "original-tide", "dark", "light", NULL
     };
     for (int i = 0; id && names[i]; i++) {
         if (strcmp(id, names[i]) == 0) return 1;
@@ -459,11 +462,11 @@ static int check_theme_json(const char *dir, const char *id, char *err, size_t e
     /* the fonts and icons of another theme: a built-in theme with files (always there, never
      * removed) or its own; not "classic" (drawn without files), nor the other reserved names
      * (shared folders such as icons, names that are no theme) */
-    static const char *const builtin_assets[] = { "colourful", "dark", "light", "original", NULL };
+    static const char *const builtin_assets[] = { "colourful", "original", NULL };
     bool builtin = false;
     for (int i = 0; assets && builtin_assets[i]; i++) builtin = builtin || strcmp(assets, builtin_assets[i]) == 0;
     if (assets && strcmp(assets, id) != 0 && !builtin) {
-        SET_ERR("theme.json: \"assets\" may name only a built-in theme (colourful, dark, light, original)");
+        SET_ERR("theme.json: \"assets\" may name only a built-in theme (colourful, original)");
         goto out;
     }
     int own_assets = !assets || strcmp(assets, id) == 0;

@@ -287,4 +287,4 @@ build_test -Wall -O2 -Wl,--wrap=fb_present -I"$REPO_ROOT/payload/source" -I"$REP
 ASAN_PRELOAD=$(ldd "$BUILD_DIR/test_rf_keymap_lock" 2>/dev/null | grep libasan | awk '{print $3}' || true)
 HARMONY_MOCK_DIR="/tmp/harmony_mock" LD_PRELOAD="${ASAN_PRELOAD:+$ASAN_PRELOAD:}$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_rf_keymap_lock"
 # The icon archive kept for the icons in use: one stem for every variant of a name (icon_trim.c)
-build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_icon_trim_stem" "$SCRIPT_DIR/test_icon_trim_stem.c" "$REPO_ROOT/payload/source/icon_trim.c" "$REPO_ROOT/payload/source/icon_pack.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_icon_trim_stem"
+build_test -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_icon_trim_stem" "$SCRIPT_DIR/test_icon_trim_stem.c" "$REPO_ROOT/payload/source/icon_trim.c" "$REPO_ROOT/payload/source/icon_pack.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_icon_trim_stem"

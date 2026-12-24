@@ -90,6 +90,11 @@
   ): RadioOption[] => values.map((value) => ({ value, label: label(value) }));
   const hour = (value: number) => `${String(value).padStart(2, '0')}:00`;
 
+  const packageHint = $derived<MessageKey>(
+    (remote.theme_api ?? 0) > 0
+      ? 'remote_settings.theme_package'
+      : 'remote_settings.theme_package_old',
+  );
   const choices = $derived.by((): Record<ChoiceName, { title: string; options: RadioOption[] }> => {
     // A timeout another client stored stays one of the choices.
     const timeouts = [...new Set([...SCREEN_TIMEOUTS, edited.timeout])].sort((a, b) => a - b);
@@ -113,7 +118,14 @@
       nightEnd: { title: t('remote_settings.night_end'), options: labelled(HOURS, hour) },
       theme: {
         title: t('remote_settings.theme'),
-        options: labelled(REMOTE_THEMES, (theme) => t(`remote_settings.theme_${theme}`)),
+        // Dark and Light come from the remote plugin catalog: a remote without them keeps its theme.
+        // One that takes no packages (theme_api 0) has them only from an older update
+        options: labelled(REMOTE_THEMES, (theme) => t(`remote_settings.theme_${theme}`)).map(
+          (option) =>
+            option.value === 'dark' || option.value === 'light'
+              ? { ...option, description: t(packageHint) }
+              : option,
+        ),
       },
       layout: {
         title: t('remote_settings.layout'),

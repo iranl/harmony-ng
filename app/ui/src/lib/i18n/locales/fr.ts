@@ -32,6 +32,7 @@ const fr: Catalog = {
     route_error: 'Cet écran n’a pas pu être chargé.',
   },
   screen: {
+    combine_devices: 'Combiner des appareils',
     device_settings: 'Réglages de l’appareil',
     activity_editor: 'Modifier l’activité',
     activity_new: 'Nouvelle activité',
@@ -61,6 +62,7 @@ const fr: Catalog = {
     back: 'Retour',
     show_password: 'Afficher le mot de passe',
     hide_password: 'Masquer le mot de passe',
+    reorder: 'Réorganiser',
   },
   counts: {
     activities: {
@@ -514,6 +516,40 @@ const fr: Catalog = {
     revoke_message:
       'Ce qui utilise ce jeton, comme Home Assistant ou un script, cesse de fonctionner.',
     revoked: 'Jeton d’accès {name} révoqué',
+  },
+  ssh_keys: {
+    title: 'Clés SSH',
+    intro:
+      'Clés publiques autorisées à se connecter au Hub en SSH en tant que root. Le serveur SSH du Hub n’accepte que les clés Ed25519.',
+    need_sign_in:
+      'Activez la connexion pour ajouter ou retirer des clés SSH : une clé donne un shell root sur le Hub.',
+    load_failed: 'Les clés SSH n’ont pas pu être lues.',
+    none: 'Aucune clé SSH',
+    not_for_server: 'refusée par le serveur SSH du Hub',
+    has_options: 'avec options de clé',
+    add: 'Ajouter une clé SSH',
+    add_detail: 'Collez une clé publique, par exemple la ligne de ~/.ssh/id_ed25519.pub',
+    add_message:
+      'Quiconque détient la clé privée de cette clé publique peut se connecter au Hub en tant que root.',
+    add_submit: 'Ajouter',
+    key: 'Clé publique',
+    key_hint: 'Une ligne : ssh-ed25519 AAAA… et un commentaire facultatif.',
+    key_required: 'Collez une clé publique.',
+    key_one_line: 'Collez une seule clé sur une ligne.',
+    key_type:
+      'Commencez par le type de clé (ssh-ed25519, ssh-rsa ou ecdsa-sha2-nistp256/384/521), sans options avant.',
+    added: 'Clé SSH {name} ajoutée',
+    remove: 'Retirer',
+    remove_named: 'Retirer {name}',
+    remove_title: 'Retirer {name} ?',
+    remove_message:
+      'Les ordinateurs qui se connectent avec cette clé ne pourront plus utiliser SSH sur le Hub.',
+    removed: 'Clé SSH {name} retirée',
+    keep_last: 'La dernière clé SSH reste : ajoutez-en d’abord une autre.',
+    keep_last_ed25519:
+      'La dernière clé Ed25519 reste : le serveur SSH du Hub n’accepte que celles-ci. Ajoutez-en d’abord une autre.',
+    ed25519_first:
+      'Ajoutez d’abord une clé Ed25519 : le serveur SSH du Hub n’accepte que celles-ci, et la connexion par mot de passe cesse dès que le fichier contient une clé.',
   },
   access_check: {
     banner:
@@ -1114,6 +1150,59 @@ const fr: Catalog = {
       other: 'Affecter {count} touches',
     },
   },
+  favorites_import: {
+    open: 'Importer des chaînes',
+    title: 'Importer des chaînes',
+    message:
+      'Collez une liste de chaînes ou choisissez un fichier. Chaque chaîne devient un favori qui envoie son numéro : une séquence « Channel <numéro> » de l’appareil, enregistrée tout de suite sur le Hub. Les favoris eux-mêmes vont sur le Hub avec « Enregistrer sur le Hub ».',
+    list: 'Liste de chaînes',
+    list_hint:
+      'Une chaîne par ligne : numéro, nom et éventuellement un id d’icône (virgule, point-virgule ou tabulation entre). Les listes M3U avec tvg-chno marchent aussi.',
+    file: 'Ou lire un fichier (CSV, texte, M3U)',
+    device: 'Appareil qui change de chaîne',
+    enter: 'Envoyer {command} après le numéro',
+    mode: 'Favoris',
+    append: {
+      one: 'Ajouter après le {count} favori présent',
+      other: 'Ajouter après les {count} favoris présents',
+    },
+    replace: 'Remplacer les favoris présents',
+    preview: 'Chaînes trouvées',
+    summary: {
+      one: '{count} chaîne à importer, {skipped} ignorée(s).',
+      other: '{count} chaînes à importer, {skipped} ignorée(s).',
+    },
+    no_number: 'Ligne {line} : pas de numéro de chaîne',
+    too_long: 'Ligne {line} : trop de chiffres pour une séquence',
+    duplicate: 'Ligne {line} : déjà listée',
+    over_limit: 'Ligne {line} : au-delà des 48 favoris',
+    name_taken: 'Ligne {line} : l’appareil a une commande de ce nom qui n’est pas une séquence',
+    replaces: 'remplace la séquence de ce nom',
+    device_page:
+      'Les séquences apparaissent aussi sur la page de l’appareil sur la télécommande, sauf si cette page a sa propre liste.',
+    no_device:
+      'Aucun appareil n’a les commandes de chiffres 0 à 9 : ajoutez-les d’abord à l’appareil des chaînes.',
+    nothing: 'Aucune chaîne de la liste ne peut être importée.',
+    submit: 'Importer',
+    submit_count: { one: 'Importer {count} chaîne', other: 'Importer {count} chaînes' },
+    saving: 'Enregistrement des séquences : {done} sur {total}',
+    failed: 'L’import s’est arrêté après {done} séquences : {error}',
+    match_icons: 'Associer des icônes du catalogue en ligne',
+    match_icons_hint:
+      'Télécharge une fois le catalogue d’icônes Harmony-NG. Une chaîne sans icône reçoit le logo TV de son nom, enregistré sur le Hub comme icône personnalisée.',
+    catalog_loading: 'Chargement du catalogue d’icônes…',
+    catalog_failed: 'Le catalogue d’icônes n’a pas pu être chargé : {error}',
+    country: 'Préférer les logos de',
+    country_any: 'Tous les pays',
+    icons_found: 'Icônes trouvées pour {count} chaînes sur {total}.',
+    icon_match: 'icône : {name}',
+    icons_saving: 'Ajout des icônes : {done} sur {total}',
+    icons_missed: {
+      one: '{count} icône trouvée n’a pas pu être ajoutée : la place pour les icônes du Hub est peut-être pleine.',
+      other:
+        '{count} icônes trouvées n’ont pas pu être ajoutées : la place pour les icônes du Hub est peut-être pleine.',
+    },
+  },
   screen_buttons: {
     add_favorite: 'Ajouter un favori',
     help_favorites:
@@ -1518,6 +1607,63 @@ const fr: Catalog = {
     ha_icons: 'Icônes Home Assistant',
     btstack_keys: 'Clés de liaison Bluetooth',
   },
+  backup_gist: {
+    title: 'Sauvegardes sur GitHub (chiffrées)',
+    intro:
+      'Le Hub envoie sa configuration, mots de passe et clés compris, dans un gist secret de votre compte GitHub, chiffrée avec votre phrase secrète. Seul qui connaît la phrase secrète peut ouvrir une sauvegarde.',
+    token: 'Jeton GitHub',
+    token_hint:
+      'Un jeton classique avec la seule portée gist, ou un jeton à granularité fine avec Gists en lecture et écriture.',
+    token_saved:
+      'Un jeton est enregistré (compte {account}). Saisissez-en un nouveau pour le remplacer.',
+    passphrase: 'Phrase secrète',
+    passphrase_hint:
+      'Au moins 8 caractères. Sans elle, les sauvegardes ne peuvent pas être ouvertes, pas même par le Hub : conservez-la en lieu sûr.',
+    passphrase_saved:
+      'Une phrase secrète est enregistrée. Saisissez-en une nouvelle pour la changer.',
+    passphrase_short: 'La phrase secrète doit compter au moins {min} caractères.',
+    passphrase_repeat: 'Phrase secrète à nouveau',
+    passphrase_mismatch: 'Les deux phrases secrètes diffèrent.',
+    passphrase_change:
+      'Les sauvegardes déjà dans le gist restent chiffrées avec l’ancienne phrase secrète : pour en restaurer une, vous saisissez cette phrase.',
+    auto: 'Sauvegarde automatique',
+    auto_hint:
+      'Les {keep} sauvegardes automatiques les plus récentes sont conservées ; une nouvelle n’est faite que si la configuration a changé.',
+    schedule: 'Fréquence',
+    daily: 'Chaque jour',
+    weekly: 'Chaque semaine',
+    running: 'Une sauvegarde est en cours…',
+    last_ok: 'Dernière sauvegarde : {when}',
+    none_yet: 'Aucune sauvegarde pour l’instant.',
+    last_error: 'La dernière sauvegarde a échoué : {error}',
+    label: 'Nom de la sauvegarde (facultatif)',
+    manual_count:
+      'Sauvegardes manuelles : {used} sur {max}. Le Hub ne les remplace ni ne les supprime jamais.',
+    back_up_now: 'Sauvegarder maintenant',
+    manual_full:
+      '{max} sauvegardes manuelles sont conservées : supprimez-en une avant d’en faire une autre.',
+    open_gist: 'Ouvrir le gist sur GitHub',
+    kind_manual: 'Sauvegarde manuelle',
+    kind_auto: 'Sauvegarde automatique',
+    size_kb: '{size} Ko',
+    restore: 'Restaurer',
+    delete_title: 'Supprimer cette sauvegarde ?',
+    delete_message:
+      'Elle est retirée du gist. GitHub garde les versions précédentes du gist : supprimez le gist entier sur GitHub pour les retirer aussi.',
+    delete_message_last:
+      'C’est la dernière sauvegarde : le gist entier est supprimé sur GitHub, avec ses versions précédentes. Un gist qui contient aussi d’autres fichiers est conservé.',
+    forget: 'Oublier le jeton et la phrase secrète',
+    forget_title: 'Oublier le jeton et la phrase secrète ?',
+    forget_message:
+      'Le Hub arrête les sauvegardes automatiques et oublie la liste. Le gist et ses sauvegardes restent sur GitHub.',
+    other_passphrase_title: 'Autre phrase secrète',
+    other_passphrase_message:
+      'Cette sauvegarde a été faite avec une autre phrase secrète. Saisissez-la pour l’ouvrir.',
+    wrong_passphrase: 'Phrase secrète incorrecte, ou le fichier a été modifié.',
+    encrypted_file:
+      'Ceci est une sauvegarde chiffrée. Le Hub l’ouvre avec sa phrase secrète ; elle est ensuite vérifiée comme tout autre fichier.',
+    decrypt: 'Ouvrir',
+  },
   rf: {
     service_off:
       'Le service RF est désactivé : les télécommandes ne s’appairent pas et leurs touches ne font rien.',
@@ -1663,6 +1809,10 @@ const fr: Catalog = {
     night_end: 'Fin de la nuit',
     theme: 'Thème',
     theme_on_remote: 'Défini sur la télécommande',
+    theme_package:
+      'Un paquet : si la télécommande ne l’a pas, installez-le dans « Thèmes et apps ».',
+    theme_package_old:
+      'Non intégré : cette télécommande ne peut l’utiliser que si une ancienne mise à jour l’a installé.',
     theme_classic: 'Classique',
     theme_dark: 'Sombre',
     theme_light: 'Clair',
@@ -1966,6 +2116,10 @@ const fr: Catalog = {
     power_off_failed: 'Impossible de tout éteindre : {error}',
     cancel_failed: 'Impossible d’annuler : {error}',
     resend_failed: 'Impossible de renvoyer : {error}',
+    restart: 'Redémarrer',
+    restart_title: 'Redémarrer {name} ?',
+    restart_message: 'Sa séquence de démarrage est renvoyée, sans rien éteindre avant.',
+    restart_failed: 'Impossible de redémarrer : {error}',
     sleep_timer: 'Minuterie',
     sleep_left: {
       one: 'Arrêt dans {count} minute',
@@ -2018,26 +2172,16 @@ const fr: Catalog = {
     power_off: 'Power Off',
     power_off_detail: 'Éteint tout',
     turn_off_all: 'Tout éteindre',
-    edit_power_off: 'Modifier les étapes d’extinction',
     start_name: 'Lancer {name}',
     turn_off_name: 'Éteindre {name}',
     more: 'Plus pour {name}',
-    edit: 'Modifier',
-    edit_name: 'Modifier {name}',
-    buttons: 'Boutons',
     buttons_name: 'Boutons de {name}',
-    change_icon: 'Changer l’icône',
     duplicate: 'Dupliquer',
-    duplicate_name: 'Dupliquer {name}',
-    move_up: 'Monter',
     move_up_name: 'Monter {name}',
-    move_down: 'Descendre',
     move_down_name: 'Descendre {name}',
     delete_title: 'Supprimer {name} ?',
-    delete_name: 'Supprimer {name}',
     delete_message: 'Ses étapes sont supprimées avec elle ; ses appareils restent.',
     deleted: '{name} supprimée',
-    icon_saved: 'Icône de {name} changée',
     save_failed: 'Impossible d’enregistrer la modification : {reason}',
     delete_failed: 'Impossible de supprimer {name} : {reason}',
     save_failed_named: 'Impossible d’enregistrer {name} : {reason}',
@@ -2529,6 +2673,13 @@ const fr: Catalog = {
     led_ack: 'Clignoter à chaque commande',
     led_ack_hint:
       "Éteint brièvement le voyant avant lorsqu'une commande est acceptée (inactif si le voyant est éteint).",
+    led_night: 'Éteint la nuit',
+    led_night_hint:
+      "Le voyant avant est éteint entre les heures ci-dessous, dans le fuseau horaire du Hub. L'appairage et les mises à jour l'utilisent toujours.",
+    led_night_now: "Le voyant avant est éteint maintenant : c'est la nuit.",
+    led_night_start: 'Éteint à partir de',
+    led_night_end: 'Rallumé à',
+    led_night_same: "Choisissez une heure de fin différente de l'heure de début.",
     source: 'Source des mises à jour',
     source_address: 'Adresse',
     source_hint: 'Vide : la source officielle. Un miroir est une adresse http:// ou https://.',
@@ -3442,6 +3593,7 @@ const fr: Catalog = {
     saved: 'Affectation enregistrée sur le Hub.',
   },
   ir_tools: {
+    combine_subtitle: 'Faire un seul appareil de plusieurs',
     title: 'Outils',
     lab_subtitle: "Envoyer des commandes d'un appareil l'une après l'autre",
     capture_subtitle: 'Voir les codes infrarouges que le Hub reçoit',
@@ -3507,6 +3659,38 @@ const fr: Catalog = {
     copied: 'Durées copiées',
     copy_failed: 'Impossible de copier les durées',
   },
+  combine: {
+    intro:
+      'Faites de deux appareils ou plus un seul appareil qui envoie chaque commande par sa propre voie : infrarouge, Bluetooth, réseau ou plugin. Les activités, les touches de la télécommande, les favoris et les dispositions passent sur lui, et les anciens appareils sont supprimés.',
+    backup_first:
+      'Téléchargez d’abord une sauvegarde complète : sans elle, les anciens appareils ne peuvent pas être récupérés.',
+    backup_done:
+      'Sauvegarde téléchargée. Gardez le fichier privé : il contient des mots de passe et des clés.',
+    backup: 'Télécharger une sauvegarde complète',
+    devices: 'Appareils à combiner',
+    order_note:
+      'Cochez de 2 à {max} appareils. Le premier coché mène : ses délais et réglages restent. Chaque appareil garde ses commandes d’allumage et ses entrées.',
+    name: 'Nom du nouvel appareil',
+    name_long: 'Le nom est trop long.',
+    refused: 'Le Hub a refusé : {error}. Rien n’a été modifié.',
+    preview: 'Aperçu',
+    combine: 'Combiner',
+    preview_title: 'Ce qui va changer',
+    new_device: '{commands} commandes · {transports}',
+    moves:
+      'Activités : {activities} · Autres appareils : {devices} · Mappages et dispositions : {maps}',
+    renamed: '« {from} » devient « {to} »',
+    confirm_title: { one: 'Combiner {count} appareil ?', other: 'Combiner {count} appareils ?' },
+    confirm_message:
+      '{names} deviennent un seul appareil et sont supprimés. Sans la sauvegarde, c’est irréversible.',
+    done: '{name} est prêt.',
+    unknown:
+      'Le Hub n’a pas répondu : {error}. Il a peut-être déjà combiné les appareils : vérifiez la liste des appareils avant de réessayer.',
+    input_renamed: 'L’entrée « {from} » devient « {to} »',
+    input_steps: 'Activités où une entrée devient une étape de démarrage : {count}',
+    power_steps:
+      'Activités qui reçoivent des étapes d’alimentation pour les autres appareils : {count}',
+  },
   usb: {
     title: 'Stockage USB',
     data_on: 'Données, icônes et plugins',
@@ -3552,6 +3736,9 @@ const fr: Catalog = {
     theme: 'Thème',
     theme_system: 'Système',
     theme_system_hint: 'Suit le réglage clair ou sombre de l’appareil.',
+    theme_plugin_hint: 'Un plugin de thème de ce Hub.',
+    theme_plugin_missing:
+      'Ce Hub ne propose pas ce thème pour le moment. Il revient dès que le Hub l’a de nouveau.',
     about: 'À propos',
     version: 'Version',
     licences: 'Licences',

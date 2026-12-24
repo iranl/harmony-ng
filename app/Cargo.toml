@@ -1,10 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["core", "cli", "remotes", "installer/src-tauri"]
+members = ["core", "cli", "plugins", "remotes", "installer/src-tauri"]
 # The graphical installer (installer/src-tauri) needs the system WebView libraries to build; it is
 # built by its own CI job (installer-app.yml). A plain `cargo build`, `test` or `clippy` here still
 # covers only the other members.
-default-members = ["core", "cli", "remotes"]
+default-members = ["core", "cli", "plugins", "remotes"]
 # The optional MCP server (app/mcp) is a workspace of its own: its MCP SDK and HTTP server
 # stay out of the device tools' builds and lock file.
 exclude = ["mcp"]
@@ -23,6 +23,9 @@ clap = { version = "4.5", features = ["derive"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
+
+# Draws the Matter QR code (no dependencies of its own).
+qrcodegen = "1.8"
 
 # The ssh module. russh is the SSH client (pure Rust; the ring backend needs
 # only a C compiler, unlike aws-lc; no RSA or ECDSA: the devices use Ed25519).

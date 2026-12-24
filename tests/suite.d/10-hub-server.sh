@@ -8,6 +8,9 @@ build_test -Wall -O2 -Wno-format-truncation -fsanitize=signed-integer-overflow -
     "$REPO_ROOT/payload/source/http_util.c" "$REPO_ROOT/payload/source/cJSON.c" && "$BUILD_DIR/test_ipv4_digits"
 build_test -Wall -O2 -fsanitize=address -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_b64_padding" "$SCRIPT_DIR/test_b64_padding.c" \
     "$REPO_ROOT/payload/source/http_util.c" "$REPO_ROOT/payload/source/cJSON.c" && "$BUILD_DIR/test_b64_padding"
+# Root's SSH authorized_keys from the web UI (docs/API.md 11.8): key checks, fingerprints, file writes
+build_test -Wall -Wextra -O2 -fsanitize=address,undefined -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_ssh_keys" "$SCRIPT_DIR/test_ssh_keys.c" \
+    "$REPO_ROOT/payload/source/ssh_keys.c" "$REPO_ROOT/payload/source/sha256.c" -lpthread && "$BUILD_DIR/test_ssh_keys"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_api_body" "$SCRIPT_DIR/test_rf_api_body.c" \
     "$REPO_ROOT/payload/source/rf_state.c" "$REPO_ROOT/payload/source/rf_api.c" "$REPO_ROOT/payload/source/cJSON.c" \
     -lpthread -lm && "$BUILD_DIR/test_rf_api_body"

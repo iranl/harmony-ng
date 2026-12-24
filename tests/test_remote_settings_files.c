@@ -182,6 +182,10 @@ int main(void) {
     f.payload[21] = 255;
     handle_hub_frame_remote(&f);
     CHECK(!strcmp(g_theme.name, "aurora"), "an unknown theme ID keeps the previous choice");
+    f.payload[21] = rf_theme_id("dark"); /* a catalog package this remote does not have */
+    handle_hub_frame_remote(&f);
+    CHECK(!strcmp(g_theme.name, "aurora") && !strcmp(g_theme_manual, "aurora"),
+          "a theme the remote does not have keeps the previous choice, not Classic");
 
     /* 4. Navigation keys: the Hub config keeps the keys of each activity and of "-1" (no activity
      * running), the settings file the mode (RF_NAV_KEYS_*); an older file's 1 is the old switch */

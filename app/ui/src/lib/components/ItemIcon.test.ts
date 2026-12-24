@@ -1,5 +1,7 @@
 import { fireEvent, render } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { describe, expect, it } from 'vitest';
+import { uploadedIconVersions } from '../services/customIcons';
 import ItemIcon from './ItemIcon.svelte';
 
 const drawing = ['M0 0h256v256H0z'];
@@ -10,6 +12,17 @@ describe('ItemIcon', () => {
 
     expect(container.querySelector('img')).toHaveAttribute('src', '/assets/icons/device_42.png');
     expect(container.querySelector('svg')).toBeNull();
+  });
+
+  it('reads the picture again after another one was uploaded under its name', async () => {
+    const { container } = render(ItemIcon, { icon: 'device_43.png', paths: drawing });
+    uploadedIconVersions.set('device_43.png', 7);
+    await tick();
+
+    expect(container.querySelector('img')).toHaveAttribute(
+      'src',
+      '/assets/icons/device_43.png?v=7',
+    );
   });
 
   it('shows a stock image kept from the Logitech archive', () => {

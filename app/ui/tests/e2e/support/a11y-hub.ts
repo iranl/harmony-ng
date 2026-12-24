@@ -76,6 +76,18 @@ const answers: Record<string, unknown> = {
     ],
   },
   '/api/auth/tokens': { ok: true, tokens: [] },
+  '/api/ssh-keys': {
+    ok: true,
+    auth_enabled: true,
+    max_keys: 16,
+    keys: [
+      {
+        type: 'ssh-ed25519',
+        fingerprint: 'SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s',
+        comment: 'admin@laptop',
+      },
+    ],
+  },
   '/api/auth/oidc/config': {
     ok: true,
     enabled: true,

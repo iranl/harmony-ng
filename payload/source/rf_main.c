@@ -11,6 +11,7 @@
 #include "rf_sleep.h"
 #include "rf_ha.h"
 #include "rf_fix.h"
+#include "rf_pending.h"
 #include "rf_push_queue.h"
 #include "rf_ir_push.h"
 #include "rf_blob.h"
@@ -212,9 +213,15 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
         case RF_MSG_ACTIVITY_REQUEST: {
             char act_id[13] = {0};
             memcpy(act_id, f->payload, 12);
-            printf("[*] ACTIVITY_REQUEST: %s\n", act_id);
+            uint8_t req_flags = f->payload[RF_ACT_REQ_FLAGS_OFF];
+            int is_off = strcmp(act_id, "-1") == 0;
+            int restart = (req_flags & RF_ACT_REQ_RESTART) != 0 && !is_off;
+            int resend_off = (req_flags & RF_ACT_REQ_RESEND_OFF) != 0 && is_off;
+            printf("[*] ACTIVITY_REQUEST: %s%s\n", act_id, restart ? " (restart)" : resend_off ? " (resend off)" : "");
             rf_ir_note_activity_slot(f->dev_slot & 0x0F); /* it plays the activity's IR steps */
-            enqueue_remote_activity(act_id);
+            if (restart) enqueue_remote_activity_restart(act_id);
+            else if (resend_off) enqueue_remote_power_off_resend();
+            else enqueue_remote_activity(act_id);
             break;
         }
 
@@ -642,6 +649,7 @@ int main(int argc, char **argv) {
     /* The old Physical Button Nav switch of the remote settings becomes navigation keys per
      * activity in the remote map; a new config version gives the remotes the keys */
     rf_nav_migrate_at_start();
+    rf_pending_start();
 
     /* Load last known remote software and config versions (and unit id) from disk */
     for (int slot = 1; slot <= MAX_PAIRED_REMOTES; slot++) {
@@ -698,6 +706,7 @@ int main(int argc, char **argv) {
 
     rf_slot_map_load();
     g_rf_push_starter = rf_request_config_push; /* a pipe moved to a chosen slot pushes again */
+    g_rf_pending_settle = rf_pending_settle;
     query_paired_devices();
 
     /* Start local REST API thread and Hub button listener */
@@ -754,10 +763,10 @@ int main(int argc, char **argv) {
         rf_config_push_retry_skipped();
         rf_ha_tick();
         rf_battery_fix_times(); /* a report from before the clock was set gets its reported_at */
-        char key[8192]; /* 6 slots */
+        char key[RF_STATUS_JSON_MAX];
         if (rf_build_status_json(key, sizeof(key), RF_STATUS_STABLE_ONLY) < 0) continue;
         if (last_key && strcmp(last_key, key) == 0) continue;
-        char body[8192];
+        char body[RF_STATUS_JSON_MAX];
         int blen = rf_build_status_json(body, sizeof(body), 0);
         if (blen <= 0) continue;
         char resp[128];

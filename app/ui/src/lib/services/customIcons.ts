@@ -1,3 +1,4 @@
+import { SvelteMap } from 'svelte/reactivity';
 import type { HubHttpClient } from './http';
 import type {
   CustomIconLimits,
@@ -102,11 +103,19 @@ export async function getCustomIconLimits(http: HubHttpClient): Promise<CustomIc
   return DEFAULT_CUSTOM_ICON_LIMITS;
 }
 
-export function uploadCustomIcon(
+/**
+ * The icons uploaded since the app started, by file name: a new picture of a device or an activity
+ * has the name of the one before, so its address needs something new for the browser to read it.
+ */
+export const uploadedIconVersions = new SvelteMap<string, number>();
+
+export async function uploadCustomIcon(
   http: HubHttpClient,
   request: UploadCustomIconRequest,
 ): Promise<UploadCustomIconResponse> {
-  return http.post<UploadCustomIconResponse>('/api/custom-icons', request);
+  const reply = await http.post<UploadCustomIconResponse>('/api/custom-icons', request);
+  uploadedIconVersions.set(reply.filename, Date.now());
+  return reply;
 }
 
 export function deleteCustomIcon(

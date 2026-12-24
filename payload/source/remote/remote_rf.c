@@ -475,17 +475,23 @@ void rf_send_button_event(uint16_t key_code, int value) {
            counter);
 }
 
-void rf_send_activity_start(const char *act_id) {
+void rf_send_activity_request(const char *act_id, uint8_t flags) {
     if (g_rf_fd < 0) return;
 
     rf_frame_t f;
     uint8_t payload[25] = {0};
     strncpy((char *)payload, act_id, 12);
-    rf_build_frame(&f, g_remote_slot, RF_MSG_ACTIVITY_REQUEST, ++g_tx_seq, 0, payload, 12);
+    payload[RF_ACT_REQ_FLAGS_OFF] = flags;
+    rf_build_frame(&f, g_remote_slot, RF_MSG_ACTIVITY_REQUEST, ++g_tx_seq, 0, payload, RF_ACT_REQ_FLAGS_OFF + 1);
 
     rf_send_frame(&f);
 
-    printf("[*] RF TX ACTIVITY_REQUEST: %s\n", act_id);
+    printf("[*] RF TX ACTIVITY_REQUEST: %s%s\n", act_id,
+           (flags & RF_ACT_REQ_RESTART) ? " (restart)" : (flags & RF_ACT_REQ_RESEND_OFF) ? " (resend off)" : "");
+}
+
+void rf_send_activity_start(const char *act_id) {
+    rf_send_activity_request(act_id, 0);
 }
 
 void rf_send_help_request(const char *act_id) {

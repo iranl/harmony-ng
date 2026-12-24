@@ -729,7 +729,10 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             if (f->payload[20] < REMOTE_LANG_COUNT) {
                 g_language = (remote_lang_t)f->payload[20];
             }
-            if (rf_theme_name(f->payload[21])) apply_theme(rf_theme_name(f->payload[21]));
+            /* A theme this remote does not have (Dark and Light are catalog packages now) is left
+             * alone: theme_load() would load Classic, and apply_theme() keep that as the choice */
+            if (rf_theme_name(f->payload[21]) && theme_available(rf_theme_name(f->payload[21])))
+                apply_theme(rf_theme_name(f->payload[21]));
             g_physical_nav_enabled = (f->payload[23] == RF_NAV_KEYS_LEGACY);
             g_nav_keys_per_activity = (f->payload[23] == RF_NAV_KEYS_PER_ACTIVITY);
             if (nav_keys_lock_list()) {

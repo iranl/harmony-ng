@@ -20,13 +20,15 @@
   import AccountsSection from './AccountsSection.svelte';
   import OidcSection from './OidcSection.svelte';
   import SignInSection from './SignInSection.svelte';
+  import SshKeysSection from './SshKeysSection.svelte';
   import { roleKey } from './roles';
   import TokensSection from './TokensSection.svelte';
 
   /**
    * Users and access (docs/UI_DESIGN.md 7.6): the account signed in on this device and its own
    * tokens for every role; the sign-in switch, the administrator account, the accounts and every
-   * token for an admin (docs/UI_INVENTORY.md 16.10 to 16.13, 18.05).
+   * token for an admin (docs/UI_INVENTORY.md 16.10 to 16.13, 18.05), and the Hub's SSH keys
+   * (docs/API.md 11.8).
    */
   let {
     session = appSession(),
@@ -102,6 +104,7 @@
       <SignInSection {http} {session} {check} {accounts} onchanged={loadAccounts} />
       <OidcSection {http} authEnabled={accounts.auth_enabled} />
       <AccountsSection {http} {accounts} signedIn={session.username} onchanged={loadAccounts} />
+      <SshKeysSection {http} />
     {/if}
   {/if}
 

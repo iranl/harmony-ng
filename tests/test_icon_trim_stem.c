@@ -37,6 +37,11 @@ int main(void) {
     check(icon_refs_has(&r, "heos_small.png") && icon_refs_has(&r, "HEOS.png"), "a value names an icon, any variant");
     check(icon_refs_has(&r, "tv.png"), "a key names an icon");
     check(r.count == 2, "a name without .png names none");
+    check(icon_archive_installed(NULL) == 0, "no archive here: the list of archives has an end");
+    icon_refs_add(&r, "/assets/icons/movie.png?v=1");
+    check(icon_refs_has(&r, "movie.png") && icon_refs_has(&r, "BAB09C4A-E61D-4284-B1F3-84135F562217_small.png"),
+          "a name served from another file keeps that one");
+    check(icon_trim_alias("tv.png") == NULL && icon_trim_alias(NULL) == NULL && !r.failed, "the others have no other file");
     icon_refs_add_standard(&r);
     check(icon_refs_has(&r, "home.png") && icon_refs_has(&r, "bulb.png"), "the Home Assistant standard images");
     for (int i = 0; i < 200; i++) {

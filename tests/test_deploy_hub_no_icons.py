@@ -151,6 +151,28 @@ class DeployNoIcons(unittest.TestCase):
             self.assertEqual(rec.uploads, [], need)
             self.assertIn("not needed", rec.output)
 
+    def test_the_check_on_the_hub(self):
+        """ICONS_NEEDED_CHECK in a folder of its own: a name that came after the last trim is needed"""
+        root = self.tmp / "harmony"
+        (root / "config").mkdir(parents=True)
+        check = deploy_hub.HubDeployer.ICONS_NEEDED_CHECK.replace("/data/harmony", str(root))
+
+        def answer(icons: str) -> str:
+            (root / "config" / "devices.json").write_text(icons)
+            return subprocess.run(["sh", "-c", check], capture_output=True, text=True).stdout.strip()
+
+        self.assertEqual(answer('{"icon": "tv"}'), "none")
+        self.assertEqual(answer('{"icon": "tv.png"}'), "needed")
+        (root / "stock_icons").mkdir()
+        self.assertEqual(answer('{"icon": "tv.png"}'), "needed")
+        (root / "stock_icons" / "names.txt").write_text("tv\nbab09c4a\n")
+        self.assertEqual(answer('{"a": "tv.png", "b": "/assets/icons/BAB09C4A_smallon.png?v=2", '
+                                '"c": "device_3.png", "d": "custom_x.png"}'), "kept")
+        self.assertEqual(answer('{"icon": "tv"}'), "kept")
+        self.assertEqual(answer('{"a": "tv.png", "b": "heos_small.png"}'), "needed")
+        (root / "icons_keep").write_text("1\n")
+        self.assertEqual(answer("{}"), "keep")
+
     def test_the_keep_mark_puts_the_whole_archive_back(self):
         rec = self.run_icons(no_icons=False, archive=True, need="keep")
         self.assertIn(("icons.tar.gz", "/cache/icons.tar.gz"), rec.uploads, rec.output)

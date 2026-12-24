@@ -1,5 +1,6 @@
 <script lang="ts">
   import { hasOwnPicture } from '../icons/catalog-match';
+  import { uploadedIconVersions } from '../services/customIcons';
   import HubImage from './HubImage.svelte';
   import Icon from './Icon.svelte';
 
@@ -19,10 +20,12 @@
   let { icon, paths, size = 24 }: Props = $props();
 
   let failed = $state<string | undefined>();
+  const file = $derived(
+    icon && hasOwnPicture(icon) && failed !== icon ? icon.split('/').pop()! : null,
+  );
+  const version = $derived(file ? uploadedIconVersions.get(file) : undefined);
   const picture = $derived(
-    icon && hasOwnPicture(icon) && failed !== icon
-      ? `/assets/icons/${encodeURIComponent(icon.split('/').pop()!)}`
-      : null,
+    file ? `/assets/icons/${encodeURIComponent(file)}${version ? `?v=${version}` : ''}` : null,
   );
 </script>
 

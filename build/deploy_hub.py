@@ -466,9 +466,14 @@ class HubDeployer:
     # the archive goes up once, when the Hub has neither it nor the kept icons and its configuration
     # names icons (a stock import, or the Linux 6.18 installer removed it for room), or with
     # --icon-archive, which keeps all of it (the mark /data/harmony/icons_keep)
+    # A name that came after the last trim (stock_icons/names.txt; not an uploaded icon's) needs it again
     ICONS_NEEDED_CHECK = (
         "if [ -e /data/harmony/icons_keep ]; then echo keep; "
-        "elif [ -d /data/harmony/stock_icons ]; then echo kept; "
+        "elif [ -f /data/harmony/stock_icons/names.txt ] && ! cat /data/harmony/config/*.json /data/harmony/*.json "
+        "2>/dev/null | grep -o -i '[^\"/]*[.]png[\"?#]' | tr 'A-Z' 'a-z' "
+        "| sed 's/[.]png.$//;s/_smallon$//;t;s/_small$//;t;s/_on$//;t;s/_off$//' "
+        "| grep -v -e '^device_' -e '^activity_' -e '^custom_' "
+        "| grep -v -x -F -f /data/harmony/stock_icons/names.txt | grep -q .; then echo kept; "
         "elif cat /data/harmony/config/*.json /data/harmony/*.json 2>/dev/null | grep -q -i '[.]png\"'; "
         "then echo needed; else echo none; fi"
     )
@@ -1759,7 +1764,10 @@ class HubDeployer:
                 "killall -9 hub_rf hub_daemon hub_btstack hal luaworks luadraws lua 2>/dev/null || true; fi; "
                 "for _p in $(ps | grep '/data/codex/' | sed 's/^[ ]*//' | cut -d' ' -f1 2>/dev/null); do [ -n \"$_p\" ] && [ \"$_p\" != \"$$\" ] && kill -9 \"$_p\" 2>/dev/null || true; done; "
                 "for _p in $(ps | grep 'init\\.sh' | sed 's/^[ ]*//' | cut -d' ' -f1 2>/dev/null); do [ -n \"$_p\" ] && [ \"$_p\" != \"$$\" ] && kill -9 \"$_p\" 2>/dev/null || true; done; "
-                "/cache/bin/sync 2>/dev/null || sync 2>/dev/null || true"
+                "/cache/bin/sync 2>/dev/null || sync 2>/dev/null || true; "
+                # the light (docs/HUB_LED.md): red and green alternating fast while files are
+                # written; the restarted hub_daemon shows the led_mode colour again
+                "echo 10 > /sys/class/input/input0/led 2>/dev/null || true"
             )
             if not self.dry_skip("stop hub services (init.sh stop)"):
                 self.services_stopped = True
