@@ -324,6 +324,7 @@ bool is_night_time(void) {
 static bool s_panel_powered_down = true;
 
 void fb_set_blank(bool blank) {
+    if (blank) ui_help_screen_off();
     /* A pan must finish before panel power changes, and the first frame must
      * see the wake fade armed. Never hold this lock over RF or battery I/O. */
     pthread_mutex_lock(&g_render_mutex);

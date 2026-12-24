@@ -1,6 +1,7 @@
 <script lang="ts">
   import closeIcon from '@phosphor-icons/core/assets/regular/x.svg?raw';
   import Badge from '../../lib/components/Badge.svelte';
+  import Announcer from '../../lib/components/Announcer.svelte';
   import Button from '../../lib/components/Button.svelte';
   import Disclosure from '../../lib/components/Disclosure.svelte';
   import Icon from '../../lib/components/Icon.svelte';
@@ -160,7 +161,7 @@
         {t('transition.simulate')}
       </Button>
       <!-- Present from the start, so that screen readers read the summary when it comes. -->
-      <p class="announce" aria-live="polite">{announcement}</p>
+      <Announcer message={announcement} />
       {#if result}
         <div class="result">
           <div class="result-head">
@@ -257,15 +258,6 @@
     margin: 0;
     color: var(--text-variant);
     font-size: var(--size-body);
-  }
-
-  .announce {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 
   .pickers {

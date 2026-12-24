@@ -294,7 +294,7 @@ describe('AppShell', () => {
       await open('#/devices', activityState('-1', 0));
       harness.push({ activityState: activityState('-1', 1) });
       harness.push({ activityProgress: stepFrame('1001', 1, 1, 'Amp InputHdmi1', -6) });
-      expect(screen.getByText('Starting Watch TV…')).toBeVisible();
+      expect(screen.getByText('Starting Watch TV…', { selector: '.title' })).toBeVisible();
       expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
       expect(screen.queryByRole('button', { name: 'Power Off' })).toBeNull();
 

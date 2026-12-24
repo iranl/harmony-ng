@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, untrack, type Snippet } from 'svelte';
   import Button from '../../../lib/components/Button.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import type { HubHttpClient } from '../../../lib/services/http';
@@ -15,6 +15,7 @@
   } from '../../../lib/services/types';
   import BindingEditor from './BindingEditor.svelte';
   import {
+    HOME_KEYS,
     holdsOnly,
     inheritedBinding,
     isBound,
@@ -88,6 +89,8 @@
     activityId?: string;
     /** The Hub's last button event (docs/API.md 10.13). */
     button?: ButtonEvent | null;
+    /** What the page adds after the keys' own sections. */
+    children?: Snippet;
   }
 
   let {
@@ -100,6 +103,7 @@
     loadRenderer,
     activityId = $bindable(OFF_ID),
     button = null,
+    children,
   }: Props = $props();
 
   let scope = $state<MappingScope>('activity');
@@ -376,6 +380,8 @@
       editable={editable(selected)}
       tap={fixedTap(selected)}
       {names}
+      activity={activities.find(({ id }) => String(id) === activityId)?.name ??
+        t('remotes.off_idle')}
       onedit={() => (editing = { key: selected })}
     />
     {#if navEditable}
@@ -439,6 +445,7 @@
         onchange={(ids) => (map = withSlotDeviceOrder(map, ids))}
       />
     {/if}
+    {@render children?.()}
   </div>
 </div>
 
@@ -448,7 +455,11 @@
     ? null
     : inheritedBinding(map, at, editing.key, devices, { offIsKey })}
   {@const none = own
-    ? noneAction(editing.key, own, inherited, { offIsKey, inLayer: scope === 'layer' })
+    ? noneAction(editing.key, own, inherited, {
+        offIsKey,
+        inLayer: scope === 'layer',
+        onPage: scope === 'device',
+      })
     : null}
   <BindingEditor
     title={editing.item ? editing.key : keyName(editing.key, model)}
@@ -463,6 +474,7 @@
     {activities}
     {layerNames}
     fixedDevice={scope === 'device' ? deviceId : null}
+    anyDevice={HOME_KEYS.has(editing.key)}
     inherited={inherited?.binding ?? null}
     {none}
     clearLabel={own?.source === 'here' ? t('remote_map.clear') : null}
@@ -562,5 +574,10 @@
     margin: 0;
     color: var(--error);
     font-size: var(--size-caption);
+  }
+
+  /* A sheet opened in this column lies over the page's bars. */
+  .side:has(:global([aria-modal='true'])) {
+    z-index: 3;
   }
 </style>

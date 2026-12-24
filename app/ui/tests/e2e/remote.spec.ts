@@ -4,7 +4,6 @@ import {
   deviceStateUnknownFixture,
 } from '../../src/test/fixtures/deviceState.ts';
 import { activityState, completed, fakeHub, step } from './fake-hub.ts';
-import { pickCommand } from './support/pick-command.ts';
 
 const banner = (page: Page) => page.getByRole('region', { name: 'Activities' });
 const cards = (page: Page) => page.getByRole('list', { name: 'Activities' });
@@ -38,7 +37,7 @@ test('starts an activity from a card, shows its steps and the next request, then
   hub.answers['activity-start'] = { success: true, state: 'queued' };
   await banner(page).getByRole('button', { name: 'Listen to Music' }).click();
   hub.send(activityState('-1', 1, '1002'));
-  await expect(page.getByText('Next: Listen to Music')).toBeVisible();
+  await expect(page.getByText('Next: Listen to Music', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect.poll(() => hub.posts.at(-1)).toEqual({ path: 'activity-cancel', body: {} });
@@ -263,19 +262,16 @@ for (const [width, height] of [
     expect(keys.y + keys.height).toBeLessThanOrEqual(height);
 
     // Edit is level with More keys, on its right.
-    const edit = page.getByRole('button', { name: 'Edit on-screen buttons' });
-    const more =
-      width >= 1100
-        ? page.getByRole('heading', { name: 'More keys' })
-        : keypad(page).getByRole('button', { name: 'More keys' });
+    const edit = page.getByRole('link', { name: 'Edit web remote' });
+    const more = keypad(page).getByRole('button', { name: 'More keys' });
     const [editBox, moreBox] = [await box(edit), await box(more)];
     expect(editBox.x).toBeGreaterThanOrEqual(moreBox.x + moreBox.width);
     expect(
       Math.abs(editBox.y + editBox.height / 2 - (moreBox.y + moreBox.height / 2)),
     ).toBeLessThanOrEqual(1);
 
-    // Tab goes from the last key of the keypad to Edit.
-    await keypad(page).getByRole('button', { name: 'Channel down' }).focus();
+    // Tab goes from the last button of the keypad to Edit.
+    await more.focus();
     await page.keyboard.press('Tab');
     await expect(edit).toBeFocused();
   });
@@ -397,7 +393,7 @@ test('keeps Edit level with the split layout’s More keys', async ({ page }) =>
     return box.y + box.height / 2;
   };
   const more = await middle(keypad(page).getByRole('button', { name: 'More keys' }));
-  const edit = await middle(page.getByRole('button', { name: 'Edit on-screen buttons' }));
+  const edit = await middle(page.getByRole('link', { name: 'Edit web remote' }));
   expect(Math.abs(edit - more)).toBeLessThanOrEqual(1);
 });
 
@@ -436,19 +432,19 @@ for (const home of ['standard', 'classic'])
     }
   });
 
-test('opens More keys in a sheet on a phone: saved buttons, numbers and every command', async ({
+test('has the saved buttons in the grid on a phone, numbers and every command in More keys', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   const hub = await fakeHub(page, activityState('1001', 2));
   await page.goto('/#/remote');
 
-  await keypad(page).getByRole('button', { name: 'More keys' }).click();
-  const sheet = page.getByRole('dialog', { name: 'More keys' });
   // The button of the deleted projector is left out.
   await expect(
-    sheet.getByRole('region', { name: 'On-screen buttons' }).getByRole('button'),
+    keypad(page).getByRole('region', { name: 'On-screen buttons' }).getByRole('button'),
   ).toHaveText(['TV input']);
+  await keypad(page).getByRole('button', { name: 'More keys' }).click();
+  const sheet = page.getByRole('dialog', { name: 'More keys' });
 
   await sheet
     .getByRole('region', { name: 'Number pad' })
@@ -474,21 +470,81 @@ test('opens More keys in a sheet on a phone: saved buttons, numbers and every co
     });
 });
 
-test('shows More keys beside the keypad on a wide window, and previews the key under the mouse', async ({
+test('has the grid beside the block on a wide window, under it below 840 px, and previews the key under the mouse', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 840, height: 900 });
   await fakeHub(page, activityState('1001', 2));
   await page.goto('/#/remote');
 
-  const panel = page.getByRole('complementary', { name: 'More keys' });
-  await expect(panel).toBeVisible();
-  await expect(keypad(page).getByRole('button', { name: 'More keys' })).toHaveCount(0);
-  const [keys, side] = await Promise.all([keypad(page).boundingBox(), panel.boundingBox()]);
-  expect(side!.x).toBeGreaterThan(keys!.x + keys!.width);
+  const mute = keypad(page).getByRole('button', { name: 'Mute' });
+  const playback = keypad(page).getByRole('region', { name: 'Playback' });
+  await expect(playback).toBeVisible();
+  const boxes = () => Promise.all([mute, playback].map(async (it) => (await it.boundingBox())!));
+  const [block, grid] = await boxes();
+  expect(grid!.x).toBeGreaterThan(block!.x + block!.width);
+  expect(grid!.y).toBeLessThan(block!.y);
 
-  await keypad(page).getByRole('button', { name: 'Mute' }).hover();
+  await mute.hover();
   await expect(page.getByText('Mute → Amplifier · Mute')).toBeVisible();
+
+  const stacked = async () => {
+    const [above, under] = await boxes();
+    expect(under!.y).toBeGreaterThan(above!.y + above!.height);
+  };
+  // Large text takes the room of the second column.
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  await expect(stacked).toPass();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(840);
+  await page.evaluate(() => (document.documentElement.style.fontSize = ''));
+  await page.setViewportSize({ width: 839, height: 900 });
+  await expect(stacked).toPass();
+});
+
+test('shows the web remote’s own record: titles, empty slots, colours, and no hidden block', async ({
+  page,
+}) => {
+  const hub = await fakeHub(page, activityState('1001', 2));
+  await page.route('**/api/ui-remote-layout', (route) =>
+    route.fulfill({
+      json: {
+        layouts: {
+          activity_1001: { grid: [] },
+          web_activity_1001: {
+            block: { hidden: true },
+            sections: [
+              {
+                title: 'My apps',
+                keys: [
+                  null,
+                  { deviceId: '2001', command: 'Source', label: 'Apps', variant: 'danger' },
+                ],
+              },
+              { preset: 'playback', keys: [{ key: 'play' }] },
+            ],
+          },
+        },
+      },
+    }),
+  );
+  await page.goto('/#/remote');
+
+  const apps = keypad(page).getByRole('region', { name: 'My apps' });
+  const playback = keypad(page).getByRole('region', { name: 'Playback' });
+  await expect(apps.getByRole('button')).toHaveText(['Apps']);
+  await expect(playback.getByRole('button')).toHaveCount(1);
+  await expect(keypad(page).getByRole('button', { name: 'Volume up' })).toHaveCount(0);
+  const [app, play] = [
+    (await apps.getByRole('button').boundingBox())!,
+    (await playback.getByRole('button').boundingBox())!,
+  ];
+  // The empty slot before it stays empty.
+  expect(app.x).toBeGreaterThan(play.x + play.width);
+
+  await apps.getByRole('button').click();
+  await expect
+    .poll(() => irSends(hub).at(-1))
+    .toEqual({ deviceId: '2001', command: 'Source', live: true });
 });
 
 test('draws the colour of a saved on-screen button, at rest and under the mouse', async ({
@@ -522,104 +578,6 @@ test('draws the colour of a saved on-screen button, at rest and under the mouse'
   await expect.poll(() => face('Red')).not.toBe(red);
 });
 
-test('edits the on-screen buttons of the running activity and saves them to the Hub', async ({
-  page,
-}) => {
-  const hub = await fakeHub(page, activityState('1001', 2));
-  await page.goto('/#/remote');
-  await page.getByRole('button', { name: 'Edit on-screen buttons' }).click();
-
-  const editor = page.getByRole('region', { name: 'On-screen buttons' });
-  await expect(editor.getByText(/^1 button was taken out/)).toBeVisible();
-  await expect(editor.getByRole('list', { name: 'On-screen buttons' })).toContainText('TV input');
-  await editor.getByRole('button', { name: 'Add a button' }).click();
-  const sheet = page.getByRole('dialog', { name: 'New button' });
-  await pickCommand(sheet, 'PowerToggle');
-  await sheet.getByLabel('Label').fill('TV power');
-  await sheet.getByRole('button', { name: 'Save' }).click();
-  await editor.getByRole('button', { name: 'Save to the Hub' }).click();
-
-  await expect
-    .poll(() => hub.posts.filter(({ path }) => path === 'ui-remote-layout').length)
-    .toBe(1);
-  const { body } = hub.posts.find(({ path }) => path === 'ui-remote-layout')!;
-  const grid = (body as { layouts: { activity_1001: { grid: unknown[] } } }).layouts.activity_1001
-    .grid;
-  expect(grid).toHaveLength(40);
-  expect(grid.slice(0, 2)).toEqual([
-    { deviceId: '2001', command: 'Source', label: 'TV input' },
-    { deviceId: '2001', command: 'PowerToggle', label: 'TV power' },
-  ]);
-
-  await editor.getByRole('button', { name: 'Done' }).click();
-  await expect(page.getByRole('group', { name: 'Keypad' })).toBeVisible();
-});
-
-test('gives a keypad key another device in the editor, saves it, and the keypad sends to it', async ({
-  page,
-}) => {
-  const hub = await fakeHub(page, activityState('1001', 2));
-  await page.goto('/#/remote');
-  await expect(keypad(page)).toBeVisible();
-  await page.getByRole('button', { name: 'Edit on-screen buttons' }).click();
-
-  const keys = page.getByRole('list', { name: 'Keypad keys' });
-  await expect(keys.getByRole('button', { name: /^Volume up/ })).toContainText(
-    'Amplifier › VolumeUp · found by name',
-  );
-  await keys.getByRole('button', { name: /^Volume up/ }).click();
-  const sheet = page.getByRole('dialog', { name: 'Key: Volume up' });
-  await pickCommand(sheet, 'VolumeUp', 'Living Room TV');
-  await sheet.getByRole('button', { name: 'Save' }).click();
-  await expect(keys.getByRole('button', { name: /^Volume up/ })).toContainText(
-    'Living Room TV › VolumeUp · changed here',
-  );
-  await page.getByRole('button', { name: 'Save to the Hub' }).click();
-  await expect
-    .poll(() => hub.posts.filter(({ path }) => path === 'ui-remote-layout').length)
-    .toBe(1);
-  await page.getByRole('button', { name: 'Done' }).click();
-
-  await keypad(page).getByRole('button', { name: 'Volume up' }).click();
-  await expect
-    .poll(() => irSends(hub).at(-1))
-    .toEqual({ deviceId: '2001', command: 'VolumeUp', live: true });
-});
-
-test('gives Menu an MQTT command under a caption, saves it, and the key shows and sends it', async ({
-  page,
-}) => {
-  const hub = await fakeHub(page, activityState('1001', 2));
-  await page.goto('/#/remote');
-  await expect(keypad(page)).toBeVisible();
-  await page.getByRole('button', { name: 'Edit on-screen buttons' }).click();
-
-  const keys = page.getByRole('list', { name: 'Keypad keys' });
-  await keys.getByRole('button', { name: /^Menu/ }).click();
-  const sheet = page.getByRole('dialog', { name: 'Key: Menu' });
-  await pickCommand(sheet, 'TVGuide', 'Set-top Box');
-  await sheet.getByLabel('Label').fill('TV guide');
-  await sheet.getByRole('button', { name: 'Save' }).click();
-  await expect(keys.getByRole('button', { name: /^Menu/ })).toContainText(
-    'Set-top Box › TVGuide · shows “TV guide” · changed here',
-  );
-  await page.getByRole('button', { name: 'Save to the Hub' }).click();
-  await expect
-    .poll(() => hub.posts.filter(({ path }) => path === 'ui-remote-layout').length)
-    .toBe(1);
-  await page.getByRole('button', { name: 'Done' }).click();
-
-  // The TV has Home: Menu is in More keys, beside the keypad on this window.
-  const more = page.getByRole('complementary', { name: 'More keys' });
-  await expect(more.getByRole('button', { name: 'Menu', exact: true })).toHaveCount(0);
-  await more.getByRole('button', { name: 'TV guide' }).hover();
-  await expect(page.getByText('TV guide → Set-top Box · TVGuide')).toBeVisible();
-  await more.getByRole('button', { name: 'TV guide' }).click();
-  await expect
-    .poll(() => irSends(hub).at(-1))
-    .toEqual({ deviceId: '2004', command: 'TVGuide', live: true });
-});
-
 test('the activity tiles keep an outline in forced colours, where fills are dropped', async ({
   page,
 }) => {
@@ -631,29 +589,26 @@ test('the activity tiles keep an outline in forced colours, where fills are drop
   await expect(tile).toHaveCSS('border-top-width', '1px');
 });
 
-test('keeps the keypad’s layout on a phone at 125 % text, and stacks it, in reading order, past it', async ({
+test('keeps four slots a row on a phone, at 200 % text too, and Tab in reading order', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await fakeHub(page, activityState('1001', 2));
   await page.goto('/#/remote');
-  const volumeDown = keypad(page).getByRole('button', { name: 'Volume down' });
-  const back = keypad(page).getByRole('button', { name: 'Back' });
-  const channelUp = keypad(page).getByRole('button', { name: 'Channel up' });
-  const box = async (key: Locator) => (await key.boundingBox())!;
+  const playback = keypad(page).getByRole('region', { name: 'Playback' }).getByRole('button');
+  await expect(playback).toHaveCount(4);
 
-  // Up to about 125 %, the rockers stay on either side of the keys between them.
-  await page.addStyleTag({ content: 'html { font-size: 125%; }' });
-  expect((await box(volumeDown)).x).toBeLessThan((await box(back)).x);
-  expect((await box(back)).x).toBeLessThan((await box(channelUp)).x);
+  for (const size of ['100%', '200%']) {
+    await page.evaluate((value) => (document.documentElement.style.fontSize = value), size);
+    const tops = await playback.evaluateAll((keys) =>
+      keys.map((key) => key.getBoundingClientRect().top),
+    );
+    expect(new Set(tops).size).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  }
 
-  // At 200 %, the rockers share a row above those keys, and Tab goes VOL, CH, then the keys.
-  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
-  expect((await box(back)).y).toBeGreaterThan((await box(channelUp)).y);
-  await volumeDown.focus();
+  // The block, then the grid.
+  await keypad(page).getByRole('button', { name: 'Volume up' }).focus();
   await page.keyboard.press('Tab');
-  await expect(channelUp).toBeFocused();
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
-  await expect(back).toBeFocused();
+  await expect(playback.first()).toBeFocused();
 });

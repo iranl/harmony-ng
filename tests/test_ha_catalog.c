@@ -104,6 +104,60 @@ static void test_format_rules(void) {
                    "{\"key\":\"m\",\"name\":\"M\",\"label\":\"M\"}]}]}") == 400);
 }
 
+/* A light with a white slider of the given fields and a colour slider */
+static const char *colour_light(const char *white) {
+    static char buf[2048];
+    snprintf(buf, sizeof(buf),
+             "{\"instance\":\"" INST "\",\"name\":\"Home\",\"devices\":["
+             "{\"key\":\"l\",\"name\":\"Strip\",\"group\":\"light\",\"area\":null,\"state\":true,\"commands\":["
+             "{\"key\":\"color_temp\",\"name\":\"ColorTemperature\",\"label\":\"White\",\"class\":\"action\",%s},"
+             "{\"key\":\"hue\",\"name\":\"Hue\",\"label\":\"Color\",\"kind\":\"slider\",\"class\":\"action\","
+             "\"stateField\":\"hue\"}]}]}", white);
+    return buf;
+}
+#define WHITE "\"kind\":\"slider\",\"stateField\":\"color_temp\""
+
+/* 12.2: a light's white and colour, and the white's range in kelvin */
+static void test_light_colour(void) {
+    CHECK(check_rc(colour_light(WHITE)) == 0);
+    CHECK(check_rc(colour_light(WHITE ",\"range\":null")) == 0);
+    CHECK(check_rc(colour_light(WHITE ",\"range\":[1,65535]")) == 0);
+    static const char *const bad[] = {
+        WHITE ",\"range\":[6535,2000]", WHITE ",\"range\":[2000,2000]", WHITE ",\"range\":[2000]",
+        WHITE ",\"range\":[2000,4000,6535]", WHITE ",\"range\":[0,6535]", WHITE ",\"range\":[2000,65536]",
+        WHITE ",\"range\":[2000.5,6535]", WHITE ",\"range\":[\"2000\",6535]", WHITE ",\"range\":2000",
+        WHITE ",\"range\":{\"min\":2000,\"max\":6535}",
+        "\"kind\":\"slider\",\"range\":[2000,6535]", /* the default field is level */
+        "\"kind\":\"slider\",\"stateField\":\"level\",\"range\":[2000,6535]",
+        "\"kind\":\"button\",\"stateField\":\"color_temp\",\"range\":[2000,6535]", NULL
+    };
+    for (int i = 0; bad[i]; i++) {
+        if (check_rc(colour_light(bad[i])) != 400) printf("    taken: %s\n", bad[i]);
+        CHECK(check_rc(colour_light(bad[i])) == 400);
+    }
+
+    cJSON *root = J(k_plain);
+    ha_ids_t ids = {0, cJSON_CreateArray(), NULL};
+    ha_merge_result_t res;
+    CHECK(merge(root, colour_light(WHITE ",\"range\":[2000,6535]"), NULL, &ids, &res) == 0 && res.changed);
+    const cJSON *d = ha_find_device(root, dev_id_for(res.devices, "l"));
+    const cJSON *w = ha_find_command(d, "color_temp"), *r = cJSON_GetObjectItem(w, "range");
+    CHECK(cJSON_GetArraySize(r) == 2 && cJSON_GetArrayItem(r, 0)->valueint == 2000 && cJSON_GetArrayItem(r, 1)->valueint == 6535);
+    CHECK(strcmp(cJSON_GetObjectItem(w, "stateField")->valuestring, "color_temp") == 0);
+    CHECK(strcmp(cJSON_GetObjectItem(ha_find_command(d, "hue"), "stateField")->valuestring, "hue") == 0);
+    ha_merge_result_free(&res);
+    CHECK(merge(root, colour_light(WHITE ",\"range\":[2000,6535]"), NULL, &ids, &res) == 0 && !res.changed);
+    ha_merge_result_free(&res);
+    /* another range is a change, none removes it */
+    CHECK(merge(root, colour_light(WHITE ",\"range\":[2200,6535]"), NULL, &ids, &res) == 0 && res.changed);
+    ha_merge_result_free(&res);
+    CHECK(merge(root, colour_light(WHITE), NULL, &ids, &res) == 0 && res.changed);
+    CHECK(!cJSON_GetObjectItem(ha_find_command(cJSON_GetArrayItem(cJSON_GetObjectItem(root, "devices"), 2), "color_temp"), "range"));
+    ha_merge_result_free(&res);
+    cJSON_Delete(ids.retired);
+    cJSON_Delete(root);
+}
+
 static void test_merge_new_and_unchanged(void) {
     cJSON *root = J(k_plain);
     ha_ids_t ids = {0, cJSON_CreateArray(), NULL};
@@ -939,6 +993,9 @@ static void test_import_take(void) {
             "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"class\":\"bogus\",\"ha\":{\"key\":\"on\"}}]}]}",
             "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
             "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"stateField\":\"nope\",\"ha\":{\"key\":\"on\"}}]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"Strip\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"l\"},"
+            "\"commands\":[{\"name\":\"W\",\"label\":\"W\",\"kind\":\"slider\",\"stateField\":\"color_temp\",\"range\":[6535,2000],"
+            "\"ha\":{\"key\":\"w\"}}]}]}",
             "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
             "\"powerOnSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\",\"command\":\"On\"}],"
             "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}",
@@ -967,7 +1024,7 @@ static void test_import_take(void) {
     /* ids that are not numbers are taken too (taken_max stays 0); a command without ha.key is
      * dropped, one with it is kept out of the export */
     imp = J("{\"devices\":[{\"id\":\"ha_a\",\"name\":\"A\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"a\"},"
-            "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}},{\"name\":\"Loose\"}]},"
+            "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"options\":null,\"range\":null,\"ha\":{\"key\":\"on\"}},{\"name\":\"Loose\"}]},"
             "{\"id\":\"ha_b\",\"name\":\"B\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"b\"},\"commands\":[]}]}");
     taken = -1;
     CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 0);
@@ -976,6 +1033,7 @@ static void test_import_take(void) {
     cJSON *cmds = cJSON_GetObjectItem(ha_find_device(imp, "ha_a"), "commands");
     CHECK(cJSON_GetArraySize(cmds) == 1);
     CHECK(!ha_is_exported(cJSON_GetArrayItem(cmds, 0)));
+    CHECK(!cJSON_GetObjectItem(cJSON_GetArrayItem(cmds, 0), "options") && !cJSON_GetObjectItem(cJSON_GetArrayItem(cmds, 0), "range"));
     n = ne = 0;
     ha_counts(imp, &n, &ne);
     CHECK(n == 2 && ne == 2);
@@ -1035,6 +1093,7 @@ static void test_instance_case(void) {
 
 int main(void) {
     test_format_rules();
+    test_light_colour();
     test_merge_new_and_unchanged();
     test_kept_names();
     test_clashes();

@@ -12,7 +12,8 @@
     /** Next to the name, such as the plugin's state. */
     status?: Snippet;
     children?: Snippet;
-    actions: Snippet;
+    /** Given the id of the name, the `context` of a Button whose label does not name the plugin. */
+    actions: Snippet<[nameId: string]>;
   }
 
   let { name, meta, status, children, actions }: Props = $props();
@@ -26,7 +27,7 @@
   </header>
   {#if meta}<p class="meta">{meta}</p>{/if}
   {@render children?.()}
-  <div class="actions">{@render actions()}</div>
+  <div class="actions">{@render actions(id)}</div>
 </article>
 
 <style>

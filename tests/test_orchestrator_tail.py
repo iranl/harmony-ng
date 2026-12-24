@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 Activity orchestrator (daemon in --dry-run, sends read from its log):
-- a new request no longer drops the tail of the last transition (the commands after its Switched
-  marker): they go out first, in order
+- a new transition drops the steps of the last one that have not gone out yet (the commands after
+  its Switched marker): its own plan covers the devices they would have switched
 - a switch between two activities that share a device leaves out that device's power commands
   from the copied stop and start sequences
 - a step whose command cannot be sent is reported (activity_progress "error", "failedSteps" on
@@ -140,17 +140,16 @@ def main():
     log_path = os.path.join(cfg, "hub.log")
     try:
         with HubHarness(port=PORT, config_dir=cfg, log_path=log_path) as hub:
-            print("[-] the tail of the last transition is sent before the next one")
+            print("[-] the waiting tail of the last transition is dropped by the next one")
             st, _ = hub.http_post("/api/activity", {"activity": "12"})
             check(st == 200 and wait_state(hub, "12"), "12 reports running (start tail still due)")
             mark = log_len(log_path)
             st, _ = hub.http_post("/api/activity", {"activity": "10"})
             check(st == 200 and wait_state(hub, "10") and wait_idle_sent(hub), "switch to 10 right away")
             log = log_since(log_path, mark)
-            tail_at = log.find("Tail of the last switch: Start tail: InputHdmi1")
-            own_at = log.find("Starting: InputHdmi1")
-            check(tail_at >= 0 and own_at > tail_at, "12's start tail (InputHdmi1) is sent, before 10's own steps",
-                  "%d %d" % (tail_at, own_at))
+            check("Start tail: InputHdmi1" not in log and "Starting: InputHdmi1" in log,
+                  "12's start tail (InputHdmi1) is not sent, 10's own steps are", log[-600:])
+            check("the steps of the last switch not sent yet are dropped" in log, "the log says so")
 
             st, _ = hub.http_post("/api/activity", {"activity": "12"})
             check(wait_state(hub, "12") and wait_idle_sent(hub), "12 again")
@@ -160,7 +159,7 @@ def main():
             st, _ = hub.http_post("/api/activity", {"activity": "11"})
             check(st == 200 and wait_state(hub, "11") and wait_idle_sent(hub), "start 11 right away")
             log = log_since(log_path, mark)
-            check("Tail of the last switch: Stop tail: VolumeDown" in log, "12's stop tail (VolumeDown) is sent")
+            check("Stop tail: VolumeDown" not in log, "12's stop tail (VolumeDown) is not sent", log[-600:])
 
             print("[-] shared devices keep their power")
             st, _ = hub.http_post("/api/poweroff", {})

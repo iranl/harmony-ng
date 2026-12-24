@@ -19,9 +19,14 @@
 
   let { control, failure, canRepair, snackbar = appSnackbar() }: Props = $props();
 
-  // Today's Hub sends every step even when one fails: Retry sends the start sequence again, Fix
-  // opens the activity (an unknown device or command is a configuration error), Stop turns off.
+  // The Hub sends the other steps even when one fails: Retry sends the start sequence again, or
+  // starts again when the step ended the start. Fix opens the activity (an unknown device or
+  // command is a configuration error), Stop turns off.
   async function retry(): Promise<void> {
+    if (failure.ended) {
+      await control.startActivity(failure.target);
+      return;
+    }
     const toggles = await control.resend();
     if (toggles !== null) snackbar.show(resentMessage(toggles));
   }

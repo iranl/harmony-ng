@@ -23,7 +23,7 @@ interface StackEntry {
    * Where the focus goes when this trap is released, in order of preference: its own return
    * target, then those of traps below it that were released while this one was on top.
    */
-  returnTargets: HTMLElement[];
+  returnTargets: (HTMLElement | SVGElement)[];
   /** Set when the entry left the stack by pruning: whether it was the top one then. */
   prunedAsTop?: boolean;
 }
@@ -134,10 +134,10 @@ export function getFocusableElements(container: HTMLElement): HTMLElement[] {
 /** Starts trapping the focus inside the container. Call `release` to stop and restore it. */
 export function trapFocus(container: HTMLElement, options: FocusTrapOptions = {}): FocusTrap {
   const doc = container.ownerDocument;
-  const previouslyFocused =
-    doc.activeElement instanceof HTMLElement && doc.activeElement !== doc.body
-      ? doc.activeElement
-      : null;
+  const focused = doc.activeElement;
+  // A key of the drawn remotes is an SVG element.
+  const focusable = focused instanceof HTMLElement || focused instanceof SVGElement;
+  const previouslyFocused = focusable && focused !== doc.body ? focused : null;
   const returnTarget = options.returnFocus ?? previouslyFocused;
   const hadTabIndex = container.hasAttribute('tabindex');
   const focusables = getFocusableElements(container);
