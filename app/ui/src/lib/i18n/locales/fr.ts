@@ -1652,6 +1652,7 @@ const fr: Catalog = {
     night_end: 'Fin de la nuit',
     theme: 'Thème',
     theme_on_remote: 'Défini sur la télécommande',
+    theme_package: 'Un paquet : installez-le d’abord sur la télécommande dans « Thèmes et apps ».',
     theme_classic: 'Classique',
     theme_dark: 'Sombre',
     theme_light: 'Clair',

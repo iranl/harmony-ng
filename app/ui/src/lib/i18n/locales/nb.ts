@@ -1629,6 +1629,7 @@ const nb: Catalog = {
     night_end: 'Natten slutter',
     theme: 'Tema',
     theme_on_remote: 'Angitt på fjernkontrollen',
+    theme_package: 'En pakke: installer den først på fjernkontrollen under «Temaer og apper».',
     theme_classic: 'Klassisk',
     theme_dark: 'Mørkt',
     theme_light: 'Lyst',

@@ -113,7 +113,13 @@
       nightEnd: { title: t('remote_settings.night_end'), options: labelled(HOURS, hour) },
       theme: {
         title: t('remote_settings.theme'),
-        options: labelled(REMOTE_THEMES, (theme) => t(`remote_settings.theme_${theme}`)),
+        // Dark and Light come from the remote plugin catalog: a remote without them keeps its theme
+        options: labelled(REMOTE_THEMES, (theme) => t(`remote_settings.theme_${theme}`)).map(
+          (option) =>
+            option.value === 'dark' || option.value === 'light'
+              ? { ...option, description: t('remote_settings.theme_package') }
+              : option,
+        ),
       },
       layout: {
         title: t('remote_settings.layout'),

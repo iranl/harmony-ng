@@ -1613,6 +1613,7 @@ const en = {
     night_end: 'Night ends',
     theme: 'Theme',
     theme_on_remote: 'Set on remote',
+    theme_package: 'A package: install it on the remote under “Themes and apps” first.',
     theme_classic: 'Classic',
     theme_dark: 'Dark',
     theme_light: 'Light',

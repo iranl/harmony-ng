@@ -1631,6 +1631,7 @@ const es: Catalog = {
     night_end: 'La noche termina',
     theme: 'Tema',
     theme_on_remote: 'Configurado en el mando',
+    theme_package: 'Un paquete: instálalo antes en el mando en «Temas y apps».',
     theme_classic: 'Clásico',
     theme_dark: 'Oscuro',
     theme_light: 'Claro',

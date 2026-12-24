@@ -1666,6 +1666,7 @@ const de: Catalog = {
     night_end: 'Nacht endet',
     theme: 'Design',
     theme_on_remote: 'Auf der Fernbedienung festgelegt',
+    theme_package: 'Ein Paket: zuerst auf der Fernbedienung unter „Designs und Apps“ installieren.',
     theme_classic: 'Klassisch',
     theme_dark: 'Dunkel',
     theme_light: 'Hell',
