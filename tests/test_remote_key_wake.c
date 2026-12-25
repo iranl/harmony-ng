@@ -349,6 +349,14 @@ static void *touch_soon(void *arg) {
     return NULL;
 }
 
+/* The power thread's wake after a suspend: it comes 100 ms after the key that ended it */
+static void *wake_later(void *arg) {
+    (void)arg;
+    usleep(100000);
+    reset_idle_timer();
+    return NULL;
+}
+
 static bool blank_file_says_on(const char *md) {
     char path[512], buf[8] = "";
     snprintf(path, sizeof(path), "%s/sysfs/fb0_blank", md);
@@ -488,6 +496,36 @@ int main(void) {
         CHECK(u < 480, "full level %.0f ms after the start of the unblank, first light after %.0f ms", u, l);
     }
     CHECK(s_bl_writes - writes_dark >= 5, "in steps (%d)", s_bl_writes - writes_dark);
+
+    /* 1c. After a suspend two threads wake the screen, the main loop for the key and the power
+     *     thread, the second one while the first is still in the unblank. One wake, either way round. */
+    printf("[-] a second thread wakes the screen during the unblank\n");
+    for (int key_first = 1; key_first >= 0; key_first--) {
+        m = screen_off();
+        pthread_t waker;
+        if (key_first) key_event(1);
+        pthread_create(&waker, NULL, wake_later, NULL);
+        if (!key_first) {
+            wait_for("unblank", m, 1500);
+            key_event(1);
+        }
+        pthread_join(waker, NULL);
+        wait_for("full", m, 1500);
+        key_event(0);
+        usleep(150000);
+        order(m, seq, sizeof(seq));
+        printf("      order: %s\n", seq);
+        press = first("press", m);
+        render = first("render", m);
+        light = first("light", m);
+        CHECK(count("unblank", m) == 1 && count("press", m) == 1 && count("release", m) == 1,
+              "one unblank, one press, one release");
+        CHECK(render >= 0 && light > render, "the light comes after the first frame (%s first)",
+              key_first ? "the key" : "the other thread");
+        CHECK(!key_first || count("resync", press) <= 1, "and the radio is re-synced once at most behind the key (%d)",
+              count("resync", press));
+        CHECK(g_screen_on, "the screen is on");
+    }
     s_unblank_ms = UNBLANK_MS;
     g_brightness_val = brightness_was;
 
