@@ -63,6 +63,14 @@ start_udhcpc_eth() {
   udhcpc -i "$iface" -p "/var/run/udhcpc.$iface.pid" -b -t 5 -T 3 -x "hostname:$h" >> "$LOG" 2>&1
 }
 
+# A new DHCP client clears the address of its interface before it asks for a lease: with the router
+# off, the Hub would have no address on a Wi-Fi that still works. This one asks once and leaves
+# the interface $1 as it is (-s /bin/true). It gives up by itself (-n) after 6 to 12 seconds; the
+# timeout is for a server that refuses each address it offers (KILL: on TERM udhcpc returns 0).
+dhcp_server_answers() {
+  timeout -s KILL 15 udhcpc -i "$1" -n -q -t 3 -T 2 -s /bin/true >/dev/null 2>&1
+}
+
 # USB port mode. The Hub's one USB port is either a USB device (a computer can set the Wi-Fi
 # over USB: stock usbhid + hub_usbwifi) or a USB host (Ethernet over USB, start_usb_eth.sh); a
 # switch back to device mode needs a restart. The port stays a device for the boot when a
@@ -698,11 +706,13 @@ monitor_wifi() {
                 if [ "$ETH_MODE" = "static" ]; then
                   log "Gateway unreachable. Static IP mode: preserving IP on ath0..."
                   [ -n "$ETH_GATEWAY" ] && route add default gw "$ETH_GATEWAY" dev ath0 2>/dev/null || true
-                else
+                elif dhcp_server_answers ath0; then
                   log "Gateway unreachable for 3 checks. Restarting DHCP on ath0..."
                   kill -9 $(cat /var/run/udhcpc.ath0.pid 2>/dev/null) 2>/dev/null || killall -9 udhcpc 2>/dev/null || true
                   rm -f /var/run/udhcpc.ath0.pid
                   start_udhcpc_wifi
+                else
+                  log "Gateway unreachable for 3 checks and no DHCP server answers: ath0 keeps $wifi_ip"
                 fi
               elif [ "$gw_fail_count" -ge 5 ]; then
                 log "Gateway unreachable for 5 checks. Reassociating Wi-Fi..."
