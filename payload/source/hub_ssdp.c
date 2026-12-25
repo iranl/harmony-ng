@@ -331,22 +331,22 @@ void hub_ssdp_handle(void) {
 void hub_ssdp_tick(void) {
     struct hub_settings next;
     if (take_settings_next(&next)) apply_settings_now(&next);
-    if (g_fd < 0) return;
+    if (!g_enabled) return;
     time_t now = mono_s();
     if (now - g_last_ip_check >= SSDP_IP_CHECK_S) {
         g_last_ip_check = now;
         char ip[32];
         active_ip(ip, sizeof(ip));
-        if (strcmp(ip, g_ip) != 0) {
+        if (g_fd < 0 || strcmp(ip, g_ip) != 0) {
             /* At a boot hub_daemon starts before the network has an address. The group membership
-             * and IP_MULTICAST_IF are bound to the old address (127.0.0.1 then): start over. */
-            close(g_fd);
+             * and IP_MULTICAST_IF are bound to the old address (127.0.0.1 then): start over. Also when the socket could not be opened. */
+            if (g_fd >= 0) close(g_fd);
             g_fd = -1;
             start();
             return;
         }
     }
-    if (now - g_last_alive >= SSDP_ALIVE_INTERVAL_S) {
+    if (g_fd >= 0 && now - g_last_alive >= SSDP_ALIVE_INTERVAL_S) {
         send_notify(1);
         g_last_alive = now;
     }

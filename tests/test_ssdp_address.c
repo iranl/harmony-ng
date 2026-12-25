@@ -17,7 +17,7 @@
 
 static char g_test_ip[32];   /* the interface's address, "" = none yet */
 static char g_joined[32], g_mcast_if[32], g_notify[600];
-static int g_notifies;
+static int g_notifies, g_bind_fails;
 static long g_now_s = 1000;
 
 const char *hub_info_id(void) { return "20140101120000-000001"; }
@@ -42,7 +42,7 @@ int __wrap_clock_gettime(clockid_t id, struct timespec *ts) {
     return 0;
 }
 int __wrap_bind(int fd, const struct sockaddr *a, socklen_t l);
-int __wrap_bind(int fd, const struct sockaddr *a, socklen_t l) { (void)fd; (void)a; (void)l; return 0; }
+int __wrap_bind(int fd, const struct sockaddr *a, socklen_t l) { (void)fd; (void)a; (void)l; return g_bind_fails ? -1 : 0; }
 int __wrap_setsockopt(int fd, int level, int name, const void *v, socklen_t l);
 int __wrap_setsockopt(int fd, int level, int name, const void *v, socklen_t l) {
     (void)fd; (void)l;
@@ -87,6 +87,16 @@ int main(void) {
     snprintf(g_test_ip, sizeof(g_test_ip), "192.0.2.77");
     run(11);
     CHECK(on_address("192.0.2.77"), "another address: group joined on it and announced");
+
+    g_bind_fails = 1;
+    snprintf(g_test_ip, sizeof(g_test_ip), "192.0.2.10");
+    run(11);
+    CHECK(hub_ssdp_fd() < 0, "the socket cannot be opened on a new address");
+    g_bind_fails = 0;
+    run(11);
+    CHECK(hub_ssdp_fd() >= 0 && on_address("192.0.2.10"), "it is tried again");
+    snprintf(g_test_ip, sizeof(g_test_ip), "192.0.2.77");
+    run(11);
 
     int before = g_notifies;
     run(800);
