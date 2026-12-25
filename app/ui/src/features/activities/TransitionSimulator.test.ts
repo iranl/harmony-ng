@@ -161,6 +161,23 @@ describe('TransitionSimulator', () => {
     ]);
   });
 
+  it('says that the Hub picks the steps of an If step', async () => {
+    const condition = { type: 'If', then: [], else: [] };
+    const steps = {
+      ...watchTv,
+      deviceIds: [],
+      startSequence: [condition, { type: 'Switched' }, condition],
+    };
+    const { pick } = open([steps], []);
+    await pick('Power Off', 'Watch TV');
+    const text = 'The Hub checks a device and runs one of two lists of steps';
+    expect(lists().flatMap(rowsOf)).toEqual([
+      `1. Enter Watch TV ${text} Condition`,
+      'The remote and the app switch to Watch TV at 0.0 s (0 ms) Switched',
+      `2. Start tail of Watch TV ${text} Deferred`,
+    ]);
+  });
+
   it('names the Power off entry by its own label', async () => {
     const { pick } = open([...transitionActivities, powerOffEntry]);
     await pick('Power Off', 'Empty');

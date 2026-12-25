@@ -16,6 +16,8 @@
 /* What a push to one remote leaves out of RF_MSG_HA_TEXT to stay in RF_HA_TEXT_FRAMES_MAX */
 typedef struct {
     int with_label, with_area;
+    int climate;                      /* the remote knows a thermostat (RF_CAP9_HA_CLIMATE) */
+    int with_range;                   /* it gets each slider's RF_HA_TEXT_RANGE; without, those are not sendable */
     int selects;                      /* the first selects, in the order of the push, keep their options */
     int first_select[RF_MAX_DEVICES]; /* by index in the push's device list: the selects before the device's */
 } rf_ha_plan_t;
@@ -37,23 +39,30 @@ typedef struct {
     int from_sbtns;
     int idx;             /* the index of the entry rf_ha_page_next() gave last */
     int select;          /* selects seen in the push so far */
-    int selects;         /* rf_ha_plan_t.selects */
+    const rf_ha_plan_t *plan;
 } rf_ha_iter_t;
 
 /* devs, ids: the push's device list (rf_push_devices()), the HomeAssistant ones from plain_count
- * on; order: the remote's order of the first lim positions. Call with g_map_lock held. */
+ * on; order: the remote's order of the first lim positions; caps9: the remote's RF_CAP9_*. Call
+ * with g_map_lock held. */
 void rf_ha_plan_make(const cJSON *map, const cJSON *const *devs, char ids[][32], int plain_count,
-                     const uint8_t *order, int lim, rf_ha_plan_t *plan);
+                     const uint8_t *order, int lim, uint8_t caps9, rf_ha_plan_t *plan);
 
-/* The entries of a device's page, in order. Call with g_map_lock held. */
+/* The entries of a device's page, in order; first_select: plan->first_select of the device. Call
+ * with g_map_lock held; plan must outlive the iterator. */
 void rf_ha_page_begin(rf_ha_iter_t *it, const cJSON *map, const cJSON *dev, const char *dev_id,
-                      int first_select, int selects);
+                      int first_select, const rf_ha_plan_t *plan);
 int rf_ha_page_next(rf_ha_iter_t *it, rf_ha_entry_t *e);
 /* The checksum of the page: what a value's command index and an option index depend on */
-uint32_t rf_ha_page_sum(const cJSON *map, const cJSON *dev, const char *dev_id, int first_select, int selects);
+uint32_t rf_ha_page_sum(const cJSON *map, const cJSON *dev, const char *dev_id, int first_select,
+                        const rf_ha_plan_t *plan);
 
 /* A select's option at index i, NULL for none */
 const char *rf_ha_option(const cJSON *cmd, int i);
+/* The text of RF_HA_TEXT_RANGE for a slider with a range and a step (docs/API.md 12.2): 1, 0 for
+ * any other command */
+#define RF_HA_RANGE_TEXT_MAX 64
+int rf_ha_range_text(const cJSON *cmd, char *buf, size_t size);
 /* RF_MSG_HA_TEXT frames a text takes */
 int rf_ha_text_frames(const char *txt);
 /* Whether RF_MSG_DEVICE_CMD_CHUNK (22 bytes) cannot carry the label whole */
@@ -63,6 +72,7 @@ int rf_ha_label_is_long(const char *label);
  * device list's lock held until rf_ha_page_close(), 0 with neither when the remote does not get
  * the device. */
 typedef struct {
+    rf_ha_plan_t plan;
     rf_ha_iter_t it;     /* begun */
     int current;         /* the remote holds this page: its last push sent the same */
 } rf_ha_page_t;
@@ -72,5 +82,7 @@ void rf_ha_page_close(void);
 /* The range in kelvin of the device's white slider (docs/API.md 12.2, `range`), the warmest first;
  * 0, 0 for none. Takes the device list's lock. */
 void rf_ha_white_range(const char *dev_id, uint16_t kelvin[2]);
+/* Whether the device has a slider with a range and a step. Takes the device list's lock. */
+bool rf_ha_has_range(const char *dev_id);
 
 #endif

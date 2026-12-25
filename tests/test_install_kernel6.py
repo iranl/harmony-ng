@@ -221,10 +221,11 @@ class LocalHub:
             return self.free() if callable(self.free) else self.free + "\n"
         if remote.startswith("walk()"):
             env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}")
-            cmd = remote
+            cmd = remote.replace("'/data'", f"'{self.root}/data'")
             for prefix in ("/data/", "/mnt/", "/usr/", "/opt/"):
                 cmd = cmd.replace(f"'{prefix}", f"'{self.root}{prefix}")
-            return subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, env=env, check=False).stdout
+            out = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, env=env, check=False).stdout
+            return out.replace(str(self.root), "")   # the paths as on the Hub
         return ""
 
     def push(self, local, remote):
@@ -270,9 +271,19 @@ class RoomCheck(unittest.TestCase):
             (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * (3000 * 1024))
             inst = ik.Installer(LocalHub(root, free="2400"), root, root, None, root / "bk")
             inst.rescue_bb = None
+            plugin = root / "data/harmony/plugins/my plugin"
+            plugin.mkdir(parents=True)
+            (plugin / "tool").write_bytes(b"p" * 300 * 1024)
+            (root / "data/harmony/devices.json").write_text("{}")
             with self.assertRaises(SystemExit) as ctx:   # 2400 + 600 < 3256
                 inst.from_stock_room()
-            self.assertIn("Nothing was changed", str(ctx.exception))
+            # what was counted, what is short of it, and what else is big (without what is counted)
+            said = str(ctx.exception)
+            for words in ("needs 3256 KB", "2400 KB are free", "can remove (1200 KB) free about 600 KB",
+                          "256 KB are missing", "Nothing was changed",
+                          "in /data:\n    300 KB  /data/harmony/plugins/my plugin/tool\n      1 KB  /data/harmony/devices.json\n"):
+                self.assertIn(words, said)
+            self.assertNotIn("USB stick", said)
             inst = ik.Installer(LocalHub(root, free="2700"), root, root, None, root / "bk")
             self.assertEqual(inst.from_stock_room(), 3256)   # 2700 + 600 >= 3256
 

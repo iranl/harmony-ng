@@ -11,6 +11,12 @@ const PROBLEM_KEYS: Record<ProblemCode, MessageKey> = {
   step_device_outside: 'activity_editor.problem_step_device_outside',
   step_unconfirmed: 'activity_editor.problem_step_unconfirmed',
   step_unverified: 'activity_editor.problem_step_unverified',
+  condition_device_missing: 'activity_editor.problem_condition_device_missing',
+  condition_state_missing: 'activity_editor.problem_condition_state_missing',
+  condition_never_known: 'activity_editor.problem_condition_never_known',
+  condition_unknown_missing: 'activity_editor.problem_condition_unknown_missing',
+  condition_empty: 'activity_editor.problem_condition_empty',
+  condition_power: 'activity_editor.problem_condition_power',
   input_twice: 'activity_editor.problem_input_twice',
   switched_twice: 'activity_editor.problem_switched_twice',
 };

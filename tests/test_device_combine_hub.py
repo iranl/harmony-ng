@@ -10,8 +10,9 @@ POST /api/devices/combine (docs/API.md 3.11): devices made into one new Combined
   keyboard targets and the web remote layouts; no old id is left in any file
 - the moved activity's dry run sends to the new device; the new device cannot be deleted while
   the activities use it
-- the activity's input target and the map's device order move too; a stop that powers only one of the
-  devices gets the other one's power off, and the number pad's device keeps its command names
+- the activity's input target and the map's device order move too; an activity's own power steps for
+  the devices go, and the number pad's device keeps its command names
+- a switch between two activities that use the new device sends none of its power steps
 - a map that cannot be written puts everything back (not as root: permissions)
 The daemon runs with --dry-run on a private mock root (port 9334).
 """
@@ -21,6 +22,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness, SAMPLE_CONFIG  # noqa: E402
@@ -47,11 +49,16 @@ def config_dir():
                                          {"name": "InputOptical", "keyCode": "NEC:4:0:3"}],
                             "inputs": [{"name": "Optical", "command": "InputOptical"}]})
     devs["devices"][0]["commands"].append({"name": "Number1", "keyCode": "NEC:1:0:9"})
+    devs["devices"][1]["commands"].append({"name": "InputOptical", "keyCode": "NEC:2:0:9"})
+    devs["devices"][1]["inputs"] = [{"name": "Optical", "command": "InputOptical"}]
     devs["devices"].append({"id": "4", "name": "Receiver", "type": "BT", "commands": [],
                             "btTriggerDeviceId": "3", "btTriggerCommandName": "PowerOn"})
     json.dump(devs, open(os.path.join(d, "devices.json"), "w"))
     acts = json.load(open(os.path.join(SAMPLE_CONFIG, "activities.json")))
     acts["activities"][0]["startSequence"].append({"type": "Command", "deviceId": "3", "command": "PowerOn"})
+    acts["activities"][0]["startSequence"].insert(0, {
+        "type": "If", "when": {"deviceId": "3", "is": "input", "value": "Optical"}, "on_unknown": "else",
+        "then": [], "else": [{"type": "Command", "deviceId": "3", "command": "Mute"}]})
     acts["activities"][0]["deviceIds"] = ["1", "3"]
     acts["activities"][0]["inputTargets"] = {"3": "Optical"}
     acts["activities"][0]["stopSequence"] = [{"type": "Command", "deviceId": "1", "command": "PowerOff"}]
@@ -99,6 +106,76 @@ def snapshot(hub):
     return snap
 
 
+def step(dev, command, **more):
+    return dict({"type": "Command", "deviceId": dev, "command": command}, **more)
+
+
+def switches():
+    """A box that sleeps and wakes by commands that are no power commands: a switch between two
+    activities that use the new device sends nothing to it"""
+    print("[-] switches between activities after the combine")
+    d = tempfile.mkdtemp(prefix="dev_combine_")
+    devs = [{"id": "1", "name": "TV", "type": "Television", "powerOnDelay": 0,
+             "commands": [{"name": n, "keyCode": "NEC:1:0:%d" % i} for i, n in enumerate(("PowerOn", "PowerOff", "Hdmi"))],
+             "inputs": [{"name": "HDMI", "command": "Hdmi"}]},
+            {"id": "2", "name": "Box", "type": "MediaPlayer", "powerOnDelay": 0,
+             "commands": [{"name": n, "keyCode": "NEC:2:0:%d" % i} for i, n in enumerate(("Home", "Sleep", "Aux"))],
+             "inputs": [{"name": "AUX", "command": "Aux"}],
+             "powerOnSequence": [step("2", "Home")], "powerOffSequence": [step("2", "Sleep"), {"type": "Delay", "delay": 300}]}]
+    tv = {"startSequence": [step("1", "PowerOn", delay=700)], "stopSequence": [step("1", "PowerOff")]}
+    full = [{"type": "Delay", "delay": 10}] * 64
+    acts = [dict(tv, id="20", name="Movie", deviceIds=["1", "2"]), dict(tv, id="22", name="News", deviceIds=["1"]),
+            {"id": "21", "name": "Game", "deviceIds": ["1", "2"], "startSequence": [], "stopSequence": []},
+            {"id": "23", "name": "Full", "deviceIds": ["1", "2"], "inputTargets": {"1": "HDMI", "2": "AUX"},
+             "startSequence": full, "stopSequence": []},
+            dict(tv, id="24", name="Nap", deviceIds=["1", "2"], stopSequence=[step("2", "Sleep"), step("1", "PowerOff")]),
+            # from an older file: over the limit already, and not longer after the combine
+            {"id": "25", "name": "Long", "deviceIds": ["1"], "startSequence": full + full[:6] + [step("1", "PowerOn")],
+             "stopSequence": []}]
+    json.dump({"devices": devs}, open(os.path.join(d, "devices.json"), "w"))
+    json.dump({"activities": acts}, open(os.path.join(d, "activities.json"), "w"))
+    shutil.copy(os.path.join(SAMPLE_CONFIG, "settings.json"), os.path.join(d, "settings.json"))
+    with HubHarness(port=PORT, config_dir=d) as hub:
+        def plan(act):
+            r = hub.http_post("/api/activity", {"activity": act, "dry_run": True})[1]
+            return [s.get("command") for s in r["steps"] if s.get("command")], [s for s in r["steps"] if s.get("type") == 0]
+
+        def go(act):
+            hub.http_post("/api/activity", {"activity": act})
+            for _ in range(200):
+                now = hub.http_get("/api/activity")[1]
+                if now["activity"] == act and not now["busy"] and not now["sending"]:
+                    return
+                time.sleep(0.05)
+            check(False, "switched to " + act, str(now))
+
+        body = {"sources": ["1", "2"], "name": "Living room"}
+        st, r = hub.http_post("/api/devices/combine", body)
+        check(st == 400 and "activity Full: startSequence: too many steps (limit 64)" == r.get("error"),
+              "an input step over 64 steps: 400", "%s %s" % (st, r))
+        for key, held in (("startSequence", "PowerOn"), ("stopSequence", "PowerOff")):
+            act = {"id": "23", "name": "Full", "deviceIds": ["1", "2"], "startSequence": [], "stopSequence": []}
+            act[key] = full[:63] + [step("1", held, hold=3000)]
+            st, r = hub.http_post("/api/activity-save", act)
+            check(st == 200, "saved", "%s %s" % (st, r))
+            st, r = hub.http_post("/api/devices/combine", dict(body, preview=True))
+            check(st == 400 and "activity Full: %s: too many steps (limit 64)" % key == r.get("error"),
+                  "%s: the box's power beside a kept step over 64 steps: 400" % key, "%s %s" % (st, r))
+        st, r = hub.http_post("/api/activity-delete", {"id": "23"})
+        check(st == 200, "that activity deleted", "%s %s" % (st, r))
+        st, r = hub.http_post("/api/devices/combine", body)
+        check(st == 200 and r.get("powerSteps") == 4, "combined", "%s %s" % (st, r))
+        dev = load(hub, "devices.json", config=True)["devices"][0]
+        check(dev.get("powerOnDelay") == 700, "the wait after an activity's PowerOn is the warm-up", str(dev.get("powerOnDelay")))
+        for act in ("20", "22", "21", "24"):
+            check(plan(act)[0] == ["PowerOn", "Home"], "start of %s: each device on once" % act, str(plan(act)))
+        for a, b in (("20", "21"), ("22", "21"), ("21", "20"), ("20", "22"), ("24", "22")):
+            go(a)
+            check(plan(b) == ([], []), "%s to %s: nothing sent, no wait" % (a, b), str(plan(b)))
+        check(plan("-1")[0] == ["PowerOff", "Sleep"], "off: each device off once", str(plan("-1")))
+    shutil.rmtree(d, ignore_errors=True)
+
+
 def main():
     cfg = config_dir()
     bt_map = {"activities": {"10": {"OK": {"action": "device_cmd", "deviceId": "2", "command": "Select"}}},
@@ -137,6 +214,22 @@ def main():
         with open(slot1, "w") as f:
             f.write(plain)
 
+        # a sequence with an If step has a limit: the power off of the two others makes this one too long
+        watch = next(a for a in before["activities"] if str(a["id"]) == "10")
+        full = [{"type": "If", "when": {"deviceId": "3", "is": "on"}, "on_unknown": "else", "then": [],
+                 "else": [{"type": "Command", "deviceId": "3", "command": "Mute"}]}]
+        full += [dict(s, hold=3000) for s in watch["stopSequence"]]  # a hold the TV's own power does not have: it stays
+        full += [{"type": "Delay", "delay": 1}] * (64 - 1 - len(full))
+        st, r = hub.http_post("/api/activity-save", dict(watch, name="Films with the family, é and more", stopSequence=full))
+        check(st == 200, "a stop sequence of 64 steps with an If step is saved", "%s %s" % (st, r))
+        st, r = hub.http_post("/api/devices/combine", dict(body, preview=True))
+        check(st == 400 and "stopSequence" in str(r.get("error")) and "64" in str(r.get("error")),
+              "its power steps would make it too long: 400", "%s %s" % (st, r))
+        check(str(r.get("error")).startswith("activity Films with the family, : stopSequence"),
+              "a long name is cut between two characters", str(r))
+        st, r = hub.http_post("/api/activity-save", watch)
+        check(st == 200 and snapshot(hub) == before, "the activity as before", "%s %s" % (st, r))
+
         print("[-] a map that cannot be written puts everything back")
         if os.geteuid() != 0:
             os.chmod(hub.data_dir, 0o555)
@@ -172,15 +265,21 @@ def main():
         acts = load(hub, "activities.json", config=True)
         check(old_refs(acts) == [], "no old id in the activities", str(old_refs(acts)))
         watch = next(a for a in acts["activities"] if str(a["id"]) == "10")
-        last = watch["startSequence"][-1]
+        last = new.get("powerOnSequence", [{}])[-1]
         check(last.get("deviceId") == "5" and last.get("command") == "PowerOn (Soundbar)"
               and last.get("commandId") == names.get("PowerOn (Soundbar)", {}).get("id"),
-              "the soundbar's step follows its renamed command", str(last))
-        stop = [s.get("command") for s in watch["stopSequence"]]
-        check(r.get("powerSteps") == 2 and stop == ["PowerOff", "PowerToggle", "PowerOff (Soundbar)"],
-              "the stop powers only the TV: the power off of the two others is added, used by the activity or not", "%s %s" % (r.get("powerSteps"), stop))
+              "the soundbar's power on in the new device's sequence follows its renamed command", str(last))
+        start = [s.get("command") for s in watch["startSequence"] if s.get("command")]
+        check(start == ["PowerToggle", "PowerOn", "InputHdmi1", "PowerOn (Soundbar)"],
+              "an If step looks at the soundbar before its power on: the start keeps its power steps", str(start))
+        check(r.get("powerSteps") == 2 and watch["stopSequence"] == [],
+              "the stop's own power step goes: the new device powers all three", "%s %s" % (r.get("powerSteps"), watch))
+        cond = next((s for s in watch["startSequence"] if s.get("type") == "If"), {})
+        check(cond.get("when") == {"deviceId": "5", "is": "input", "value": "Optical (Soundbar)"}
+              and cond.get("else", [{}])[0].get("deviceId") == "5" and cond.get("else", [{}])[0].get("command") == "Mute",
+              "an If step: its condition names the renamed input, its branch the new device", str(cond))
         check(watch.get("deviceIds") == ["5"], "the device list: the new one once", str(watch.get("deviceIds")))
-        check(watch.get("inputTargets") == {"5": "Optical"}, "the input target moves", str(watch.get("inputTargets")))
+        check(watch.get("inputTargets") == {"5": "Optical (Soundbar)"}, "the input target moves", str(watch.get("inputTargets")))
         recv = next(x for x in devs if str(x["id"]) == "4")
         check(recv.get("btTriggerDeviceId") == "5" and recv.get("btTriggerCommandName") == "PowerOn (Soundbar)",
               "the receiver's Bluetooth trigger", str(recv))
@@ -210,6 +309,7 @@ def main():
         check(st == 409, "the new device is in use: not deleted", "%s %s" % (st, r))
 
     shutil.rmtree(cfg, ignore_errors=True)
+    switches()
     print("\n%s" % ("FAILED: " + ", ".join(failures) if failures else "all passed"))
     return 1 if failures else 0
 

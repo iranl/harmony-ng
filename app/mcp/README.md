@@ -57,12 +57,12 @@ hng-mcp --version
 | `harmony_device_commands` | Sanitized command names, IDs, transports, hold classes, and plugin ranges. |
 | `harmony_plugins` | Installed plugins, runtime state, restarts, storage, and optional marketplace catalog. |
 | `harmony_remotes` | Paired RF/BT remotes, screen capability, sync state, RF link ACK, battery. |
-| `harmony_remote_mapping` | Sanitized button map, key layers, screen buttons, favorites, active layer (slot 1..6). |
+| `harmony_remote_mapping` | Sanitized button map, key layers, screen buttons, favorites, device order, active layer (slot 1..6). |
 | `harmony_sleep_timer` | Current sleep timer state and remaining seconds. |
 | `harmony_health` | Aggregated CPU/RAM/swap, `/data` & `/cache` storage, services, sanitized network/MQTT, settings, update status. |
 | `harmony_logs` | Tail of `daemon`, `btstack`, `rf`, `system`, or `network` logs with secret redaction. |
 | `harmony_remote_config` | Touchscreen remote brightness, timeout, gyro, theme, layout, press timing & optional direct buttons. |
-| `harmony_bt_remote_mapping` | Sanitized B25 Bluetooth remote key mappings (omits `bdaddr`). |
+| `harmony_bt_remote_mapping` | Sanitized B25 Bluetooth remote key mappings and key layers (omits `bdaddr`). |
 | `harmony_virtual_remote_layout` | WebUI / Companion virtual remote keypad layout JSON. |
 | `harmony_backup_summary` | Redacted config size, flash storage, and device/activity/plugin counts (never exports secrets). |
 | `harmony_events` | Live sanitized WebSocket (`/ws`) push event capture & ring-buffer viewer (`wait_ms=0` for buffer only). |
@@ -102,7 +102,7 @@ Every Tier 3 tool supports `dry_run: true`.
 | `harmony_plugin_action` | `start`, `stop`, `restart`, `enable`, `disable`, `install` (by plugin `id` from `/api/plugins/marketplace` only), `uninstall`, or `pull`. |
 | `harmony_update_check` | Check the Hub's official channel for updates (never installs firmware or overrides repo URLs). |
 | `harmony_save_remote_config` | Read-merge-write touchscreen remote settings (omitted keys preserved) and/or direct buttons. |
-| `harmony_save_bt_remote_mapping` | Save B25 Bluetooth remote key mappings (`< 256 KB`; `bdaddr` changes rejected). |
+| `harmony_save_bt_remote_mapping` | Save B25 Bluetooth remote key mappings (`< 256 KB`; `bdaddr` changes rejected, the stored one is kept). |
 | `harmony_save_virtual_remote_layout` | Save WebUI / Companion virtual remote keypad layout JSON (`< 256 KB`). |
 | `harmony_commands_batch` | Atomically batch-import commands into a device (`<= 64 KB`, secret keys rejected). |
 

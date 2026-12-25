@@ -2008,7 +2008,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
              * command. A command this same save adds is not stored yet: not checked here. */
             char vwhy[256];
             const char *vprob = NULL;
-            if (hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence"), dev_id[0] ? dev_id : NULL,
+            if (no_if_steps(cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence"), "powerOnSequence", vwhy, sizeof(vwhy)) != 0 ||
+                no_if_steps(cJSON_GetObjectItemCaseSensitive(p, "powerOffSequence"), "powerOffSequence", vwhy, sizeof(vwhy)) != 0 ||
+                hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence"), dev_id[0] ? dev_id : NULL,
                                      "powerOnSequence", 1, vwhy, sizeof(vwhy)) != 0 ||
                 hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOffSequence"), dev_id[0] ? dev_id : NULL,
                                      "powerOffSequence", 1, vwhy, sizeof(vwhy)) != 0 ||
@@ -2378,7 +2380,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 if (j_po && cJSON_IsArray(j_po)) {
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "powerOnSequence");
                     cJSON *po_copy = cJSON_Duplicate(j_po, 1);
-                    sanitize_activity_steps(po_copy);
+                    sanitize_power_steps(po_copy);
                     cJSON_AddItemToObject(found_dev, "powerOnSequence", po_copy);
                 }
 
@@ -2386,7 +2388,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 if (j_pf && cJSON_IsArray(j_pf)) {
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "powerOffSequence");
                     cJSON *pf_copy = cJSON_Duplicate(j_pf, 1);
-                    sanitize_activity_steps(pf_copy);
+                    sanitize_power_steps(pf_copy);
                     cJSON_AddItemToObject(found_dev, "powerOffSequence", pf_copy);
                 }
 
@@ -2758,6 +2760,15 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     }
                 }
                 cJSON_Delete(in_list);
+                /* a condition of an activity compares the device's input with a name of this list (4.6c) */
+                if (in_given && dev_existed && !bad_msg[0]) {
+                    cfg_snap_t *was_snap = NULL, *acts_snap = NULL;
+                    const cJSON *was = NULL, *was_list = cJSON_GetObjectItemCaseSensitive(config_store_devices_acquire(&was_snap), "devices");
+                    cJSON_ArrayForEach(was, was_list) if (names_device(cJSON_GetObjectItemCaseSensitive(was, "id"), dev_id)) break;
+                    config_input_dropped(config_store_activities_acquire(&acts_snap), dev_id, was, found_dev, bad_msg, sizeof(bad_msg));
+                    config_store_release(&acts_snap);
+                    config_store_release(&was_snap);
+                }
                 /* Device state (13.1, 13.3): left out keeps the stored value; null, "" or
                  * "assumed" removes the source (assumed is the default), null removes the probe */
                 const cJSON *j_ss = cJSON_GetObjectItemCaseSensitive(p, "stateSource");

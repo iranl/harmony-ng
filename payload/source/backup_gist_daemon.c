@@ -326,6 +326,7 @@ static int upload(gist_conf *c, int manual, const char *label, char *err, size_t
         }
         if (there == -2) {   /* no backup would go up: say so now, not at the next change */
             cJSON_Delete(bundle);
+            c->token_refused = 1;
             github_error(401, "", err, err_sz);
             return -1;
         }
@@ -441,6 +442,7 @@ static int upload(gist_conf *c, int manual, const char *label, char *err, size_t
         HUB_LOG_INFO("Gist backup: %s uploaded (%d removed)", plan.name, plan.ndel);
         rc = 0;
     } else if (status) {
+        c->token_refused = status == 401;
         github_error(status, head, err, err_sz);
     } else if (!err[0]) {
         snprintf(err, err_sz, "out of memory");
@@ -472,6 +474,7 @@ static void *worker(void *arg)
     int rc = -1;
     if (saved) {
         err[0] = '\0';
+        c.token_refused = 0;
         rc = upload(&c, manual, label, err, sizeof err);
     }
     if (rc < 0) {
@@ -491,6 +494,7 @@ static void *worker(void *arg)
         snprintf(now.last_hash, sizeof now.last_hash, "%s", c.last_hash);
         now.last_auto = c.last_auto;
         now.last_ok = c.last_ok;
+        now.token_refused = c.token_refused;
     }
     now.last_try = c.last_try;
     snprintf(now.last_error, sizeof now.last_error, "%s", c.last_error);
@@ -619,6 +623,8 @@ int backup_gist_configure(const cJSON *req, char *err, size_t err_sz)
         memset(&c, 0, sizeof c);   /* the gist stays on GitHub */
     }
     if (token && token[0]) {
+        if (c.token_refused) c.last_error[0] = '\0';
+        c.token_refused = 0;
         if (strcmp(login, c.owner) != 0) {
             /* another account: the gist of the old one is not its */
             c.gist_id[0] = c.html_url[0] = '\0';
@@ -641,7 +647,10 @@ int backup_gist_configure(const cJSON *req, char *err, size_t err_sz)
         snprintf(err, err_sz, "a token and a passphrase are needed first");
         return 400;
     }
-    if (jen && cJSON_IsTrue(jen)) c.last_error[0] = '\0';
+    if (jen && cJSON_IsTrue(jen)) {
+        c.last_error[0] = '\0';
+        c.token_refused = 0;
+    }
     int rc = conf_save(&c);
     if (rc == 0) g_unsaved_try = 0;
     memset(&c, 0, sizeof c);

@@ -7,7 +7,7 @@
 #include <strings.h>
 
 #include "cmd_class.h"       /* cmd_class_name_is_fire_once_default */
-#include "config_sanitize.h" /* DEVICE_INPUTS_MAX, DEVICE_INPUT_NAME_MAX */
+#include "config_sanitize.h" /* DEVICE_INPUTS_MAX, DEVICE_INPUT_NAME_MAX, POWER_ON_DELAY_MAX_MS */
 #include "net_device.h"
 #include "utf8_cut.h"
 
@@ -270,22 +270,40 @@ static int in_power_seq(const cJSON *dev, const char *name, int on) {
     return 0;
 }
 
-/* The power class of a step's command on its device src: by its id, else its name; a command that
- * is in both power sequences is a toggle (orchestrator_queue.c cmd_is_power). NULL: no power. */
-static const char *step_power_class(const cJSON *st, const cJSON *src) {
+/* A step's command on its device src: by its id, else its name. NULL: none */
+static const cJSON *step_command(const cJSON *st, const cJSON *src) {
     const char *name = str_of(st, "command"), *cid = str_of(st, "commandId");
-    if (!name) return NULL;
     const cJSON *c, *found = NULL;
+    if (!name) return NULL;
     cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(src, "commands")) {
         const char *id = str_of(c, "id"), *n = str_of(c, "name");
-        if (cid && id && strcmp(cid, id) == 0) {
-            found = c;
-            break;
-        }
+        if (cid && id && strcmp(cid, id) == 0) return c;
         if (!found && n && strcasecmp(n, name) == 0) found = c;
     }
+    return found;
+}
+
+/* 1 when dev's own power sequence (on or off) has a command of dev that does only that
+ * (orchestrator_queue.c seq_is_discrete) */
+static int seq_is_discrete(const cJSON *dev, int on) {
+    const cJSON *st;
+    cJSON_ArrayForEach(st, cJSON_GetObjectItemCaseSensitive(dev, on ? "powerOnSequence" : "powerOffSequence")) {
+        const cJSON *c = step_command(st, dev);
+        const char *pc = c ? power_class(c) : NULL;
+        if (pc && strcmp(pc, on ? "power_on" : "power_off") == 0) return 1;
+    }
+    return 0;
+}
+
+/* The power class of a step's command on its device src; a command that is in both power sequences
+ * is a toggle, unless both are discrete (orchestrator_queue.c cmd_is_power). NULL: no power. */
+static const char *step_power_class(const cJSON *st, const cJSON *src) {
+    const char *name = str_of(st, "command");
+    if (!name) return NULL;
+    const cJSON *found = step_command(st, src);
     const char *pc = found ? power_class(found) : NULL;
-    if (!pc && in_power_seq(src, name, 1) && in_power_seq(src, name, 0)) pc = "power_toggle";
+    if (!pc && in_power_seq(src, name, 1) && in_power_seq(src, name, 0) &&
+        !(seq_is_discrete(src, 1) && seq_is_discrete(src, 0))) pc = "power_toggle";
     return pc;
 }
 
@@ -316,9 +334,13 @@ static const char *dev_label(const cJSON *dev, const char *id) {
     return str_of(dev, "name") ? str_of(dev, "name") : id;
 }
 
-static double step_delay(const cJSON *st) {
-    const cJSON *d = cJSON_GetObjectItemCaseSensitive(st, "delay");
+static double step_ms(const cJSON *st, const char *key) {
+    const cJSON *d = cJSON_GetObjectItemCaseSensitive(st, key);
     return cJSON_IsNumber(d) ? d->valuedouble : cJSON_IsString(d) ? atoi(d->valuestring) : 0;
+}
+
+static double step_delay(const cJSON *st) {
+    return step_ms(st, "delay");
 }
 
 static void add_delay(cJSON *st, double ms) {
@@ -353,25 +375,138 @@ static void fold_power_waits(cJSON *add, const cJSON *devices, double warm) {
     if (last) add_delay(last, warm);
 }
 
-int device_combine_toggle_conflict(const cJSON *acts, const cJSON *devices, const cJSON *remap,
-                                   char *err, size_t err_sz) {
+static int same_field(const cJSON *a, const cJSON *b, const char *key) {
+    const char *x = str_of(a, key), *y = str_of(b, key);
+    return !x || !y || strcmp(x, y) == 0;
+}
+
+/* 1 when the source's own power (power_steps) sends the command of st, held at least as long.
+ * last_only: only when it is the last command of it */
+static int own_power_sends(const cJSON *st, const cJSON *src, const char *id, int on, int last_only) {
+    const char *name = str_of(st, "command");
+    const cJSON *c = step_command(st, src), *p;
+    int hit = 0;
+    if (!name) return 0;
+    cJSON *own = cJSON_CreateArray();
+    power_steps(own, src, id, on);
+    cJSON_ArrayForEach(p, own) {
+        char did[64];
+        const char *n = str_of(p, "command");
+        if (!n || !n[0]) continue;
+        id_text(cJSON_GetObjectItemCaseSensitive(p, "deviceId"), did, sizeof(did));
+        int same = strcmp(did, id) == 0 && step_command(p, src) == c && (c || strcasecmp(n, name) == 0) &&
+                   same_field(p, st, "transport") && same_field(p, st, "plugin") &&
+                   step_ms(p, "hold") >= step_ms(st, "hold");
+        hit = last_only ? same : hit | same;
+    }
+    cJSON_Delete(own);
+    return hit;
+}
+
+/* 1 when the step sends the key that puts the source to sleep: the last command of a powerOffSequence
+ * without a known power command ("Sleep"; the engine takes that one as the power off too,
+ * orchestrator_queue.c mark_device_power). Not the same for the start: a "Home" there can be meant as
+ * the home screen. */
+static int is_sleep_step(const cJSON *st, const cJSON *src, const char *id) {
+    const cJSON *p;
+    if (seq_len(src, 0) == 0) return 0;
+    cJSON_ArrayForEach(p, cJSON_GetObjectItemCaseSensitive(src, "powerOffSequence")) {
+        const char *pc = step_power_class(p, src);
+        if (pc && strcmp(pc, "power_on") != 0) return 0;
+    }
+    return own_power_sends(st, src, id, 0, 1);
+}
+
+/* 1 when the step powers the source (id) on (1) or off, the toggle counting for both */
+static int powers_source(const cJSON *st, const cJSON *src, const char *id, int on) {
+    char did[64];
+    id_text(cJSON_GetObjectItemCaseSensitive(st, "deviceId"), did, sizeof(did));
+    if (!src || strcmp(did, id) != 0) return 0;
+    const char *pc = step_power_class(st, src);
+    if (pc && (strcmp(pc, on ? "power_on" : "power_off") == 0 || strcmp(pc, "power_toggle") == 0)) return 1;
+    return !on && is_sleep_step(st, src, id);
+}
+
+/* 1 when a step of the list sends to a source, the branches of an If step included */
+static int steps_use_source(const cJSON *steps, const cJSON *remap) {
+    const cJSON *st;
+    char id[64];
+    cJSON_ArrayForEach(st, steps) {
+        id_text(cJSON_GetObjectItemCaseSensitive(st, "deviceId"), id, sizeof(id));
+        if (id[0] && cJSON_GetObjectItemCaseSensitive(remap, id)) return 1;
+        if (steps_use_source(cJSON_GetObjectItemCaseSensitive(st, "then"), remap) ||
+            steps_use_source(cJSON_GetObjectItemCaseSensitive(st, "else"), remap)) return 1;
+    }
+    return 0;
+}
+
+/* 1 when the activity uses a source: in its deviceIds, or by a start step (as config_store.c loads it) */
+static int uses_source(const cJSON *act, const cJSON *remap) {
+    const cJSON *j;
+    char id[64];
+    cJSON_ArrayForEach(j, cJSON_GetObjectItemCaseSensitive(act, "deviceIds")) {
+        id_text(j, id, sizeof(id));
+        if (id[0] && cJSON_GetObjectItemCaseSensitive(remap, id)) return 1;
+    }
+    return steps_use_source(cJSON_GetObjectItemCaseSensitive(act, "startSequence"), remap);
+}
+
+/* 1 when a condition in tree (an If step) looks at the present state of the device id */
+static int condition_reads(const cJSON *tree, const char *id) {
+    const cJSON *c;
+    char did[64];
+    const char *at = str_of(tree, "at");
+    id_text(cJSON_GetObjectItemCaseSensitive(tree, "deviceId"), did, sizeof(did));
+    if (str_of(tree, "is") && strcmp(did, id) == 0 && !(at && strcmp(at, "start") == 0)) return 1;
+    cJSON_ArrayForEach(c, tree) {
+        if ((cJSON_IsObject(c) || cJSON_IsArray(c)) && condition_reads(c, id)) return 1;
+    }
+    return 0;
+}
+
+/* 1 when an If step sees the source otherwise once the step st goes out and the new device's own power
+ * does it: that comes before the start sequence and after the stop sequence */
+static int condition_needs(const cJSON *seq, const cJSON *st, const char *id, int on) {
+    for (const cJSON *s = on ? seq->child : st->next; s && s != st; s = s->next)
+        if (condition_reads(s, id)) return 1;
+    return 0;
+}
+
+static int is_power_off_activity(const cJSON *act) {
+    char id[64];
+    id_text(cJSON_GetObjectItemCaseSensitive(act, "id"), id, sizeof(id));
+    return strcmp(id, "-1") == 0;
+}
+
+int device_combine_power_conflict(const cJSON *acts, const cJSON *devices, const cJSON *remap,
+                                  char *err, size_t err_sz) {
     const cJSON *first = remap && remap->child ? find_device(devices, remap->child->string) : NULL;
     const char *state = str_of(first, "stateSource");
-    if (!state || !state[0] || strcmp(state, "assumed") == 0) return 0;
+    int by_state = state && state[0] && strcmp(state, "assumed") != 0;
     const cJSON *a, *e, *st;
+    char label[25], dname[31];
     cJSON_ArrayForEach(a, acts) {
+        int uses = !is_power_off_activity(a) && uses_source(a, remap);
+        utf8_copy(label, sizeof(label), str_of(a, "name") ? str_of(a, "name") : "");
         for (int on = 1; on >= 0; on--) {
             cJSON_ArrayForEach(st, cJSON_GetObjectItemCaseSensitive(a, on ? "startSequence" : "stopSequence")) {
                 char id[64];
                 id_text(cJSON_GetObjectItemCaseSensitive(st, "deviceId"), id, sizeof(id));
-                for (e = remap->child->next; e; e = e->next) {
+                cJSON_ArrayForEach(e, remap) {
                     const cJSON *src = strcmp(id, e->string) == 0 ? find_device(devices, id) : NULL;
-                    const char *pc = src ? step_power_class(st, src) : NULL;
-                    if (!pc || strcmp(pc, "power_toggle") != 0) continue;
-                    snprintf(err, err_sz, "activity %.24s powers %.30s with a power toggle, and the state of %.30s would "
-                             "decide whether it is sent: turn that device's state source off first",
-                             str_of(a, "name") ? str_of(a, "name") : "", dev_label(src, id),
-                             dev_label(first, remap->child->string));
+                    if (!src) continue;
+                    utf8_copy(dname, sizeof(dname), dev_label(src, id));
+                    if (uses && always_on(src) && powers_source(st, src, id, on)) {
+                        snprintf(err, err_sz, "activity %s switches %s %s, but that device is set as always on: turn that "
+                                 "setting off first", label, dname, on ? "on" : "off");
+                        return -1;
+                    }
+                    const char *pc = step_power_class(st, src);
+                    if (!by_state || e == remap->child || !pc || strcmp(pc, "power_toggle") != 0) continue;
+                    char fname[31];
+                    utf8_copy(fname, sizeof(fname), dev_label(first, remap->child->string));
+                    snprintf(err, err_sz, "activity %s powers %s with a power toggle, and the state of %s would "
+                             "decide whether it is sent: turn that device's state source off first", label, dname, fname);
                     return -1;
                 }
             }
@@ -380,41 +515,72 @@ int device_combine_toggle_conflict(const cJSON *acts, const cJSON *devices, cons
     return 0;
 }
 
-int device_combine_add_power(cJSON *act, const cJSON *devices, const cJSON *remap) {
-    char act_id[64];
-    id_text(cJSON_GetObjectItemCaseSensitive(act, "id"), act_id, sizeof(act_id));
+/* Takes the steps that power a source on (1) or off out of seq. *wait: at least their longest "delay" */
+static void drop_power_steps(cJSON *seq, const cJSON *devices, const cJSON *remap, int on, double *wait) {
+    cJSON *next;
+    for (cJSON *st = seq->child; st; st = next) {
+        next = st->next;
+        const cJSON *e;
+        cJSON_ArrayForEach(e, remap) {
+            if (!powers_source(st, find_device(devices, e->string), e->string, on)) continue;
+            if (on && step_delay(st) > *wait) *wait = step_delay(st);
+            cJSON_Delete(cJSON_DetachItemViaPointer(seq, st));
+            break;
+        }
+    }
+}
+
+int device_combine_power_steps(cJSON *act, const cJSON *devices, const cJSON *remap, double *wait) {
     /* the Power Off activity: its start sequence switches devices off, and the engine switches off
      * what the activity before it used */
-    if (strcmp(act_id, "-1") == 0) return 0;
+    if (is_power_off_activity(act)) return 0;
+    if (!uses_source(act, remap)) return 0; /* a stop step only: it does not use the new device */
     int changed = 0;
     for (int on = 1; on >= 0; on--) {
         cJSON *seq = cJSON_GetObjectItemCaseSensitive(act, on ? "startSequence" : "stopSequence");
+        const char *first = NULL; /* a source the sequence powers */
+        int keep = 0;             /* the new device's own power cannot stand in for one of its steps */
+        const cJSON *r, *p;
+        cJSON_ArrayForEach(r, remap) {
+            const cJSON *src = find_device(devices, r->string);
+            cJSON_ArrayForEach(p, seq) {
+                if (!powers_source(p, src, r->string, on)) continue;
+                if (!first) first = r->string;
+                keep |= !own_power_sends(p, src, r->string, on, 0) || condition_needs(seq, p, r->string, on);
+            }
+        }
+        if (!first) continue;
+        if (!keep) {
+            drop_power_steps(seq, devices, remap, on, wait);
+            if (!uses_source(act, remap)) { /* only these steps named it */
+                cJSON *ids = cJSON_GetObjectItemCaseSensitive(act, "deviceIds");
+                if (!cJSON_IsArray(ids)) {
+                    cJSON_DeleteItemFromObjectCaseSensitive(act, "deviceIds");
+                    ids = cJSON_AddArrayToObject(act, "deviceIds");
+                }
+                cJSON_AddItemToArray(ids, cJSON_CreateString(first));
+            }
+            changed++;
+            continue;
+        }
         cJSON *add = cJSON_CreateArray();
-        int powered = 0;
         double warm = 0;
         const cJSON *e;
         cJSON_ArrayForEach(e, remap) {
             const cJSON *src = find_device(devices, e->string);
-            const char *want = on ? "power_on" : "power_off";
             int own = 0;
             const cJSON *st;
-            cJSON_ArrayForEach(st, seq) {
-                char id[64];
-                id_text(cJSON_GetObjectItemCaseSensitive(st, "deviceId"), id, sizeof(id));
-                const char *pc = strcmp(id, e->string) == 0 ? step_power_class(st, src) : NULL;
-                if (pc && (strcmp(pc, want) == 0 || strcmp(pc, "power_toggle") == 0)) own = 1;
-            }
-            powered |= own;
+            cJSON_ArrayForEach(st, seq) own |= powers_source(st, src, e->string, on);
             if (own || !src || always_on(src)) continue;
             power_steps(add, src, e->string, on);
             const cJSON *d = cJSON_GetObjectItemCaseSensitive(src, "powerOnDelay");
             if (cJSON_IsNumber(d) && d->valuedouble > warm) warm = d->valuedouble;
         }
-        if (powered && cJSON_GetArraySize(add) > 0) {
+        if (cJSON_GetArraySize(add) > 0) {
             /* where the engine had them: before the start sequence with their warm-up, after the
              * stop sequence (its tail is what follows the Switched step) */
             int at = 0;
-            if (on) fold_power_waits(add, devices, warm);
+            fold_power_waits(add, devices, on ? warm : 0);
             if (!on) {
                 const cJSON *st;
                 cJSON_ArrayForEach(st, seq) {
@@ -433,6 +599,14 @@ int device_combine_add_power(cJSON *act, const cJSON *devices, const cJSON *rema
         cJSON_Delete(add);
     }
     return changed;
+}
+
+void device_combine_warm_up(cJSON *dev, double wait) {
+    const cJSON *pod = cJSON_GetObjectItemCaseSensitive(dev, "powerOnDelay");
+    if (wait > POWER_ON_DELAY_MAX_MS) wait = POWER_ON_DELAY_MAX_MS;
+    if (wait <= (cJSON_IsNumber(pod) ? pod->valuedouble : 1500)) return; /* 1500: config_store.c's default */
+    cJSON_DeleteItemFromObjectCaseSensitive(dev, "powerOnDelay");
+    cJSON_AddNumberToObject(dev, "powerOnDelay", wait);
 }
 
 /* The new device's power: on and off by each source that is not always on, one after the other
@@ -968,6 +1142,37 @@ static int rewrite_node(cJSON *j, const cJSON *remap, const char *new_id) {
 
 int device_combine_rewrite(cJSON *tree, const cJSON *remap, const char *new_id) {
     return tree ? rewrite_node(tree, remap, new_id) : 0;
+}
+
+int device_combine_rename_inputs(cJSON *tree, const cJSON *inputs) {
+    static const char VERIFY_INPUT[] = "input=";
+    const size_t len = sizeof(VERIFY_INPUT) - 1;
+    int changed = 0;
+    const cJSON *mine = cJSON_IsObject(tree) ? source_of(inputs, cJSON_GetObjectItemCaseSensitive(tree, "deviceId")) : NULL;
+    if (mine) {
+        const char *is = str_of(tree, "is"), *value = str_of(tree, "value");
+        const char *to = is && value && strcmp(is, "input") == 0
+                             ? str_of(cJSON_GetObjectItemCaseSensitive(mine, value), "name") : NULL;
+        if (to && strcmp(to, value) != 0) {
+            set_str(tree, "value", to);
+            changed++;
+        }
+        cJSON *verify = cJSON_GetObjectItemCaseSensitive(tree, "verify");
+        const char *cond = str_of(verify, "condition");
+        to = cond && strncmp(cond, VERIFY_INPUT, len) == 0
+                 ? str_of(cJSON_GetObjectItemCaseSensitive(mine, cond + len), "name") : NULL;
+        if (to && strcmp(to, cond + len) != 0) {
+            char text[sizeof(VERIFY_INPUT) + DEVICE_INPUT_NAME_MAX];
+            snprintf(text, sizeof(text), "%s%s", VERIFY_INPUT, to);
+            set_str(verify, "condition", text);
+            changed++;
+        }
+    }
+    cJSON *c;
+    cJSON_ArrayForEach(c, tree) {
+        if (cJSON_IsObject(c) || cJSON_IsArray(c)) changed += device_combine_rename_inputs(c, inputs);
+    }
+    return changed;
 }
 
 int device_combine_move_inputs(cJSON *act, const cJSON *inputs, const char *new_id) {

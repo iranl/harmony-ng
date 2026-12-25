@@ -63,6 +63,14 @@ start_udhcpc_eth() {
   udhcpc -i "$iface" -p "/var/run/udhcpc.$iface.pid" -b -t 5 -T 3 -x "hostname:$h" >> "$LOG" 2>&1
 }
 
+# A new DHCP client clears the address of its interface before it asks for a lease: with the router
+# off, the Hub would have no address on a Wi-Fi that still works. This one asks once and leaves
+# the interface $1 as it is (-s /bin/true). It gives up by itself (-n) after 6 to 12 seconds; the
+# timeout is for a server that refuses each address it offers (KILL: on TERM udhcpc returns 0).
+dhcp_server_answers() {
+  timeout -s KILL 15 udhcpc -i "$1" -n -q -t 3 -T 2 -s /bin/true >/dev/null 2>&1
+}
+
 # USB port mode. The Hub's one USB port is either a USB device (a computer can set the Wi-Fi
 # over USB: stock usbhid + hub_usbwifi) or a USB host (Ethernet over USB, start_usb_eth.sh); a
 # switch back to device mode needs a restart. The port stays a device for the boot when a
@@ -240,6 +248,13 @@ load_config() {
         ETH_DNS) ETH_DNS="$val"; _seen_any=1 ;;
       esac
     done < "$_conf"
+  fi
+  # "Automatic" keeps the fixed address of before in the file, for the form of the web app. It is not
+  # in use: the monitor would put it on an interface in place of the lease.
+  if [ "$ETH_MODE" != "static" ]; then
+    ETH_IP=""
+    ETH_NETMASK=""
+    ETH_GATEWAY=""
   fi
   if [ ! -s "$CONF" ] || [ "$_seen_any" = 0 ]; then
     log "ethernet.conf missing, empty, or invalid; writing default (ETH_ENABLED=1, dhcp)."
@@ -597,13 +612,19 @@ monitor_wifi() {
   wpa_st=$(echo "$wpa_status" | grep '^wpa_state=' | cut -d= -f2)
   if [ "$wpa_st" != "COMPLETED" ]; then
     wifi_disc_count=$(( ${wifi_disc_count:-0} + 1 ))
-    if [ "$wifi_disc_count" -eq 3 ]; then
+    # Counted in cycles of 3 s (network_monitor.sh). A connection in progress is left alone:
+    # reassociate starts it again from the beginning.
+    case "$wpa_st" in
+      AUTHENTICATING|ASSOCIATING|ASSOCIATED|4WAY_HANDSHAKE|GROUP_HANDSHAKE) _connecting=1 ;;
+      *) _connecting=0 ;;
+    esac
+    if [ "$wifi_disc_count" -eq 10 ] && [ "$_connecting" = 0 ]; then
       log "Wi-Fi state is '$wpa_st' for 30s, requesting reconnect..."
       wpa_cli -i ath0 reconnect >/dev/null 2>&1 || true
-    elif [ "$wifi_disc_count" -eq 6 ]; then
+    elif [ "$wifi_disc_count" -eq 20 ] && [ "$_connecting" = 0 ]; then
       log "Wi-Fi state is '$wpa_st' for 60s, requesting reassociate..."
       wpa_cli -i ath0 reassociate >/dev/null 2>&1 || true
-    elif [ "$wifi_disc_count" -ge 10 ]; then
+    elif [ "$wifi_disc_count" -ge 34 ]; then
       log "Wi-Fi link stuck for >100s, restarting wpa_supplicant..."
       killall wpa_supplicant 2>/dev/null || true
       sleep 1
@@ -676,7 +697,7 @@ monitor_wifi() {
     *) echo "ath0:wifi:$wifi_ip" > "$STATE_FILE" ;;
   esac
 
-  # 5. Check Default Gateway connectivity every ~30 seconds (every 3rd cycle)
+  # 5. Check Default Gateway connectivity every ~10 seconds (every 3rd cycle)
   ping_check_cycle=$(( ${ping_check_cycle:-0} + 1 ))
   if [ "$ping_check_cycle" -ge 3 ]; then
     ping_check_cycle=0
@@ -698,11 +719,13 @@ monitor_wifi() {
                 if [ "$ETH_MODE" = "static" ]; then
                   log "Gateway unreachable. Static IP mode: preserving IP on ath0..."
                   [ -n "$ETH_GATEWAY" ] && route add default gw "$ETH_GATEWAY" dev ath0 2>/dev/null || true
-                else
+                elif dhcp_server_answers ath0; then
                   log "Gateway unreachable for 3 checks. Restarting DHCP on ath0..."
                   kill -9 $(cat /var/run/udhcpc.ath0.pid 2>/dev/null) 2>/dev/null || killall -9 udhcpc 2>/dev/null || true
                   rm -f /var/run/udhcpc.ath0.pid
                   start_udhcpc_wifi
+                else
+                  log "Gateway unreachable for 3 checks and no DHCP server answers: ath0 keeps $wifi_ip"
                 fi
               elif [ "$gw_fail_count" -ge 5 ]; then
                 log "Gateway unreachable for 5 checks. Reassociating Wi-Fi..."
@@ -726,7 +749,8 @@ monitor_wifi() {
             if [ "$ETH_MODE" = "static" ] && [ -n "$ETH_GATEWAY" ]; then
               log "Restoring default gateway $ETH_GATEWAY on ath0..."
               route add default gw "$ETH_GATEWAY" dev ath0 2>/dev/null || true
-            else
+            # a fixed address may have no gateway: a DHCP client would take it off ath0
+            elif [ "$ETH_MODE" != "static" ] || [ -z "$ETH_IP" ]; then
               log "ath0 has IP $wifi_ip but no default gateway. Restarting DHCP..."
               kill -9 $(cat /var/run/udhcpc.ath0.pid 2>/dev/null) 2>/dev/null || killall -9 udhcpc 2>/dev/null || true
               rm -f /var/run/udhcpc.ath0.pid

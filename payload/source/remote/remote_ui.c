@@ -638,7 +638,7 @@ void render_header(void) {
 }
 
 /* Pixels the Row Height setting adds to every list row and screen button */
-static int ui_row_size_extra(void) {
+int ui_row_size_extra(void) {
     return g_row_size == ROW_SIZE_XLARGE ? 16 : (g_row_size == ROW_SIZE_LARGE ? 8 : 0);
 }
 

@@ -159,7 +159,8 @@ def cmd(key, name, kind="button", cls="action", **extra):
 LIGHTS = entry("3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "Living lights",
                [cmd("toggle", "PowerToggle", "switch", "power_toggle"), cmd("on", "PowerOn", cls="power_on"),
                 cmd("brightness", "Brightness", "slider", stateField="level"),
-                cmd("color_temp", "ColorTemperature", "slider", stateField="color_temp", range=[2000, 6535])],
+                cmd("color_temp", "ColorTemperature", "slider", stateField="color_temp", range=[2000, 6535]),
+                cmd("target", "Target", "slider", stateField="level", range=[15, 32], step=0.5, unit="\u00b0C")],
                area="Living room", state=True)
 SCENES = entry("area:living_room:run", "Scenes Living room",
                [cmd("9c1e0d7a5b3f4e2a8d6c4b2a0f9e8d7c", "Movie"), cmd("0b8d6c4a2e0f4d1c9b7a5e3c1a9f7d5b", "Dinner")],
@@ -779,6 +780,9 @@ def main():
         bw = next((c for c in lights.get("commands", []) if c.get("ha", {}).get("key") == "color_temp"), {})
         check(bw.get("stateField") == "color_temp" and bw.get("range") == [2000, 6535],
               "a white slider keeps its range", json.dumps(bw))
+        bt = next((c for c in lights.get("commands", []) if c.get("ha", {}).get("key") == "target"), {})
+        check(bt.get("range") == [15, 32] and bt.get("step") == 0.5 and bt.get("unit") == "\u00b0C",
+              "a thermostat's target keeps its range, step and unit", json.dumps(bt))
         bridge.wait(0.5)
         check(any(e.get("connected") is True and e.get("instance") == INST_A and e.get("devices") == 2
                   for e in bridge.events), "ha_bridge event: connected", str(bridge.events)[-300:])
@@ -929,7 +933,7 @@ def main():
         check(st == 403, "ha icons: setting needs admin", "%s %s" % (st, r))
         st, r = call("POST", "/api/ha-bridge/icons", {"icons": {"ha_light": "../x.png"}}, session)
         check(st == 400, "ha icons: a path is refused", "%s %s" % (st, r))
-        st, r = call("POST", "/api/ha-bridge/icons", {"icons": {"ha_climate": "bulb_on.png"}}, session)
+        st, r = call("POST", "/api/ha-bridge/icons", {"icons": {"ha_vacuum": "bulb_on.png"}}, session)
         check(st == 400, "ha icons: an unknown level is refused", "%s %s" % (st, r))
         st, r = call("POST", "/api/ha-bridge/icons",
                      {"icons": {"ha_light": "bulb_on.png", "homeassistant": "custom_home.png"}}, session)
@@ -940,7 +944,7 @@ def main():
               "%s %s" % (st, r))
         with open(os.path.join(hub.data_dir, "config", "ha_icons.json")) as f:
             check(json.load(f) == {"ha_light": "bulb_on.png"}, "ha icons: stored in config/ha_icons.json")
-        levels = ["ha_light", "ha_switch", "ha_fan", "ha_cover"]
+        levels = ["ha_light", "ha_switch", "ha_fan", "ha_climate"]
         lost = 0
         for n in range(5):
             want = {level: "i%d_%d.png" % (n, i) for i, level in enumerate(levels)}

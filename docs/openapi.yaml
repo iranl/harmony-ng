@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Harmony Hub Control API
-  version: 4.0.1
+  version: 4.1.0
   description: |
     REST and WebSocket API for the open-source **Harmony Hub** firmware and **Harmony remote** RF daemon.
     
@@ -253,7 +253,7 @@ paths:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_command, device_state_media, fsm, ha_light_color], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle, update_available: false, remote_version: v2.2.0, last_check: 1762380000}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_command, device_state_media, fsm, step_conditions, ha_light_color, ha_climate], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle, update_available: false, remote_version: v2.2.0, last_check: 1762380000}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -294,7 +294,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_command, device_state_media, fsm, ha_light_color]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_command, device_state_media, fsm, step_conditions, ha_light_color, ha_climate]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -1887,6 +1887,7 @@ paths:
                 renamed: [{deviceId: "3", from: PowerOn, to: PowerOn (Soundbar)}]
                 inputs: [{deviceId: "3", from: HDMI 1, to: HDMI 1 (Soundbar)}]
                 inputSteps: 1
+                powerSteps: 1
                 activities: 2
                 devices: 1
                 maps: [{file: remote_slot1_map.json, changes: 4}]
@@ -2168,7 +2169,7 @@ paths:
       tags:
         - Activities
       summary: Start or switch activity
-      description: Initiates transition to target activity. Also available under /api/activity-start. A request made while another transition runs is not refused but takes over from it at the next step boundary, with a plan built from the devices that are on (state starting, or queued while a command, an input menu walk or the commands of a device power request go out). With dry_run true nothing is sent and the reply is the list of steps the switch would run.
+      description: Initiates transition to target activity. Also available under /api/activity-start. A request made while another transition runs is not refused but takes over from it at the next step boundary, with a plan built from the devices that are on (state starting, or queued while a command, an input menu walk or the commands of a device power request go out). With dry_run true nothing is sent and the reply is the list of steps the switch would run. An activity with a step the Hub cannot run (docs/API.md 4.6c) is refused with 409, which names the step.
       requestBody:
         required: true
         content:
@@ -2212,7 +2213,12 @@ paths:
                 ok: false
                 error: Activity not found
         '409':
-          description: Only with dry_run, while a transition runs (Interlock busy)
+          description: The activity has a step the Hub cannot run, which the error names (docs/API.md 4.6c); or, with dry_run, a transition runs (Interlock busy)
+          content:
+            application/json:
+              example:
+                ok: false
+                error: 'startSequence[3]: unknown step type "Loop"'
         '500':
           description: The transition could not be built (Could not build the transition); with dry_run, the plan could not be listed (Could not build the plan, The plan is too large to list)
 
@@ -2283,7 +2289,8 @@ paths:
       description: |
         For each device of the activity (the running one, or `activity`): the expected power (always on) with the kind of its power
         command, the expected input (the input whose command the activity's start sequence names last for the device), what the
-        device state observes, and whether a fix is needed (null when the state cannot tell). Sends nothing. Open to the user role.
+        device state observes, and whether a fix is needed (null when the state cannot tell). With If steps in the configuration,
+        `branches` says which branch each one of the activity took (docs/API.md 4.11). Sends nothing. Open to the user role.
       parameters:
         - name: activity
           in: query
@@ -2918,7 +2925,7 @@ paths:
         - Devices & Commands
       summary: Device state
       description: |
-        The state the Hub keeps for each device that has a state source (docs/API.md section 13): whether it is on (power on, off or unknown), whether the source can see it (available), when that last changed (since, Hub clock seconds, null before the clock is set) and how old the last value is (age, seconds, null before the first one). Only devices whose stateSource is not assumed are listed. Display fields (volume, muted, playing, app, level, color_temp, hue, title, artist, album, elapsed, elapsedAt, duration) are present for the ha and plugin sources only, always all thirteen. Open to the user role. Also pushed as the device_state WebSocket event and the retained MQTT <base>/device_state. A ha device is unknown until its reporter sends a report (POST below); a plugin device stays unknown until the plugin protocol has a state datagram.
+        The state the Hub keeps for each device that has a state source (docs/API.md section 13): whether it is on (power on, off or unknown), whether the source can see it (available), when that last changed (since, Hub clock seconds, null before the clock is set) and how old the last value is (age, seconds, null before the first one). Only devices whose stateSource is not assumed are listed. Display fields (volume, muted, playing, app, level, color_temp, hue, mode, fan_mode, temperature, title, artist, album, elapsed, elapsedAt, duration) are present for the ha and plugin sources only, always all sixteen. Open to the user role. Also pushed as the device_state WebSocket event and the retained MQTT <base>/device_state. A ha device is unknown until its reporter sends a report (POST below); a plugin device stays unknown until the plugin protocol has a state datagram.
       parameters:
         - name: device
           in: query
@@ -2934,7 +2941,7 @@ paths:
                 ok: true
                 devices:
                   - {device: "5", source: bt_link, available: true, power: "off", input: null, since: 1764768800, age: 1210}
-                  - {device: "9", source: ha, available: false, power: unknown, input: null, volume: null, muted: null, playing: null, app: null, level: null, color_temp: null, hue: null, title: null, artist: null, album: null, elapsed: null, elapsedAt: null, duration: null, since: 1764768000, age: null}
+                  - {device: "9", source: ha, available: false, power: unknown, input: null, volume: null, muted: null, playing: null, app: null, level: null, color_temp: null, hue: null, mode: null, fan_mode: null, temperature: null, title: null, artist: null, album: null, elapsed: null, elapsedAt: null, duration: null, since: 1764768000, age: null}
     post:
       tags:
         - Devices & Commands
@@ -2971,6 +2978,9 @@ paths:
                       level: {type: [number, "null"], minimum: 0, maximum: 1}
                       color_temp: {type: [number, "null"], minimum: 0, maximum: 1, description: "A light's white: 0 its warmest, 1 its coldest (capability ha_light_color)"}
                       hue: {type: [number, "null"], minimum: 0, maximum: 1, description: "A light's colour: 0 to 1 for 0 to 360 degrees (capability ha_light_color)"}
+                      mode: {type: [string, "null"], minLength: 1, maxLength: 31, description: "A thermostat's mode, one of the options of its select; UTF-8 text without control characters, maxLength in bytes (capability ha_climate)"}
+                      fan_mode: {type: [string, "null"], minLength: 1, maxLength: 31, description: "A thermostat's fan speed, as mode (capability ha_climate)"}
+                      temperature: {type: [number, "null"], minimum: -999, maximum: 9999, description: "The temperature a thermostat measures, in the unit of its target (capability ha_climate)"}
                       title: {type: [string, "null"], maxLength: 127, description: "UTF-8 text without control characters; maxLength in bytes"}
                       artist: {type: [string, "null"], maxLength: 127, description: "UTF-8 text without control characters; maxLength in bytes"}
                       album: {type: [string, "null"], maxLength: 127, description: "UTF-8 text without control characters; maxLength in bytes"}
@@ -3238,7 +3248,7 @@ paths:
       tags:
         - Activities
       summary: Save activity definition
-      description: No field is required. Without id (also accepted as activityId) a new activity is created with the lowest free number from 1 to 99 as its id. Defaults for a new activity are name "Custom Activity", type "Custom", icon "Default", order 1.
+      description: No field is required. Without id (also accepted as activityId) a new activity is created with the lowest free number from 1 to 99 as its id. Defaults for a new activity are name "Custom Activity", type "Custom", icon "Default", order 1. A field left out keeps the stored value of an existing activity; an empty array clears a sequence.
       requestBody:
         required: true
         content:
@@ -3256,9 +3266,9 @@ paths:
                   maxProperties: 8
                   additionalProperties: {type: string}
                   description: "Participating device IDs mapped to desired input names. Omit to preserve, send {} to clear."
-                startSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 31 bytes): the fixed value sent (docs/API.md 12.4)"}, complete: {type: string, enum: [sent, acked, timed, verified], description: "When the step is complete (docs/API.md 4.6); acked only for a transport that confirms, verified only for a device with a state source and with verify"}, verify: {type: object, required: [condition], description: "With complete verified: what the device state has to show, and how long the step waits for it (docs/API.md 4.6)", properties: {condition: {type: string, pattern: "^(on|off|link_up|input=.+)$", description: "input=<name> names an entry of the device's inputs"}, timeout_ms: {type: integer, minimum: 1000, maximum: 120000, default: 15000}}}, on_fail: {type: string, enum: [retry, ask, abort], description: "What a failure does (docs/API.md 4.3a); left out, it is reported and the sequence goes on"}}}}
-                stopSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 31 bytes): the fixed value sent (docs/API.md 12.4)"}, complete: {type: string, enum: [sent, acked, timed, verified], description: "When the step is complete (docs/API.md 4.6); acked only for a transport that confirms, verified only for a device with a state source and with verify"}, verify: {type: object, required: [condition], description: "With complete verified: what the device state has to show, and how long the step waits for it (docs/API.md 4.6)", properties: {condition: {type: string, pattern: "^(on|off|link_up|input=.+)$", description: "input=<name> names an entry of the device's inputs"}, timeout_ms: {type: integer, minimum: 1000, maximum: 120000, default: 15000}}}, on_fail: {type: string, enum: [retry, ask, abort], description: "What a failure does (docs/API.md 4.3a); left out, it is reported and the sequence goes on"}}}}
-                deviceIds: {type: array, items: {type: string}, description: "Devices of the activity (also accepted as devices)"}
+                startSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched, If]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 31 bytes): the fixed value sent (docs/API.md 12.4)"}, complete: {type: string, enum: [sent, acked, timed, verified], description: "When the step is complete (docs/API.md 4.6); acked only for a transport that confirms, verified only for a device with a state source and with verify"}, verify: {type: object, required: [condition], description: "With complete verified: what the device state has to show, and how long the step waits for it (docs/API.md 4.6)", properties: {condition: {type: string, pattern: "^(on|off|link_up|input=.+)$", description: "input=<name> names an entry of the device's inputs"}, timeout_ms: {type: integer, minimum: 1000, maximum: 120000, default: 15000}}}, on_fail: {type: string, enum: [retry, ask, abort], description: "What a failure does (docs/API.md 4.3a); left out, it is reported and the sequence goes on"}, when: {type: object, description: "If steps: the condition (docs/API.md 4.6c): deviceId and is (on, off, input with value, available, link_up), with at start, wait_ms and assumed as options, or one of all, any and not"}, on_unknown: {type: string, enum: [then, else], description: "If steps: the branch that runs when the condition is unknown"}, then: {type: array, items: {type: object}, description: "If steps: the steps that run when the condition is true, in the form of these"}, else: {type: array, items: {type: object}, description: "If steps: the steps that run when it is false"}}}}
+                stopSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched, If]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 31 bytes): the fixed value sent (docs/API.md 12.4)"}, complete: {type: string, enum: [sent, acked, timed, verified], description: "When the step is complete (docs/API.md 4.6); acked only for a transport that confirms, verified only for a device with a state source and with verify"}, verify: {type: object, required: [condition], description: "With complete verified: what the device state has to show, and how long the step waits for it (docs/API.md 4.6)", properties: {condition: {type: string, pattern: "^(on|off|link_up|input=.+)$", description: "input=<name> names an entry of the device's inputs"}, timeout_ms: {type: integer, minimum: 1000, maximum: 120000, default: 15000}}}, on_fail: {type: string, enum: [retry, ask, abort], description: "What a failure does (docs/API.md 4.3a); left out, it is reported and the sequence goes on"}, when: {type: object, description: "If steps: the condition (docs/API.md 4.6c): deviceId and is (on, off, input with value, available, link_up), with at start, wait_ms and assumed as options, or one of all, any and not"}, on_unknown: {type: string, enum: [then, else], description: "If steps: the branch that runs when the condition is unknown"}, then: {type: array, items: {type: object}, description: "If steps: the steps that run when the condition is true, in the form of these"}, else: {type: array, items: {type: object}, description: "If steps: the steps that run when it is false"}}}}
+                deviceIds: {type: array, items: {type: string}, description: "Devices of the activity (also accepted as devices). Left out, they are those the steps of both sequences send commands to; as stored when no sequence is sent either"}
             example:
               id: "123456"
               name: Watch TV
@@ -3284,7 +3294,7 @@ paths:
                 ok: true
                 message: Activity saved successfully
         '400':
-          description: 'No usable body: {"ok": false, "message": "Failed to save activity"}. A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: startSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved. A name of only <, > and control characters (ok false, with error).'
+          description: 'No usable body: {"ok": false, "message": "Failed to save activity"}. A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: startSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved. A name of only <, > and control characters (ok false, with error). A step type, a condition or a branch the Hub does not take, with the step: {"ok": false, "error": "startSequence[3]: unknown step type \"Loop\""} (docs/API.md 4.6, 4.6c).'
         '500':
           description: activities.json could not be written (ok false, with error)
 
@@ -3355,7 +3365,7 @@ paths:
                 ok: true
                 executed: 2
         '400':
-          description: 'More than 64 steps (the most a saved sequence can hold). A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: steps[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved.'
+          description: 'More than 64 steps (the most a saved sequence can hold). A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: steps[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved. An If step: a test sequence takes none (docs/API.md 4.6c).'
           content:
             application/json:
               example:
@@ -3878,7 +3888,7 @@ paths:
                   description: "Bluetooth address of the host (also accepted as bdaddr or deviceId, but always an address). Left out: the default host (the running activity's host, else the pinned one)."
                 duration:
                   type: integer
-                  description: Connection attempt timeout in seconds (at most 3600)
+                  description: How long the Hub tries to connect the host, in seconds (at most 3600)
                   default: 30
                 delay:
                   type: integer
@@ -4358,6 +4368,8 @@ paths:
         remote_settings (the names of GET /api/rf/remote-config). At most 20 entries and 2560
         bytes, sync_pending_changes_omitted counts the others; both are left out while the Hub
         does not know what the remotes have. docs/API.md 7.1.
+        radio_ok is false when the CC2544 radio has sent nothing since hub_rf started: no remote can
+        reach the Hub until it was unplugged for a minute. docs/API.md 7.1.
         When hub_rf does not run, hub_daemon answers this route, and every other /api/rf/*
         request whatever its method, with 200 and
         {"ok": true, "running": false, "state": "stopped", "connected": false,
@@ -4372,6 +4384,7 @@ paths:
               example:
                 running: true
                 ok: true
+                radio_ok: true
                 fw_version: "v1.00"
                 paired: true
                 rf_address: "12345678"
@@ -6545,7 +6558,8 @@ paths:
         needs an admin account that can sign in. Every section is checked first; when
         one is not valid nothing is changed. The body may be up to 2 MB. A file with
         secrets_left_out keeps the Hub's own passwords and keys, except those of a device or broker
-        whose address changed (docs/API.md 9.2).
+        whose address changed (docs/API.md 9.2). Restored settings and mqtt sections apply at once,
+        without a restart.
       requestBody:
         required: true
         content:

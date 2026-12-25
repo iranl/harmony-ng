@@ -3,6 +3,8 @@
 Server keepalive and dead-client reaping (spec 3.10), against a hub_daemon_test built with
 -DWS_PING_INTERVAL_S=2 -DWS_PONG_TIMEOUT_S=1: a client that answers pings stays connected and
 keeps receiving events; one that ignores them is closed within the interval plus the timeout.
+The pong to a client's own ping holds the ping's data: a client that looks for it, such as Python's
+websockets, took the empty one for no answer and closed the connection.
 """
 
 import os
@@ -34,6 +36,12 @@ def main():
     with HubHarness(port=PORT, hub_bin=KEEPALIVE_BIN) as hub:
         good = hub.ws()
         good.recv_json(3)  # snapshot
+        for data in (b"abcd", b"", bytes(range(125))):
+            good.send_frame(0x9, data)
+            fr = good.recv_frame(3)
+            while fr and fr[0] != 0xA:
+                fr = good.recv_frame(3)
+            check(fr and fr[1] == data, "a ping with %d bytes gets them back in the pong" % len(data), str(fr))
         # A client that answers pings (recv_json answers them) stays for 10 s and still gets events
         pings = 0
         t0 = time.time()

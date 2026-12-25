@@ -4,7 +4,9 @@
  * hw_action.c does: PowerOn, PowerOff, PowerToggle and Power by their names, "Hdmi..." and "Input..."
  * select the input of that name, any other command does what the step says (ha_send_ctx_t.does), which
  * also says which way a toggle goes and where a menu walk or a macro ends.
- * A test that includes orchestrator.c includes this after it. */
+ * A test that includes orchestrator.c includes this after it.
+ * ORCH_STUB_IFS: what else the If steps need (config_store.c, config_sanitize.c, orchestrator_queue.c), for a
+ * test whose activities have none; 0: the test has the real files, or its own. */
 #ifndef ORCH_STATE_STUB_H
 #define ORCH_STATE_STUB_H
 
@@ -19,6 +21,10 @@
 #include "../payload/source/ha_command.h"
 #include "../payload/source/hw_action.h"
 #include "../payload/source/orchestrator.h"
+
+#ifndef ORCH_STUB_IFS
+#define ORCH_STUB_IFS 1
+#endif
 
 static struct {
     char id[32];
@@ -93,6 +99,7 @@ void device_state_view(const char *device, device_view_t *v) {
         uint32_t input;
         v->known_source = 1;
         v->link = s_dev[i].s.link;
+        v->available = s_dev[i].s.power >= 0;
         v->read_ms = s_dev[i].s.read_ms;
         v->shown_power = s_dev[i].s.power;
         snprintf(v->shown_input, sizeof(v->shown_input), "%s", s_dev[i].input);
@@ -105,6 +112,28 @@ void device_state_view(const char *device, device_view_t *v) {
     }
     pthread_mutex_unlock(&s_dev_lock);
 }
+
+/* a test's device has its own id as the address of its Bluetooth host */
+static int s_bt_down; /* hub_btstack is not running */
+int device_state_link(const char *bdaddr) {
+    pthread_mutex_lock(&s_dev_lock);
+    int i = dev_at(bdaddr), up = s_bt_down ? -1 : s_dev[i].s.link && s_dev[i].s.power == 1;
+    pthread_mutex_unlock(&s_dev_lock);
+    return up;
+}
+
+#if ORCH_STUB_IFS
+int config_activity_problem(const cJSON *activity, char *why, size_t why_len) { (void)activity; (void)why; (void)why_len; return 0; }
+void config_input_note(const char *id, uint32_t key) { (void)id; (void)key; }
+int config_input_lost(const char *id, uint32_t key) { (void)id; (void)key; return 0; }
+void config_input_estimate(const char *id, char name[64]) { (void)id; name[0] = '\0'; }
+int load_activity_inventory(struct activity_inventory *inv) { (void)inv; return -1; }
+void free_activity_inventory(struct activity_inventory *inv) { (void)inv; }
+void orch_plan_times(const orch_step_t *steps, size_t count, const orch_bg_step_t *bg, size_t bg_count, uint32_t *switched_at_ms,
+                     uint32_t *true_end_ms) {
+    (void)steps; (void)count; (void)bg; (void)bg_count; (void)switched_at_ms; (void)true_end_ms;
+}
+#endif
 
 unsigned device_state_command(const char *device, const char *ha_device, sr_kind_t kind, uint32_t input, unsigned macro) {
     (void)ha_device;

@@ -648,7 +648,16 @@ def test_drain_error_stops_hold(hub, tx, keys, log_path):
     tx.mark()
     with open(err_path, "w") as f:
         f.write("%d 2\n" % errno.ETIMEDOUT)
-    keys.play([(0, "press", "VolumeUp"), (300, "hold", "VolumeUp"), (600, "release", "VolumeUp")], dev=HELD)
+    # held until the error came: a fixed release at 600 ms came first when the machine stood still for 0.5 s
+    keys.play([(0, "press", "VolumeUp"), (300, "hold", "VolumeUp")], dev=HELD)
+    for _ in range(20):
+        time.sleep(0.25)
+        with open(log_path, "rb") as f:
+            f.seek(log_off)
+            if b"send failed" in f.read():
+                break
+        keys.send("hold", "VolumeUp", HELD)
+    keys.send("release", "VolumeUp", HELD)
     fr = tx.wait_quiet(quiet=0.5)
     if os.path.exists(err_path):
         os.unlink(err_path)

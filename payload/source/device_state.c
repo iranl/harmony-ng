@@ -61,6 +61,9 @@ enum { DS_P_UNKNOWN = 0, DS_P_ON, DS_P_OFF };
 #define DS_REPORT_STALE_MS 90000       /* nothing accepted for 90 s: its devices go unknown (rule 3) */
 #define DS_INPUT_MAX 63                /* bytes of input */
 #define DS_APP_MAX 32                  /* bytes of app */
+#define DS_MODE_MAX 31                 /* bytes of mode and fan_mode: an option of a select (12.2) */
+#define DS_TEMP_MIN (-999.0)
+#define DS_TEMP_MAX 9999.0
 #define DS_MEDIA_TEXT_MAX 127          /* bytes of title, artist, album */
 #define DS_MEDIA_TIME_MAX 2147483647.0 /* INT32_MAX: printed as plain digits by cJSON */
 #define DS_U53_MAX 9007199254740991.0  /* 2^53 - 1: the highest session and seq */
@@ -69,7 +72,7 @@ enum { DS_P_UNKNOWN = 0, DS_P_ON, DS_P_OFF };
 enum {
     DS_F_INPUT = 1, DS_F_VOLUME = 2, DS_F_MUTED = 4, DS_F_PLAYING = 8, DS_F_APP = 16, DS_F_LEVEL = 32,
     DS_F_TITLE = 64, DS_F_ARTIST = 128, DS_F_ALBUM = 256, DS_F_ELAPSED = 512, DS_F_DURATION = 1024,
-    DS_F_COLOR_TEMP = 2048, DS_F_HUE = 4096
+    DS_F_COLOR_TEMP = 2048, DS_F_HUE = 4096, DS_F_MODE = 8192, DS_F_FAN_MODE = 16384, DS_F_TEMPERATURE = 32768
 };
 enum { DS_PLAY_PLAYING = 1, DS_PLAY_PAUSED, DS_PLAY_IDLE };
 
@@ -85,6 +88,8 @@ typedef struct {
     char app[DS_APP_MAX + 1];
     double volume, level;
     double color_temp, hue;      /* a light's white (0 warmest, 1 coldest) and colour (0 to 1 for 0 to 360 degrees) */
+    char mode[DS_MODE_MAX + 1], fan_mode[DS_MODE_MAX + 1]; /* a thermostat's, as options of its selects */
+    double temperature;          /* and its room's, in the unit of its level's range */
     int muted;
     int playing;                 /* DS_PLAY_* */
     int elapsed, duration;
@@ -163,6 +168,9 @@ static bt_ack_link_t g_ev_links[BT_ACK_LINKS_MAX];
 static int g_ev_n;
 static int g_ev_on;
 static void ds_bt_links_locked(const bt_ack_link_t *links, int n, int alive, long long now);
+/* The hosts that were up when hub_btstack last said (device_state_link()); -1 it is not running */
+static char g_up_links[BT_ACK_LINKS_MAX][18];
+static int g_up_n = -1;
 static ds_reporter_t g_rep_ha;
 static ds_plugin_rep_t g_rep_plugins[DS_MAX_PLUGIN_REPORTERS];
 static long long g_report_gap_ms = DS_REPORT_GAP_MS;
@@ -506,6 +514,9 @@ static void ds_bt_entry(ds_entry_t *e, const bt_ack_link_t *links, int n, long l
 /* Every host's link (13.2), from hub_btstack's link events (bt_ack.c) or its status file.
  * alive: its process runs. Applied whole each time: a value that did not change marks nothing. */
 static void ds_bt_links_locked(const bt_ack_link_t *links, int n, int alive, long long now) {
+    g_up_n = alive ? 0 : -1;
+    for (int k = 0; alive && k < n && k < BT_ACK_LINKS_MAX; k++)
+        if (links[k].connected) snprintf(g_up_links[g_up_n++], sizeof(g_up_links[0]), "%.17s", links[k].addr);
     for (int i = 0; i < g_n; i++) {
         ds_entry_t *e = &g_ent[i];
         if (e->source != STATE_SRC_BT_LINK) continue;
@@ -583,6 +594,9 @@ static int fields_equal_no_elapsed(const ds_entry_t *e, const ds_fields_t *b, co
     if ((a->set & DS_F_LEVEL) && a->level != b->level) return 0;
     if ((a->set & DS_F_COLOR_TEMP) && a->color_temp != b->color_temp) return 0;
     if ((a->set & DS_F_HUE) && a->hue != b->hue) return 0;
+    if ((a->set & DS_F_MODE) && strcmp(a->mode, b->mode) != 0) return 0;
+    if ((a->set & DS_F_FAN_MODE) && strcmp(a->fan_mode, b->fan_mode) != 0) return 0;
+    if ((a->set & DS_F_TEMPERATURE) && a->temperature != b->temperature) return 0;
     if ((a->set & DS_F_MUTED) && a->muted != b->muted) return 0;
     if ((a->set & DS_F_PLAYING) && a->playing != b->playing) return 0;
     if ((a->set & DS_F_DURATION) && a->duration != b->duration) return 0;
@@ -755,7 +769,7 @@ static int parse_text_field(const cJSON *j, char *out, size_t max,
 }
 
 /* The values of one entry (13.4 table); the first one out of range rejects the entry. Reported text
- * (input, app, title, artist, album) goes out unchanged in the JSON of every reader (GET, the event,
+ * (input, app, mode, fan_mode, title, artist, album) goes out unchanged in the JSON of every reader (GET, the event,
  * the snapshot of each new WebSocket client, the retained MQTT list): utf8_text_ok(), the rule of
  * an input name too (config_sanitize.h), keeps it valid UTF-8 (a browser closes a WebSocket on a
  * text frame that is not) without control characters (13.4) */
@@ -811,6 +825,27 @@ static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
                          "app must be UTF-8 text without control characters", &err);
     if (r < 0) return err;
     if (r > 0) f->set |= DS_F_APP;
+    static const struct { const char *key, *err_len, *err_utf8; unsigned bit; } modes[] = {
+        { "mode", "mode must be a string of 1 to 31 bytes, or null",
+          "mode must be UTF-8 text without control characters", DS_F_MODE },
+        { "fan_mode", "fan_mode must be a string of 1 to 31 bytes, or null",
+          "fan_mode must be UTF-8 text without control characters", DS_F_FAN_MODE }
+    };
+    for (int i = 0; i < 2; i++) {
+        char *out = i ? f->fan_mode : f->mode;
+        r = parse_text_field(cJSON_GetObjectItemCaseSensitive(it, modes[i].key), out, DS_MODE_MAX,
+                             modes[i].err_len, modes[i].err_utf8, &err);
+        if (r < 0) return err;
+        if (r > 0 && !out[0]) return modes[i].err_len;
+        if (r > 0) f->set |= modes[i].bit;
+    }
+    j = cJSON_GetObjectItemCaseSensitive(it, "temperature");
+    if (j && !cJSON_IsNull(j)) {
+        if (!cJSON_IsNumber(j) || !(j->valuedouble >= DS_TEMP_MIN && j->valuedouble <= DS_TEMP_MAX))
+            return "temperature must be from -999 to 9999, or null";
+        f->temperature = j->valuedouble + 0.0; /* -0 is stored as 0 */
+        f->set |= DS_F_TEMPERATURE;
+    }
     char tmp[DS_MEDIA_TEXT_MAX + 1];
     r = parse_text_field(cJSON_GetObjectItemCaseSensitive(it, "title"), tmp, DS_MEDIA_TEXT_MAX,
                          "title must be a string of at most 127 bytes, or null",
@@ -1122,7 +1157,7 @@ static cJSON *entry_json(ds_entry_t *e, long long now, long long wall_ms) {
     if (reported && (e->rep.set & DS_F_INPUT)) cJSON_AddStringToObject(o, "input", e->rep.input);
     else cJSON_AddNullToObject(o, "input");
     if (reported) {
-        /* the display fields: always all thirteen for a reported source, null when not reported */
+        /* the display fields: always all sixteen for a reported source, null when not reported */
         const ds_fields_t *f = &e->rep;
         const ds_media_t *m = e->media;
         if (f->set & DS_F_VOLUME) cJSON_AddNumberToObject(o, "volume", f->volume);
@@ -1143,6 +1178,12 @@ static cJSON *entry_json(ds_entry_t *e, long long now, long long wall_ms) {
         else cJSON_AddNullToObject(o, "color_temp");
         if (f->set & DS_F_HUE) cJSON_AddNumberToObject(o, "hue", f->hue);
         else cJSON_AddNullToObject(o, "hue");
+        if (f->set & DS_F_MODE) cJSON_AddStringToObject(o, "mode", f->mode);
+        else cJSON_AddNullToObject(o, "mode");
+        if (f->set & DS_F_FAN_MODE) cJSON_AddStringToObject(o, "fan_mode", f->fan_mode);
+        else cJSON_AddNullToObject(o, "fan_mode");
+        if (f->set & DS_F_TEMPERATURE) cJSON_AddNumberToObject(o, "temperature", f->temperature);
+        else cJSON_AddNullToObject(o, "temperature");
         if ((f->set & DS_F_TITLE) && m) cJSON_AddStringToObject(o, "title", m->title);
         else cJSON_AddNullToObject(o, "title");
         if ((f->set & DS_F_ARTIST) && m) cJSON_AddStringToObject(o, "artist", m->artist);
@@ -1353,6 +1394,7 @@ void device_state_view(const char *device, device_view_t *v) {
         uint32_t input = 0;
         v->known_source = 1;
         v->link = s.link;
+        v->available = e->available;
         v->read_ms = s.read_ms;
         v->shown_power = s.power;
         if (s.input) snprintf(v->shown_input, sizeof(v->shown_input), "%s", e->rep.input);
@@ -1364,6 +1406,14 @@ void device_state_view(const char *device, device_view_t *v) {
         if (input) snprintf(v->input, sizeof(v->input), "%s", e->rep.input);
     }
     pthread_mutex_unlock(&g_lock);
+}
+
+int device_state_link(const char *bdaddr) {
+    pthread_mutex_lock(&g_lock);
+    int up = g_up_n < 0 ? -1 : 0;
+    for (int k = 0; k < g_up_n; k++) up = up || strcasecmp(g_up_links[k], bdaddr) == 0;
+    pthread_mutex_unlock(&g_lock);
+    return up;
 }
 
 static sr_last_on_t g_last_on; /* g_lock */

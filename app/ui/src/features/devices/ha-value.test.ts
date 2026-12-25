@@ -44,6 +44,10 @@ const tv: Device = { id: '5', name: 'TV', type: 'IR', commands: [{ name: 'Input'
 const devices = [lounge, combined, tv];
 const slider: HaValueSpec = { kind: 'slider' };
 const select: HaValueSpec = { kind: 'select', options: ['TV', 'HDMI 2'] };
+const degrees = (low: number, high: number, step: number, unit = '°C'): HaValueSpec => ({
+  kind: 'slider',
+  range: { low, high, step, unit },
+});
 
 describe('haValueSpec', () => {
   it('gives a slider and a select their value, and nothing to any other command', () => {
@@ -58,6 +62,35 @@ describe('haValueSpec', () => {
     expect(haValueSpec(tv, commandOf(tv.commands[0]), devices)).toBeNull();
     expect(haValueSpec(null, brightness, devices)).toBeNull();
     expect(haValueSpec(lounge, null, devices)).toBeNull();
+  });
+
+  it('gives a thermostat’s target its range, and a percentage without a whole one', () => {
+    const spec = (fields: object) => {
+      const command = { name: 'Temperature', kind: 'slider', ha: { key: 't' }, ...fields };
+      const heating = { ...lounge, id: '22', commands: [command] } as Device;
+      const both = {
+        ...combined,
+        commands: [{ name: 'Heat', transport: 'ha', ha: { device: '22', key: 't' } }],
+      } as Device;
+      const own = haValueSpec(heating, commandOf(heating.commands[0]!), [heating]);
+      // A Combined device's ha command has the range of the command it points at.
+      expect(bindingValueSpec(both, { command: 'Heat' }, [heating, both])).toEqual(own);
+      return own;
+    };
+    expect(spec({ range: [15, 32], step: 0.5, unit: '°C' })).toEqual(degrees(15, 32, 0.5));
+    expect(spec({ range: [-23, -15], step: 1, unit: '°C' })).toEqual(degrees(-23, -15, 1));
+    for (const fields of [
+      { range: [2000, 6535] }, // a light's white
+      { range: [15, 32], step: 0.5 },
+      { range: [15, 32], unit: '°C' },
+      { range: [32, 15], step: 0.5, unit: '°C' },
+      { range: [15], step: 0.5, unit: '°C' },
+      { range: ['15', 32], step: 0.5, unit: '°C' },
+      { range: [15, 32], step: 0, unit: '°C' },
+      { step: 0.5, unit: '°C' },
+    ]) {
+      expect(spec(fields)).toEqual(slider);
+    }
   });
 
   it('follows a Combined device’s ha command to its target, by its slot', () => {
@@ -107,7 +140,45 @@ describe('the value field', () => {
     expect(valueFromText(null, '60')).toBeUndefined();
   });
 
+  it('shows and reads a thermostat’s target in its degrees, on its steps', () => {
+    const heating = degrees(15, 32, 0.5);
+    expect(valueText(heating, 0)).toBe('15');
+    expect(valueText(heating, 1)).toBe('32');
+    // As the Elite sends 22.5, in thousandths, and as this field stores it.
+    expect(valueText(heating, 0.441)).toBe('22.5');
+    expect(valueText(heating, 0.441176)).toBe('22.5');
+    expect(valueText(heating, 3)).toBe('3');
+    expect(valueText(heating, 'warm')).toBe('warm');
+    expect(valueFromText(heating, '15')).toBe(0);
+    expect(valueFromText(heating, 32)).toBe(1);
+    expect(valueFromText(heating, '22.5')).toBe(0.441176);
+    expect(valueFromText(heating, '22.4')).toBe(0.441176);
+    for (const text of ['', '14.9', '32.5', '60', 'abc']) {
+      expect(valueFromText(heating, text)).toBeUndefined();
+    }
+    // The last step of a range that ends between two.
+    expect(valueText(degrees(7.5, 35.2, 0.5), 1)).toBe('35');
+    expect(valueFromText(degrees(7.5, 35.2, 0.5), '35.2')).toBeCloseTo(27.5 / 27.7, 6);
+    // Every step of a thermostat comes back as it was typed.
+    for (const [low, high, step] of [
+      [15, 32, 0.5],
+      [17, 30, 1],
+      [-23, -15, 1],
+      [5, 40, 0.1],
+      [45, 95, 1],
+    ] as const) {
+      const spec = degrees(low, high, step);
+      for (let i = 0; low + i * step <= high + 1e-9; i++) {
+        const text = String(Number((low + i * step).toFixed(3)));
+        expect(valueText(spec, valueFromText(spec, text))).toBe(text);
+      }
+    }
+  });
+
   it('keeps the stored value while the field still shows it', () => {
+    // A target set from a remote, in thousandths: the same degrees, so not stored anew.
+    expect(formValue(degrees(15, 32, 0.5), 0.441, '22.5')).toEqual({ value: 0.441 });
+    expect(formValue(degrees(15, 32, 0.5), 0.441, '23')).toEqual({ value: 0.470588 });
     // 0.3333 shows as 33.3, which would be saved as 0.333: kept as stored while unchanged.
     expect(formValue(slider, 0.3333, '33.3')).toEqual({ value: 0.3333 });
     expect(formValue(slider, 0.12345, '12.3')).toEqual({ value: 0.12345 });
@@ -125,6 +196,9 @@ describe('the value field', () => {
     expect(valueProblem(slider, '')).toBe('missing');
     expect(valueProblem(slider, '120')).toBe('range');
     expect(valueProblem(slider, '60')).toBeNull();
+    expect(valueProblem(degrees(15, 32, 0.5), '60')).toBe('range');
+    expect(valueProblem(degrees(15, 32, 0.5), '21')).toBeNull();
+    expect(valueProblem(degrees(-23, -15, 1), '-18')).toBeNull();
     expect(valueProblem(select, null)).toBe('missing');
     expect(valueProblem(select, 'Radio')).toBe('option');
     expect(valueProblem(select, 'TV')).toBeNull();

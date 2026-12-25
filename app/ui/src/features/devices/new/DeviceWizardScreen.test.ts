@@ -177,6 +177,13 @@ const field = (name: string) => screen.getByRole('textbox', { name });
 const unsure =
   'The Hub did not confirm the device (The Hub did not answer within 12000 ms). It may have been created: check the device list before trying again.';
 
+/** Where the wizard goes on for a device created without commands. */
+const commandsStep = (id: string) => `/devices/new/type/commands/${id}`;
+const stepNames = () =>
+  within(screen.getByRole('navigation', { name: 'Wizard steps' }))
+    .getAllByRole('button')
+    .map((step) => step.textContent);
+
 /** Fills an infrared device in and asks to create it. */
 async function createInfrared(name: string): Promise<void> {
   await click(/^Infrared/);
@@ -203,12 +210,90 @@ describe('DeviceWizardScreen', () => {
     await userEvent.click(screen.getByRole('radio', { name: 'AV receiver / amplifier' }));
     await click('Create device');
 
-    await waitFor(() => expect(hub.navigate).toHaveBeenCalledWith('/devices/7', { replace: true }));
+    await waitFor(() =>
+      expect(hub.navigate).toHaveBeenCalledWith(commandsStep('7'), { replace: true }),
+    );
     expect(hub.saves).toEqual([
       { name: 'Living TV', manufacturer: 'LG', model: 'C2', icon: 'receiver', type: 'IR' },
     ]);
     expect(hub.snackbar.current?.message).toBe('Living TV created');
     expect(hub.router.leavePending).toBe(false);
+  });
+
+  it('counts a Commands step for a device that comes without commands, not for the others', async () => {
+    open();
+    await click(/^Infrared/);
+    expect(stepNames()).toEqual(['Type', 'Details', 'Icon', 'Commands']);
+    expect(screen.getByText('Step 2 of 4')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Commands' })).toBeDisabled();
+
+    for (const kind of [/^Bluetooth/, /^MQTT/, /^Demo TV/]) {
+      await click('Back');
+      await click(kind);
+      expect(stepNames()).toEqual(['Type', 'Details', 'Icon']);
+    }
+
+    // A Combined device has the commands of its plugins, and none of its other transports.
+    await click('Back');
+    await click(/^Combined/);
+    await click('IR');
+    expect(stepNames()).toContain('Commands');
+    // The Demo TV plugin is still picked.
+    await click('Plugin');
+    expect(stepNames()).not.toContain('Commands');
+  });
+
+  it('opens a device created with commands on its page', async () => {
+    const hub = open();
+    await click(/^MQTT/);
+    await userEvent.type(field('Name'), 'Lamp');
+    await userEvent.type(field('Manufacturer'), 'Ikea');
+    await userEvent.type(field('Model'), 'Tradfri');
+    await click('Next: Icon');
+    await click('Create device');
+
+    await waitFor(() => expect(hub.navigate).toHaveBeenCalledWith('/devices/7', { replace: true }));
+  });
+
+  it('creates one device on a double click', async () => {
+    const hub = open();
+    await click(/^Infrared/);
+    await userEvent.type(field('Name'), 'TV');
+    await userEvent.type(field('Manufacturer'), 'LG');
+    await userEvent.type(field('Model'), 'C2');
+    await click('Next: Icon');
+    await userEvent.dblClick(screen.getByRole('button', { name: 'Create device' }));
+
+    await waitFor(() => expect(hub.navigate).toHaveBeenCalled());
+    expect(hub.saves).toHaveLength(1);
+  });
+
+  it('goes on to Commands from a template that brings none', async () => {
+    const hub = open({}, fakeHub(), templateCatalog({ commands: [] }));
+    await click(/^From a template/);
+    await click(/^Demo AVR/);
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'IP address (required)' }),
+      '10.0.0.5',
+    );
+    expect(stepNames()).toEqual(['Type', 'Template', 'Setup', 'Commands']);
+    await click('Create device');
+
+    await waitFor(() =>
+      expect(hub.navigate).toHaveBeenCalledWith('/devices/new/template/commands/7', {
+        replace: true,
+      }),
+    );
+  });
+
+  it('counts no Commands step while the plugin that brings the commands is not installed', async () => {
+    const plugin = { id: 'demo-receiver', default: true, default_commands: true };
+    open({}, fakeHub(), templateCatalog({ transports: { plugin }, commands: [] }));
+    await click(/^From a template/);
+    await click(/^Demo AVR/);
+
+    expect(await screen.findByText('Step 3 of 3')).toBeInTheDocument();
+    expect(stepNames()).toEqual(['Type', 'Template', 'Setup']);
   });
 
   it('stores an icon picked among all the icons by its file name', async () => {
@@ -292,7 +377,9 @@ describe('DeviceWizardScreen', () => {
 
     hub.listing.fails = false;
     await click('Read the list again');
-    await waitFor(() => expect(hub.navigate).toHaveBeenCalledWith('/devices/7', { replace: true }));
+    await waitFor(() =>
+      expect(hub.navigate).toHaveBeenCalledWith(commandsStep('7'), { replace: true }),
+    );
     expect(hub.saves).toHaveLength(1);
   });
 
@@ -301,7 +388,9 @@ describe('DeviceWizardScreen', () => {
     // Stored as "Demo AVR", the name of device 1: device 7 is the one sent.
     await createInfrared('Demo <AVR>');
 
-    await waitFor(() => expect(hub.navigate).toHaveBeenCalledWith('/devices/7', { replace: true }));
+    await waitFor(() =>
+      expect(hub.navigate).toHaveBeenCalledWith(commandsStep('7'), { replace: true }),
+    );
     expect(hub.saves).toHaveLength(1);
     expect(hub.snackbar.current?.message).toBe('Demo AVR created');
   });
@@ -314,7 +403,9 @@ describe('DeviceWizardScreen', () => {
     expect(hub.navigate).not.toHaveBeenCalled();
 
     await click('Create device');
-    await waitFor(() => expect(hub.navigate).toHaveBeenCalledWith('/devices/8', { replace: true }));
+    await waitFor(() =>
+      expect(hub.navigate).toHaveBeenCalledWith(commandsStep('8'), { replace: true }),
+    );
     expect(hub.saves).toHaveLength(2);
   });
 
@@ -337,7 +428,9 @@ describe('DeviceWizardScreen', () => {
 
     hub.listing.fails = false;
     await click('Create device');
-    await waitFor(() => expect(hub.navigate).toHaveBeenCalledWith('/devices/7', { replace: true }));
+    await waitFor(() =>
+      expect(hub.navigate).toHaveBeenCalledWith(commandsStep('7'), { replace: true }),
+    );
     expect(hub.saves).toHaveLength(1);
   });
 
@@ -352,7 +445,9 @@ describe('DeviceWizardScreen', () => {
 
     hub.listing.fails = false;
     await click('Create device');
-    await waitFor(() => expect(hub.navigate).toHaveBeenCalledWith('/devices/7', { replace: true }));
+    await waitFor(() =>
+      expect(hub.navigate).toHaveBeenCalledWith(commandsStep('7'), { replace: true }),
+    );
   });
 
   it('says the device was not created when the session ended', async () => {

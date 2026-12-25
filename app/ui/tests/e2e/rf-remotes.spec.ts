@@ -1,5 +1,13 @@
 import { expect, test } from '@playwright/test';
-import { elite, empty, ota, remoteConfig, rfStatus, fakeHub } from './support/rf-hub.ts';
+import {
+  elite,
+  empty,
+  fakeHub,
+  ota,
+  pendingChanges,
+  remoteConfig,
+  rfStatus,
+} from './support/rf-hub.ts';
 import { expectSnackbarAbove, scrollToEnd } from './support/snackbar.ts';
 
 /** Settings, Remotes against a Hub with sign-in off (docs/API.md 7). */
@@ -138,6 +146,49 @@ test('pushes pending remote settings from the banner', async ({ page }) => {
   expect(hub.posts.map((post) => post.path)).toEqual(['/api/rf/push-config']);
 });
 
+test('lists what a push will send, on a phone too', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const hub = await fakeHub(page);
+  await page.goto('/#/settings');
+  const long = `<b>${'TV'.repeat(30)}`;
+  hub.push(
+    rfStatus({
+      sync_pending: true,
+      sync_pending_changes: [{ ...pendingChanges[0], name: long }, ...pendingChanges.slice(1)],
+      sync_pending_changes_omitted: 2,
+    }),
+  );
+
+  // The name is text, and wraps.
+  await expect(page.getByRole('status').filter({ hasText: 'To send:' })).toHaveText(
+    `To send: ${long} changed · Projector added · Movie activity added · 5 more changes`,
+  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await page.getByText('Pending changes').click();
+  await expect(
+    page.getByText('Brightness, Screen timeout, Theme, Language (Slot 1)'),
+  ).toBeVisible();
+
+  await page.getByRole('button', { name: 'Push to remote' }).click();
+  hub.push(rfStatus({ sync_pending_changes: [] }));
+  await expect(page.getByText('To send:')).toHaveCount(0);
+});
+
+test.describe('in French', () => {
+  test.use({ locale: 'fr-FR', viewport: { width: 360, height: 740 } });
+
+  test('leaves the changes room beside a long Push label, on a phone', async ({ page }) => {
+    await fakeHub(page, {
+      status: rfStatus({ sync_pending: true, sync_pending_changes: pendingChanges }),
+    });
+    await page.goto('/#/settings');
+    const message = page.getByRole('status').filter({ hasText: 'À envoyer' });
+    await expect(message).toContainText('Appareil Projector ajouté');
+    await expect(page.getByRole('button', { name: 'Envoyer à la télécommande' })).toBeVisible();
+    expect((await message.boundingBox())!.width).toBeGreaterThan(200);
+  });
+});
+
 test('keeps Push from a remote page with unsaved changes until they are saved', async ({
   page,
 }) => {
@@ -177,7 +228,7 @@ test('keeps the snackbar above the Save bar of a remote, at the end of the page'
   );
 });
 
-test('keeps the Save bar of a remote above the bottom navigation of a medium window', async ({
+test('keeps the Save bar of a remote at the bottom of a medium window, beside the rail', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 700, height: 520 });
@@ -186,7 +237,8 @@ test('keeps the Save bar of a remote above the bottom navigation of a medium win
   const save = page.getByRole('button', { name: 'Save to the Hub' });
   await expect(save).toBeVisible();
 
-  const { y, height } = (await save.boundingBox())!;
+  const { x, y, height } = (await save.boundingBox())!;
   const navigation = (await page.getByRole('navigation', { name: 'Primary' }).boundingBox())!;
-  expect(y + height).toBeLessThanOrEqual(navigation.y);
+  expect(y + height).toBeLessThanOrEqual(520);
+  expect(x).toBeGreaterThanOrEqual(navigation.x + navigation.width);
 });

@@ -14,6 +14,7 @@ export const screens: Record<string, string> = {
   '/devices/2001/commands': 'PowerOff',
   '/devices/2001/settings': 'Convert to combined device',
   '/devices/new': 'How does the Hub control it?',
+  '/devices/new/type/commands/2006': 'Learn from its remote',
   '/devices/tools/ir-lab': 'PowerOff',
   '/settings': '3 installed',
   '/settings/app': 'Licences',

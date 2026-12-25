@@ -18,6 +18,8 @@ python3 "$SCRIPT_DIR/test_activity_help_answer.py"
 python3 "$SCRIPT_DIR/test_activity_help_state.py"
 # 3.8: Help's list of single fixes and one device's fix
 python3 "$SCRIPT_DIR/test_activity_help_fix.py"
+# If steps in a sequence: save, import, start, Help, a restart, what a condition names (tests/test_orch_if.c has the machine's cases)
+python3 "$SCRIPT_DIR/test_activity_conditions.py"
 python3 "$SCRIPT_DIR/test_mdns.py"
 # tools/hub_discovery.py against the daemon's own mDNS and SSDP responders
 python3 "$SCRIPT_DIR/test_hub_discovery_daemon.py"

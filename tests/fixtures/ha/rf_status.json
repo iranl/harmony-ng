@@ -1,6 +1,7 @@
 {
   "running": true,
   "ok": true,
+  "radio_ok": true,
   "fw_version": "v39.00",
   "paired": true,
   "rf_address": "A1B2C3D4",

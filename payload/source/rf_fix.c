@@ -16,7 +16,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#define FIX_RESP_MAX   (16 * 1024)  /* the list of 32 devices with their steps */
+#define FIX_RESP_MAX   (48 * 1024)  /* the list of 96 devices (MAX_IR_DEVICES) and 48 If steps, with the longest names: 35 KB */
 #define FIX_POWER_MS   20000        /* longest wait for a power fix's commands and warm-up */
 #define FIX_REPEAT_MS  30000        /* a fix asked for again with its number is not sent again */
 

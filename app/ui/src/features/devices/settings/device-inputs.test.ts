@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Device } from '../../../lib/services/types';
 import {
   filledInputs,
+  hasInputMenu,
   hasInputProblems,
   hubInputError,
   inputCommands,
@@ -81,6 +82,20 @@ describe('device inputs', () => {
     // Other letters keep their case: É and é are two names.
     expect(inputProblems([row('É'), row('é', 'InputTv')], commands).rows).toEqual({});
     expect(hasInputProblems(inputProblems([row('HDMI 1')], commands))).toBe(false);
+  });
+
+  it('takes an input without a command on a device with an input menu', () => {
+    const menu = {
+      ...tv,
+      inputs: [{ name: 'HDMI 1', command: 'InputHdmi1' }, { name: 'HDMI 2' }],
+      inputSwitching: { mode: 'current', open: 'Source', next: 'DirectionDown' },
+    };
+    const rows = readInputs(menu);
+    expect(rows).toEqual([row('HDMI 1'), row('HDMI 2', '')]);
+    expect(hasInputProblems(inputProblems(rows, commands, hasInputMenu(menu)))).toBe(false);
+    // Without the menu nothing selects it.
+    expect(hasInputMenu(tv)).toBe(false);
+    expect(hasInputMenu({ ...tv, inputSwitching: null })).toBe(false);
   });
 
   it('allows at most 32 inputs', () => {

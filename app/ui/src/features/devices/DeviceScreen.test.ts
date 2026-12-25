@@ -774,6 +774,27 @@ describe('DeviceScreen', () => {
       );
     });
 
+    it('leads from the Remote tab of a device without commands to adding one', async () => {
+      const tv: Device = { id: '3010', name: 'TV', type: 'IR', commands: [] };
+      renderDevice('#/devices/3010', { role: 'admin', tab: devicesTab([tv]) });
+
+      expect(await screen.findByText('This device has no commands yet.')).toBeVisible();
+      expect(screen.getByRole('link', { name: 'Add command' })).toHaveAttribute(
+        'href',
+        '#/devices/3010/commands/add/ir',
+      );
+      expect(screen.queryByRole('button', { name: 'More keys' })).toBeNull();
+    });
+
+    it('keeps the keyboard of a Bluetooth device without commands on its Remote tab', async () => {
+      const box: Device = { id: '3011', name: 'Box', type: 'BT', commands: [] };
+      renderDevice('#/devices/3011', { tab: devicesTab([box]) });
+
+      expect(await screen.findByText('This device has no commands yet.')).toBeVisible();
+      expect(screen.queryByRole('link', { name: 'Add command' })).toBeNull();
+      expect(screen.getByRole('tab', { name: 'Keyboard' })).toBeVisible();
+    });
+
     it('leaves the IR badge unlit while the setting reads as off', async () => {
       renderDevice('#/devices/3003/commands', {
         tab: devicesTab([

@@ -60,6 +60,7 @@ const nl: Catalog = {
     retry: 'Opnieuw proberen',
     delete: 'Verwijderen',
     back: 'Terug',
+    done: 'Klaar',
     show_password: 'Wachtwoord tonen',
     hide_password: 'Wachtwoord verbergen',
     reorder: 'Volgorde wijzigen',
@@ -118,6 +119,8 @@ const nl: Catalog = {
     command: 'Opdracht',
     delay: 'Vertraging',
     deferred_badge: 'Uitgesteld',
+    condition: 'Voorwaarde',
+    condition_row: 'De Hub controleert een apparaat en voert een van twee lijsten met stappen uit',
     device_id: 'Apparaat {id}',
   },
   devices: {
@@ -186,11 +189,15 @@ const nl: Catalog = {
   ha_value: {
     level: 'Waarde (%)',
     level_hint: 'Van 0 tot 100, zoals een helderheid van 60 %, op een tiende nauwkeurig.',
+    degrees: 'Waarde ({unit})',
+    degrees_hint: 'Van {low} tot {high}, in stappen van {step}.',
     option: 'Waarde',
     none: 'Geen waarde',
     missing: 'Nog geen waarde: de Hub verstuurt niets tot er een is ingesteld.',
     range:
       'Een percentage van 0 tot 100. Tot dan wordt er zonder waarde opgeslagen en verstuurt de Hub niets.',
+    degrees_range:
+      'Een getal van {low} tot {high}. Tot dan wordt er zonder waarde opgeslagen en verstuurt de Hub niets.',
     not_an_option:
       '{value} wordt nu niet aangeboden. De waarde blijft bewaard en de Hub verstuurt niets tot het apparaat haar weer aanbiedt.',
   },
@@ -216,6 +223,20 @@ const nl: Catalog = {
     template_help: 'Sjablonen komen met hun opdrachten, klaar voor gebruik.',
     setup_question: 'Rond het instellen af',
     setup_help: 'Controleer de naam, houd de gewenste transporten en vul de velden in.',
+    commands_question: 'Hoe wil je de opdrachten toevoegen?',
+    commands_help:
+      '{name} is aangemaakt. Voeg de opdrachten nu toe, of later op het tabblad Opdrachten.',
+    commands_ways: 'Manieren om opdrachten toe te voegen',
+    commands_learn: 'Leren van de afstandsbediening',
+    commands_learn_help: 'Druk op elke toets van de afstandsbediening voor de Hub.',
+    commands_search: 'In de databases zoeken',
+    commands_search_help: 'Zoek merk en model en importeer dan de codes.',
+    commands_paste: 'Een code plakken',
+    commands_paste_help: 'Een code of een lijst met codes die je al hebt.',
+    commands_add: 'Opdrachten via {transport} toevoegen',
+    commands_net_help: 'Vul het adres in en daarna de opdrachten.',
+    commands_plugin_help: 'Uit de catalogus van de plug-in, of met een eigen code.',
+    commands_later: 'Later',
     kinds: 'Apparaattypen',
     chosen: 'Gekozen',
     kind_ir: 'Infrarood',
@@ -1760,6 +1781,15 @@ const nl: Catalog = {
     banner_push: 'Naar afstandsbediening versturen',
     push_save_first: 'Sla eerst de wijzigingen op deze pagina op.',
     pending_details: 'Wijzigingen in afwachting',
+    banner_changes: 'Te versturen: {changes}',
+    pending_device_added: '{name} toegevoegd',
+    pending_device_changed: '{name} gewijzigd',
+    pending_device_removed: '{name} verwijderd',
+    pending_activity_added: 'Activiteit {name} toegevoegd',
+    pending_activity_changed: 'Activiteit {name} gewijzigd',
+    pending_activity_removed: 'Activiteit {name} verwijderd',
+    pending_other_settings: 'andere instellingen',
+    pending_more: { one: 'nog {count} wijziging', other: 'nog {count} wijzigingen' },
   },
   remote_settings: {
     long_press_shorter: 'Kortere lange druk',
@@ -2346,6 +2376,7 @@ const nl: Catalog = {
     bt_delay: 'Wachten voor verbinden (s)',
     bt_delay_hint: 'Na het commando hierboven. Een toets naar het apparaat verbindt meteen.',
     bt_duration: 'Blijven proberen gedurende (s)',
+    bt_duration_hint: '0: zolang de activiteit loopt.',
     calibrate: 'Vertraging meten',
     calibrate_intro:
       'Zet het apparaat uit en start: de Hub stuurt het commando hieronder en meet hoe lang de host nodig heeft om te verbinden.',
@@ -2483,6 +2514,7 @@ const nl: Catalog = {
       'We hebben deze ingevuld op basis van de gekozen apparaten. {set} van {total} ingesteld.',
     undo: 'Ongedaan maken',
     no_input: 'Geen ingangswissel',
+    input_in_condition: 'Alleen onder een voorwaarde',
     no_inputs_at_all: 'Geen van deze apparaten heeft ingangen.',
     without_inputs: 'Zonder ingangen: {names}',
     sequences: 'In- en uitschakelstappen',
@@ -2511,6 +2543,8 @@ const nl: Catalog = {
       'Geen antwoord van de Hub: hij stuurt de stappen misschien nog. ‘Live testen’ komt terug zodra ze voorbij zouden zijn.',
     test_incomplete:
       'Kies een commando voor elke stap om ze te testen: de Hub slaat een stap zonder commando over.',
+    test_condition:
+      'Stappen met een voorwaarde kun je niet testen: de Hub beslist die alleen tijdens een wissel.',
     step_buttons: 'Knoppen',
     buttons_question: 'Welk apparaat bedient elke groep toetsen?',
     buttons_help:
@@ -2545,6 +2579,7 @@ const nl: Catalog = {
     no_steps: 'Geen stappen.',
     add_command: 'Commando toevoegen',
     add_delay: 'Pauze toevoegen',
+    add_condition: 'Voorwaarde toevoegen',
     add_switched: 'Switched-punt toevoegen',
     step_kind: 'Stap {position}',
     step_command: 'Commando',
@@ -2559,6 +2594,53 @@ const nl: Catalog = {
     wait_after: 'Daarna wachten (ms)',
     delay_ms: 'Wachten (ms)',
     switched_note: 'Hier geldt de activiteit als gestart; de stappen erna lopen op de achtergrond.',
+    step_if: 'Stap {position}: voorwaarde',
+    if_note:
+      'De Hub controleert hier een apparaat en voert dan een van twee lijsten met stappen uit. Je kunt ze verplaatsen of verwijderen; om ze te bewerken is een Hub nodig die voorwaarden uitvoert.',
+    if_help:
+      'De Hub controleert dit als de wissel hier aankomt en verstuurt dan de stappen van een van de twee lijsten.',
+    condition_mode: 'Ze klopt als',
+    condition_all: 'Ze allemaal kloppen',
+    condition_any: 'Een ervan klopt',
+    condition_row: 'Voorwaarde {position}',
+    condition_compare: 'Vergelijking',
+    condition_is: 'Is',
+    condition_is_not: 'Is niet',
+    condition_state: 'Status',
+    condition_when: 'Wanneer',
+    condition_at_start: 'Aan het begin van de wissel',
+    condition_now: 'Nu, bij deze stap',
+    condition_wait: 'Wachten op een bekende status (seconden)',
+    condition_wait_hint:
+      'Na een wissel duurt het even voordat de Hub de status van een apparaat kent.',
+    condition_add: 'Nog een status controleren',
+    condition_delete: 'Voorwaarde {position} verwijderen',
+    condition_kept:
+      'Deze voorwaarde heeft groepen die de app niet kan bewerken: ze blijft zoals ze is.',
+    condition_broken:
+      'Ze noemt een apparaat of een status die er niet meer is, dus de activiteit kan zo niet worden opgeslagen: verwijder deze stap.',
+    condition_branch: 'Stap {position}: {branch}',
+    condition_unknown: 'Als de status niet bekend is',
+    condition_unknown_pick: 'Kies wat er moet gebeuren',
+    condition_unknown_then: '“Dan” uitvoeren',
+    condition_unknown_else: '“Anders” uitvoeren',
+    condition_unknown_hint:
+      'Bijvoorbeeld als een apparaat niet antwoordt. Kies de lijst die geen kwaad kan.',
+    condition_then: 'Dan',
+    condition_else: 'Anders',
+    condition_state_refused: 'Het apparaat kan deze status niet hebben: kies een andere.',
+    condition_never_known:
+      'De Hub kent deze status van het apparaat niet, dus geldt ze als niet bekend. Met “Waar de status vandaan komt” in de instellingen van het apparaat kun je dat veranderen.',
+    condition_assumed:
+      'Als de status niet bekend is, gaat de Hub uit van de verstuurde commando’s, en dat kan fout zijn.',
+    condition_bt_link:
+      'Deze status komt van de Bluetooth-verbinding: als de Hub die zelf heeft gesloten, zoals bij het uitzetten van het apparaat, weet hij niet of het apparaat aan staat.',
+    condition_power:
+      'De Hub zet de apparaten zelf aan en uit, welke lijst er ook loopt: kies een ander commando.',
+    condition_text: '{device}: {state}',
+    condition_text_not: 'niet ({part})',
+    condition_text_any: 'een van ({parts})',
+    condition_text_all: 'alle ({parts})',
     rules: 'Wanneer hij klaar is, en als hij mislukt',
     done_when: 'De stap is klaar',
     done_sent: 'Zodra het commando is verstuurd',
@@ -2579,6 +2661,7 @@ const nl: Catalog = {
     state_shows: 'De status is',
     state_input: 'Ingang {input}',
     state_link: 'Bluetooth-verbinding open',
+    state_available: 'Bereikbaar',
     state_never:
       'De status van het apparaat laat dit nooit zien na dit commando: kies iets anders.',
     state_seconds: 'Hoogstens (seconden)',
@@ -2635,6 +2718,17 @@ const nl: Catalog = {
       '{sequence}, stap {step}: niets bevestigt {command}. Kies “Zodra het commando is verstuurd”.',
     problem_step_unverified:
       '{sequence}, stap {step}: de status van {device} kan niet laten zien waar de stap op wacht. Kies iets anders.',
+    problem_condition_device_missing:
+      '{sequence}, stap {step}: de voorwaarde noemt een apparaat dat niet meer op de Hub staat.',
+    problem_condition_state_missing:
+      '{sequence}, stap {step}: {device} kan de status uit de voorwaarde niet hebben.',
+    problem_condition_never_known:
+      '{sequence}, stap {step}: de Hub kent de status van {device} niet die de voorwaarde controleert.',
+    problem_condition_unknown_missing:
+      '{sequence}, stap {step}: kies wat er moet gebeuren als de status niet bekend is.',
+    problem_condition_empty: '{sequence}, stap {step}: voeg een stap toe onder “Dan” of “Anders”.',
+    problem_condition_power:
+      '{sequence}, stap {step}: {command} zet {device} aan of uit, en dat kan een stap onder een voorwaarde niet.',
     problem_input_twice:
       '{sequence}, stap {step}: {device} wisselt opnieuw van ingang ({command}).',
     problem_switched_twice: '{sequence}, stap {step}: alleen het eerste Switched-punt telt.',
@@ -3680,7 +3774,7 @@ const nl: Catalog = {
       'De Hub gaf geen antwoord: {error}. Misschien heeft hij de apparaten al samengevoegd: kijk in de apparatenlijst voordat je het opnieuw probeert.',
     input_renamed: 'Ingang ‘{from}’ wordt ‘{to}’',
     input_steps: 'Activiteiten waarin een ingang een startstap wordt: {count}',
-    power_steps: 'Activiteiten die aan/uit-stappen voor de andere apparaten krijgen: {count}',
+    power_steps: 'Activiteiten waarvan de aan/uit-stappen veranderen: {count}',
   },
   usb: {
     title: 'USB-opslag',
@@ -3874,6 +3968,7 @@ const nl: Catalog = {
     fan: 'Ventilatoren',
     media_player: 'Mediaspelers',
     scene: 'Scènes en scripts',
+    climate: 'Thermostaten',
     standard: 'Standaardpictogram',
     reset: 'Standaard',
     use: 'Dit pictogram gebruiken',

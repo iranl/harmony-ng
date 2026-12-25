@@ -165,48 +165,168 @@ static void review_cases(void) {
     free(tg);
     cJSON_Delete(act);
 
+    printf("[-] the inputs that conditions and verified steps name\n");
+    act = cJSON_Parse("{\"startSequence\":[{\"type\":\"If\",\"when\":{\"any\":[{\"deviceId\":\"3\",\"is\":\"input\",\"value\":\"HDMI 1\"},"
+                      "{\"not\":{\"deviceId\":\"1\",\"is\":\"input\",\"value\":\"HDMI 1\"}},{\"deviceId\":\"3\",\"is\":\"on\"}]},"
+                      "\"then\":[{\"type\":\"Command\",\"deviceId\":\"3\",\"command\":\"InputHdmi1\",\"complete\":\"verified\","
+                      "\"verify\":{\"condition\":\"input=HDMI 1\"}},{\"type\":\"Command\",\"deviceId\":\"8\",\"command\":\"X\","
+                      "\"verify\":{\"condition\":\"input=HDMI 1\"}}],\"else\":[]}]}");
+    CHECK(device_combine_rename_inputs(act, inputs) == 2, "a condition and a verify of the renamed input change");
+    device_combine_rewrite(act, remap, "9");
+    {
+        const char *nm = s(cJSON_GetArrayItem(ins, 3), "name");
+        const cJSON *cs = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(act, "startSequence"), 0);
+        const cJSON *any = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(cs, "when"), "any");
+        const cJSON *then = cJSON_GetObjectItemCaseSensitive(cs, "then");
+        const cJSON *l0 = cJSON_GetArrayItem(any, 0), *l1 = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(any, 1), "not");
+        char want[80];
+        snprintf(want, sizeof(want), "input=%s", nm);
+        CHECK(strcmp(s(l0, "deviceId"), "9") == 0 && strcmp(s(l0, "value"), nm) == 0, "the condition names the new input");
+        CHECK(strcmp(s(l1, "deviceId"), "9") == 0 && strcmp(s(l1, "value"), "HDMI 1") == 0, "the first device's name stays");
+        CHECK(strcmp(s(cJSON_GetArrayItem(then, 0), "deviceId"), "9") == 0 &&
+              strcmp(s(cJSON_GetArrayItem(then, 0), "command"), s(console, "command")) == 0, "a step in a branch moves");
+        CHECK(strcmp(s(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(then, 0), "verify"), "condition"), want) == 0,
+              "its verify names the new input");
+        CHECK(strcmp(s(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(then, 1), "verify"), "condition"),
+                     "input=HDMI 1") == 0, "another device's stays");
+    }
+    cJSON_Delete(act);
+
     printf("[-] an activity that powers one of the devices itself\n");
+    double wait = 0;
     act = cJSON_Parse("{\"deviceIds\":[\"1\",3,\"4\"],\"startSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\","
-                      "\"command\":\"poweron\"}],\"stopSequence\":[{\"type\":\"Command\",\"deviceId\":\"3\","
+                      "\"command\":\"poweron\",\"delay\":8000},{\"type\":\"Delay\",\"delay\":100},{\"type\":\"Command\","
+                      "\"deviceId\":\"4\",\"command\":\"PowerOn\"}],\"stopSequence\":[{\"type\":\"Command\",\"deviceId\":\"3\","
                       "\"command\":\"PowerToggle\"},{\"type\":\"Switched\"}]}");
-    CHECK(device_combine_add_power(act, devs, remap) == 2, "both sequences get the other one's power");
+    CHECK(device_combine_power_steps(act, devs, remap, &wait) == 2, "its power steps go: the new device powers all");
     device_combine_rewrite(act, remap, "9");
     char *start = seq_commands(act, "startSequence"), *stop = seq_commands(act, "stopSequence");
-    CHECK(strcmp(start, "PowerToggle|PowerOn|") == 0, start);
-    CHECK(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(act, "startSequence"), 0),
-                                           "delay")->valueint == 5500,
-          "its warm-up is in its power step, no Delay step");
-    CHECK(strcmp(stop, "PowerToggle|PowerOff||") == 0, stop);
+    CHECK(strcmp(start, "|PowerOn|") == 0, "the Delay step and another device's PowerOn stay");
+    CHECK(strcmp(stop, "|") == 0, "the Switched step stays");
+    CHECK(wait == 8000, "the wait after the power step is for the warm-up");
     free(start);
     free(stop);
     cJSON_Delete(act);
     act = cJSON_Parse("{\"deviceIds\":[\"1\",\"3\"],\"startSequence\":[{\"type\":\"Command\",\"deviceId\":\"3\","
                       "\"command\":\"Mute\"}]}");
-    CHECK(device_combine_add_power(act, devs, remap) == 0, "no power step of its own: nothing to add");
+    CHECK(device_combine_power_steps(act, devs, remap, &wait) == 0, "no power step of its own: nothing changes");
     cJSON_Delete(act);
-    act = cJSON_Parse("{\"deviceIds\":[\"1\"],\"startSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\","
-                      "\"command\":\"PowerOn\"}]}");
-    CHECK(device_combine_add_power(act, devs, remap) == 1, "a device the activity did not use is powered too");
-    start = seq_commands(act, "startSequence");
-    CHECK(strcmp(start, "PowerToggle|PowerOn|") == 0, start);
-    free(start);
+    act = cJSON_Parse("{\"startSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\",\"command\":\"PowerOn\"}]}");
+    CHECK(device_combine_power_steps(act, devs, remap, &wait) == 1, "a device that only its power step names");
+    device_combine_rewrite(act, remap, "9");
+    char *used = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(act, "deviceIds"));
+    CHECK(used && strcmp(used, "[\"9\"]") == 0, "stays in the activity");
+    free(used);
+    cJSON_Delete(act);
+    act = cJSON_Parse("{\"deviceIds\":[\"7\"],\"stopSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\","
+                      "\"command\":\"PowerOff\"}]}");
+    CHECK(device_combine_power_steps(act, devs, remap, &wait) == 0, "a stop step for a device it does not use stays");
     cJSON_Delete(act);
     act = cJSON_Parse("{\"id\":-1,\"startSequence\":[{\"type\":\"Command\",\"deviceId\":\"3\","
                       "\"command\":\"PowerToggle\"}]}");
-    CHECK(device_combine_add_power(act, devs, remap) == 0, "the Power Off activity stays as it is");
+    CHECK(device_combine_power_steps(act, devs, remap, &wait) == 0, "the Power Off activity stays as it is");
     cJSON_Delete(act);
-    cJSON *own = cJSON_Parse("[{\"id\":\"1\",\"commands\":[{\"name\":\"PowerOn\"}]},{\"id\":\"3\",\"powerOnDelay\":3000,"
-                             "\"commands\":[{\"name\":\"PowerOn\"},{\"name\":\"Mute\"}],\"powerOnSequence\":["
+
+    act = cJSON_Parse("{\"startSequence\":[{\"type\":\"If\",\"then\":[{\"deviceId\":\"3\",\"command\":\"Mute\"}]}],"
+                      "\"stopSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\",\"command\":\"PowerToggle\"}]}");
+    cJSON *branch = cJSON_Parse("[{\"id\":\"1\",\"commands\":[{\"name\":\"PowerToggle\"}]}]");
+    CHECK(device_combine_power_steps(act, branch, remap, &wait) == 1, "a device that only a branch uses is used");
+    cJSON_Delete(act);
+    cJSON_Delete(branch);
+    wait = 0;
+    act = cJSON_Parse("{\"deviceIds\":[\"7\"],\"startSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\",\"command\":\"PowerOn\"}],"
+                      "\"stopSequence\":[{\"type\":\"Command\",\"deviceId\":\"3\",\"command\":\"PowerToggle\",\"delay\":9000}]}");
+    CHECK(device_combine_power_steps(act, devs, remap, &wait) == 2 && wait == 0, "a stop step's wait is not for the warm-up");
+    device_combine_rewrite(act, remap, "9");
+    used = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(act, "deviceIds"));
+    CHECK(used && strcmp(used, "[\"7\",\"9\"]") == 0, "the other devices of the activity stay");
+    free(used);
+    cJSON_Delete(act);
+
+    printf("[-] the warm-up\n");
+    static const struct { const char *dev; double wait; int want; } warm[] = {
+        {"{\"powerOnDelay\":3000}", 2000, 3000}, {"{\"powerOnDelay\":3000}", 4000, 4000}, {"{}", 1000, -1},
+        {"{}", 2000, 2000}, {"{}", 500000, 120000}};
+    for (size_t k = 0; k < sizeof(warm) / sizeof(warm[0]); k++) {
+        cJSON *d = cJSON_Parse(warm[k].dev);
+        device_combine_warm_up(d, warm[k].wait);
+        const cJSON *pod = cJSON_GetObjectItemCaseSensitive(d, "powerOnDelay");
+        CHECK((pod ? pod->valueint : -1) == warm[k].want, "only a longer wait raises it");
+        cJSON_Delete(d);
+    }
+
+    printf("[-] power steps the device's own power does not send\n");
+    cJSON *own = cJSON_Parse("[{\"id\":\"1\",\"commands\":[{\"name\":\"PowerOn\"},{\"name\":\"PowerOff\"},{\"name\":\"PowerToggle\"},"
+                             "{\"name\":\"Zone2On\",\"class\":\"power_on\"}]},{\"id\":\"3\",\"powerOnDelay\":3000,"
+                             "\"commands\":[{\"name\":\"PowerOn\"},{\"name\":\"PowerOff\"},{\"name\":\"Mute\"}],\"powerOnSequence\":["
                              "{\"type\":\"Command\",\"command\":\"PowerOn\"},{\"type\":\"Delay\",\"delay\":\"1000\"},"
-                             "{\"type\":\"Command\",\"command\":\"Mute\"},{\"type\":\"Delay\",\"delay\":200}]}]");
-    act = cJSON_Parse("{\"startSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\",\"command\":\"PowerOn\"}]}");
-    CHECK(device_combine_add_power(act, own, remap) == 1, "a power sequence with waits");
+                             "{\"type\":\"Command\",\"command\":\"Mute\"},{\"type\":\"Delay\",\"delay\":200}],\"powerOffSequence\":["
+                             "{\"type\":\"Command\",\"command\":\"PowerOff\",\"hold\":1000},{\"type\":\"Delay\",\"delay\":3000}]},"
+                             "{\"id\":\"4\",\"commands\":[{\"name\":\"Home\"},{\"name\":\"Stop\"},{\"name\":\"Sleep\"}],"
+                             "\"powerOnSequence\":[{\"command\":\"Home\"}],\"powerOffSequence\":[{\"command\":\"Stop\"},{\"command\":\"Sleep\"}]}]");
+    cJSON *two = cJSON_Parse("{\"1\":[],\"3\":[]}"), *box = cJSON_Parse("{\"1\":[],\"4\":[]}");
+    act = cJSON_Parse("{\"startSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\",\"command\":\"Zone2On\"}],"
+                      "\"stopSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\",\"command\":\"PowerOff\",\"hold\":3000},{\"type\":\"Switched\"}]}");
+    CHECK(device_combine_power_steps(act, own, two, &wait) == 2, "its steps stay, the other one's are added");
     start = seq_commands(act, "startSequence");
-    CHECK(strcmp(start, "PowerOn|Mute||PowerOn|") == 0, start);
+    stop = seq_commands(act, "stopSequence");
+    CHECK(strcmp(start, "PowerOn|Mute||Zone2On|") == 0, start);
+    CHECK(strcmp(stop, "PowerOff|PowerOff||") == 0, stop);
     CHECK(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(act, "startSequence"), 0),
                                            "delay")->valueint == 4000, "the wait and the warm-up are in the power step");
+    CHECK(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(act, "stopSequence"), 1),
+                                           "delay")->valueint == 3000, "at the stop the wait too");
     free(start);
+    free(stop);
     cJSON_Delete(act);
+#define TV "{\"type\":\"Command\",\"deviceId\":\"1\",\"command\":\"PowerO"
+#define IF(AT) "{\"type\":\"If\",\"when\":{\"not\":{\"deviceId\":\"1\",\"is\":\"on\"" AT "}},\"then\":[]}"
+    static const struct { const char *act, *start, *stop, *name; } steps[] = {
+        {"{\"deviceIds\":[\"1\"],\"startSequence\":[{\"deviceId\":\"1\",\"command\":\"PowerToggle\"}],"
+         "\"stopSequence\":[{\"deviceId\":\"3\",\"command\":\"PowerOff\",\"hold\":1000}]}",
+         "PowerOn|Mute||PowerToggle|", "", "a toggle beside PowerOn stays, a hold the own power has goes"},
+        {"{\"startSequence\":[" IF("") "," TV "n\"}],\"stopSequence\":[" TV "ff\"}," IF("") "]}",
+         "PowerOn|Mute|||PowerOn|", "PowerOff||PowerOff|", "an If step that would see another state: they stay"},
+        {"{\"startSequence\":[" IF(",\"at\":\"start\"") "," TV "n\"}," IF("") "],\"stopSequence\":[" IF("") "," TV "ff\"}]}",
+         "||", "|", "an If step that sees the same: they go"},
+    };
+    for (size_t k = 0; k < sizeof(steps) / sizeof(steps[0]); k++) {
+        act = cJSON_Parse(steps[k].act);
+        CHECK(act && device_combine_power_steps(act, own, two, &wait) == 2, steps[k].name);
+        start = seq_commands(act, "startSequence");
+        stop = seq_commands(act, "stopSequence");
+        CHECK(strcmp(start, steps[k].start) == 0, start);
+        CHECK(strcmp(stop, steps[k].stop) == 0, stop);
+        free(start);
+        free(stop);
+        cJSON_Delete(act);
+    }
+    act = cJSON_Parse("{\"deviceIds\":[\"4\"],\"startSequence\":[{\"deviceId\":\"4\",\"command\":\"Home\"}],"
+                      "\"stopSequence\":[{\"deviceId\":\"4\",\"command\":\"Stop\"},{\"deviceId\":\"4\",\"command\":\"Sleep\"}]}");
+    CHECK(device_combine_power_steps(act, own, box, &wait) == 1, "the key that puts a box to sleep goes at the stop");
+    start = seq_commands(act, "startSequence");
+    stop = seq_commands(act, "stopSequence");
+    CHECK(strcmp(start, "Home|") == 0 && strcmp(stop, "Stop|") == 0, "Home at the start and Stop before Sleep stay");
+    free(start);
+    free(stop);
+    cJSON_Delete(act);
+
+    printf("[-] an activity that powers a device that is always on\n");
+    cJSON_AddTrueToObject(cJSON_GetArrayItem(own, 0), "isPowerAlwaysOn");
+    static const struct { const char *acts; int want; } on_acts[] = {
+        {"[{\"name\":\"Movie\",\"startSequence\":[" TV "n\"}]}]", -1},
+        {"[{\"name\":\"Movie\",\"deviceIds\":[\"3\"],\"stopSequence\":[" TV "ff\"}]}]", -1},
+        {"[{\"name\":\"Movie\",\"deviceIds\":[\"7\"],\"stopSequence\":[" TV "ff\"}]}]", 0}, /* does not use the new device */
+        {"[{\"id\":\"-1\",\"startSequence\":[" TV "n\"}]}]", 0}};
+    for (size_t k = 0; k < sizeof(on_acts) / sizeof(on_acts[0]); k++) {
+        cJSON *l = cJSON_Parse(on_acts[k].acts);
+        err[0] = '\0';
+        CHECK(l && device_combine_power_conflict(l, own, two, err, sizeof(err)) == on_acts[k].want &&
+                  (on_acts[k].want == 0 || strstr(err, "activity Movie switches")), "refused where the engine would leave the step out");
+        cJSON_Delete(l);
+    }
+    cJSON_Delete(two);
+    cJSON_Delete(box);
     cJSON_Delete(own);
 
     printf("[-] device order\n");
@@ -268,17 +388,32 @@ static void review_cases(void) {
     cJSON_Delete(remap);
     CHECK(!build(devs, "[\"2\",\"3\"]", &remap, err) && strstr(err, "through a menu"), err);
     CHECK(!build(devs, "[\"2\",\"1\"]", &remap, err) && strstr(err, "power toggle"), err);
+    /* a command in both power sequences is a toggle, but not beside PowerOn and PowerOff */
+    cJSON_AddItemToArray(devs, cJSON_Parse(
+        "{\"id\":\"5\",\"name\":\"Amp\",\"commands\":[{\"name\":\"Flip\"}],\"powerOnSequence\":[{\"command\":\"Flip\"},"
+        "{\"deviceId\":\"3\",\"command\":\"PowerOn\"}],\"powerOffSequence\":[{\"command\":\"Flip\"},"
+        "{\"deviceId\":\"3\",\"command\":\"PowerOff\"}]}"));
+    cJSON_AddItemToArray(devs, cJSON_Parse(
+        "{\"id\":\"6\",\"name\":\"Deck\",\"commands\":[{\"name\":\"CheckPower\"},{\"name\":\"PowerOn\"},{\"name\":\"PowerOff\"}],"
+        "\"powerOnSequence\":[{\"command\":\"CheckPower\"},{\"command\":\"PowerOn\"}],"
+        "\"powerOffSequence\":[{\"command\":\"CheckPower\"},{\"command\":\"PowerOff\"}]}"));
+    CHECK(!build(devs, "[\"2\",\"5\"]", &remap, err) && strstr(err, "power toggle"), err);
+    err[0] = '\0';
+    dev = build(devs, "[\"2\",\"6\"]", &remap, err);
+    CHECK(dev, err);
+    cJSON_Delete(dev);
+    cJSON_Delete(remap);
     /* the other device has PowerOn and PowerOff, but an activity uses its toggle */
     cJSON *tdevs = cJSON_Parse("[{\"id\":\"1\",\"name\":\"TV\",\"stateSource\":\"probe\",\"commands\":[]},"
                                "{\"id\":\"3\",\"name\":\"Bar\",\"commands\":[{\"name\":\"PowerOn\"},{\"name\":\"PowerOff\"},"
                                "{\"name\":\"PowerToggle\"}]}]");
     cJSON *tmap = cJSON_Parse("{\"1\":[],\"3\":[]}");
     cJSON *tacts = cJSON_Parse("[{\"name\":\"Movie\",\"startSequence\":[{\"deviceId\":\"3\",\"command\":\"PowerOn\"}]}]");
-    CHECK(device_combine_toggle_conflict(tacts, tdevs, tmap, err, sizeof(err)) == 0, "PowerOn in an activity is fine");
+    CHECK(device_combine_power_conflict(tacts, tdevs, tmap, err, sizeof(err)) == 0, "PowerOn in an activity is fine");
     cJSON_AddItemToArray(tacts, cJSON_Parse("{\"name\":\"News\",\"stopSequence\":[{\"deviceId\":3,\"command\":\"PowerToggle\"}]}"));
-    CHECK(device_combine_toggle_conflict(tacts, tdevs, tmap, err, sizeof(err)) == -1 && strstr(err, "activity News"), err);
+    CHECK(device_combine_power_conflict(tacts, tdevs, tmap, err, sizeof(err)) == -1 && strstr(err, "activity News"), err);
     cJSON_DeleteItemFromObjectCaseSensitive(cJSON_GetArrayItem(tdevs, 0), "stateSource");
-    CHECK(device_combine_toggle_conflict(tacts, tdevs, tmap, err, sizeof(err)) == 0, "no state source: fine");
+    CHECK(device_combine_power_conflict(tacts, tdevs, tmap, err, sizeof(err)) == 0, "no state source: fine");
     cJSON_Delete(tacts);
     cJSON_Delete(tmap);
     cJSON_Delete(tdevs);

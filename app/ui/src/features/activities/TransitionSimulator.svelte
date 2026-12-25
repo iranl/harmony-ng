@@ -102,6 +102,7 @@
   }
 
   function stepText(step: SimStep): string {
+    if (step.kind === 'if') return t('transition.condition_row');
     // A held key takes its hold, then its delay.
     const times = { delay: formatNumber(step.delay + step.hold), start: sec(step.start) };
     if (step.kind === 'delay') {
@@ -114,6 +115,7 @@
   }
 
   function deferredText(step: SimDeferred): string {
+    if (step.kind === 'if') return t('transition.condition_row');
     const values = { command: step.command, start: sec(step.at), ms: formatNumber(step.at) };
     const device = deviceName(step.deviceId);
     return device
@@ -139,7 +141,7 @@
   function numbers(plan: TransitionPlan): number[] {
     let n = 0;
     return plan.timeline.map((entry) =>
-      entry.kind === 'command' || entry.kind === 'delay' ? ++n : 0,
+      entry.kind === 'handover' || entry.kind === 'switched' ? 0 : ++n,
     );
   }
 </script>
@@ -224,9 +226,13 @@
                       {@render rulesOf(entry)}
                     </span>
                     <Badge
-                      label={entry.kind === 'delay'
-                        ? t('transition.delay')
-                        : t('transition.command')}
+                      label={t(
+                        entry.kind === 'delay'
+                          ? 'transition.delay'
+                          : entry.kind === 'if'
+                            ? 'transition.condition'
+                            : 'transition.command',
+                      )}
                     />
                   </li>
                 {/if}
