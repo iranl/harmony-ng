@@ -1,0 +1,45 @@
+--- a/drivers/spi/spi-davinci.c
++++ b/drivers/spi/spi-davinci.c
+@@ -556,6 +556,33 @@
+ 		complete(&dspi->done);
+ }
+ 
++/*
++ * Polled transfer with a pause between two words (spi_transfer.word_delay), for a slave that loads
++ * its next byte in software. The first word is in the shift register already. No time limit, as the
++ * poll mode below.
++ */
++static u32 davinci_spi_poll_spaced(struct davinci_spi *dspi, struct spi_transfer *t, u32 spidat1)
++{
++	u32 buf, errors;
++
++	for (;;) {
++		do {
++			buf = ioread32(dspi->base + SPIBUF);
++			errors = ioread32(dspi->base + SPIFLG) & SPIFLG_ERROR_MASK;
++			if (errors)
++				return errors;
++		} while (buf & SPIBUF_RXEMPTY_MASK);
++		dspi->get_rx(buf & 0xFFFF, dspi);
++		dspi->rcount--;
++		if (dspi->wcount <= 0)
++			return 0;
++		spi_delay_exec(&t->word_delay, t);
++		dspi->wcount--;
++		iowrite32((spidat1 & 0xFFFF0000) | (dspi->get_tx(dspi) & 0xFFFF),
++			  dspi->base + SPIDAT1);
++	}
++}
++
+ /**
+  * davinci_spi_bufs - functions which will handle transfer data
+  * @spi: spi device on which data transfer to be done
+@@ -672,6 +699,8 @@
+ 
+ 		if (wait_for_completion_timeout(&dspi->done, timeout) == 0)
+ 			errors = SPIFLG_TIMEOUT_MASK;
++	} else if (t->word_delay.value) {
++		errors = davinci_spi_poll_spaced(dspi, t, spidat1);
+ 	} else {
+ 		while (dspi->rcount > 0 || dspi->wcount > 0) {
+ 			errors = davinci_spi_process_events(dspi);

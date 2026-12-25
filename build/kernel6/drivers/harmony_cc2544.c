@@ -26,6 +26,7 @@
 #include <linux/interrupt.h>
 #include <linux/miscdevice.h>
 #include <linux/module.h>
+#include <linux/moduleparam.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/slab.h>
@@ -55,7 +56,6 @@ struct cc2544_variant {
 	u32 mode;
 	u32 cs_setup_us;
 	bool whole_frame;	/* a REMOTE_FRAME-byte exchange, not sized by the first byte */
-	u32 byte_gap_us;	/* whole_frame: pause after each byte, chip select held */
 	bool reset_in_sleep;	/* in reset, its lines low, while the system sleeps and at shutdown */
 	bool mask_irq_in_handler; /* level-like IRQ (ath79 handle_simple_irq): mask while thread runs */
 };
@@ -69,9 +69,24 @@ static const struct cc2544_variant hub_variant = {
  * or with doubled bytes (11 11 ff b5 03 03 ...), so the long replies (0x11) and the Hub's
  * frames were lost */
 static const struct cc2544_variant remote_variant = {
-	.mode = SPI_MODE_3, .cs_setup_us = 200, .whole_frame = true, .byte_gap_us = 10,
-	.reset_in_sleep = true,
+	.mode = SPI_MODE_3, .whole_frame = true, .reset_in_sleep = true,
 };
+
+/* remote only. The CC2544 cannot fetch the next frame from the Hub while its chip select is low,
+ * so the time of an exchange limits the transfer speed. The frame goes out as one transfer; the
+ * controller driver makes the pause between bytes (kernel6_remote/patches/0008). */
+static unsigned int remote_hz;
+module_param(remote_hz, uint, 0644);
+MODULE_PARM_DESC(remote_hz, "remote: SPI clock (0: spi-max-frequency of the device tree)");
+static unsigned int remote_gap_ns = 10000;
+module_param(remote_gap_ns, uint, 0644);
+MODULE_PARM_DESC(remote_gap_ns, "remote: pause between two bytes");
+static unsigned int remote_wake_us = 200;
+module_param(remote_wake_us, uint, 0644);
+MODULE_PARM_DESC(remote_wake_us, "remote: longest wait for the CC2544 to wake after chip select");
+static unsigned int remote_settle_us = 20;
+module_param(remote_settle_us, uint, 0644);
+MODULE_PARM_DESC(remote_settle_us, "remote: from the CC2544's wake signal to the first byte");
 
 struct cc2544 {
 	struct spi_device *spi;
@@ -129,6 +144,42 @@ static void queue_frame(struct cc2544 *c, const u8 *data, int len)
 	wake_up_interruptible(&c->rx_wait);
 }
 
+/* Remote: one REMOTE_FRAME-byte exchange. The CC2544 sleeps between frames; chip select wakes it,
+ * it takes its ready line high once its clock runs, then loads its first byte. */
+static int remote_xfer(struct cc2544 *c, int n)
+{
+	struct spi_controller *ctlr = c->spi->controller;
+	struct spi_transfer *t = c->t;
+	struct spi_message m;
+	unsigned int us;
+	int ret;
+
+	spi_bus_lock(ctlr);
+	/* no bytes: chip select goes low and stays low */
+	memset(t, 0, sizeof(*t));
+	t->cs_change = 1;
+	spi_message_init_with_transfers(&m, t, 1);
+	ret = spi_sync_locked(c->spi, &m);
+	if (ret)
+		goto unlock;
+	for (us = 0; us < remote_wake_us && !gpiod_get_value_cansleep(c->ready); us += 5)
+		udelay(5);
+	udelay(min(remote_settle_us, 1000U));
+
+	memset(t, 0, sizeof(*t));
+	t->tx_buf = c->txb;
+	t->rx_buf = c->rxb;
+	t->len = n;
+	t->speed_hz = remote_hz;
+	t->word_delay.value = min(remote_gap_ns, 10000U);
+	t->word_delay.unit = SPI_DELAY_UNIT_NSECS;
+	spi_message_init_with_transfers(&m, t, 1);
+	ret = spi_sync_locked(c->spi, &m);
+unlock:
+	spi_bus_unlock(ctlr);
+	return ret;
+}
+
 /* One frame exchange. tx may be NULL (read on interrupt). Returns the received frame length
  * (0: none) or a negative error. */
 static int cc2544_xfer(struct cc2544 *c, const u8 *tx, int tx_len)
@@ -158,21 +209,15 @@ static int cc2544_xfer(struct cc2544 *c, const u8 *tx, int tx_len)
 			ret = -EIO;
 			goto out;
 		}
-		usleep_range(500, 1000);
+		if (c->var->whole_frame)
+			usleep_range(20, 50);
+		else
+			usleep_range(500, 1000);
 	}
 
 	if (c->var->whole_frame) {
 		n = max(tx_len, REMOTE_FRAME);
-		memset(t, 0, sizeof(c->t));
-		for (i = 0; i < n; i++) {
-			t[i].tx_buf = &txb[i];
-			t[i].rx_buf = &rxb[i];
-			t[i].len = 1;
-			t[i].delay.value = c->var->byte_gap_us;
-			t[i].delay.unit = SPI_DELAY_UNIT_USECS;
-		}
-		spi_message_init_with_transfers(&m, t, n);
-		ret = spi_sync(c->spi, &m);
+		ret = remote_xfer(c, n);
 		rx_len = ret ? 0 : frame_len(rxb[0]);
 		if (!ret && !rx_len && rxb[0])
 			dev_warn_ratelimited(&c->spi->dev, "frame length 0x%02x unknown\n", rxb[0]);
