@@ -2872,7 +2872,14 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation) -> Reply {
                 return Err(invalid_input("layouts must be a JSON object."));
             }
             // The Hub stores the body as its file, which has the layouts under this key.
-            let layouts = json!({ "layouts": layouts });
+            // A client may also pass that whole file.
+            let whole =
+                layouts.as_object().is_some_and(|o| o.len() == 1) && layouts["layouts"].is_object();
+            let layouts = if whole {
+                layouts
+            } else {
+                json!({ "layouts": layouts })
+            };
             let size = layouts.to_string().len();
             if size >= MAX_MAPPING_BYTES {
                 return Err(invalid_input(format!(

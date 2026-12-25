@@ -2130,14 +2130,17 @@ fn virtual_layouts_are_saved_as_the_file_the_apps_read() {
     let file = json!({"layouts": {"activity_12": {"grid":[null]}, "device_8": {"grid":[]}}});
     let api = Stored::new("/api/ui-remote-layout", &file);
     let read = api::execute(hub, &api, Operation::VirtualRemoteLayout).unwrap();
-    api::execute(
-        hub,
-        &api,
-        Operation::SaveVirtualRemoteLayout {
-            layouts: read["layouts"].clone(),
-            dry_run: false,
-        },
-    )
-    .unwrap();
-    assert_eq!(api.sent.take().unwrap(), file);
+    // the layouts alone, or the whole file
+    for layouts in [read["layouts"].clone(), file.clone()] {
+        api::execute(
+            hub,
+            &api,
+            Operation::SaveVirtualRemoteLayout {
+                layouts,
+                dry_run: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(api.sent.take().unwrap(), file);
+    }
 }
