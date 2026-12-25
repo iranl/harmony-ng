@@ -122,12 +122,17 @@
   /** Counts the addresses opened, so the plugin list read for an earlier one is dropped. */
   let address = 0;
 
-  /** The device as filled in so far; null before a type or a template is picked. */
+  /**
+   * The device as filled in so far; null before a type or a template is picked, and while a
+   * template's default commands wait for the plugin that `finish` installs.
+   */
   const request = $derived.by((): NewDevice | null => {
     if (!fromTemplate) return draft.kind && deviceRequest(draft, plugins.installed ?? []);
-    return (
-      template && templateRequest(template, plugins.find(template.transports.plugin?.id ?? ''))
-    );
+    if (!template) return null;
+    const { id = '', default_commands: withDefaults } = template.transports.plugin ?? {};
+    const plugin = plugins.find(id);
+    if (setup.transports.includes('plugin') && withDefaults && !plugin) return null;
+    return templateRequest(template, plugin);
   });
   const steps = $derived(
     wizardSteps(

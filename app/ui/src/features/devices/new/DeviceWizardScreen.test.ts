@@ -286,6 +286,16 @@ describe('DeviceWizardScreen', () => {
     );
   });
 
+  it('counts no Commands step while the plugin that brings the commands is not installed', async () => {
+    const plugin = { id: 'demo-receiver', default: true, default_commands: true };
+    open({}, fakeHub(), templateCatalog({ transports: { plugin }, commands: [] }));
+    await click(/^From a template/);
+    await click(/^Demo AVR/);
+
+    expect(await screen.findByText('Step 3 of 3')).toBeInTheDocument();
+    expect(stepNames()).toEqual(['Type', 'Template', 'Setup']);
+  });
+
   it('stores an icon picked among all the icons by its file name', async () => {
     const hub = open();
     await click(/^Infrared/);

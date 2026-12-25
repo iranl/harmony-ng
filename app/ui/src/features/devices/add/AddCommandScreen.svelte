@@ -371,6 +371,7 @@
       {#if choice.transport === 'ir'}
         <SegmentedTabs
           id="ir-add"
+          wrap
           label={t('command_add.ir_views')}
           segments={[
             { id: 'learn', label: t('command_add.learn_tab') },
