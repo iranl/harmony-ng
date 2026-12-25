@@ -289,8 +289,8 @@ static bool page_geometry(ui_view_t page, list_geom_t *g) {
     } else if (page == VIEW_FAVORITES) {
         int total_h = 0;
         favorites_item_y(g_fav_sel, NULL, NULL, &total_h);
-        int pitch = 57 + 6;
-        int vh = 4 * pitch - 6;
+        int pitch = favorites_row_pitch();
+        int vh = 4 * (57 + 6) - 6;
         *g = (list_geom_t){ 100, 66, 4, get_active_btn_count(RF_CTYPE_FAVORITE), g_fav_sel,
                             vh, pitch, total_h };
     } else {
@@ -419,6 +419,7 @@ static bool snaps_to_rows(const list_geom_t *g) {
 }
 
 static int resting_offset(const list_geom_t *g, int px) {
+    if (g->key == 1) return clamp_scroll(g, screen_btns_nearest_row(px)); /* rows of different heights */
     int pitch = g->row_pitch > 0 ? g->row_pitch : LIST_ROW_PITCH;
     return clamp_scroll(g, ((px + pitch / 2) / pitch) * pitch);
 }
