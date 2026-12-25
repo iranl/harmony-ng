@@ -114,6 +114,11 @@ def main():
             # other names: silence
             replies = query("127.0.0.1", MDNS_PORT, [("_other._tcp.local", TYPE_PTR, True)], timeout=0.7)
             check(replies == [], "no reply for another service type")
+            # Home Assistant asks for the types of all its integrations in one packet
+            many = [("_other-%d._tcp.local" % i, TYPE_PTR, True) for i in range(30)]
+            many.insert(20, (SERVICE, TYPE_PTR, True))
+            replies = query("127.0.0.1", MDNS_PORT, many)
+            check(first(replies, "answers", TYPE_PTR) is not None, "our service as question 21 of 31 is answered", str(replies))
             # known-answer suppression: our PTR with a fresh TTL in the query
             known = [(SERVICE, TYPE_PTR, 4500, encode_name(instance))]
             replies = query("127.0.0.1", MDNS_PORT, [(SERVICE, TYPE_PTR, True)], answers=known, timeout=0.7)
