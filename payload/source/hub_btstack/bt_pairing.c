@@ -930,6 +930,9 @@ void host_open_failed(const bd_addr_t conn_addr_in, uint16_t cid, uint8_t status
     }
 }
 
+/* Attempts of a host that waits for its next turn (host_reconnect_swap()), by its slot in g_hosts */
+static int s_host_tries[MAX_HOST_CONNS];
+
 /* host_forget <addr>: remove a classic host for good. Its link key goes (so it cannot reconnect
  * outside pairing mode: a new pairing request is refused), its link is closed, it leaves the host
  * table and every reconnect list, and no kept key or waiting device link goes to it. hub_daemon
@@ -971,6 +974,7 @@ void forget_classic_host(const bd_addr_t addr_in) {
         handles[n] = g_hosts[i].acl_handle;
         n++;
         memset(&g_hosts[i], 0, sizeof(g_hosts[i]));
+        s_host_tries[i] = 0;
         g_hosts[i].acl_handle = HCI_CON_HANDLE_INVALID;
         /* the next key brings its own TARGET; until then nothing goes to another host */
         if (g_active_host_idx == i) g_active_host_idx = BT_HOST_IDX_NONE;
@@ -1048,15 +1052,22 @@ static bool json_id_str(const cJSON *j, char *out, size_t out_len) {
     return false;
 }
 
+static bool activity_find_host(const char *act_id, const char *device_id, const uint8_t *host, bd_addr_t out);
+
 bool get_activity_host_target(const char *act_id, bd_addr_t out) {
-    return activity_device_host(act_id, NULL, out);
+    return activity_find_host(act_id, NULL, NULL, out);
+}
+
+bool activity_device_host(const char *act_id, const char *device_id, bd_addr_t out) {
+    return activity_find_host(act_id, device_id, NULL, out);
 }
 
 #ifndef ACTIVITIES_FILE
 #define ACTIVITIES_FILE "/data/harmony/config/activities.json"
 #endif
 
-bool activity_device_host(const char *act_id, const char *device_id, bd_addr_t out) {
+/* The host of the activity's first Bluetooth device; only device_id's, or only host, when given */
+static bool activity_find_host(const char *act_id, const char *device_id, const uint8_t *host, bd_addr_t out) {
     if (!act_id || !act_id[0]) return false;
     bool found = false;
     cJSON *acts = load_json_file(ACTIVITIES_FILE, 1000000);
@@ -1085,7 +1096,8 @@ bool activity_device_host(const char *act_id, const char *device_id, bd_addr_t o
                         int dev_bt = (jtype && cJSON_IsString(jtype) && strcasecmp(jtype->valuestring, "BT") == 0) ||
                                      (device_is_combined(dev) && (device_transports(dev, NULL) & DEV_TR_BT));
                         if (dev_bt && bt_instance_owns_device(dev) &&
-                            jaddr && cJSON_IsString(jaddr) && parse_bd_addr(jaddr->valuestring, out) && !is_null_bd_addr(out)) {
+                            jaddr && cJSON_IsString(jaddr) && parse_bd_addr(jaddr->valuestring, out) && !is_null_bd_addr(out) &&
+                            (!host || memcmp(out, host, 6) == 0)) {
                             found = true;
                         }
                         break;
@@ -1180,7 +1192,6 @@ void bt_host_sdp_done(const bd_addr_t addr) {
  * attempts a host had when its turn ended count on in its next one, so it still gives up. */
 #define HOST_TURN_ATTEMPTS 3
 static int s_turn_from;                 /* g_host_reconnect_attempts when this turn began */
-static int s_host_tries[MAX_HOST_CONNS]; /* attempts of a host that waits for its next turn */
 
 static void host_tries_set(const uint8_t addr[6], int tries) {
     for (int i = 0; i < MAX_HOST_CONNS; i++) {
@@ -1330,17 +1341,32 @@ void bt_hosts_restore_after_start(void) {
     host_reconnect_next();
 }
 
-/* The loop's host had its turn and another one waits: they swap. A host that is off kept every
- * other host waiting until it gave up, over a minute, and their kept keys were gone by then. */
+/* The host the kept key is for: it waits for its turn, and the key is lost after 10 s */
+static bool rq_want_key(const uint8_t addr[6]) {
+    bd_addr_t owner;
+    return !rq_skip_host(addr) && wake_key_fresh(time(NULL)) && wake_key_owner(owner) && memcmp(owner, addr, 6) == 0;
+}
+
+static bool rq_want_activity(const uint8_t addr[6]) {
+    char cur_act[64] = "-1";
+    bd_addr_t found;
+    read_current_activity(cur_act, sizeof(cur_act));
+    return !rq_skip_host(addr) && activity_find_host(cur_act, NULL, addr, found);
+}
+
+/* The loop's host had its turn: it swaps with a waiting host that a kept key is for, else with one
+ * the running activity uses. A host that is off kept these waiting until it gave up, over a minute.
+ * Any other one (connected before a restart, for example) waits for the end of the loop: its page
+ * would only delay a host of the activity that is still starting. */
 static bool host_reconnect_swap(void) {
-    if (g_host_reconnect_attempts - s_turn_from < HOST_TURN_ATTEMPTS || g_host_pairing ||
-        is_null_bd_addr(g_host_reconnect_target))
-        return false;
+    int turn = g_host_reconnect_attempts - s_turn_from;
+    if (turn < HOST_TURN_ATTEMPTS || g_host_pairing || is_null_bd_addr(g_host_reconnect_target) || rq_count() == 0) return false;
     char cur_act[64] = "-1";
     read_current_activity(cur_act, sizeof(cur_act));
     if (strcmp(cur_act, "-1") == 0 || strcasecmp(cur_act, "poweroff") == 0) return false;
     bd_addr_t next;
-    if (!rq_pop(next, rq_skip_host)) return false;
+    /* the activity's hosts are read from the config: once a turn */
+    if (!rq_take(next, rq_want_key) && !(turn % HOST_TURN_ATTEMPTS == 0 && rq_take(next, rq_want_activity))) return false;
     int tries = host_tries(next);
     start_host_reconnect(next, MAX_HOST_RECONNECT_ATTEMPTS); /* queues the loop's host */
     if (memcmp(g_host_reconnect_target, next, 6) != 0) return false; /* not started: go on */
