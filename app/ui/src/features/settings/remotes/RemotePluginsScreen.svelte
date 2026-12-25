@@ -135,7 +135,7 @@
           showFailure(snackbar, t('remote_plugins.install_failed', { error: result.error ?? '' }));
         }
         progress = null;
-        void load();
+        if (!destroyed) void load();
         return;
       }
       follow();

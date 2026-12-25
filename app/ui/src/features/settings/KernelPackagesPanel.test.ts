@@ -164,6 +164,53 @@ describe('KernelPackagesPanel', () => {
     }
   });
 
+  it('asks again when the first request after Install fails', async () => {
+    vi.useFakeTimers();
+    try {
+      const { http, posts } = fakeHttp([
+        status(),
+        new Error('Cannot reach the Hub'),
+        status({ busy: true }),
+        status({}, { installed: true }),
+      ]);
+      render(KernelPackagesPanel, { names: ['usb-wifi'], http, pollMs: 50 });
+      await settle();
+      await fireEvent.click(screen.getByRole('button', { name: /^Install/ }));
+      await settle();
+      expect(posts).toHaveLength(1);
+      expect(screen.getByRole('button', { name: /^Install/ })).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(60);
+      await settle();
+      expect(screen.getByText(/Installing/)).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(60);
+      await settle();
+      expect(screen.getByText('Installed')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops when the page is left while a request that fails is on its way', async () => {
+    vi.useFakeTimers();
+    try {
+      const { http } = fakeHttp([status({ busy: true })]);
+      const { unmount } = render(KernelPackagesPanel, { names: ['usb-wifi'], http, pollMs: 50 });
+      await settle();
+      const get = vi.mocked(http.get);
+      get.mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        throw new Error('Cannot reach the Hub');
+      });
+      await vi.advanceTimersByTimeAsync(60);
+      expect(get).toHaveBeenCalledTimes(2);
+      unmount();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(get).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps polling an install after one failed request', async () => {
     vi.useFakeTimers();
     try {

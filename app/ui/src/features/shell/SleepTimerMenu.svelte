@@ -40,7 +40,7 @@
 
   const left = $derived(
     timer?.remainingS != null
-      ? sleepTimerMinutesLeft(timer.remainingS, now - control.hub.sleepTimerAt)
+      ? sleepTimerMinutesLeft(timer.remainingS, Math.max(0, now - control.hub.sleepTimerAt))
       : undefined,
   );
   const label = $derived(
