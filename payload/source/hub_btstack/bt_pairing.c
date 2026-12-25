@@ -22,6 +22,7 @@
 #endif
 #include "../atomic_file.h"
 #include "../net_device.h"
+#include "../remote_slots.h"
 
 /* Hosts connected right now, kept in /tmp (BT_HOSTS_UP_FILE, bt_state.h): after a hub_btstack
  * restart (deploy, crash) the same hosts are reconnected, not only the activity's. Gone after a
@@ -475,27 +476,36 @@ void update_status(const char *state_str) {
     update_bthid_status();
 }
 
+/* The remote's address in bt_remote_map.json (hub_daemon's), where a remote is pinned after a
+ * restore: "remote": {"bdaddr": ...}, or "bdaddr" at the top. Asked at every advertising report,
+ * so the map, up to 256 KB with its keys, is read again only when it changed. */
+static int get_map_target(bd_addr_t addr) {
+    static bti_file_sig_t sig;
+    static bd_addr_t pinned;
+    if (bti_file_changed(MAP_FILE, &sig)) {
+        memset(pinned, 0, sizeof(pinned));
+        cJSON *mj = bti_read_json(MAP_FILE, REMOTE_MAP_FILE_MAX);
+        cJSON *rem = mj ? cJSON_GetObjectItemCaseSensitive(mj, "remote") : NULL;
+        cJSON *ja = rem ? cJSON_GetObjectItemCaseSensitive(rem, "bdaddr") : NULL;
+        if (!ja && mj) ja = cJSON_GetObjectItemCaseSensitive(mj, "bdaddr");
+        if (cJSON_IsString(ja)) parse_bd_addr(ja->valuestring, pinned);
+        cJSON_Delete(mj);
+    }
+    if (is_null_bd_addr(pinned)) return 0;
+    memcpy(addr, pinned, sizeof(pinned));
+    return 1;
+}
+
 int get_pinned_target(bd_addr_t addr) {
     /* another adapter's hub_btstack has the BLE remote (bt_instance.h) */
     if (!bt_instance_owns_ble_remote()) return 0;
     FILE *f = fopen(TARGET_FILE, "r");
-    if (!f) f = fopen(MAP_FILE, "r");
-    if (!f) return 0;
-    char buf[1024];
+    if (!f) return get_map_target(addr);
+    char buf[64];
     size_t rn = fread(buf, 1, sizeof(buf) - 1, f);
     fclose(f);
     buf[rn] = 0;
-    if (parse_bd_addr(buf, addr)) return 1;
-    /* bt_remote_map.json (hub_daemon's): "remote": {"bdaddr": ...}, or "bdaddr" at the top. The
-     * text search used before started on the colon after the key and never found the address,
-     * so a remote pinned only in the map (after a restore) was never looked for. */
-    cJSON *mj = cJSON_Parse(buf);
-    cJSON *rem = mj ? cJSON_GetObjectItemCaseSensitive(mj, "remote") : NULL;
-    cJSON *ja = rem ? cJSON_GetObjectItemCaseSensitive(rem, "bdaddr") : NULL;
-    if (!ja && mj) ja = cJSON_GetObjectItemCaseSensitive(mj, "bdaddr");
-    int found = ja && cJSON_IsString(ja) && parse_bd_addr(ja->valuestring, addr) && !is_null_bd_addr(addr);
-    cJSON_Delete(mj);
-    return found;
+    return parse_bd_addr(buf, addr);
 }
 
 int get_pinned_host_target(bd_addr_t addr) {
