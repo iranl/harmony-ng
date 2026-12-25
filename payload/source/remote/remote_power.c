@@ -953,8 +953,7 @@ static bool lit_by_another_thread(void) {
 void reset_idle_timer(void) {
     g_last_activity_time = time(NULL);
     if (!g_screen_on && !lit_by_another_thread()) {
-        fb_set_blank(false);
-        rf_wake_and_reconnect();
+        fb_set_blank(false); /* re-syncs the radio too */
         render_screen();
     }
 }

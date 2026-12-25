@@ -496,6 +496,7 @@ int main(void) {
         CHECK(u < 480, "full level %.0f ms after the start of the unblank, first light after %.0f ms", u, l);
     }
     CHECK(s_bl_writes - writes_dark >= 5, "in steps (%d)", s_bl_writes - writes_dark);
+    CHECK(count("resync", m) == 1, "the radio is re-synced once (%d)", count("resync", m));
 
     /* 1c. After a suspend two threads wake the screen, the main loop for the key and the power
      *     thread, the second one while the first is still in the unblank. One wake, either way round. */
