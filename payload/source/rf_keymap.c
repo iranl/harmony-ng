@@ -2434,6 +2434,20 @@ void handle_companion_packet(const uint8_t *pkt, size_t len) {
     pthread_mutex_unlock(&s_companion_lock);
 }
 
+/* How long the worker may sleep with an empty queue: 20 ms while check_companion_timeouts() or
+ * the tick has a repeat, a long press or the end of a double press to time; else until a key is
+ * queued. The 1 s is for g_running and for the 35 s a key without its release is kept. */
+static int dispatch_wait_ms(void) {
+    bool timing = false;
+    pthread_mutex_lock(&s_companion_lock);
+    for (int s = 0; s < MAX_PAIRED_REMOTES; s++) timing |= s_companion_state[s].current_key != 0;
+    pthread_mutex_unlock(&s_companion_lock);
+    pthread_mutex_lock(&s_kd_lock);
+    timing |= kd_has_pending(&s_kd_table) != 0;
+    pthread_mutex_unlock(&s_kd_lock);
+    return timing ? 20 : 1000;
+}
+
 void *dispatch_worker(void *arg) {
     (void)arg;
     rf_queue_wake_init();
@@ -2454,12 +2468,12 @@ void *dispatch_worker(void *arg) {
         pthread_mutex_unlock(&g_rf_q_mutex);
 
         if (!has_event) {
-            /* Sleep until something is queued, 20 ms at most for the companion timeouts. It
-             * was a flat 20 ms sleep, so a key waited up to 20 ms here. */
+            /* Sleep until something is queued (a companion key too: its press is queued after
+             * its state is set), or a key's time has to be looked at */
             struct pollfd pfd = { .fd = s_wake_pipe[0], .events = POLLIN };
             if (s_wake_pipe[0] < 0) {
                 usleep(20000);
-            } else if (poll(&pfd, 1, 20) > 0) {
+            } else if (poll(&pfd, 1, dispatch_wait_ms()) > 0) {
                 char drain[32];
                 while (read(s_wake_pipe[0], drain, sizeof(drain)) > 0) {}
             }
