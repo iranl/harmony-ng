@@ -10,6 +10,7 @@
 #include <arpa/inet.h>
 #include <assert.h>
 
+#include "../payload/source/rf_blob.h"
 #include "rf_state.h"
 #include "rf_api.h"
 #include "rf_plugin_stubs.h"
@@ -63,6 +64,14 @@ int rf_ha_bridge_set(int connected) { (void)connected; return 0; }
 int rf_ha_states_set(const cJSON *devices, const cJSON *all) { (void)devices; (void)all; return 0; }
 void rf_ha_icons_changed(void) {}
 void *rf_ota_sender_worker(void *arg) { (void)arg; return NULL; }
+void *rf_system_ota_worker(void *arg) { (void)arg; return NULL; }
+rf_blob_result_t rf_blob_send(FILE *f, uint32_t size, uint8_t slot, uint8_t kind, uint8_t fmt,
+                              void (*progress)(uint32_t sent, uint32_t total), const char *label,
+                              uint8_t *status, uint8_t *detail, char *err, size_t err_sz) {
+    (void)f; (void)size; (void)slot; (void)kind; (void)fmt; (void)progress; (void)label; (void)status; (void)detail;
+    snprintf(err, err_sz, "stub");
+    return RF_BLOB_LOCAL;
+}
 void rf_keymap_invalidate_devices_cache(void) {}
 void rf_keymap_invalidate_activities_cache(void) {}
 void rf_keymap_invalidate_map(uint8_t slot) { (void)slot; }
