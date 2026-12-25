@@ -170,7 +170,8 @@ class ModprobeScript(unittest.TestCase):
         res = subprocess.run(["sh", "-x", str(SCRIPT), "-q", "net-pf-10"], env=self.env, capture_output=True,
                              text=True, timeout=30)
         self.assertEqual(res.returncode, 0, res.stderr)
-        trace = res.stderr.splitlines()
+        # bash as sh quotes the [ of a test in its trace
+        trace = res.stderr.replace("'", "").splitlines()
         load = [i for i, ln in enumerate(trace) if ln.startswith("+ insmod") and ln.endswith("ipv6.ko disable_ipv6=1")]
         self.assertEqual(len(load), 1, res.stderr)
         mode = [i for i, ln in enumerate(trace) if ln.startswith("+ echo 3")]

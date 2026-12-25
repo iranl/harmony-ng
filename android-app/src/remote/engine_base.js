@@ -2,6 +2,7 @@ import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { getRemoteLayout, saveRemoteLayout, resetRemoteLayout } from '../storage.js';
 import { t, tf } from '../i18n.js';
 import { escapeHtml } from '../html_escape.js';
+import { allSteps } from '../app/step_contract.js';
 
 export class RemoteEngineBase {
   constructor(client) {
@@ -217,8 +218,8 @@ export class RemoteEngineBase {
         target.deviceIds.forEach(id => set.add(String(id)));
       }
       const seq = [
-        ...(target.startSequence || []),
-        ...(target.stopSequence || [])
+        ...allSteps(target.startSequence),
+        ...allSteps(target.stopSequence)
       ];
       seq.forEach(s => {
         const did = s.deviceId;

@@ -12,7 +12,8 @@ import { stepRules, type StepRule } from './step-rules';
  *
  * Left out, as the hint says: Home Assistant devices, which the Hub switches by command class; the
  * step that closes a departing Bluetooth device's link; and the devices a single power command has
- * just switched, which the Hub then neither switches again nor waits for in full.
+ * just switched, which the Hub then neither switches again nor waits for in full. An `If` step is
+ * one entry without a time: the Hub picks its branch only when it gets there.
  */
 
 /** A command step without its delay takes this long. */
@@ -27,7 +28,7 @@ export type SimPhase = 'exit' | 'power-off' | 'power-on' | 'warmup' | 'enter';
 
 /** One step of the main queue, from `start` ms: its key held `hold` ms, then its `delay` ms. */
 export interface SimStep {
-  kind: 'command' | 'delay';
+  kind: 'command' | 'delay' | 'if';
   phase: SimPhase;
   /** The device a power phase turns off or on. */
   phaseDevice?: string;
@@ -49,6 +50,7 @@ export type SimEntry = SimStep | SimMarker;
 
 /** A step after a `Switched` step: it runs in the background, from `at` ms. */
 export interface SimDeferred {
+  kind: 'command' | 'if';
   source: 'stop' | 'start';
   deviceId: string;
   command: string;
@@ -77,6 +79,7 @@ type Timing = Pick<SimStep, 'kind' | 'delay' | 'hold'>;
 
 /** How long a step takes, as the Hub queues it (`append_orch_step()`): a Bluetooth key is a tap. */
 function timed(step: ActivityStep): Timing {
+  if (stepKind(step) === 'if') return { kind: 'if', delay: 0, hold: 0 };
   const delay = step.delay ?? 0;
   if (stepKind(step) === 'delay') return { kind: 'delay', delay: delay || DELAY_STEP_MS, hold: 0 };
   const held = step.type.toLowerCase() === 'btcommand' ? 0 : (step.hold ?? 0);
@@ -168,6 +171,7 @@ export function simulateTransition(
       else if (stepKind(step) !== 'switched' && !shared(step, on)) {
         const deviceId = String(step.deviceId ?? '');
         deferred.push({
+          kind,
           source,
           deviceId,
           command: step.command ?? '',
@@ -230,7 +234,7 @@ export function simulateTransition(
   timeline.push({ kind: 'switched', start: switchedAt });
   if (startTail) defer(startTail, 'start', switchedAt);
 
-  const steps = timeline.filter((entry) => entry.kind === 'command' || entry.kind === 'delay');
+  const steps = timeline.filter((entry) => entry.kind !== 'handover' && entry.kind !== 'switched');
   return {
     from,
     to,

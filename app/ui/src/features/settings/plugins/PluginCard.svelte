@@ -105,13 +105,15 @@
   {/if}
   {#if deviceType}<p class="text">{t('plugins.device_type', { type: deviceType })}</p>{/if}
 
-  <SwitchRow
-    label={t('plugins.enabled')}
-    description={t('plugins.enabled_hint')}
-    checked={plugin.enabled}
-    disabled={busy}
-    onchange={(on) => lifecycle(on ? 'enable' : 'disable')}
-  />
+  {#snippet controls()}
+    <SwitchRow
+      label={t('plugins.enabled')}
+      description={t('plugins.enabled_hint')}
+      checked={plugin.enabled}
+      disabled={busy}
+      onchange={(on) => lifecycle(on ? 'enable' : 'disable')}
+    />
+  {/snippet}
 
   {#snippet actions(nameId)}
     {#if plugin.running}

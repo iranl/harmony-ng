@@ -47,13 +47,16 @@ void activity_step_note(const char *activity_id, orch_state_t state, int step, i
     int begins = !frame && step == 0 && (state == ORCH_STATE_STARTING || state == ORCH_STATE_STOPPING);
     /* The end of a switch leaves the file as it is: hub_rf looks a last time for a failure */
     if (!begins && (!frame || frame->tail)) return;
+    /* the steps of a branch that does not run: the next step's frame moves the number on */
+    if (frame && frame->last_step) return;
     char act[32], result[16] = "", device[32] = "", command[64] = "", reason[96] = "";
     field(act, sizeof(act), activity_id && activity_id[0] ? activity_id : "-1");
     if (frame) {
         /* left out because its host is not connected, though it must be acknowledged: it has failed */
         int failed = step_error && frame->result && strcmp(frame->result, "skipped") == 0;
-        field(result, sizeof(result), failed ? "failed" : frame->result);
-        field(device, sizeof(device), frame->device);
+        const int decided = frame->branch != NULL; /* an If step sends nothing, but it can have waited for a device */
+        field(result, sizeof(result), failed ? "failed" : decided ? "" : frame->result);
+        field(device, sizeof(device), decided ? "" : frame->device);
         field(command, sizeof(command), frame->command);
         field(reason, sizeof(reason), frame->reason);
     }

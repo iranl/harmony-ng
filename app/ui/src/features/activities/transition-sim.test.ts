@@ -401,6 +401,23 @@ describe('simulateTransition', () => {
     expect(deferred(plan)).toEqual([['start', '2999', 'Up', 250, 0, 100]]);
   });
 
+  it('has one entry without a time for an If step, and turns on the devices of its branches', () => {
+    const condition = {
+      type: 'If',
+      when: { deviceId: '1', is: 'on' },
+      then: [{ type: 'Command', deviceId: String(devices[0]!.id), command: 'Play' }],
+      else: [],
+    };
+    const to = activity({ startSequence: [condition, { type: 'Switched' }, condition] });
+    const plan = simulateTransition('-1', '1100', [to], devices);
+    expect(plan?.timeline.filter(({ kind }) => kind === 'if')).toMatchObject([
+      { phase: 'enter', delay: 0, hold: 0, start: plan?.switchedAt },
+    ]);
+    expect(plan?.deferred).toMatchObject([{ kind: 'if', at: plan?.switchedAt, delay: 0 }]);
+    expect(plan?.endAt).toBe(plan?.switchedAt);
+    expect(powered(plan)).toContainEqual(['power-on', String(devices[0]!.id)]);
+  });
+
   it('starts a deferred stop tail at the handover and ends at the last deferred step', () => {
     const plan = simulateTransition('1003', '1004', [movie, empty], devices);
     expect(rows(plan)).toEqual([

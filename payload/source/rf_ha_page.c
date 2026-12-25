@@ -5,6 +5,7 @@
 #include "rf_keymap.h"
 
 #include <pthread.h>
+#include <stdio.h>
 #include <string.h>
 
 static const char *str_of(const cJSON *o, const char *key) {
@@ -60,8 +61,18 @@ static uint8_t kind_of(const cJSON *cmd) {
     return RF_HA_KIND_BUTTON;
 }
 
+int rf_ha_range_text(const cJSON *cmd, char *buf, size_t size) {
+    const cJSON *range = cJSON_GetObjectItemCaseSensitive(cmd, "range");
+    const cJSON *lo = cJSON_GetArrayItem(range, 0), *hi = cJSON_GetArrayItem(range, 1);
+    const cJSON *step = cJSON_GetObjectItemCaseSensitive(cmd, "step");
+    if (kind_of(cmd) != RF_HA_KIND_SLIDER || !cJSON_IsNumber(step) || !cJSON_IsNumber(lo) || !cJSON_IsNumber(hi)) return 0;
+    const char *unit = str_of(cmd, "unit");
+    snprintf(buf, size, "%g %g %g %.15s", lo->valuedouble, hi->valuedouble, step->valuedouble, unit ? unit : "");
+    return 1;
+}
+
 /* The field the command shows, only in the pairs a remote can draw (5.3), with 12.2's defaults */
-static uint8_t field_of(const cJSON *cmd, uint8_t kind, const cJSON *input) {
+static uint8_t field_of(const cJSON *cmd, uint8_t kind, const cJSON *input, int climate) {
     const char *sf = str_of(cmd, "stateField");
     switch (kind) {
         case RF_HA_KIND_BUTTON:
@@ -75,7 +86,10 @@ static uint8_t field_of(const cJSON *cmd, uint8_t kind, const cJSON *input) {
             if (strcmp(sf, "color_temp") == 0) return RF_HA_FIELD_COLOR_TEMP;
             return strcmp(sf, "hue") == 0 ? RF_HA_FIELD_HUE : RF_HA_FIELD_NONE;
         case RF_HA_KIND_SELECT:
-            return cmd == input ? RF_HA_FIELD_INPUT : RF_HA_FIELD_NONE;
+            if (cmd == input) return RF_HA_FIELD_INPUT;
+            if (!climate || !sf) return RF_HA_FIELD_NONE; /* 6 and 7 are a light's colours to an older remote */
+            if (strcmp(sf, "mode") == 0) return RF_HA_FIELD_MODE;
+            return strcmp(sf, "fan_mode") == 0 ? RF_HA_FIELD_FAN_MODE : RF_HA_FIELD_NONE;
         default:
             return RF_HA_FIELD_NONE;
     }
@@ -113,7 +127,7 @@ static int options_frames(const cJSON *cmd) {
 }
 
 void rf_ha_page_begin(rf_ha_iter_t *it, const cJSON *map, const cJSON *dev, const char *dev_id,
-                      int first_select, int selects) {
+                      int first_select, const rf_ha_plan_t *plan) {
     memset(it, 0, sizeof(*it));
     it->dev = dev;
     it->dev_id = dev_id;
@@ -123,7 +137,7 @@ void rf_ha_page_begin(rf_ha_iter_t *it, const cJSON *map, const cJSON *dev, cons
     it->item = cJSON_IsArray(list) ? list->child : NULL;
     it->idx = -1;
     it->select = first_select;
-    it->selects = selects;
+    it->plan = plan;
 }
 
 int rf_ha_page_next(rf_ha_iter_t *it, rf_ha_entry_t *e) {
@@ -140,38 +154,55 @@ int rf_ha_page_next(rf_ha_iter_t *it, rf_ha_entry_t *e) {
         e->kind = RF_HA_KIND_NOT_SENDABLE;
     } else if (!it->from_sbtns || !has_fixed_value(item)) {
         e->kind = kind_of(e->cmd);
-        if (e->kind == RF_HA_KIND_SELECT && it->select++ >= it->selects) e->kind = RF_HA_KIND_NOT_SENDABLE;
-        e->field = field_of(e->cmd, e->kind, it->input);
+        char range[RF_HA_RANGE_TEXT_MAX];
+        if (e->kind == RF_HA_KIND_SELECT && it->select++ >= it->plan->selects) e->kind = RF_HA_KIND_NOT_SENDABLE;
+        /* without its range a remote takes it for a brightness: a key would add a quarter of the range */
+        if (!it->plan->with_range && rf_ha_range_text(e->cmd, range, sizeof(range))) e->kind = RF_HA_KIND_NOT_SENDABLE;
+        e->field = field_of(e->cmd, e->kind, it->input, it->plan->climate);
     }
     return 1;
 }
 
 void rf_ha_plan_make(const cJSON *map, const cJSON *const *devs, char ids[][32], int plain_count,
-                     const uint8_t *order, int lim, rf_ha_plan_t *plan) {
+                     const uint8_t *order, int lim, uint8_t caps9, rf_ha_plan_t *plan) {
     memset(plan, 0, sizeof(*plan));
-    int groups = 0, areas = 0, labels = 0, options = 0;
-    for (int p = 0; p < lim; p++)
-        if (order[p] >= plain_count) groups += rf_ha_text_frames(str_of(devs[order[p]], "group"));
-    int seen = 0, full = 0;
+    plan->climate = plan->with_range = (caps9 & RF_CAP9_HA_CLIMATE) != 0;
+    plan->selects = 0x7FFFFFFF; /* all of them while they are counted */
+    int groups = 0, ranges = 0, areas = 0, labels = 0, options = 0;
+    rf_ha_iter_t it;
+    rf_ha_entry_t e;
+    char range[RF_HA_RANGE_TEXT_MAX];
+    for (int p = 0; p < lim; p++) {
+        int d = order[p];
+        if (d < plain_count) continue;
+        groups += rf_ha_text_frames(str_of(devs[d], "group"));
+        if (!plan->climate) continue;
+        rf_ha_page_begin(&it, map, devs[d], ids[d], 0, plan);
+        while (rf_ha_page_next(&it, &e))
+            if (e.kind == RF_HA_KIND_SLIDER && rf_ha_range_text(e.cmd, range, sizeof(range)))
+                ranges += rf_ha_text_frames(range);
+    }
+    if (groups + ranges > RF_HA_TEXT_FRAMES_MAX) plan->with_range = ranges = 0;
+    groups += ranges; /* both go before anything else */
+    int seen = 0, full = 0, selects = 0;
     for (int p = 0; p < lim; p++) {
         int d = order[p];
         if (d < plain_count) continue;
         plan->first_select[d] = seen;
         areas += rf_ha_text_frames(str_of(devs[d], "area"));
-        rf_ha_iter_t it;
-        rf_ha_entry_t e;
-        rf_ha_page_begin(&it, map, devs[d], ids[d], seen, 0x7FFFFFFF);
+        rf_ha_page_begin(&it, map, devs[d], ids[d], seen, plan);
         while (rf_ha_page_next(&it, &e)) {
             if (rf_ha_label_is_long(e.label)) labels += rf_ha_text_frames(e.label);
             if (e.kind != RF_HA_KIND_SELECT) continue;
             /* past the limit the selects go from the last one back: the first ones that fit stay */
             int n = options_frames(e.cmd);
             if (!full && groups + options + n > RF_HA_TEXT_FRAMES_MAX) full = 1;
-            if (!full) plan->selects++;
+            if (!full) selects++;
             options += n;
         }
         seen = it.select;
     }
+    plan->selects = selects;
     plan->with_area = groups + options + areas <= RF_HA_TEXT_FRAMES_MAX;
     plan->with_label = groups + options + areas + labels <= RF_HA_TEXT_FRAMES_MAX;
 }
@@ -186,14 +217,17 @@ static uint32_t sum_text(uint32_t h, const char *t) {
     return sum_bytes(h, t ? t : "", t ? strlen(t) + 1 : 1);
 }
 
-uint32_t rf_ha_page_sum(const cJSON *map, const cJSON *dev, const char *dev_id, int first_select, int selects) {
+uint32_t rf_ha_page_sum(const cJSON *map, const cJSON *dev, const char *dev_id, int first_select,
+                        const rf_ha_plan_t *plan) {
     uint32_t h = 2166136261u;
     rf_ha_iter_t it;
     rf_ha_entry_t e;
-    rf_ha_page_begin(&it, map, dev, dev_id, first_select, selects);
+    rf_ha_page_begin(&it, map, dev, dev_id, first_select, plan);
     while (rf_ha_page_next(&it, &e)) {
         uint8_t head[2] = { e.kind, e.field };
         h = sum_text(sum_bytes(h, head, sizeof(head)), e.label);
+        char range[RF_HA_RANGE_TEXT_MAX];
+        if (e.kind == RF_HA_KIND_SLIDER && rf_ha_range_text(e.cmd, range, sizeof(range))) h = sum_text(h, range);
         if (e.kind != RF_HA_KIND_SELECT) continue;
         const cJSON *o = NULL;
         int i = 0;
@@ -239,12 +273,12 @@ int rf_ha_page_open(uint8_t slot, const char *dev_id, rf_ha_page_t *pg) {
     for (int p = 0; p < lim; p++) {
         int d = order[p];
         if (d < plain || strcmp(ids[d], dev_id) != 0) continue;
-        rf_ha_plan_t plan;
-        rf_ha_plan_make(map, devs, ids, plain, order, lim, &plan);
+        rf_ha_plan_make(map, devs, ids, plain, order, lim, g_remote_versions[slot - 1].caps9, &pg->plan);
+        int first = pg->plan.first_select[d];
         uint32_t kept = 0;
         pg->current = kept_sum(slot, dev_id, &kept) &&
-                      kept == rf_ha_page_sum(map, devs[d], dev_id, plan.first_select[d], plan.selects);
-        rf_ha_page_begin(&pg->it, map, devs[d], dev_id, plan.first_select[d], plan.selects);
+                      kept == rf_ha_page_sum(map, devs[d], dev_id, first, &pg->plan);
+        rf_ha_page_begin(&pg->it, map, devs[d], dev_id, first, &pg->plan);
         return 1;
     }
     rf_ha_page_close();
@@ -256,18 +290,34 @@ void rf_ha_page_close(void) {
     pthread_mutex_unlock(&g_map_lock);
 }
 
-void rf_ha_white_range(const char *dev_id, uint16_t kelvin[2]) {
-    kelvin[0] = kelvin[1] = 0;
-    rf_devices_cache_lock();
+/* The device's commands, NULL for none. Call with the device list's lock held. */
+static const cJSON *commands_of(const char *dev_id) {
     const cJSON *root = rf_get_devices_cache();
     const cJSON *devices = cJSON_IsArray(root) ? root : cJSON_GetObjectItemCaseSensitive(root, "devices");
-    const cJSON *d = NULL, *c = NULL, *range = NULL;
+    const cJSON *d = NULL;
     cJSON_ArrayForEach(d, devices) {
         const char *id = str_of(d, "id");
         if (id && strcmp(id, dev_id) == 0) break;
     }
-    cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "commands")) {
-        if (!is_exported(c) || field_of(c, kind_of(c), NULL) != RF_HA_FIELD_COLOR_TEMP) continue;
+    return cJSON_GetObjectItemCaseSensitive(d, "commands");
+}
+
+bool rf_ha_has_range(const char *dev_id) {
+    char text[RF_HA_RANGE_TEXT_MAX];
+    bool found = false;
+    rf_devices_cache_lock();
+    const cJSON *c = NULL, *commands = commands_of(dev_id);
+    cJSON_ArrayForEach(c, commands) if (rf_ha_range_text(c, text, sizeof(text))) found = true;
+    rf_devices_cache_unlock();
+    return found;
+}
+
+void rf_ha_white_range(const char *dev_id, uint16_t kelvin[2]) {
+    kelvin[0] = kelvin[1] = 0;
+    rf_devices_cache_lock();
+    const cJSON *c = NULL, *range = NULL, *commands = commands_of(dev_id);
+    cJSON_ArrayForEach(c, commands) {
+        if (!is_exported(c) || field_of(c, kind_of(c), NULL, 0) != RF_HA_FIELD_COLOR_TEMP) continue;
         range = cJSON_GetObjectItemCaseSensitive(c, "range");
         break;
     }

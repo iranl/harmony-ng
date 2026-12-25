@@ -225,6 +225,7 @@ void state_watch_notify_config_changed(const char *file) { (void)file; }
 /* the state source of one device, set by a scenario ("tv=on") */
 static char s_state_dev[32], s_state_power[8];
 #define ORCH_STATE_STUB_QUIET
+#define ORCH_STUB_IFS 0
 #include "orch_state_stub.h"
 cJSON *device_state_entries(const char *device_id) {
     cJSON *arr = cJSON_CreateArray();
@@ -351,6 +352,7 @@ static const scenario_t k_scenarios[] = {
     {"help_not_running", "movie", {{0, "help", "game"}}},
     {"device_on", "movie", {{0, "on", "beam"}, {200, "on", "beam"}, {300, "on", "tv"}, {400, "help", "movie"}}},
     {"device_off", "movie", {{0, "off", "beam"}, {4000, "off", "box"}}},
+    {"device_bluetooth_code", "-1", {{0, "on", "code"}, {2500, "off", "code"}}},
     {"device_warmup_other", "-1", {{0, "on", "beam"}, {2500, "on", "amp"}, {3500, "off", "beam"}}},
     {"device_then_switch", "-1", {{0, "on", "beam"}, {200, "switch", "game"}}},
     {"device_warmup_switch", "-1", {{0, "on", "tv"}, {1000, "switch", "game"}}},

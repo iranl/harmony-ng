@@ -97,6 +97,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
 void orch_build_set_early(const orch_warm_t *early, size_t n) { (void)early; (void)n; }
 void orch_build_set_warm(orch_warm_t *warm, size_t n) { (void)warm; (void)n; }
 size_t orch_build_warm_count(void) { return 0; }
+int orch_build_cut(void) { return 0; }
 int orch_build_input(const char *device_id, uint32_t key, const char *from, orch_step_t *steps, size_t max, size_t *count) {
     (void)device_id; (void)key; (void)from; (void)steps; (void)max;
     *count = 0;

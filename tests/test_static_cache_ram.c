@@ -7,6 +7,7 @@
 
 void http_ensure_icons_extracted(void) {}
 unsigned char *icon_pack_read(const char *name, size_t *len) { return NULL; }
+const char *icon_trim_alias(const char *file) { (void)file; return NULL; }
 
 static size_t sent, largest;
 int http_send_all(int fd, const void *buf, size_t len) {

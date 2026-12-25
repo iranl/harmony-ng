@@ -9,6 +9,13 @@ const icon = createRawSnippet(() => ({
 }));
 
 describe('IconButton', () => {
+  it('is a link when it opens another screen', () => {
+    render(IconButton, { props: { 'aria-label': 'Edit', icon, href: '#/edit' } });
+    const link = screen.getByRole('link', { name: 'Edit' });
+    expect(link).toHaveAttribute('href', '#/edit');
+    expect(link).not.toHaveAttribute('type');
+  });
+
   it('takes its accessible name from the aria-label prop', () => {
     render(IconButton, { props: { 'aria-label': 'Add device', icon } });
 

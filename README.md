@@ -359,6 +359,7 @@ A busy controller can drop a keystroke. The Hub never queues typing for reconnec
 ├── app/                    # The Harmony-NG app
 │   ├── ui/                 # Web app (Svelte 5, TypeScript, Vite): the Hub's default page, at /app/
 │   ├── core/, cli/         # Device tools in Rust: the hng-core library and the hng command line
+│   ├── hub-account/        # Rust crate shared with the native apps (harmony-ng-apps)
 │   ├── plugins/            # Rust crate shared with the native apps (harmony-ng-apps)
 │   ├── remotes/            # Rust crate shared with the native apps (harmony-ng-apps)
 │   ├── installer/          # Graphical Hub installer (Tauri): the installer app of the release

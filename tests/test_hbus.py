@@ -166,6 +166,11 @@ def main():
               and dg.get("activityStatus") == 0 and dg.get("runningActivityList") == "" and isinstance(dg.get("hubSwVersion"), str),
               "digest fields", str(dg)[:200])
         cfg_version = dg.get("configVersion")
+        ws.ping(b"abcd")
+        fr = ws.recv_frame(WAIT)
+        while fr and fr[0] != 0xA:
+            fr = ws.recv_frame(WAIT)
+        check(fr and fr[1] == b"abcd", "a ping gets its data back in the pong", str(fr))
 
         print("[-] 6.4 commands")
         rid = hbus(ws, "vnd.logitech.harmony/vnd.logitech.harmony.engine?config")

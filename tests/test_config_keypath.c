@@ -5,7 +5,8 @@
  * 8-9 ms). This test loads a list of that size into the real config store (config_store.c,
  * resource_cache.c) and counts the cJSON allocations of the send path, the lookups the queue uses
  * (hw_device_exists, hw_device_command_exists, hw_device_bt_host), and checks that the shared list
- * survives a save made while a send holds it.
+ * survives a save made while a send holds it. A key sent while a save writes the flash does not wait
+ * for it: a write can take seconds, and a remote's key older than a second is dropped.
  *
  * Runs with the mock hardware library (HARMONY_MOCK_DIR) for the /data paths; the IR encoder and
  * blaster are stubbed. See tests/run_mock_suite.sh for the build line.
@@ -17,6 +18,7 @@
 #include "hub_events.h"
 #include "cJSON.h"
 
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -104,6 +106,30 @@ static void *count_malloc(size_t n) {
     __sync_fetch_and_add(&s_allocs, 1);
     __sync_fetch_and_add(&s_bytes, (long)n);
     return malloc(n);
+}
+
+/* ---- a slow flash: while s_flash_slow is set, a synced file waits for s_flash_go (3 s at most) ---- */
+static pthread_mutex_t s_flash_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_flash_cond = PTHREAD_COND_INITIALIZER;
+static int s_flash_slow, s_flash_writing, s_flash_go, s_flash_gave_up;
+int fsync(int fd) {
+    (void)fd;
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += 3;
+    pthread_mutex_lock(&s_flash_lock);
+    if (s_flash_slow) {
+        s_flash_writing = 1;
+        pthread_cond_broadcast(&s_flash_cond);
+        while (!s_flash_go && !s_flash_gave_up)
+            if (pthread_cond_timedwait(&s_flash_cond, &s_flash_lock, &until) != 0) s_flash_gave_up = 1;
+    }
+    pthread_mutex_unlock(&s_flash_lock);
+    return 0;
+}
+
+static void *save_thread(void *list) {
+    return (void *)(intptr_t)config_store_save_devices((cJSON *)list);
 }
 
 /* A list like the Hub's: 4 devices, 36 KB as printed by cJSON_Print */
@@ -222,6 +248,30 @@ int main(void) {
     config_store_release(&snap);
     config_store_release(&snap2);
     CHECK(snap == NULL && snap2 == NULL && config_store_snapshots_held() == 0, "handles cleared, counts back to 0");
+
+    /* A key while a save writes the flash: sent at once, from the list as it was before the save */
+    pthread_t th;
+    void *saved = NULL;
+    s_flash_slow = 1;
+    CHECK(pthread_create(&th, NULL, save_thread, make_devices(0)) == 0, "a save starts");
+    pthread_mutex_lock(&s_flash_lock);
+    while (!s_flash_writing) pthread_cond_wait(&s_flash_cond, &s_flash_lock);
+    pthread_mutex_unlock(&s_flash_lock);
+    int blasts = s_blasts;
+    hw_device_command_send_action("1", 1, "Command01", HW_BTN_ACTION_TAP);
+    int old_list = hw_device_command_exists("1", 1, "PluginKey");
+    pthread_mutex_lock(&s_flash_lock);
+    CHECK(s_blasts == blasts + 1 && !s_flash_gave_up, "a key does not wait for the flash write of a save");
+    CHECK(old_list && !s_flash_gave_up, "it reads the list the save replaces");
+    s_flash_go = 1;
+    pthread_cond_broadcast(&s_flash_cond);
+    pthread_mutex_unlock(&s_flash_lock);
+    pthread_join(th, &saved);
+    s_flash_slow = 0;
+    CHECK(saved == NULL && !hw_device_command_exists("1", 1, "PluginKey"), "after the save, a key reads the new list");
+    config_store_invalidate_cache();
+    CHECK(hw_device_command_exists("1", 1, "Command01"), "with no list in memory, a key loads the file");
+    CHECK(config_store_snapshots_held() == 0, "every one of them released the list");
 
     config_store_invalidate_cache(); /* nothing left for LeakSanitizer */
     char cmd[400];

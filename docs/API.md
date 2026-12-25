@@ -53,7 +53,7 @@ use it to decide whether an install or update fits.
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_help_fix", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "fsm"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_help_fix", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "fsm", "step_conditions"],
     "ir_outputs": 3,
     "legacy_enabled": false,
     "mdns_enabled": true,
@@ -157,14 +157,18 @@ use it to decide whether an install or update fits.
     a device, WebSocket and MQTT `<base>/device_command`, section 14), `device_state_media` (optional media metadata fields
     `title`, `artist`, `album`, `elapsed`, `elapsedAt` and `duration` on `device_state` entries, 13.4 and 13.5),
     `ha_light_color` (a light's white temperature and colour: `stateField` `color_temp` and `hue` with
-    `range`, 12.2, and the fields `color_temp` and `hue` on `device_state` entries, 13.4 and 13.5), `backup_secrets` (exports leave the
+    `range`, 12.2, and the fields `color_temp` and `hue` on `device_state` entries, 13.4 and 13.5),
+    `ha_climate` (thermostats: `stateField` `mode` and `fan_mode`, a target's `range`, `step` and `unit`,
+    12.2, and the fields `mode`, `fan_mode` and `temperature` on `device_state` entries, 13.4 and 13.5), `backup_secrets` (exports leave the
     passwords and keys out unless `?secrets=1` asks for them, and an import keeps the Hub's, 9.1 and 9.2),
     `fsm` (the steps of a sequence take `complete`, `verify` and `on_fail`, 4.6, and a command `class`, 3.5;
     the device state leaves steps out, 4.6b;
     `ask` and `failed` in the activity state and `POST /api/activity/step-answer`, 4.3a; `result`
     and the frames of the steps after a `Switched` marker in `activity_progress`, 10.9),
     `activity_restart` (`POST /api/activity-restart` and the `restart_activity` action, 4.3b and
-    10.4a; a power off with `"resendOff": true` while off sends the discrete power offs again, 4.4).
+    10.4a; a power off with `"resendOff": true` while off sends the discrete power offs again, 4.4),
+    `step_conditions` (`If` steps in an activity's sequences, 4.6c; a Hub without this flag drops such a
+    step with both its branches on save, import and load).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -618,7 +622,7 @@ Updates global hub settings.
 - **Response `500`**: the settings could not be stored (flash full).
 
 #### `POST /api/bt/reconnect` or `POST /bt/reconnect`
-Triggers on-demand Bluetooth host reconnection supervision. `target` (also accepted as `bdaddr` or `deviceId`) must be a Bluetooth address `XX:XX:XX:XX:XX:XX` or be left out (the default host); anything else answers `400`. `duration` (default 30 s) and `delay` (default 0) are capped at 3600 s.
+Triggers on-demand Bluetooth host reconnection supervision. `target` (also accepted as `bdaddr` or `deviceId`) must be a Bluetooth address `XX:XX:XX:XX:XX:XX` or be left out (the default host); anything else answers `400`. `duration` (default 30 s) and `delay` (default 0) are capped at 3600 s. The Hub stops trying `duration` seconds after the start, or earlier after its 25 attempts (about two minutes) when no activity runs.
 - **Request Body (optional)**:
   ```json
   {
@@ -1144,7 +1148,7 @@ Executes `/data/harmony/update.sh` in the background and restarts services.
   {"ok": false, "status": "activity_switch", "error": "An activity switch is running: start the update again when it has finished",
    "busy": true, "sending": true, "queued": null}
   ```
-  Send it again when `GET /api/activity` shows `busy` and `sending` false and `queued` null. A switch that starts while the update downloads holds the restart: `update.sh` waits until `GET /api/activity` shows no switch twice in a row, 1 s apart (at most 10 minutes, then it restarts anyway, the new files being installed already). A query that fails counts as unknown: `update.sh` keeps asking, and restarts only when `hub_daemon` is not running or has not answered for 60 s. Both limits are real time from `/proc/uptime` (a query can take 3 s; a clock set by SNTP during the wait does not end it). Not covered: the fallback without an executable `update.sh` (`init.sh restart` 1 s after the request, so only the 409 at the request protects it); the first update to this version, which the old `update.sh` runs (the wait starts with the update after it); a switch started in the second between the last idle answer and the restart; `build/deploy_hub.py` and `POST /api/system-action` `reboot`, which do not look at a running switch.
+  Send it again when `GET /api/activity` shows `busy` and `sending` false and `queued` null. A switch that starts while the update downloads holds the restart: `update.sh` waits until `GET /api/activity` shows no switch twice in a row, 1 s apart (at most 10 minutes, then it restarts anyway, the new files being installed already). With a new system image it also waits before the kernel is written, since that stops `hub_rf` and `hub_btstack`. A query that fails counts as unknown: `update.sh` keeps asking, and restarts only when `hub_daemon` is not running or has not answered for 60 s. Both limits are real time from `/proc/uptime` (a query can take 3 s; a clock set by SNTP during the wait does not end it). Not covered: the fallback without an executable `update.sh` (`init.sh restart` 1 s after the request, so only the 409 at the request protects it); the first update to this version, which the old `update.sh` runs (the wait starts with the update after it); a switch started in the second between the last idle answer and the restart; `build/deploy_hub.py` and `POST /api/system-action` `reboot`, which do not look at a running switch.
 - **Response `200 OK`**:
   ```json
   {
@@ -1392,7 +1396,8 @@ activity cards at the next config push; its commands still work from activity sc
 and keys), `hideInDevicesTab` (true leaves the device out of the Devices tab of both web UIs
 and of the device list on the Remote tab of `app/ui`; the physical remote and the device editor
 still list it), `powerOnSequence`, `powerOffSequence`, and for a Bluetooth device `bdaddr`
-(older name `btHost`), `btAutoReconnect` (default on), `btReconnectDurationSec`,
+(older name `btHost`), `btAutoReconnect` (default on), `btReconnectDurationSec` (how long the Hub
+tries to connect the host after a command, in seconds; 0 or not set: as long as the activity runs),
 `btReconnectDelaySec`, `btTriggerDeviceId` and `btTriggerCommandName`. The MQTT pulse length is
 `mqttPulseMs` (milliseconds, default 1000); only `POST /api/device-mqtt-test` also takes `mqttPulse`.
 A Bluetooth host can also carry its own advertised identity (6.2, `hub_btstack` reads it by
@@ -1534,7 +1539,9 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   refused with `400` naming the entry (`"inputs[2] \"HDMI 9\": command \"InputHdmi9\" is not a
   command of the device"`, `"inputs[1] \"tv\": the name is used twice (case ignored)"`, `"inputs:
   at most 32 entries (this list has 33)"`), and nothing is changed. `null`, `""` or `[]` removes
-  the list; left out, the stored list is kept. A command renamed later (`command-save` with
+  the list; left out, the stored list is kept. A list without a name that a condition of an activity
+  compares the input with (4.6c) is refused too, a renamed entry included (`"inputs: \"HDMI 1\" is used by
+  a condition, startSequence[1] of activity \"Watch TV\""`): change the condition first. A command renamed later (`command-save` with
   `oldName` or `commandId`, or a `device-save` whose `commands` list keeps the command's `id`)
   keeps its entries: they follow it to its new name. They follow the command's `id`, not its old
   name: a save that swaps two names, or gives the old name to another command, leaves each entry
@@ -1653,7 +1660,7 @@ scanned: the web remote drops buttons of a device that no longer exists by itsel
 - **Response `500`** / **`413`**: `{"ok": false, "error": "..."}` when `devices.json` could not be
   written, or would still be 1,000,000 bytes or more (3.6); the device is kept.
 - **Response `409 Conflict`**: the device is in use; `users` lists what uses it: activities (with
-  `name` and the `fields` that name the device), devices whose Bluetooth trigger names it, and per
+  `name` and the `fields` that name the device, a condition or a branch of an `If` step included), devices whose Bluetooth trigger names it, and per
   remote map the key bindings (`keys`: paths, at most 32, `count`: the total) and `groups`: the
   bindings counted per section, with its name (`type` `activity`, `device_page` for another device's
   page, `no_activity` for the default page `-1`/`default`, `other`). A screen button counts as a key
@@ -2064,17 +2071,27 @@ them at it, and deletes them, in one request. Admin only.
   engine would have sent for it (`PowerOn`, else its toggle; the same for off) with its
   `interDeviceDelay` as the `delay`. The new device is `isPowerAlwaysOn` only when every source is,
   and its `powerOnDelay` is the longest. A device's own power is left out of an activity whose
-  start or stop sequence powers it. So where such a sequence powers one source, it gets the power
-  steps of the other sources that it does not power, also of those the activity did not use (it uses
-  the whole new device now): at the start as the first steps, at the stop as the last ones (before a
-  `Switched` step). At the start their waits, and their longest `powerOnDelay`, are in the `delay` of
-  the power steps, so they are left out with them on a switch between two activities. The Power Off
+  start or stop sequence powers it. So the steps that power a source (`PowerOn` or a toggle at the
+  start, `PowerOff` or a toggle at the stop) go out of the activities that use one of the sources:
+  the new device's own sequences power all of them, also those the activity did not use, and are left
+  out as a whole on a switch between two activities that use the device. At the stop that includes the key
+  that puts a source to sleep: the last command of a `powerOffSequence` that has no power command, such as
+  `Sleep`. The place of such a step in the sequence and its rules are lost; the longest `delay` of the start
+  steps becomes the `powerOnDelay` when that is shorter. `Delay` steps stay. The power steps of a sequence
+  all stay when a source's own power cannot stand in for one of them: it does not send that command
+  (`Zone2On`, a toggle where it sends `PowerOn`) or holds it shorter, or an `If` step (4.6c) reads the
+  present state of that source (a condition without `"at": "start"`) before its power step at the start, or
+  after it at the stop. Then the power steps of the other sources that the sequence does not power are added,
+  at the start as the first steps, at the stop as the last ones (before a `Switched` step), with their waits
+  in the `delay` of the power steps. Of these added steps, one that is no power command (`Sleep`) is sent on
+  every switch away from or to that activity, and the `Delay` steps after it run too. The Power Off
   activity (`-1`) stays as it is. `powerSteps` counts the changed activities.
 - **Inputs**: the sources' `inputs` one after the other. A source whose inputs are picked through
   its menu (`inputSwitching`, 4.6a) must be the only one with inputs; its `inputSwitching` is the
   new device's. Each input's `command`, and the menu's `open`, `next`, `previous` and `confirm`,
   follow their source's commands; an input name an earlier source has gets the device's name after it
-  (`inputs` in the answer). In an activity's `inputTargets` the first source's target moves to the
+  (`inputs` in the answer), and so do an `If` step's condition (4.6c) and a step's `verify` (4.6) that name
+  it. In an activity's `inputTargets` the first source's target moves to the
   new device; another source's target becomes a `Command` step of its input's command in the
   `startSequence`, before the `Switched` step (`inputSteps` counts them). A target that names an input
   its device no longer has is dropped.
@@ -2088,6 +2105,8 @@ them at it, and deletes them, in one request. Admin only.
   `power_off`, `power_toggle`), a command sent once by its name (`Mute`, a toggle) gets
   `"commandClass": "fire_once"`, unless it has one. A name too long for the suffix is cut on a
   whole character.
+- **State**: a condition or a `verify` on the state of a source looks at the new device's state after
+  that, which is the first source's (13.1).
 - **References moved to the new device**: every `deviceId`, `targetDevice` and `numpadDevice`,
   `deviceIds` and a map's `deviceOrder` (the new id once, in the place of the first source),
   `inputTargets` (above), in the activities, the
@@ -2105,7 +2124,10 @@ them at it, and deletes them, in one request. Admin only.
   device has of a kind (Bluetooth, HTTP, TCP, MQTT), or the same plugin twice; a source that
   picks inputs through a menu when another one has inputs; more than 32 inputs together; a first
   source with a `stateSource` (13.1) and another one powered by a toggle, by its own
-  power or by a step of an activity (that state would decide whether the toggle is sent); activities that use the number keys of two of the sources; a remote map or layout that cannot be read, or that would grow to 256 KiB or more; a
+  power or by a step of an activity (that state would decide whether the toggle is sent); an activity that
+  uses one of the sources and switches one on or off that is `isPowerAlwaysOn` (turn that setting off first);
+  an activity whose sequence the added power and input steps make longer than 64 steps, or, with an `If`
+  step, longer than 4.6c allows; activities that use the number keys of two of the sources; a remote map or layout that cannot be read, or that would grow to 256 KiB or more; a
   `name` that is empty, too long, or a Home Assistant device's; device state settings (13.1) the
   new device could not use. `409` while an
   activity runs or switches (the power states of the sources would not follow: turn it off
@@ -2285,6 +2307,25 @@ Switches to or starts the target activity sequence.
   step that is left out after another one was sent is still waited. `switchedDurationMs`,
   `trueEndMs` and `relativeOffsetMs` stay those of the whole plan. The real switch looks again when the
   step is due.
+  With `If` steps (4.6c) the plan has both branches of each, flat: the `If` (`"stepType": "If"`, `type` `7`),
+  the steps of its `then`, those of its `else`. A step in a branch has `parent`, the number of its `If`
+  (the steps count from 1, `backgroundSteps` after `steps`), and `branch`, `then` or `else`. The `If`
+  has `takes`, the branch it would take now, with `condition` and `read` as in its frame (10.9), and
+  `decided` `false`: the choice is made when the step is reached, and an `"at": "start"` part reads the
+  state of now here. The steps of the other branch have `"notSent": "branch not taken"`; `switchedDurationMs`,
+  `trueEndMs` and `relativeOffsetMs` count the marked branch only:
+  ```json
+  {"description": "Starting: If", "type": 7, "stepType": "If", "delayMs": 0, "condition": "true",
+   "takes": "then", "decided": false,
+   "read": [{"deviceId": "2", "from": "state", "available": true, "power": "on", "input": null}]}
+  {"description": "Starting: InputHdmi1", "type": 2, "deviceId": "1", "command": "InputHdmi1",
+   "delayMs": 250, "parent": 1, "branch": "then"}
+  {"description": "Starting: InputHdmi2", "type": 2, "deviceId": "1", "command": "InputHdmi2",
+   "notSent": "branch not taken", "delayMs": 250, "parent": 1, "branch": "else"}
+  ```
+  An input menu walk (4.6a) begins at the input that the last start step before it selects, else at the one the device
+  is on. When only a step in a branch selects one, the walk is listed as it would be without that step, as one
+  step of `type` `8` when the device is on that input now, and worked out again when its turn comes.
   A dry run is not queued: while a transition runs it answers `409` (`"Interlock busy"`). It lists
   the whole plan; when it cannot, it answers `500` (`"Could not build the plan"`, or `"The plan is
   too large to list"` past about 400 KB, which no configuration reaches), never an empty `steps`.
@@ -2292,6 +2333,10 @@ Switches to or starts the target activity sequence.
 - **Error `404`**: `{"ok": false, "error": "Activity not found"}` when no activity has that id.
   Nothing is sent, and nothing is queued for it either. The WebSocket and MQTT `start_activity`
   answer the same (10.4). A dry run does not check the id.
+- **Error `409`**: the activity has a step this Hub cannot run (4.6c), for example one that a newer Hub
+  stored: `{"ok": false, "error": "startSequence[3]: unknown step type \"Loop\""}`, as a save would refuse
+  it, also for a dry run. Nothing is sent. The other activities start, and a power off always works: it
+  leaves such a step out.
 - **Error `500`**: the transition could not be built:
   `{"ok": false, "error": "Could not build the transition"}`. Errors of this route and of
   4.4 have this `ok` / `error` form. A success has `"ok": true` too, and `success` for older
@@ -2368,10 +2413,12 @@ Capability `activity_restart` (1.2). Open to the `user` role, as a start (11.5).
   steps, the first one with `"Restart: re-running the activity's start sequence"`, and end with
   `Transition completed`.
 - **Power toggles**: a device whose power on is a toggle (`PowerToggle`, `Power`, a command both
-  power sequences name, a Home Assistant `power_toggle`) gets no power step, since it would switch
+  power sequences name (4.11), a Home Assistant `power_toggle`) gets no power step, since it would switch
   a device that is on off; only when its state (13.5) says `off` is the toggle sent. A discrete
   power on (`PowerOn`, `power_on`) is always sent, whatever the state. The steps' Home Assistant
   commands go out with origin `activity` (12.4).
+- An `If` step (4.6c) takes the branch it took when the activity started, as in Help (4.11). After a Hub restart, or
+  when its condition was edited, it is decided again, with every `"at": "start"` part unknown.
 - The tail of the last transition still waiting goes out first, as for a switch.
 - **With `"dry_run": true`** nothing is sent: the answer is the plan, in the form of 4.3 (the
   activity need not run).
@@ -2530,7 +2577,7 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     source.
 - **What the device state leaves out** (the skip table of `docs/ACTIVITY_FSM_DESIGN.md` 5.3).
   When the device state already shows the result, `on` and asked on or `off` and asked off, the
-  device's own toggle (`PowerToggle`, `Power`, or a command both its power sequences name; for a
+  device's own toggle (`PowerToggle`, `Power`, or a command both its power sequences name (4.11); for a
   `HomeAssistant` device its command of class `power_toggle`), which would turn the device the other way, is left out, and on a power
   on the warm-up (`reason` `already_on` or `already_off`). A discrete `PowerOn` (class `power_on`) or
   `PowerOff` is always sent, whatever the state says: it does no harm, and the state can lag the
@@ -2546,9 +2593,26 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
   whose probe still says `off` is taken over and its toggle sent). `powerState` is the state as 13.5
   shows it, also when it does not count.
 - **The device state is read, never set.** The state is read when the request comes; the Hub does
-  not set it (only its sources do, 13). The activity keeps its own picture of which devices are
-  on: an activity switch after the job has ended still powers a device on or off by its own lists
-  (4.3), whatever this request did (for the switch that takes the job over, see below).
+  not set it (only its sources do, 13).
+- **The next activity switch knows what the request did**, also hours later: until that switch, or a
+  restart of the Hub, the device counts as on or off, as after a cancelled one (4.5). A device state
+  that says otherwise decides (13). So a power toggle is not sent twice (that would switch the device
+  back), and an activity that uses a device which this request switched off powers it on, also when the
+  activity being left used it too. A command that is not a toggle (`PowerOn`, `PowerOff`, a key that
+  wakes the device) is sent again after a request that ended by itself, with the device's warm-up: it
+  does no harm, and the device may have been switched by hand since. After a cancelled request it is not
+  sent again. A macro with a toggle in it counts as a toggle. A device that the next activity does not
+  use is left as it is, and from that switch on the Hub no longer counts it as switched. For the switch
+  that takes a running job over, see below.
+- **A second request the same way sends its commands again**, once the first one has ended or was
+  cancelled (while it runs: `running`, below). A toggle that goes to a device which already counts, from an
+  earlier request, as this one asks turns it the other way, and the Hub counts it so: after `on` twice it
+  counts as off, and the next activity that uses it sends the toggle and waits its warm-up; after `off` twice
+  it counts as on. So does an `off` after `on` twice: it is the third toggle, and the device is on. Not when
+  a device state that counts, or the user in Help (`POST /api/activity/help/fix`, 4.11), says that the
+  device is not that way: it then counts as asked, as after a first request, also one in an activity that
+  uses the device. A sequence with a discrete `PowerOn` (or `PowerOff`) beside the toggle leaves the device
+  as asked.
 - **The activity does not change.** The steps run in the activity the Hub is in (or in
   PowerOff): `activity` and `state` (4.2) stay as they are, `busy` stays `false`, `sending` is
   `true` while the steps run, and the `activity_state` event (10.8) says so. No
@@ -2718,16 +2782,23 @@ Saves activity configuration with start and stop sequence steps.
     `GET /api/activities` again.
   - Defaults of a new activity: `name` `"Custom Activity"`, `type` `"Custom"`, `icon` `"Default"`,
     `order` after the highest one (99 at most), so it is listed last.
-  - `order` left out (or empty) keeps the stored Display Order of an existing activity.
+  - A field left out keeps the stored value of an existing activity, and so does an empty `name`,
+    `type`, `icon` or `order`: `{"id": "123456", "name": "Films"}` only renames it. An empty list
+    clears a sequence. A Hub up to 4.1.0 clears a sequence and the `deviceIds` left out, and sets a
+    `type` left out to `"Custom"`.
   - `deviceIds` (also `devices`): the devices of the activity, as a list or as text separated by
-    commas. When left out, the list is built from the devices named in the two sequences.
+    commas. When left out, the list is built from the devices the steps of the two sequences send
+    commands to, those in a branch of an `If` step included (4.6c); it stays as stored when the
+    request has no sequence either.
   - Steps are stored in one form, each with `type`, `command` and `deviceId`. Types: `Command` (a
     device command, with an optional `delay` after it, and an optional `hold`: how long the key is
     held, in ms, 0 to 10000; without it the key is tapped), `BTCommand` (a Bluetooth command: also any
     command that starts with `HID:` or `BT:`), `Delay` (`delay` in ms; 1000 when left out) and
     `Switched` (the point from which the activity counts as switched, see 4.2 `busy`; the steps
-    after it are sent in the background). `delay` is 0 to 120000 ms (a larger value is lowered to
-    120000). A step without a command and without a delay is dropped. A `Command` step that names a
+    after it are sent in the background) and `If` (a condition with two branches of steps, 4.6c). `delay` is 0 to 120000 ms (a larger value is lowered to
+    120000). A step without a command and without a delay is dropped. A step of any other type is refused
+    (`400` `"startSequence[3]: unknown step type \"Loop\""`; `IRCommand` is an older name of `Command`; an
+    `ActivitySwitched` step, an older name of `Switched` that only stored files have, is dropped). A `Command` step that names a
     Home Assistant `slider` or `select` command carries its fixed `value` (12.4 "Fixed values in
     bindings"): a step that gives a value the command does not take is refused (`400` "value out
     of range: startSequence[2] (device 23, command Input)", naming the step), as by a device's
@@ -2738,7 +2809,7 @@ Saves activity configuration with start and stop sequence steps.
     a Home Assistant slider or select, and only a number or a text of 1 to 31 bytes (anything else
     is refused as out of range).
   - A sequence may also be given as text, one step per line: `Type|deviceId|command|delay|hold`
-    (`hold` optional).
+    (`hold` optional). This form has no `If` step.
   - A `Command` step with a `hold` presses its key, keeps it down (a hold every 300 ms, so a held
     infrared key keeps repeating) and releases it when the hold is up: the key is down at least
     for the hold, and a little longer when another send waits its device gap at that moment (an
@@ -2895,7 +2966,8 @@ Omit `input` to read the estimate or send an empty string to forget it. A correc
 during a transition returns 409. Unknown devices or unlisted inputs return 400.
 
 The estimate lives in RAM and assumes the TV retains its source through standby.
-Only a completed command group advances it. A preview or simulated send never does.
+A menu walk moves it when its last command has gone out, a command that the device's `inputs` name for an
+input when it has gone out. A preview or simulated send never does.
 Use sync after a Hub restart, a change to the menu, a missed IR press, or a source
 change outside this feature (including CEC). The Hub cannot see the actual IR result.
 If the starting position is unknown, the Hub reports a failed step and continues the
@@ -2980,6 +3052,76 @@ a Bluetooth link that stays open for 20 s after `Sleep`). Such a state is `unkno
 The times are kept in RAM: after a Hub restart every state counts. The `device_state` event and
 `GET /api/device-state` (13.5) show every state as it comes.
 
+### 4.6c Conditions and branches
+An `If` step reads the state (13) of one or more devices when the switch reaches it, and runs one of two
+lists of steps. Capability `step_conditions` (1.2). It is for what 4.6b does not do by itself: a choice of
+the user, such as "leave the TV alone when it was on already before this activity started":
+```json
+{"type": "If",
+ "when": {"deviceId": "1", "is": "on", "at": "start"},
+ "on_unknown": "else",
+ "then": [],
+ "else": [{"type": "Command", "deviceId": "1", "command": "InputHdmi2"}]}
+```
+`when` and `on_unknown` are required, the step has no other fields than these four, and a branch that is
+left out is stored as `[]`.
+
+**`when`** is one condition, or one of `{"all": [...]}`, `{"any": [...]}` and `{"not": ...}` with conditions
+in it. A condition:
+
+| Field | Value |
+|---|---|
+| `deviceId` | a device of the Hub |
+| `is` | `on`, `off`, `input` (on, and on the input `value`), `available` (its state source sees it) or `link_up` (its Bluetooth link is open: only a device with a Bluetooth host) |
+| `value` | with `input` only: the name of an entry of the device's `inputs` (3.2) |
+| `at` | `"start"`: the state when the switch began, before its first step. An activity turns its devices on before its own steps, so "was it on?" needs it. Left out: the state now |
+| `wait_ms` | a whole number, 0 to 30000: how long the step waits for a state that is not known yet, such as the input of a TV that has just been switched. Not with `at` |
+| `assumed` | `true`: when the state is not known, take what the Hub believes from the commands it sent. For `on`, `off` and `input` |
+
+**`then` and `else`** are lists of steps like the sequence itself; one of them may be empty. They take no
+`Switched` step and no power command (`PowerOn`, `PowerOff`, `PowerToggle` and `Power`, a command of a
+power class (3.5), a wake key such as `Home` where its device's `powerOnSequence` uses it as such, or a device macro with
+one of these, the wake classes and keys too): the Hub
+powers the activity's devices itself, whichever branch runs, and "everything off" must not depend on a condition.
+
+**Unknown.** A condition is true, false or unknown. A state is known only when it counts by the rules of 4.6b:
+a device without a state source, one whose source is silent, and a state that can be older than the last
+command are unknown. `not` of unknown is unknown; `all` is false when one part is false, `any` is true when
+one part is true, whatever the others are. `available` is false, not unknown, when the source cannot see the
+device or is silent, and so from a Hub restart until the first report of that source: `on_unknown` does not
+apply then. **`on_unknown`** names the branch that runs then. It has no default, because only
+the user knows which one does no harm.
+
+**When it decides.** Once, when the switch reaches it, on either side of the `Switched` marker. With
+`wait_ms` it decides as soon as the result is known; the end of the wait is no failure. A start or a power off that
+takes over (4.3), and a cancel, end the wait as any other. `"at": "start"` keeps its state when another
+request takes over from a running switch, however long that ran, and for a request in the 5 minutes after one that
+failed or was cancelled: two switches in a row still see the devices as the user left them. A later request
+reads the state anew. Help (4.11) has no start: it repeats the branch, or, after a Hub restart, takes the part for unknown. The steps after a
+`Switched` marker move by the time the branch that ran takes, and by the wait. The input that the Hub expects of a device
+(4.6a) follows the commands that went out, not those of the branch that did not run.
+
+**The devices.** A device that a branch sends commands to is a device of the activity like any other: it is
+turned on and off with it, whichever branch runs. One that only a condition names is not added to `deviceIds`. Neither can be deleted
+(3.3), and an `inputs` list keeps the names conditions use (3.2). A command that a branch uses can be renamed or deleted, as one of any step.
+
+**Refused** with `400`, naming the step (`"startSequence[1].else[0]: a power command cannot be in a branch"`):
+- a missing `when` or `on_unknown`, an unknown field, an unknown `is`, a `wait_ms` that is not a whole number, a condition without a device or, on a save, with one the Hub does not have; an input
+  the device does not have; `link_up` of a device without a Bluetooth host; `assumed` with `available` or `link_up`;
+- both branches empty, an empty `all` or `any`, a power command or a `Switched` step in a branch;
+- more than three `If` steps in each other, three levels in a condition (a condition itself is one) or eight
+  conditions in one `If`;
+- in a sequence with an `If`: more than 64 steps with the `If` steps and those of every branch, or more than 127 with each
+  device macro counted step by step;
+- an `If` in a device's `powerOnSequence` or `powerOffSequence` (3.2) and in a test sequence (4.8). An import (9.2)
+  leaves it out of a power sequence, as any step it does not know there.
+
+An import refuses a wrong step as a save does (`"'activities': Watch TV: startSequence[1]: ..."`); it does
+not check what the Hub's own devices decide: a condition on a device the Hub does not have is unknown, and a power
+command in a branch is left out (one log line). A stored file is never
+refused: an activity with a step the Hub cannot run stays as it is, is listed, and only its start answers
+`409` (4.3).
+
 ### 4.7 Delete Activity
 #### `POST /api/activity-delete`
 Deletes an activity by ID.
@@ -3015,7 +3157,8 @@ Executes a test sequence immediately without modifying activity state.
   as long as the steps can take, as the app does (12 s plus, for each step, its delay, and for a
   command 10 s of gap and its hold). A test sends no step after 300 s: the steps left are not
   sent, and the one it started then still ends (its delay and gap).
-- **Error `400`**: more than 64 steps (`"Too many steps (limit 64)"`); nothing is run.
+- **Error `400`**: more than 64 steps (`"Too many steps (limit 64)"`), or an `If` step (4.6c: there is no
+  switch whose start it could look at); nothing is run.
 
 ### 4.9 Activity Progress Webhook
 #### `POST /api/activity-progress`
@@ -3041,7 +3184,7 @@ Re-sends the running activity's start sequence, as if starting from Power Off. I
 | power toggle | left out (`skipped`) | sent (`sent`) | left out, listed in `toggleDevices` to ask about (`ask`) |
 | discrete power on (`PowerOn`; class `power_on`) | sent | sent | sent |
 
-A power toggle is `PowerToggle`, `Power`, or a command that both the device's `powerOnSequence` and `powerOffSequence` name, as the stock migration writes a toggle with another name; for a `HomeAssistant` device its command of class `power_toggle` (12.2). Only a measured or reported state counts, as for 4.4b: a `bt_link`, `probe`, `ha` or `plugin` source that gives `on` or `off` and can see the device, and only one that counts (4.6b): within 45 s
+A power toggle is `PowerToggle`, `Power`, or a command that both the device's `powerOnSequence` and `powerOffSequence` name, as the stock migration writes a toggle with another name, unless both sequences also have the device's own discrete command (`PowerOn` or class `power_on`, `PowerOff` or class `power_off`): then it is a command like any other, such as one that asks for the power state; for a `HomeAssistant` device its command of class `power_toggle` (12.2). Only a measured or reported state counts, as for 4.4b: a `bt_link`, `probe`, `ha` or `plugin` source that gives `on` or `off` and can see the device, and only one that counts (4.6b): within 45 s
 after the start sent a toggle, the state can still be the old one, and Help asks. So the caller asks "is it on?" only about toggles whose state is not known; without any state source Help asks about every toggle, as before. A discrete power on is always sent: it does no harm, and who asks for Help may do so because the state is wrong. The `Delay` steps after a left-out command and the warm-up stay. A `HomeAssistant` device's commands go out with `origin` `repair` (12.4).
 - **Request Body** (both fields optional; `activity` defaults to the running activity):
   ```json
@@ -3076,6 +3219,9 @@ after the start sent a toggle, the state can still be the old one, and Help asks
 - **Error `409 Conflict`**: `Interlock busy` (an activity switch runs, or the steps of 4.4b do), or
   `Activity is not running`.
 - **Error `500`**: `Could not build the activity's commands`.
+- Help puts the activity back as it is: an `If` step (4.6c) takes the branch it took when the activity
+  started, whatever the state says now, also in the `preview`. After a Hub restart, or when its condition was
+  edited since, it is decided again; an `"at": "start"` part is unknown then.
 - Errors of both Help routes have the form `{"ok": false, "error": "..."}`.
 - A dry run whose plan cannot be listed answers `500` with the errors of a dry run in 4.3, never a
   reply without `preview`.
@@ -3128,6 +3274,11 @@ one fix with `POST /api/activity/help/fix`. Capability `activity_help_fix` (1.2)
     12.2) whose command the last command step of the device in the activity's `startSequence`
     names, and `command` that command. `observed` is the reported input (13.4), `null` when the
     state has none or cannot see the device.
+  - `branches`, only when an activity of the Hub has an `If` step (4.6c): one entry per `If` of this
+    activity's start sequence that runs, `{"step": 1, "deviceId": "2", "branch": "then", "decided": true}`.
+    `step`: its place in the sequence, from 1, with the steps of every branch counted; `deviceId`: the first
+    device of its condition; `branch`: the one it took, or, with `decided` `false` (the activity does not
+    run, or the Hub has restarted), the one it would take now. The expected `input` leaves out the steps of the other branch.
   - `needed`: `true` when the observed state differs from the expected one, `false` when it
     matches (or there is nothing to fix), `null` when the state cannot tell (`unknown`, or no state
     source). A fix whose `needed` is `false` is still offered, dimmed: the state can be wrong.
@@ -3611,8 +3762,9 @@ main loop): `{"seq", "ts", "dts", "slot", "button", "action", "deviceId", "comma
 decided; `kts` then holds the key-down), `dts` when `hub_rf` handed it to the channel and `kd` 1
 for a key that binds a long or double press (the times of 1.13). `hub_daemon` sends the device command as
 `POST /api/ir-send` with that `action` does and gives the same button event as this route. A
-press or hold older than 1000 ms is skipped (logged), a release always runs. A key from this
-channel is sent at once: the device's `interDeviceDelay`, `interKeyDelay` and
+press or hold older than 1000 ms is skipped (logged), a release always runs. A configuration save
+does not hold a key up: until the new device list is on flash, its command is the one of the list
+before. A key from this channel is sent at once: the device's `interDeviceDelay`, `interKeyDelay` and
 `holdInterKeyDelay` apply to commands from every other source (this API, MQTT, activity
 sequences), not to a key the user just pressed on a remote. Not an API for other callers: format
 in `payload/source/hub_key_channel.h`.
@@ -3702,8 +3854,9 @@ and learn codes with its IR receiver (`ir_tx`, `ir_rx` in `GET /api/rf/status` p
   "RF remote" fails with `504` "Remote not reachable" when no remote sent it.
 - `hub_rf` (port 8092, loopback) has `POST /api/rf/ir-play` for this:
   `{"deviceId":"12","command":"VolumeUp","commandId":"","action":"tap|press|release","slot":0,"toggle":-1}`
-  (`slot` 0: as above). `200 {"ok":true,"slot":2}`; `404` `not_remote_ir` / `no_remote`, `504`
-  `unreachable`, `502` `failed`, `409` `busy`.
+  (`slot` 0: as above). `200 {"ok":true,"slot":2}`; `404` `not_remote_ir` / `no_remote` (also when
+  the remote does not hold the present list of commands yet), `504` `unreachable`, `502` `failed`,
+  `409` `busy`.
 
 #### `GET /api/ir-learned` (admin)
 Codes learned on a screen remote (Settings > System > Learn infrared), newest first, at most 20
@@ -4305,6 +4458,7 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
   {
     "running": true,
     "ok": true,
+    "radio_ok": true,
     "fw_version": "v1.00",
     "paired": true,
     "rf_address": "A1B2C3D4",
@@ -4375,7 +4529,11 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
     ]
   }
   ```
-- Top level: `fw_version` is the firmware of the Hub's CC2544 radio; `rf_address` and
+- Top level: `radio_ok` is `false` when the Hub's CC2544 radio has sent nothing since `hub_rf`
+  started, 6 s after the start at the earliest: no remote can reach the Hub, while `running` and
+  `ok` stay `true`. Seen after a short power cut; the Hub has to be unplugged for a minute, a
+  restart does not help. `fw_version` is the radio's firmware (`"v0.00"` until it answers);
+  `rf_address` and
   `hub_rf_address` are both the Hub's own RF address (`"None"` while not known, like a slot's
   `address` and `rf_address` without a remote); `paired`: at least one remote is paired;
   `pairing_active`: the pairing window (7.2) is open. There is no `state` or `connected` field
@@ -4700,9 +4858,9 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   `favoritesIconOnly` (the grid without labels), `numpadDevice` (a device id: the device the
   number keys, `Number0` to `Number9`, `NumberPlus` and `NumberEnter`, go to in this activity).
   A number key looks in this order: the activity's own binding of the key; then, when the
-  activity (or, for an activity with no entry or an entry that holds nothing but `navKeys`, or
-  with no activity running, the fallback entry `"-1"`, `"default"` or the only activity) has a
-  `numpadDevice` and no
+  activity (or, for an activity with no entry or an entry that holds nothing but `navKeys` and
+  `deviceOrder`, or with no activity running, the fallback entry `"-1"`, `"default"` or the only
+  activity) has a `numpadDevice` and no
   `numpadDisabled`, that device's page in the map (`devices.<id>.<key>`), then the device's
   command of the key's name in `devices.json` (case not significant) or of an alias of it
   (`0` to `9` for `Number0` to `Number9`; `-`, `.` or `Dash` for `NumberPlus`; `Enter`, `Ent`
@@ -4729,8 +4887,8 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   role. A key with a role drives the remote's screen while that activity runs and is not sent to
   the Hub there; `PowerOffActivity` (`PwrOff`) and the gestures (`SwipeUp` ... `Tap`) cannot have
   one. The Hub ignores those, and a key named for a second role keeps only the first (in the order
-  `up`, `down`, `left`, `right`, `select`, `back`). An entry that holds nothing but `navKeys`
-  binds no key of its own: its number keys still go to the fallback entry's `numpadDevice`. `navKeys` is not inherited: an activity
+  `up`, `down`, `left`, `right`, `select`, `back`). An entry that holds nothing but `navKeys` and
+  `deviceOrder` binds no key of its own: its number keys still go to the fallback entry's `numpadDevice`. `navKeys` is not inherited: an activity
   without it sends all its keys to the Hub. Sent with `RF_MSG_ACT_FLAGS` (bit `0x20`,
   docs/HARMONY_RF_PROTOCOL.md) to a remote whose software reports `RF_CAP_ACT_UI_OPTS`. With the
   remote's touchscreen off every activity and Off should have all six (the web UI asks for them);
@@ -4759,7 +4917,9 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   - An activity's `"deviceOrder"` (`activities.<id>.deviceOrder`) is the order of the devices its
     card shows on the remote: the ones it names first, then the rest of the activity's `deviceIds`
     in their order. It changes only what the remote shows: `deviceIds` stays the order the devices
-    are powered on and off in.
+    are powered on and off in. An entry that holds nothing else binds no key, as one with only
+    `navKeys`, but it counts as non-empty for the "only activity" rule above: a client that adds it
+    to a map without `"-1"` or `"default"` writes the fallback as `"-1"` first.
   - Ids are strings or numbers. An id that names no device (a deleted one), that the activity does
     not use, or that comes twice is skipped, so a list never has to be complete. An empty list or
     none is the default order. A `deviceOrder` does not count as a use of a device (3.3): a device
@@ -5090,9 +5250,12 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 `inventory/...` and `cmd/response` carry neither; `status` is plain text. A packet larger than
 8 KiB sent to the Hub (for example a long `ir/raw` body) is dropped without a reply.
 
+The Hub pings the broker every 30 s. When a ping stays without an answer until the next one is due
+(the broker lost power or its network), the Hub drops the connection and connects again.
+
 | Topic | Retained | QoS | Payload |
 | --- | --- | --- | --- |
-| `<base>/status` | yes | 0 | `online` / `offline` (last will); both are sent with QoS 0 |
+| `<base>/status` | yes | 0 | `online` / `offline`; both are sent with QoS 0. `offline` is the last will, and the Hub also publishes it itself before it disconnects: MQTT turned off or its settings saved (on the old base topic), `hub_daemon` stopped or restarted |
 | `<base>/hub` | yes | 1 | `{"type":"hub", ...}`: the `hub` object of the snapshot (10.14) plus `ip`, `device_count`, `command_count`, `ha_discovery` and `discovery_prefix` (whether and where this Hub publishes the discovery entities described below, so a client on MQTT alone can tell the layers apart) and `ts`; published on connect, on `<base>/sync`, on a config change, again when the clock is set or jumps (so `boot_time` and `ts` are real times in the retained copy), when the IR capture mode turns on or off or its `ir_capture_error` changes, and when the update state (`updating`, `update_state`, `update_run`, `update_target`, `update_error`, 2.1) or what the last update check found (`update_available`, `remote_version`, `last_check`) changes |
 | `<base>/activity_state` | yes | 1 | `activity_state` (10.8) |
 | `<base>/progress` | no | 0 | `activity_progress` (10.9) |
@@ -5522,6 +5685,8 @@ file, give the device another id in the file (and in the sections that name it),
 - After a bundle import the Hub reloads its configuration, marks the remotes' configuration as
   waiting for a push and tells `hub_btstack` to reload its map. An import of a bundle, of `auth`
   or of `users` ends every session.
+- Restored `settings` and `mqtt`, alone or in a bundle, apply at once, as after their own saves (1.9,
+  8.1): no restart is needed, and the Hub connects to the MQTT broker again.
 - Every section is checked before anything is written: `devices` must be an object with a `devices`
   array, and the `inputs` of a device the import writes (not one it leaves out, such as a device of
   type `HomeAssistant` without `ha.key`, 12.3) must follow the rules of a save (3.2): one that a save would
@@ -5584,7 +5749,8 @@ Every route is for admins only (not in the table of 11.5). Firmware without thes
   (`backup_seal.c`); a file asks for at most 5000000 iterations.
 - **Automatic backups** (`enabled`, `schedule` `daily` or `weekly`): the first at the next check
   after they are turned on (once a minute), then once a period; not before the Hub's clock is set;
-  a failed try waits an hour. The time of a try is saved before its upload; when that fails nothing is
+  a failed try waits an hour, or a day when GitHub refused the token (`401`, expired or revoked)
+  and no new one was saved. The time of a try is saved before its upload; when that fails nothing is
   uploaded, and the Hub keeps the try in memory and reports it in `last_error`. One whose configuration (the bundle without its
   `timestamp`) did not change since the last upload is not uploaded, once the Hub has read that the
   gist is still there; deleting a backup makes the next automatic one go up. The newest **10**
@@ -5790,7 +5956,8 @@ a `value` while a job runs is queued behind it and acked at once (`"state": "que
 `activity` names the activity (`id` is taken only when there is no `activity` and it names a
 configured activity; as the request id it is then also echoed in the reply). `state` is `queued`
 when the start waits for the next step boundary (REST 4.3). Errors: `400` `activity required`, `404`
-`Activity not found` for an unknown activity, `500` `could not build the transition`.
+`Activity not found` for an unknown activity, `409` for an activity with a step this Hub cannot run, with the text of
+4.3 (`startSequence[3]: unknown step type "Loop"`), `500` `could not build the transition`.
 
 #### 10.4a Restart the Running Activity
 ```json
@@ -6151,7 +6318,10 @@ its REST send answers, 12.4: `503` while no Home Assistant bridge is connected, 
 dropped; `400` for a plugin command with a `range`, which needs a value no step gives, 5.1; `409`
 for an infrared command without a code, 5.1, unless its name is itself a code: a name that starts
 with `F` or `0000 ` then goes out as that code, as a step naming no stored command does) carries
-`"error": <code>`; the `Transition completed` frame carries `failedSteps`, the number of such steps.
+`"error": <code>`; the `Transition completed` frame carries `failedSteps`, the number of such steps. A
+transition holds 128 main steps, with the stop sequence it begins with, the power steps, the steps of every macro and
+the `Switched` markers, and 128 steps after the markers. When its steps do not fit, the rest is not sent and
+`failedSteps` counts one more.
 A transition that a step ended (4.3a) sends `Transition failed` in its place, also with
 `failedSteps`, and with the activity the Hub stayed in as `activity`. A transition that is taken
 over (4.3) sends neither frame: the frames of the new one follow, with its own `activity`, `step`
@@ -6198,6 +6368,30 @@ With the capability `fsm` a step's frame says more. All of these fields are opti
   others, up to a `total` that counts them (the other frames' `total` does not). They come while the main
   steps run, and also after `Transition completed`, when `state` is `running`: a client that shows the
   progress of the switch leaves them out. They can carry `error`, but do not count in `failedSteps`.
+
+With `If` steps (4.6c, capability `step_conditions`) the numbers count both branches, depth first: the `If`, its
+`then` steps, its `else` steps. So a number is the same step in the dry run (4.3) and here, `total` counts them all, and the
+number jumps over the branch that does not run. (One exception, also without an `If`: an input menu walk (4.6a) is worked out
+again when its turn comes if the device is not on the input it was planned from, because a step before it that
+selects an input failed or is in a branch. When it needs more keys than planned, the numbers after it move
+and `total` grows.) An `If` step gives:
+- `waiting` when it waits for a state (`wait_ms`), without the fields below;
+- `"result": "decided"`, with `condition` (`true`, `false` or `unknown`, as text), `branch` (`then` or
+  `else`: the one that runs) and `read`, the states it was decided by: for each device `deviceId`, `from`
+  (`state`, or `estimate` for what the Hub believes, `"assumed": true`), `"at": "start"` when it is that one, `available` (left out
+  when nobody knows), `power` (`on`, `off`, `unknown`) and `input` (or `null`), or `link_up` alone. `read` is
+  empty when Help repeats a decision;
+- then one frame `"result": "not_taken"` for the other branch, when it has steps: `branch` is that one,
+  `step` its first number and `lastStep` its last. Its steps give no frame and no `device_command` event. The
+  frame still describes the `If` step (`desc`), and its number can be higher than that of the next frame: when the
+  `then` branch runs, the numbers go back once.
+```json
+{"type": "activity_progress", "activity": "30", "step": 1, "total": 6, "desc": "Starting: If", "result": "decided",
+ "condition": "true", "branch": "then", "elapsedMs": 0,
+ "read": [{"deviceId": "2", "from": "state", "at": "start", "available": true, "power": "on", "input": null}], "...": "..."}
+{"type": "activity_progress", "activity": "30", "step": 3, "total": 6, "desc": "Starting: If",
+ "result": "not_taken", "branch": "else", "lastStep": 3, "elapsedMs": 0, "...": "..."}
+```
 
 #### 10.10 Configuration Changed
 Sent when a configuration file was written or replaced on disk (inotify watch on the config
@@ -6376,7 +6570,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_command", "device_state_media", "fsm", "ha_light_color"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_command", "device_state_media", "fsm", "step_conditions", "ha_light_color", "ha_climate"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "update_available": false, "remote_version": "v2.2.0",
           "last_check": 1762380000, "auth_enabled": false, "uptime_sec": 34821},
@@ -6396,8 +6590,8 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
 #### 10.15 Keepalive
 The server sends a WebSocket ping to a client that has sent nothing for 30 s (10 s for the Home
 Assistant bridge, from its first accepted catalog on, 12.1); a client that
-answers nothing (pong or any other frame) within 10 s of the ping is closed. Client pings are
-still answered with pongs. Capability flag: `ws_keepalive`.
+answers nothing (pong or any other frame) within 10 s of the ping is closed. A client's ping is
+answered with a pong that holds the same data. Capability flag: `ws_keepalive`.
 
 The Hub never waits for a slow client: what the connection does not take at once is queued for it.
 A client that has not taken its queue within 5 s, or whose queue would pass 256 KB, is closed.
@@ -6982,6 +7176,13 @@ always the whole catalog: what it does not list is no longer exported.
         "class": "action", "stateField": "color_temp", "range": [2000, 6535]},
        {"key": "hue", "name": "Hue", "label": "Color", "kind": "slider",
         "class": "action", "stateField": "hue"}]},
+    {"key": "7d1f0a5c2b6e4c3f9a8e7d6c5b4a3f21", "name": "Bedroom heating", "group": "climate",
+     "area": "Bedroom", "state": true,
+     "commands": [
+       {"key": "temperature", "name": "Temperature", "label": "Temperature", "kind": "slider",
+        "class": "action", "stateField": "level", "range": [15, 32], "step": 0.5, "unit": "°C"},
+       {"key": "mode", "name": "Mode", "label": "Mode", "kind": "select", "class": "action",
+        "stateField": "mode", "options": ["Off", "Heat", "Auto"]}]},
     {"key": "area:living_room:run", "name": "Actions Living room", "group": "scene",
      "area": "Living room", "state": false,
      "commands": [
@@ -7074,8 +7275,9 @@ always the whole catalog: what it does not list is no longer exported.
     the command again (at most every 300 ms); every other class sends it once per press.
   - `stateField` (optional): which field of the device's state report (12.5) the control shows:
     `power` (default for `switch`), `muted`, `level` (default for `slider`), `volume`, `input`
-    (for `select`), `color_temp` and `hue` (for `slider`, next point). A control whose field is
-    `null` or `unknown` is drawn without a state.
+    (for `select`), `color_temp` and `hue` (for `slider`, next point), `mode` and `fan_mode` (for
+    `select`, the point after it). A control whose field is `null` or `unknown` is drawn without a
+    state.
   - **A light's white and colour** (capability `ha_light_color`). A `slider` with `stateField`
     `color_temp` is the light's white: `0` its warmest, `1` its coldest, linear in kelvin
     (`light.turn_on` with `color_temp_kelvin`). A `slider` with `stateField` `hue` is its colour:
@@ -7084,11 +7286,26 @@ always the whole catalog: what it does not list is no longer exported.
     with `hs`, `xy`, `rgb`, `rgbw` or `rgbww`: Home Assistant mixes the white of a light with only
     colours, whose `range` is then `[2000, 6500]`. It sends them only to a Hub that announces
     `ha_light_color`: an older Hub refuses the whole catalog for a `stateField` it does not know.
-  - `range` (optional): the light's range in kelvin, `[warmest, coldest]`, two whole numbers from 1
-    to 65535, the lower one first. It is only there to show the value; what is sent stays `0` to
-    `1`. Taken for a `slider` with `stateField` `color_temp` and refused for every other command
-    (`400`).
-- Names, labels, `options`, `area` and the top-level `name` with `<`, `>` or control characters
+  - **A thermostat** (capability `ha_climate`; group `climate`): any `climate` entity, such as an
+    air conditioner, a radiator valve or a heat pump. Its target is a `slider` with `stateField`
+    `level` and a `range`, `step` and `unit` (next point), `0` to `1` from the lowest to the
+    highest temperature, linear (`climate.set_temperature`). Its mode and its fan speed are a
+    `select` each, with `stateField` `mode` and `fan_mode` (`climate.set_hvac_mode`,
+    `climate.set_fan_mode`). The integration exports what the entity has, a `select` from two
+    options on, and `PowerOn`, `PowerOff` and `PowerToggle` where the entity can do them. It leaves
+    out a target of two temperatures (low and high), presets, swing and humidity. It sends a
+    thermostat only to a Hub that announces `ha_climate`: an older Hub refuses the whole catalog.
+  - `range`, `step`, `unit` (optional): what `0` and `1` of a `slider` stand for. They are only
+    there to show the value; what is sent stays `0` to `1`. Two commands take them, and they are
+    refused for every other one (`400`):
+    - `stateField` `color_temp`: `range` alone, the light's range in kelvin, `[warmest, coldest]`,
+      two whole numbers from 1 to 65535, the lower one first;
+    - `stateField` `level` (capability `ha_climate`), all three or none: `range` is two numbers
+      from -999 to 9999, the lower one first, such as `[15, 32]`; `step` is what one press of a
+      "+" adds, from a thousandth of the range to all of it, such as `0.5`; `unit` is 1 to 15
+      bytes of text, such as `"°C"`. A `level` slider without them is a percentage.
+    The steps count from the start of the range: a value sent stands for the nearest one.
+- Names, labels, `options`, `unit`, `area` and the top-level `name` with `<`, `>` or control characters
   are refused (`400`), so what is stored is what was sent (3.2 would clean them).
 - **Size.** A catalog is at most 65535 bytes as sent; that frame limit is the binding rule, not
   the per-field maxima, which cannot all be used at once. The integration checks the size before
@@ -7125,7 +7342,8 @@ always the whole catalog: what it does not list is no longer exported.
 - `changed`: `false` when nothing was written. The catalog is compared with the stored exported
   devices: the same entries by `key` (their order does not count), and for each the same
   `name`, `group`, `area`, `state` and the same commands in the same order with the same `key`,
-  `name`, `label`, `kind`, `options`, `class`, `stateField` and `range`; plus the same top-level `name`.
+  `name`, `label`, `kind`, `options`, `class`, `stateField`, `range`, `step` and `unit`; plus the
+  same top-level `name`.
   A command name the Hub keeps instead of the one sent (`keptNames`) does not count as a change.
   Devices and commands with `exported: false` are not compared. An unchanged catalog writes
   nothing to flash, bumps no config version and starts no remote sync. Removing devices or
@@ -7207,9 +7425,10 @@ it. Only its name still matters to a catalog, through `clashes` (12.2). In
   64, required `group`, valid `source`, `area` and `stateSource`, names and ids distinct from the
   other devices, `powerOnSequence` and `powerOffSequence` naming only the device's own keyed
   commands, and each keyed command with distinct valid `ha.key`, distinct valid `name`, required
-  `label` and `kind`, valid `transport`, `options`, `class`, `stateField` and `range`, without the 1–24
-  command cap: a file that breaks one is refused with `400`, naming the device or the count for
-  the limit of 64, and nothing is changed); `type`, `source`, `transport` and `ha` are normalised
+  `label` and `kind`, valid `transport`, `options`, `class`, `stateField`, `range`, `step` and
+  `unit`, without the 1–24 command cap: a file that breaks one is refused with `400`, naming the
+  device or the count for the limit of 64, and nothing is changed; a `level` with a `range` alone, as
+  4.1.0 and older keep it, loses it until the next catalog); `type`, `source`, `transport` and `ha` are normalised
   (`"HomeAssistant"`, `"ha"`, `"ha"`, `{"key", "exported": false}`), `area` defaults to `null`,
   `options: null` is dropped, and `haNextId` is raised above their ids. Until a
   catalog comes, sending one of their commands answers `409` "not exported by Home Assistant",
@@ -7340,11 +7559,12 @@ on the main loop blocks at all:
   value; a held key sends it once (a `step` slider or select sends it with every tick). The save
   of such a binding or step with a value the command does not take is refused (`400` "value out
   of range", naming the binding). The app's editors set it: a percentage from 0 to 100 for a
-  slider (kept to a tenth), one of the `options` for a select, kept as stored while the field
-  shows it unchanged. That includes an option the current catalog does not offer (a media player's
-  source list can change while it is off): the field says the press sends nothing until the device
-  offers it again, and its "No value" entry clears it. They keep no value when the binding names
-  another command, and save the binding without one while the field is empty or holds a percentage
+  slider (kept to a tenth), or the value in its `unit`, on its steps, for a slider with a `unit`;
+  one of the `options` for a select. It is kept as stored while the field shows it unchanged. That
+  includes an option the current catalog does not offer (a media player's source list can change
+  while it is off): the field says the press sends nothing until the device offers it again, and its
+  "No value" entry clears it. They keep no value when the binding names another command, and save
+  the binding without one while the field is empty or holds a value
   out of range, saying under the field that it sends nothing. The legacy web UI sets none, and
   keeps a value it reads while the binding names the same command. One saved without a value is
   saved, and at a press it sends nothing and is logged "value required" once; one whose value left
@@ -7469,8 +7689,8 @@ on the main loop blocks at all:
 
 The bridge reports the state of the devices it marked `"state": true`, keyed by the Hub device ids
 of 12.2, with the object, the routes and the rules of section 13 (design section 5.1 and 5.2)
-(`"reporter": "ha"`; `level` for brightness, position or speed, `color_temp` or `hue` for a light's
-white or colour). That section is the reference;
+(`"reporter": "ha"`; `level` for brightness, position, speed or a thermostat's target, `color_temp`
+or `hue` for a light's white or colour, `mode`, `fan_mode` and `temperature` for a thermostat). That section is the reference;
 in short: one report for all devices, changes coalesced over 2 s, a heartbeat at least every
 30 s, a device is `unknown` after 90 s without a report, never written to flash.
 
@@ -7528,7 +7748,8 @@ app under a remote's settings, for every remote):
 ```
 
 - The keys: `homeassistant` (the "Home Assistant" row), then the groups
-  `ha_light`, `ha_switch`, `ha_input_boolean`, `ha_cover`, `ha_fan`, `ha_media_player`, `ha_scene`.
+  `ha_light`, `ha_switch`, `ha_input_boolean`, `ha_cover`, `ha_fan`, `ha_media_player`, `ha_scene`,
+  `ha_climate` (capability `ha_climate`).
 - A value is the file name of an icon of the Hub's lists (`GET /api/icons`, a custom icon), 5 to 63
   characters ending in `.png`; `null` or `""` goes back to the remote's own icon. A key not named
   stays as it is.
@@ -7712,7 +7933,8 @@ A reporter sends the state of every device it reports in one object:
    {"device": "3", "available": true, "power": "on", "input": "HDMI 2",
     "volume": 0.35, "muted": false, "playing": "playing", "app": "Netflix",
     "title": "Pilot", "artist": null, "album": null, "elapsed": 42, "duration": 2700},
-   {"device": "12", "available": true, "power": "on", "level": 0.5, "color_temp": 0.25, "hue": null}
+   {"device": "12", "available": true, "power": "on", "level": 0.5, "color_temp": 0.25, "hue": null},
+   {"device": "14", "available": true, "power": "on", "level": 0.4, "mode": "Heat", "fan_mode": "Auto", "temperature": 21.3}
  ]}
 ```
 
@@ -7728,10 +7950,12 @@ A reporter sends the state of every device it reports in one object:
 | `volume`, `muted`, `playing`, `app` | 0 to 1, bool, `playing` / `paused` / `idle`, string up to 32 bytes; each may be null or left out |
 | `title`, `artist`, `album` | string up to 127 bytes each (capability `device_state_media`), UTF-8 text without control characters; each may be null or left out |
 | `elapsed`, `duration` | integer seconds from 0 to 2147483647 (capability `device_state_media`); each may be null or left out. `elapsed` is stored with the Hub's wall-clock timestamp `elapsedAt` (ms, output only, null when `elapsed` is null or the Hub clock is unset) so clients extrapolate `elapsed + (now - elapsedAt) / 1000` while `playing` is `playing`. A report whose only change is smooth `elapsed` progression updates the stored value without sending a `device_state` event or republishing retained MQTT; a jump of more than 2 s from the extrapolated position (or a `playing` / track / presence change) sends an event. `duration` may be null for live streams or radio, and `elapsed` is not restricted against `duration` |
-| `level` | 0 to 1 (brightness, position or speed; a cover's position: 0 closed, 1 fully open); may be null or left out |
+| `level` | 0 to 1 (brightness, position or speed; a cover's position: 0 closed, 1 fully open; a thermostat's target within the `range` of its `slider`, 12.2, also while it is off); may be null or left out |
 | `color_temp`, `hue` | 0 to 1 each (capability `ha_light_color`), a light's white (0 the warmest, 1 the coldest) and colour (0 to 1 for 0 to 360 degrees); each may be null or left out. A light shows one of them: the reporter fills in the one its `color_mode` names and sends null for the other, since Home Assistant can give an `hs_color` for a light in white too. A light with only colours names no white: there a colour close to a white Home Assistant mixes is sent as that `color_temp`. A colour without saturation has no `hue`: null |
+| `mode`, `fan_mode` | string of 1 to 31 bytes each (capability `ha_climate`), a thermostat's mode and fan speed: one of the `options` of its `select` with that `stateField` (12.2); each may be null or left out. A thermostat whose mode is off reports `power` `off`; one with any other mode reports `on` |
+| `temperature` | a number from -999 to 9999 (capability `ha_climate`), the temperature a thermostat measures, in the `unit` of its target; may be null or left out |
 
-`input`, `app`, `title`, `artist` and `album` are UTF-8 text without control characters (U+0000 to U+001F, U+007F to
+`input`, `app`, `title`, `artist`, `album`, `mode` and `fan_mode` are UTF-8 text without control characters (U+0000 to U+001F, U+007F to
 U+009F): they go out unchanged in every reader's JSON, and a WebSocket text frame that is not
 valid UTF-8 makes a browser close the connection. Markup such as `<` is text; the reader escapes
 it.
@@ -7836,7 +8060,7 @@ Rules (design section 5.2):
    (13.1). Two Home Assistant instances reporting the same device are not supported; the bridge
    already takes one instance (12.1).
 8. **Display fields do not drive anything.** `volume`, `muted`, `playing`, `app`, `level`,
-   `color_temp`, `hue`, `title`, `artist`, `album`, `elapsed`, `elapsedAt` and `duration` are for the interfaces; only `available`, `power`
+   `color_temp`, `hue`, `mode`, `fan_mode`, `temperature`, `title`, `artist`, `album`, `elapsed`, `elapsedAt` and `duration` are for the interfaces; only `available`, `power`
    and `input` will be used by the activity engine.
 
 The reporter maps its own vocabulary to these fields (for a Home Assistant media player,
@@ -7852,7 +8076,7 @@ platforms or service names.
 {"ok": true, "devices": [
   {"device": "3", "source": "ha", "available": true, "power": "on", "input": "HDMI 2",
    "volume": 0.35, "muted": false, "playing": "playing", "app": "Netflix", "level": null,
-   "color_temp": null, "hue": null, "title": "Pilot", "artist": null, "album": null, "elapsed": 42, "elapsedAt": 1764770004000, "duration": 2700,
+   "color_temp": null, "hue": null, "mode": null, "fan_mode": null, "temperature": null, "title": "Pilot", "artist": null, "album": null, "elapsed": 42, "elapsedAt": 1764770004000, "duration": 2700,
    "since": 1764770000, "age": 4},
   {"device": "5", "source": "bt_link", "available": true, "power": "off", "input": null,
    "since": 1764768800, "age": 1210}
@@ -7868,7 +8092,7 @@ platforms or service names.
   on its monotonic clock: `since` is the same at every read until the entry changes, and moves
   only when the Hub clock steps by more than a second. It goes from null to a number when the
   clock is set; that alone sends no event.
-- Display fields are present for `ha` and `plugin` sources only, always all thirteen (null when the
+- Display fields are present for `ha` and `plugin` sources only, always all sixteen (null when the
   reporter did not send them).
 
 The event `device_state` on the bus carries the entries that changed, each whole, with the same
@@ -7879,7 +8103,7 @@ because it did not change, and null means not known.
 {"type": "device_state", "seq": 91, "ts": 1764770004,
  "devices": [{"device": "3", "source": "ha", "available": true, "power": "off", "input": null,
               "volume": null, "muted": null, "playing": null, "app": null, "level": null,
-              "color_temp": null, "hue": null, "title": null, "artist": null, "album": null, "elapsed": null, "elapsedAt": null, "duration": null,
+              "color_temp": null, "hue": null, "mode": null, "fan_mode": null, "temperature": null, "title": null, "artist": null, "album": null, "elapsed": null, "elapsedAt": null, "duration": null,
               "since": 1764770004, "age": 0}]}
 ```
 
@@ -7915,7 +8139,8 @@ capability) and `docs/PLUGINS.md` (the state datagram to `HARMONY_HUB_SOCKET` an
 Optional media metadata fields (capability `device_state_media`) extended 1.2, 10.14, 13.4, 13.5,
 `docs/PLUGINS.md` and `docs/openapi.yaml` with `title`, `artist`, `album`, `elapsed`, `elapsedAt` (output only)
 and `duration` on `device_state` entries. A light's white and colour (capability `ha_light_color`)
-extended 1.2, 10.14, 12.2, 12.3, 13.4, 13.5 and `docs/openapi.yaml`.
+extended 1.2, 10.14, 12.2, 12.3, 13.4, 13.5 and `docs/openapi.yaml`; thermostats (capability `ha_climate`)
+extended the same and 12.6.
 
 ## 14. Device commands (roadmap 3.7)
 
@@ -8149,6 +8374,7 @@ texts of a Bluetooth `NACK` with its reason word (`no_host`, `link_closed`, `que
 - A macro: each of its steps gives its own event, with the origin of whoever started the macro.
 - The dry run of a request (`dry_run` in 4.3, 4.4 and 4.11): it sends nothing and answers with
   the plan.
+- An `If` step (4.6c), which sends nothing, and the steps of its branch that does not run.
 - Codes sent without a device: `POST /api/ir-raw` (5.4), `POST /api/pronto-blast` (5.2), a
   Pronto or raw code in `POST /api/ir-send`, MQTT `harmony/ir/pronto` and `<base>/ir/raw`, a
   Pronto step of an activity, and a step whose command name is itself a code. They are not a

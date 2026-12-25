@@ -1,15 +1,21 @@
 # Editing the buttons in place
 
-Design document, version 0.2 (2026-12-22). Status: **proposal, nothing here is built**. It covers
-two requests: change a button where it is, on the remote itself (discussion #997), and reach the
-physical remotes' buttons quickly (discussions #997 and #848). What the app and the Hub do today is
-always introduced by "today". The layout of the pages belongs to `UI_DESIGN.md` (version 0.3); this
-document answers its open question on editing in place (section 19).
+Design document, version 0.3 (2026-12-25). Status: **steps 1 to 7 of section 5 are on `main`**;
+the three keys below the arrows (step 9) and the copy (step 8) are not built. It covers two requests:
+change a button where it is, on the remote itself (discussion #997), and reach the physical remotes'
+buttons quickly (discussions #997 and #848). What the app and the Hub do today is always introduced
+by "today"; sections 1, 4.1 and 4.2 describe them before step 1. The layout of the pages belongs to
+`UI_DESIGN.md` (version 0.3); this document answers its open question on editing in place (section
+19).
 
 Version 0.2 follows montezumeflex's proposal in #997, which alexdelprete and iranl agreed to there:
 two buttons on the Remote screen instead of one picker for every remote, one page for the physical
 remotes, and a free grid for every key outside the arrows and volume block. Section 6 lists what is
 agreed and what is still open.
+
+Version 0.3 follows montezumeflex's second proposal in #997, which alexdelprete agreed to there: the
+volume keys go above the arrows, and three keys that the user can change go below them, Home, Back
+and Exit by default (2.1, 2.3, 4.3).
 
 ## 1. Today
 
@@ -40,46 +46,60 @@ the flows of sections 2 and 3.
 ```
 Wide window                                       Phone
 +-----------------------------------------------+ +----------------------+
-| [Watch TV] [Music] [Game]         (zz) (off)  | |        ( ^ )         |
-+--------------------+--------------------------+ |      ( < OK > )      |
-|       ( ^ )        | Playback                 | |        ( v )         |
-|     ( < OK > )     | [ << ][ > ][ || ][ >> ]  | |  [Vol-][Mute][Vol+]  |
-|       ( v )        | Navigation               | | Playback             |
-| [Vol-][Mute][Vol+] | [Back][Home][Exit][Menu] | | [ << ][ > ][||][ >>] |
-|                    | [CH + ][CH - ][    ][   ]| | Navigation           |
-|                    | My apps                  | | [Back][Home][Exit].. |
-|                    | [Netflix][Kodi][   ][   ]| | My apps              |
-|                    | [Edit web remote]        | | [Netflix][Kodi]..    |
-|                    | [Edit remotes]           | | [Edit..] [Edit..]    |
-+--------------------+--------------------------+ +----------------------+
+| [Watch TV] [Music] [Game]         (zz) (off)  | |  [Vol-][Mute][Vol+]  |
++--------------------+--------------------------+ |        ( ^ )         |
+| [Vol-][Mute][Vol+] | Playback                 | |      ( < OK > )      |
+|       ( ^ )        | [ << ][ > ][ || ][ >> ]  | |        ( v )         |
+|     ( < OK > )     | Navigation               | |  [Home][Back][Exit]  |
+|       ( v )        | [Menu][CH + ][CH - ][   ]| | Playback             |
+| [Home][Back][Exit] | My apps                  | | [ << ][ > ][||][ >>] |
+|                    | [Netflix][Kodi][   ][   ]| | Navigation           |
+|                    | [Edit web remote]        | | [Menu][CH + ][CH - ] |
+|                    | [Edit remotes]           | | My apps              |
++--------------------+--------------------------+ | [Netflix][Kodi]..    |
+                                                  | [Edit..] [Edit..]    |
+                                                  +----------------------+
 ```
 
-- **The block:** the arrows with OK, then volume down, mute, volume up. It keeps its shape and its
+- **The block:** volume down, mute and volume up, then the arrows with OK. It keeps its shape and its
   place, so it can be used without looking. Each of its eight keys can be given another command and
-  another name. The whole block can be hidden in an activity.
+  another name. Today the volume keys are under the arrows.
+- **The three places:** one row below the arrows, without a title, as wide as the volume keys. By
+  default Home, Back and Exit, so the thumb moves less, in space that is empty today on a wide
+  window. Each takes any key, as a slot of the grid does. Their number is fixed: more rows would push
+  the grid down on a phone. A device's own remote shows them too.
+- **Hiding the block** in an activity hides the three places too. What is in them stays saved and
+  comes back with the block.
 - **The grid:** every other key, one slot each, in sections. It has four columns on every window,
   so an empty slot stays where it was left. The sections stand beside the block on a wide window
   and under it on a phone. With the block hidden, they take its place.
 - **Sections:** a title chosen by the user, or none. They can be added, renamed, moved and removed.
-- **The default is made for the user**, on phones as well: the block, then the keys the activity's
-  devices have, in the sections Playback, Navigation, Other keys, Colour keys and On-screen
-  buttons. A key no device has a command for is left out, where today it is greyed out. A remote
+- **The default is made for the user**, on phones as well: the block, the three places, then the keys
+  the activity's devices have, in the sections Playback, Navigation, Other keys, Colour keys and
+  On-screen buttons. A key no device has a command for is left out of the grid. A remote
   that was already customised keeps its buttons and changed keys in it (4.3). Nothing is stored
   until the user saves a change.
+- **No key twice:** Home, Back and Exit leave the default Navigation section, which keeps Menu, the
+  channel keys and the page keys. A section with no key left is not made, as today.
+- **A place that sends nothing is empty,** as in the grid: when no device has a command for Home, its
+  place stays free and Back stays in the middle. It is not greyed out, as a key of the block is, and
+  no other key takes it. With all three empty, the row is not shown. On a device that has Exit but no
+  Back, the Back key sends Exit and the place of Exit is empty: today's guess by name already gives a
+  command to one key only. In the editor, Home without a command still shows, to be given one.
 - **More keys** keeps what is not a grid: the number pad, all device commands and the send log. The
   number pad stays one piece; a single digit can be added to the grid as a button.
 
 ### 2.2 Two buttons
 
-Both are for admins, with an icon and a text, under the names alexdelprete proposed:
+Both are for admins, under the names alexdelprete proposed:
 
 - **Edit web remote** edits the web remote in place (2.3).
 - **Edit remotes** opens the page of section 3 on the running activity. It shows only when a remote
   is paired.
 
-On expanded windows they stand next to More keys, where the on-screen buttons editor (the pencil) is
-today (`UI_DESIGN.md` 7.3). On smaller windows they come after the last section: the header, which
-has the pencil today, has no room for a fourth button.
+On tablets and desktops they are icon buttons on the row of the activity's name, with More keys
+(`UI_DESIGN.md` 7.3), so they stay in view. On a phone they have an icon and a text and come after
+the last section: the header has no room for them.
 
 ### 2.3 Editing
 
@@ -99,16 +119,21 @@ from the bottom otherwise. It has, from top to bottom:
 4. **Try it**, which sends the command once. It is the only thing that sends while editing.
 5. **Remove**, and **Back to the default** for a key whose command or name was changed.
 
-| | Block | Grid |
-|---|---|---|
-| Command and label | yes | yes |
-| Colour | no | yes; the four colour keys keep theirs |
-| Place | no | any slot of any section |
-| Leave out of this activity | the whole block | any key |
-| Add | no | in any empty slot: a key that is not shown, or any command |
+| | Block | Three places | Grid |
+|---|---|---|---|
+| Command and label | yes | yes | yes |
+| Colour | no | yes, as in the grid | yes; the four colour keys keep theirs |
+| Place | no | any of the three, or any slot of the grid | any slot of any section, or one of the three |
+| Leave out of this activity | the whole block | any key, all three too | any key |
+| Add | no | in an empty place, as in the grid | in any empty slot: a key that is not shown, or any command |
+| Rows and title | no | no: one row of three, no title | yes |
 
-The block itself is selected by its frame; its panel has "Show in this activity". Removing the last
-key of a section leaves the section, until the user removes it too.
+In the editor the three places always show, an empty one with its "+", unless the block is hidden.
+Home, Back and Exit are then offered in an empty slot of the grid, as the block's own keys are.
+
+The block itself is selected by its frame; its panel has "Show in this activity", for the
+three places as well. Removing the last key of a section leaves the section, until the user removes
+it too.
 
 **Colours** are the choices of the current sheet (none, cyan, green, orange, red), drawn with the
 app's blue, green, yellow and red key colours, as a tint of the key's surface, not a full fill.
@@ -118,11 +143,13 @@ and Signature (computed). A colour is decoration: it never says a state, and the
 ### 2.4 Mouse, touch and keyboard
 
 - **Mouse:** drag a key to another slot. On an empty slot it moves there; on another key the two
-  swap places, as in 3.0. Nothing else moves. A press without movement selects.
+  swap places, as in 3.0. Nothing else moves. A press without movement selects. The three places
+  take part as slots of the grid do, in both directions.
 - **Touch:** hold a key for 300 ms, then drag. Before that, the finger scrolls the page. This does
   not conflict with hold to repeat: while editing, no press or hold on a key sends anything.
 - **Without dragging, everywhere:** Move earlier, Move later and the section in the panel. This is
-  the reference way; dragging is the shortcut (WCAG 2.5.7).
+  the reference way; dragging is the shortcut (WCAG 2.5.7). The list of sections also has "Below the
+  arrows", as long as one of the three places is empty.
 - **Keyboard:** Tab reaches every key, Enter selects it and goes to its panel, Escape goes back to
   the key. Escape during a drag puts the key back. Ctrl or Cmd with Z undoes, with Shift it redoes.
   The arrow keys do not send while editing, nor when the block is hidden.
@@ -234,7 +261,8 @@ an older copy in the browser, and then saves (4.2).
     "web_activity_1": {
       "block": {
         "hidden": false,
-        "keys": { "mute": { "deviceId": "3", "command": "NightMode", "label": "Night" } }
+        "keys": { "mute": { "deviceId": "3", "command": "NightMode", "label": "Night" } },
+        "below": [{ "key": "home" }, { "key": "back" }, null]
       },
       "sections": [
         {
@@ -252,6 +280,8 @@ an older copy in the browser, and then saves (4.2).
 ```
 
 - `null` is an empty slot; four slots make a row.
+- `below` is the three places below the arrows, from left to right, with the same entries as a
+  section's `keys`. It is new in version 0.3.
 - `{ "key": "play" }` is one of the app's keys. It has no command of its own, so it still follows
   the paired remotes' maps, then the guess by name. With a `deviceId` and a `command`, it sends
   that.
@@ -282,7 +312,33 @@ is left out, as today.
 
 - "Back to the default" stores an empty record, `{}`: the app's default, without looking at the
   legacy layout again, which stays as it is.
-- An older version of the app shows the legacy layout again.
+- A version of the app from before this record shows the legacy layout again.
+
+**The three places in a remote that exists already.** Nothing is written until the user saves; the
+app only decides what to show:
+
+| What is stored | The three places | The sections |
+|---|---|---|
+| Nothing, `{}`, or a record with neither `sections` nor `below` | Home, Back, Exit | the default, without these three |
+| A legacy layout only | Home, Back, Exit, each with the command, name and colour it was given | made from the legacy layout, without these three |
+| A record with `sections` but no `below`, saved before step 9 | empty, so the row is not shown | as saved, in the same slots |
+| A record with `below` | as saved | as saved |
+
+- **A saved arrangement is not touched.** Home, Back and Exit stay in the section where the user has
+  them, or stay away if the user removed them. Filling the places from outside would show a key
+  twice, take it from its slot, or bring back one that was removed on purpose. The user fills the
+  places in the editor, or takes "Back to the default". Only the volume keys move, as the block is
+  the same for everyone.
+- **A button of the user's still replaces the key.** When an on-screen button of a legacy layout has
+  its own name or colour and sends what Back sends, Back is left out, as today: its place is empty.
+- **An older app keeps `below`.** The app of steps 5 to 7 sends back the fields it does not know in
+  the block, so a save from there does not lose it; only "Back to the default" does. That app can
+  still be open in a tab during the update, or come back with an older version. It does not show the
+  three places, and offers Home, Back and Exit as keys that are not shown.
+- **If one of the app's keys is then in a section and in `below`,** it shows in the section and its
+  place is empty: the section is where it was put last. A command or name it had in `below` is not
+  used, and the next save removes it. The same rule holds for a key put in the grid while the block
+  was hidden. Two buttons of the user's that send the same command are not concerned.
 
 **The arrangement does change with the update.** Buttons, names, colours and order are kept, but not
 the places: every activity, customised or not, goes from today's keypad and More keys to the block
@@ -306,6 +362,7 @@ compact JSON, with names of 10 to 15 characters:
 |---|---|
 | New, the default arrangement saved as it is | about 600 |
 | New, the default with 2 changed block keys and 12 buttons in a titled section | about 2100 |
+| New, with the three places: the default again, Home, Back and Exit moved to `below` | 10 more |
 | New, full: all 36 keys changed and 20 more buttons, all sections titled | about 6400 |
 | The same, on plugin commands of combined devices (three more fields per button) | about 10600 |
 | Legacy, its 40 places filled | about 4800, 7800 on such devices |
@@ -352,6 +409,9 @@ that says what moves:
   sections, long and double press, gestures, navigation keys, layers, and keys bound to something
   other than a device command. The sheet says how many keys will change and which are skipped.
 
+Back and Exit are copied wherever they are, in the three places or in a section. Any other button in
+the three places is one of the web remote's own, and is left alone.
+
 Often no copy is needed: a web key without a command of its own already follows the first paired
 remote that maps it. The panel says where a key's command comes from, as the current list does.
 
@@ -360,21 +420,26 @@ remote that maps it. The panel says where a key's command comes from, as the cur
 In order, each useful alone. Sizes are estimates, compressed, for the app with its eight languages
 (about 0.08 KiB per text).
 
-| # | Change | Size |
-|---|---|---|
-| 1 | The web remote draws the colours already stored | +1 KiB |
-| 2 | The command picker replaces the device and command selects of both editors | +3 KiB |
-| 3 | The physical remotes on one page: tabs, the activity kept, the remote's settings; "Edit remotes" on the Remote screen | +3 KiB |
-| 4 | `config_changed` names the layouts (Hub, `API.md`); the current editor warns about a change made elsewhere | +0.5 KiB |
-| 5 | The block and the grid with its sections, made by default; reads the new record (`API.md`); the release notes and the test of 4.3 | +2 KiB |
-| 6 | "Edit web remote": select, panel, sections, empty slots, hide the block, move without dragging, undo, Save closes; the list goes away | +5 KiB |
-| 7 | Dragging, with mouse and touch | +2 KiB |
-| 8 | Copying between the web remote and a physical one | +2 KiB |
+| # | Change | Size | On `main` |
+|---|---|---|---|
+| 1 | The web remote draws the colours already stored | +1 KiB | #1075 |
+| 2 | The command picker replaces the device and command selects of both editors | +3 KiB | #1081 |
+| 3 | The physical remotes on one page: tabs, the activity kept, the remote's settings; "Edit remotes" on the Remote screen | +3 KiB | #1083 |
+| 4 | `config_changed` names the layouts (Hub, `API.md`); the current editor warns about a change made elsewhere | +0.5 KiB | #1080 |
+| 5 | The block and the grid with its sections, made by default; reads the new record (`API.md`); the release notes and the test of 4.3 | +2 KiB | #1082 |
+| 6 | "Edit web remote": select, panel, sections, empty slots, hide the block, move without dragging, undo, Save closes; the list goes away | +5 KiB | #1085 |
+| 7 | Dragging, with mouse and touch | +2 KiB | #1092 |
+| 8 | Copying between the web remote and a physical one | +2 KiB | no |
+| 9 | The volume keys above the arrows and the three places below them: default, record (`API.md`, `openapi.yaml`), editor, dragging; `UI_DESIGN.md` 7.3; the release notes | +1 KiB | no |
 
-About 18.5 KiB in all. The app measures 700.1 KiB of its 750 KiB budget on `main` (ba2a7bb27,
-2026-12-22, after #980 raised it from 700), so all eight steps fit, at about 719 KiB. Each pull
-request states its measured size. Steps 5 and 6 go in the same release: between the two, the current
-editor still writes the legacy layout.
+Step 9 does not need step 8 and can go first. It changes no Hub code. Its tests start from each row of
+the table in 4.3 and check that no key is lost, shown twice or moved from its slot. One more has the
+app's key in a section and in `below`.
+
+The app measures 782.7 KiB of its 800 KiB budget on `main` (ad457ac80, 2026-12-25), and 797.6 KiB with
+the open #1130, #1140 and #1142 merged into it. Step 9 then fits, with about 1.4 KiB left. Step 8, at
+2 KiB, does not fit after it without a larger budget or savings elsewhere. Each pull request states
+its measured size.
 
 The legacy interface gets none of this. Tests cover each step with a mouse, with touch, with the
 keyboard alone, and with axe in the light and dark themes.
@@ -393,11 +458,32 @@ small Hub change, with the comparison before saving for older Hubs (4.4).
 Agreed by alexdelprete in the same review: people keep their buttons, names, colours and order, in
 the new arrangement right after the update (4.3).
 
-Still open, without holding up this document: **phones and tablets**. montezumeflex is to send
-ideas. Until then, the phone layout of 2.1 is a starting point.
+Agreed in #997 after steps 1 to 7, asked by
+[montezumeflex](https://github.com/Harmony-NG/harmony-ng/discussions/997#discussioncomment-20697416)
+and accepted by
+[alexdelprete](https://github.com/Harmony-NG/harmony-ng/discussions/997#discussioncomment-20715667):
+the volume keys above the arrows, and three keys below them that the user can change, Home, Back and
+Exit by default. This replaces the order inside the block that was agreed on 2026-12-22.
 
-Still to design: the "split" remote layout, which has Navigation and Playback pages today. The
-simplest is the block on the first page and the grid on the second.
+alexdelprete asked this document to settle two points. Its answers, to be confirmed in its review:
+
+- **Home, Back and Exit do not show twice:** they leave the default Navigation section (2.1).
+- **A remote that was already arranged** keeps every key in its slot; its three places stay empty
+  until the user fills them (4.3).
+
+Still open, with the simplest choice in the text until a maintainer says otherwise:
+
+- **Hiding the block** hides the three places too (2.1). They could stay, above the sections.
+- **The number of places** is fixed at three, in one row without a title (2.1). montezumeflex wrote
+  "just like the ones on the right", which could also mean more rows and a title.
+
+**Phones and tablets:** montezumeflex sent
+[ideas](https://github.com/Harmony-NG/harmony-ng/discussions/997#discussioncomment-20693335) on
+2026-12-24, and #1130 takes them up.
+
+The "split" remote layout has the arrows on its first page and the grid on the second today, with the
+volume keys under both. With step 9 the volume keys go above both pages, and the three places are on
+the first page, below the arrows.
 
 Once agreed, `UI_DESIGN.md` 7.3, 7.4 and 7.6 and its colour rules point here, in a pull request of
 their own.

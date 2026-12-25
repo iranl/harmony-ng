@@ -755,6 +755,11 @@ static void test_state_hooks(void) {
         "  {\"id\":\"7\",\"name\":\"InputHdmi2\",\"raw\":\"0000\"},{\"id\":\"8\",\"name\":\"VolumeUp\",\"raw\":\"0000\"},"
         "  {\"id\":\"9\",\"name\":\"Night\",\"class\":\"power_off\",\"raw\":\"0000\"},"
         "  {\"id\":\"10\",\"name\":\"PowerToggle\",\"transport\":\"macro\",\"macroSteps\":[{\"commandId\":\"1\"}]}]},"
+        "{\"id\":\"scan\",\"name\":\"Scan\",\"interDeviceDelay\":0,\"interKeyDelay\":0,"
+        " \"powerOnSequence\":[{\"type\":\"Command\",\"command\":\"CheckPower\"},{\"type\":\"Command\",\"command\":\"PowerOn\"}],"
+        " \"powerOffSequence\":[{\"type\":\"Command\",\"command\":\"CheckPower\"},{\"type\":\"Command\",\"command\":\"Night\"}],"
+        " \"commands\":[{\"id\":\"1\",\"name\":\"CheckPower\",\"raw\":\"0000\"},{\"id\":\"2\",\"name\":\"PowerOn\",\"raw\":\"0000\"},"
+        "  {\"id\":\"3\",\"name\":\"Night\",\"class\":\"power_off\",\"raw\":\"0000\"}]},"
         "{\"id\":\"9\",\"name\":\"Player\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"media_player.x\"},"
         " \"interDeviceDelay\":0,\"interKeyDelay\":0,"
         " \"commands\":[{\"id\":\"h1\",\"name\":\"PowerOn\",\"kind\":\"button\",\"class\":\"power_on\",\"ha\":{\"key\":\"on\"}},"
@@ -775,6 +780,10 @@ static void test_state_hooks(void) {
     /* by its class, whatever its name; by both power sequences */
     assert(strcmp(noted("tv", "Night", tap, NULL, 0, NULL), "tv 2") == 0);
     assert(strcmp(noted("tv", "Flip", tap, NULL, 0, NULL), "tv 3") == 0);
+    /* not beside a discrete power on and off, by name or class */
+    assert(strcmp(noted("scan", "CheckPower", tap, NULL, 0, NULL), "") == 0);
+    assert(strcmp(noted("scan", "PowerOn", tap, NULL, 0, NULL), "scan 1") == 0);
+    assert(strcmp(noted("scan", "Night", tap, NULL, 0, NULL), "scan 2") == 0);
     /* one power sequence alone does not make it a power command, the step that sends it does */
     assert(strcmp(noted("tv", "Extra", tap, NULL, 0, NULL), "") == 0);
     assert(strcmp(noted("tv", "Extra", tap, NULL, SR_CMD_ON, NULL), "tv 1") == 0);

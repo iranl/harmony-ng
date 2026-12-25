@@ -71,6 +71,7 @@ const en = {
     retry: 'Retry',
     delete: 'Delete',
     back: 'Back',
+    done: 'Done',
     show_password: 'Show password',
     hide_password: 'Hide password',
     reorder: 'Reorder',
@@ -129,6 +130,8 @@ const en = {
     command: 'Command',
     delay: 'Delay',
     deferred_badge: 'Deferred',
+    condition: 'Condition',
+    condition_row: 'The Hub checks a device and runs one of two lists of steps',
     device_id: 'Device {id}',
   },
   devices: {
@@ -196,11 +199,15 @@ const en = {
   ha_value: {
     level: 'Value (%)',
     level_hint: 'From 0 to 100, such as a brightness of 60 %, kept to a tenth.',
+    degrees: 'Value ({unit})',
+    degrees_hint: 'From {low} to {high}, in steps of {step}.',
     option: 'Value',
     none: 'No value',
     missing: 'No value yet: the Hub sends nothing until one is set.',
     range:
       'A percentage from 0 to 100. Until then it is saved without a value, and the Hub sends nothing.',
+    degrees_range:
+      'A number from {low} to {high}. Until then it is saved without a value, and the Hub sends nothing.',
     not_an_option:
       '{value} is not offered right now. It stays saved, and the Hub sends nothing until the device offers it again.',
   },
@@ -225,6 +232,19 @@ const en = {
     template_help: 'Templates come with their commands, ready to use.',
     setup_question: 'Finish the setup',
     setup_help: 'Check the name, keep the transports you want and fill in the fields.',
+    commands_question: 'How do you want to add its commands?',
+    commands_help: '{name} is created. Add its commands now, or later from its Commands tab.',
+    commands_ways: 'Ways to add commands',
+    commands_learn: 'Learn from its remote',
+    commands_learn_help: 'Press each key of the remote in front of the Hub.',
+    commands_search: 'Search the databases',
+    commands_search_help: 'Find its maker and model, then import its codes.',
+    commands_paste: 'Paste a code',
+    commands_paste_help: 'A code or a list of codes you already have.',
+    commands_add: 'Add {transport} commands',
+    commands_net_help: 'Enter its address, then its commands.',
+    commands_plugin_help: 'From the plugin’s catalogue, or with a code of your own.',
+    commands_later: 'Later',
     kinds: 'Device types',
     chosen: 'Chosen',
     kind_ir: 'Infrared',
@@ -1721,6 +1741,15 @@ const en = {
     banner_push: 'Push to remote',
     push_save_first: 'Save the changes on this page first.',
     pending_details: 'Pending changes',
+    banner_changes: 'To send: {changes}',
+    pending_device_added: '{name} added',
+    pending_device_changed: '{name} changed',
+    pending_device_removed: '{name} removed',
+    pending_activity_added: '{name} activity added',
+    pending_activity_changed: '{name} activity changed',
+    pending_activity_removed: '{name} activity removed',
+    pending_other_settings: 'other settings',
+    pending_more: { one: '{count} more change', other: '{count} more changes' },
   },
   remote_settings: {
     long_press_shorter: 'Shorter long press',
@@ -2289,6 +2318,7 @@ const en = {
     bt_delay: 'Wait before reconnecting (s)',
     bt_delay_hint: 'After the command above. A key sent to the device reconnects at once.',
     bt_duration: 'Keep trying for (s)',
+    bt_duration_hint: '0: as long as the activity runs.',
     calibrate: 'Measure the delay',
     calibrate_intro:
       'Turn the device off, then start: the Hub sends the command below and times how long the host takes to connect.',
@@ -2423,6 +2453,7 @@ const en = {
     proposed: 'We filled these in from the devices you picked. {set} of {total} set.',
     undo: 'Undo',
     no_input: 'No input change',
+    input_in_condition: 'Only under a condition',
     no_inputs_at_all: 'None of these devices has inputs.',
     without_inputs: 'No inputs: {names}',
     sequences: 'Turn-on and turn-off steps',
@@ -2450,6 +2481,8 @@ const en = {
       'No answer from the Hub: it may still be sending the steps. “Test live” comes back once they would be over.',
     test_incomplete:
       'Choose a command for every step to test them: the Hub skips a step without one.',
+    test_condition:
+      'Steps with a condition cannot be tested: the Hub decides it only during a switch.',
     step_buttons: 'Buttons',
     buttons_question: 'Which device does each set of keys control?',
     buttons_help:
@@ -2483,6 +2516,7 @@ const en = {
     no_steps: 'No steps.',
     add_command: 'Add a command',
     add_delay: 'Add a delay',
+    add_condition: 'Add a condition',
     add_switched: 'Add the Switched point',
     step_kind: 'Step {position}',
     step_command: 'Command',
@@ -2497,6 +2531,52 @@ const en = {
     wait_after: 'Wait after (ms)',
     delay_ms: 'Wait (ms)',
     switched_note: 'The activity counts as started here; the steps after it run in the background.',
+    step_if: 'Step {position}: condition',
+    if_note:
+      'The Hub checks a device here, then runs one of two lists of steps. You can move or delete it; editing it needs a Hub that runs conditions.',
+    if_help:
+      'The Hub checks this when the switch gets here, then sends the steps of one of the two lists.',
+    condition_mode: 'It is true when',
+    condition_all: 'All of these are true',
+    condition_any: 'One of these is true',
+    condition_row: 'Condition {position}',
+    condition_compare: 'Comparison',
+    condition_is: 'Is',
+    condition_is_not: 'Is not',
+    condition_state: 'State',
+    condition_when: 'When',
+    condition_at_start: 'When the switch began',
+    condition_now: 'Now, at this step',
+    condition_wait: 'Wait for a known state (seconds)',
+    condition_wait_hint:
+      'A device that was just switched needs a moment until the Hub knows its state.',
+    condition_add: 'Check one more state',
+    condition_delete: 'Delete condition {position}',
+    condition_kept: 'This condition has groups the app cannot edit: it is kept as it is.',
+    condition_broken:
+      'It names a device or a state that is no longer there, so the activity cannot be saved with it: delete this step.',
+    condition_branch: 'Step {position}: {branch}',
+    condition_unknown: 'If the state is not known',
+    condition_unknown_pick: 'Choose what to do',
+    condition_unknown_then: 'Run “Then”',
+    condition_unknown_else: 'Run “Otherwise”',
+    condition_unknown_hint:
+      'For example when a device does not answer. Choose the list that does no harm.',
+    condition_then: 'Then',
+    condition_else: 'Otherwise',
+    condition_state_refused: 'The device cannot have this state: choose another one.',
+    condition_never_known:
+      'The Hub does not know this state of the device, so it counts as not known. “Where its state comes from” in the device’s settings can change that.',
+    condition_assumed:
+      'When the state is not known, the Hub goes by the commands it sent, which can be wrong.',
+    condition_bt_link:
+      'This state comes from the Bluetooth link: after the Hub has closed the link itself, as when it turns the device off, it does not know whether the device is on.',
+    condition_power:
+      'The Hub turns the devices on and off itself, whichever list runs: choose another command.',
+    condition_text: '{device}: {state}',
+    condition_text_not: 'not ({part})',
+    condition_text_any: 'one of ({parts})',
+    condition_text_all: 'all of ({parts})',
     rules: 'When it is done, and if it fails',
     done_when: 'The step is done',
     done_sent: 'Once the command is sent',
@@ -2515,6 +2595,7 @@ const en = {
     state_shows: 'Its state shows',
     state_input: 'Input {input}',
     state_link: 'Bluetooth link open',
+    state_available: 'Reachable',
     state_never: 'The device’s state never shows this after this command: choose another one.',
     state_seconds: 'For at most (seconds)',
     state_seconds_hint: 'A network check or Home Assistant can notice a change some seconds late.',
@@ -2564,6 +2645,17 @@ const en = {
       '{sequence}, step {step}: nothing confirms {command}. Choose “Once the command is sent”.',
     problem_step_unverified:
       '{sequence}, step {step}: the state of {device} cannot show what the step waits for. Choose something else.',
+    problem_condition_device_missing:
+      '{sequence}, step {step}: the condition names a device that is no longer on the Hub.',
+    problem_condition_state_missing:
+      '{sequence}, step {step}: {device} cannot have the state the condition names.',
+    problem_condition_never_known:
+      '{sequence}, step {step}: the Hub does not know the state of {device} that the condition checks.',
+    problem_condition_unknown_missing:
+      '{sequence}, step {step}: choose what to do if the state is not known.',
+    problem_condition_empty: '{sequence}, step {step}: add a step under “Then” or “Otherwise”.',
+    problem_condition_power:
+      '{sequence}, step {step}: {command} turns {device} on or off, which a step under a condition cannot do.',
     problem_input_twice: '{sequence}, step {step}: {device} changes input again ({command}).',
     problem_switched_twice: '{sequence}, step {step}: only the first Switched point counts.',
     save_failed: 'The Hub did not save the activity: {reason}',
@@ -3585,7 +3677,7 @@ const en = {
       'The Hub did not answer: {error}. It may have combined the devices: check the device list before you try again.',
     input_renamed: 'Input “{from}” becomes “{to}”',
     input_steps: 'Activities where an input becomes a start step: {count}',
-    power_steps: 'Activities that get power steps for the other devices: {count}',
+    power_steps: 'Activities whose power steps change: {count}',
   },
   usb: {
     title: 'USB storage',
@@ -3793,6 +3885,7 @@ const en = {
     fan: 'Fans',
     media_player: 'Media players',
     scene: 'Scenes and scripts',
+    climate: 'Thermostats',
     standard: 'Standard icon',
     reset: 'Default',
     use: 'Use this icon',

@@ -12,6 +12,8 @@ const quietWarn = console.warn;
 console.warn = () => {};
 const { keptValue } = await import('../android-app/src/app/binding_value.js');
 const { HarmonyAppActivitiesEditor } = await import('../android-app/src/app/app_activities_editor.js');
+const { HarmonyAppActivitiesSim } = await import('../android-app/src/app/app_activities_sim.js');
+const { t: text } = await import('../android-app/src/i18n.js');
 const { HarmonyAppRemotesScreen } = await import('../android-app/src/app/app_remotes_screen.js');
 const { HarmonyAppRemotesB25 } = await import('../android-app/src/app/app_remotes_b25.js');
 const { HarmonyClient } = await import('../android-app/src/api.js');
@@ -81,6 +83,63 @@ await t.check('activity editor: a step read with a value keeps it when the row i
   assert.equal(steps[0].command, 'Volume');
   assert.equal('value' in steps[0], false, 'the old command\'s value went with the new one');
   cont.remove();
+});
+
+await t.check('activities: an If step (4.6c) goes from the Hub through the editor and back as it came', async () => {
+  const step = { type: 'If', when: { deviceId: '9', is: 'on', at: 'start' }, on_unknown: 'else', then: [],
+    else: [{ type: 'If', when: { deviceId: '4', is: 'on' }, on_unknown: 'then', else: [],
+      then: [{ type: 'Command', deviceId: '4', command: 'Input', value: 'HDMI 2', hold: 300 }] }] };
+  const client = Object.create(HarmonyClient.prototype);
+  client.request = async (path) => (path === '/api/activities'
+    ? { activities: [{ id: '7', name: 'A', startSequence: [step], stopSequence: [structuredClone(step)] }] } : null);
+  const [act] = (await client.getActivities()).activities;
+  assert.deepEqual([act.startSequence, act.stopSequence], [[step], [step]]);
+
+  const app = Object.create(HarmonyAppActivitiesEditor.prototype);
+  app.bindStepButtons = () => {}; // the stand-in DOM does not parse the row's markup
+  const cont = byId('actStartStepsList', el('div'));
+  app.renderSequenceList('actStartStepsList', act.startSequence);
+  assert.equal(cont.children.length, 1);
+  assert.equal(/<(select|input)/.test(cont.children[0].innerHTML), false, 'the line has nothing to edit');
+  assert.deepEqual(app.serializeSequence('actStartStepsList'), [step]);
+  cont.remove();
+
+  // the devices its branches send to are the activity's, that of a condition alone is not
+  const remote = Object.create(RemoteEngineViews.prototype);
+  const devices = ['4', '9', '5'].map(id => ({ id }));
+  assert.deepEqual(remote.getScopeDevices('activity', act, devices).map(d => d.id), ['4']);
+});
+
+await t.check('transition preview: an If step is one line without a time, and its branches power their devices', () => {
+  const branch = { type: 'If', when: { deviceId: '9', is: 'on' }, on_unknown: 'else', then: [],
+    else: [{ type: 'Command', deviceId: '4', command: 'Mute', delay: 700 }] };
+  const command = { type: 'Command', deviceId: '4', command: 'Up', delay: 100 };
+  const app = Object.create(HarmonyAppActivitiesSim.prototype);
+  app.inventory = { devices: [{ id: '4', name: 'TV', powerOnDelay: 0, commands: [{ name: 'PowerOn' }, { name: 'PowerOff' }] },
+    { id: '9', name: 'Amp', powerOnDelay: 0, commands: [{ name: 'PowerOn' }, { name: 'PowerOff' }] }] };
+  app.activitiesData = { activities: [
+    { id: '7', name: 'A', startSequence: [branch, { type: 'Switched' }, branch], stopSequence: [branch, { type: 'Switched' }, branch] },
+    { id: '8', name: 'B', startSequence: [command], stopSequence: [] }] };
+  const from = el('input', '', '-1'), to = el('input', '', '7');
+  const nodes = [byId('previewFromAct', from), byId('previewToAct', to), byId('previewResultsBox', el('div')),
+    byId('previewSummary', el('div')), byId('previewTimeline', el('div'))];
+  const lines = () => nodes[4].innerHTML.split('class="queue-row"').slice(1);
+  const note = text('step_if_note');
+
+  app.simulateActivityTransition();
+  let ifs = lines().filter(l => l.includes(note));
+  assert.equal(ifs.length, 2, 'the one before the Switched marker and the one after it');
+  assert.ok(ifs[0].includes(text('step_type_if')), ifs[0]);
+  assert.ok(!nodes[4].innerHTML.includes('Mute') && !nodes[4].innerHTML.includes('undefined'), nodes[4].innerHTML);
+  // the device of a branch is the activity's, that of a condition alone is not
+  assert.ok(nodes[4].innerHTML.includes('PowerOn') && nodes[4].innerHTML.includes('TV') && !nodes[4].innerHTML.includes('Amp'), nodes[4].innerHTML);
+
+  from.value = '7';
+  to.value = '-1';
+  app.simulateActivityTransition();
+  assert.equal(lines().filter(l => l.includes(note)).length, 2, 'the same when it is left');
+  assert.ok(nodes[4].innerHTML.includes('PowerOff'), nodes[4].innerHTML);
+  nodes.forEach(n => n.remove());
 });
 
 await t.check('activity editor: a step keeps complete, verify and on_fail (4.6) for its command', () => {

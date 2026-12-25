@@ -25,4 +25,14 @@ describe('WizardSteps', () => {
     await user.click(screen.getByRole('button', { name: 'Name' }));
     expect(onselect).toHaveBeenCalledWith(0);
   });
+
+  it('reopens no step without `onselect`', () => {
+    render(WizardSteps, {
+      props: { label: 'Steps', counter: 'Step 3 of 3', steps, current: 2, reachable: 2 },
+    });
+
+    expect(screen.getByRole('button', { name: 'Name' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Devices' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Review' })).toBeEnabled();
+  });
 });

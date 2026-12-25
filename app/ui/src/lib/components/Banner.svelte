@@ -47,25 +47,28 @@
 <div class="banner" data-tone={tone}>
   {#if icon}<span class="icon" aria-hidden="true">{@render icon()}</span>{/if}
   <p class="message" {role}>{liveMessage}</p>
-  {#if action}
-    <div class="action">
-      <Button variant="text" loading={action.busy} onclick={action.onclick}>
-        {action.label}
-      </Button>
+  {#if action || dismiss}
+    <div class="controls">
+      {#if action}
+        <Button variant="text" loading={action.busy} onclick={action.onclick}>
+          {action.label}
+        </Button>
+      {/if}
+      {#if dismiss}
+        <IconButton variant="ghost" aria-label={dismiss.label} onclick={dismiss.onclick}>
+          {#snippet icon()}<Icon paths={closePaths} />{/snippet}
+        </IconButton>
+      {/if}
     </div>
-  {/if}
-  {#if dismiss}
-    <IconButton variant="ghost" aria-label={dismiss.label} onclick={dismiss.onclick}>
-      {#snippet icon()}<Icon paths={closePaths} />{/snippet}
-    </IconButton>
   {/if}
 </div>
 
 <style>
   .banner {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--space-1) var(--space-3);
     width: 100%;
     padding: var(--space-3) var(--gutter);
     border-inline-start: 4px solid var(--primary);
@@ -91,14 +94,23 @@
     color: var(--text-variant);
   }
 
+  /* Narrower than this, the controls go below it, together. */
   .message {
-    flex: 1;
+    flex: 1 1 10rem;
     min-width: 0;
     margin: 0;
     line-height: 1.4;
+    overflow-wrap: anywhere;
   }
 
-  .action {
+  .controls {
+    display: flex;
     flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-1) var(--space-3);
+    max-width: 100%;
+    margin-inline-start: auto;
   }
 </style>

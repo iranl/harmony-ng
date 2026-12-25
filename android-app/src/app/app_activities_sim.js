@@ -52,6 +52,7 @@ import {
   getRawDeviceIconSvg
 } from './app_icons_ui.js';
 import { HarmonyAppActivitiesEditor } from './app_activities_editor.js';
+import { allSteps, isIfStep } from './step_contract.js';
 
 export class HarmonyAppActivitiesSim extends HarmonyAppActivitiesEditor {
   simulateActivityTransition() {
@@ -85,8 +86,8 @@ export class HarmonyAppActivitiesSim extends HarmonyAppActivitiesEditor {
         act.participatingDeviceIds.forEach(id => set.add(String(id)));
       }
       const seq = [
-        ...(act.startSequence || []),
-        ...(act.stopSequence || [])
+        ...allSteps(act.startSequence),
+        ...allSteps(act.stopSequence)
       ];
       seq.forEach(s => {
         if (s.deviceId && String(s.deviceId) !== '0') set.add(String(s.deviceId));
@@ -124,10 +125,10 @@ export class HarmonyAppActivitiesSim extends HarmonyAppActivitiesEditor {
     for (let k = 0; k < stopHeadLimit; k++) {
       const s = fromStop[k];
       const isDl = (s.type || '').toLowerCase() === 'delay';
-      const dl = isDl ? (s.delay || 50) : (s.delay > 0 ? s.delay : 250);
+      const dl = isIfStep(s) ? 0 : isDl ? (s.delay || 50) : (s.delay > 0 ? s.delay : 250);
       mainSteps.push({
         ...s,
-        type: isDl ? 'Delay' : 'Command',
+        type: isDl ? 'Delay' : isIfStep(s) ? 'If' : 'Command',
         delay: dl,
         startT: tMain,
         phase: tf('sim_phase_exit', { name: fromAct?.name || t('sim_phase_leaving') })
@@ -149,13 +150,13 @@ export class HarmonyAppActivitiesSim extends HarmonyAppActivitiesEditor {
       for (let k = stopSwitchedIdx + 1; k < fromStop.length; k++) {
         const s = fromStop[k];
         const isDl = (s.type || '').toLowerCase() === 'delay';
-        const dl = isDl ? (s.delay || 50) : (s.delay > 0 ? s.delay : 250);
+        const dl = isIfStep(s) ? 0 : isDl ? (s.delay || 50) : (s.delay > 0 ? s.delay : 250);
         if (isDl) {
           curOffset += dl;
         } else {
           bgSteps.push({
             ...s,
-            type: 'Command',
+            type: isIfStep(s) ? 'If' : 'Command',
             delay: dl,
             relOffset: curOffset,
             anchor: 1,
@@ -292,10 +293,10 @@ export class HarmonyAppActivitiesSim extends HarmonyAppActivitiesEditor {
     for (let k = 0; k < startHeadLimit; k++) {
       const s = toStartRaw[k];
       const isDl = (s.type || '').toLowerCase() === 'delay';
-      const dl = isDl ? (s.delay || 50) : (s.delay > 0 ? s.delay : 250);
+      const dl = isIfStep(s) ? 0 : isDl ? (s.delay || 50) : (s.delay > 0 ? s.delay : 250);
       mainSteps.push({
         ...s,
-        type: isDl ? 'Delay' : 'Command',
+        type: isDl ? 'Delay' : isIfStep(s) ? 'If' : 'Command',
         delay: dl,
         startT: tMain,
         phase: tf('sim_phase_enter', { name: toAct?.name || t('sim_phase_target') })
@@ -318,13 +319,13 @@ export class HarmonyAppActivitiesSim extends HarmonyAppActivitiesEditor {
       for (let k = startSwitchedIdx + 1; k < toStartRaw.length; k++) {
         const s = toStartRaw[k];
         const isDl = (s.type || '').toLowerCase() === 'delay';
-        const dl = isDl ? (s.delay || 50) : (s.delay > 0 ? s.delay : 250);
+        const dl = isIfStep(s) ? 0 : isDl ? (s.delay || 50) : (s.delay > 0 ? s.delay : 250);
         if (isDl) {
           curOffset += dl;
         } else {
           bgSteps.push({
             ...s,
-            type: 'Command',
+            type: isIfStep(s) ? 'If' : 'Command',
             delay: dl,
             relOffset: curOffset,
             anchor: 4,
@@ -381,6 +382,16 @@ export class HarmonyAppActivitiesSim extends HarmonyAppActivitiesEditor {
       const startSec = (st.startT / 1000).toFixed(1);
       const endSec = ((st.startT + st.delay) / 1000).toFixed(1);
 
+      // Its steps are not known before the Hub reaches it: no time, no steps of a branch
+      if (st.type === 'If') {
+        return `
+          <div class="queue-row" style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;margin-bottom:4px;">
+            <span style="font-size:12px;">${actionCount}. [${escapeHtml(st.phase)}] ${t('step_if_note')}</span>
+            <span class="badge warn">${t('step_type_if')}</span>
+          </div>
+        `;
+      }
+
       if (isDelay) {
         return `
           <div class="queue-row" style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;margin-bottom:4px;">
@@ -412,9 +423,11 @@ export class HarmonyAppActivitiesSim extends HarmonyAppActivitiesEditor {
         const targetSec = (bg.targetMs / 1000).toFixed(1);
         const dev = allDevs.find(d => String(d.id) === String(bg.deviceId));
         const devName = dev ? (dev.name || dev.model || tf('device_n', { id: bg.deviceId })) : (bg.deviceId && bg.deviceId !== '0' ? tf('device_n', { id: bg.deviceId }) : '');
+        const rowText = bg.type === 'If' ? t('step_if_note')
+          : tf('sim_send_bg_row', { command: `<strong>${escapeHtml(bg.command)}</strong>`, device: escapeHtml(devName), start: targetSec, ms: bg.targetMs.toLocaleString() });
         return `
           <div class="queue-row" style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;margin-bottom:4px;background:rgba(255,255,255,0.02);">
-            <span style="font-size:12px;">${actionCount}. [${escapeHtml(bg.source)}] ${tf('sim_send_bg_row', { command: `<strong>${escapeHtml(bg.command)}</strong>`, device: escapeHtml(devName), start: targetSec, ms: bg.targetMs.toLocaleString() })}</span>
+            <span style="font-size:12px;">${actionCount}. [${escapeHtml(bg.source)}] ${rowText}</span>
             <span class="badge" style="background:rgba(147,51,234,0.25);color:#d8b4fe;border:1px solid rgba(147,51,234,0.4);">${t('sim_badge_deferred')}</span>
           </div>
         `;

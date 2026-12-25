@@ -60,6 +60,7 @@ const nn: Catalog = {
     retry: 'Prøv igjen',
     delete: 'Slett',
     back: 'Tilbake',
+    done: 'Ferdig',
     show_password: 'Vis passord',
     hide_password: 'Skjul passord',
     reorder: 'Endre rekkjefølgje',
@@ -118,6 +119,8 @@ const nn: Catalog = {
     command: 'Kommando',
     delay: 'Forseinking',
     deferred_badge: 'Utsett',
+    condition: 'Vilkår',
+    condition_row: 'Huben sjekkar ei eining og køyrer éi av to lister med steg',
     device_id: 'Eining {id}',
   },
   devices: {
@@ -186,11 +189,15 @@ const nn: Catalog = {
   ha_value: {
     level: 'Verdi (%)',
     level_hint: 'Frå 0 til 100, til dømes ei lysstyrke på 60 %, med éin desimal.',
+    degrees: 'Verdi ({unit})',
+    degrees_hint: 'Frå {low} til {high}, i steg på {step}.',
     option: 'Verdi',
     none: 'Ingen verdi',
     missing: 'Ingen verdi enno: Huben sender ingenting før ein er sett.',
     range:
       'Ein prosent frå 0 til 100. Til då blir han lagra utan verdi, og Huben sender ingenting.',
+    degrees_range:
+      'Eit tal frå {low} til {high}. Til då blir han lagra utan verdi, og Huben sender ingenting.',
     not_an_option:
       '{value} er ikkje tilboden no. Verdien blir lagra, og Huben sender ingenting før eininga tilbyr han igjen.',
   },
@@ -216,6 +223,20 @@ const nn: Catalog = {
     template_help: 'Malane kjem med kommandoane sine, klare til bruk.',
     setup_question: 'Fullfør oppsettet',
     setup_help: 'Kontroller namnet, behald transportane du vil ha, og fyll ut felta.',
+    commands_question: 'Korleis vil du leggje til kommandoane?',
+    commands_help:
+      '{name} er oppretta. Legg til kommandoane no, eller seinare frå fana Kommandoar.',
+    commands_ways: 'Måtar å leggje til kommandoar på',
+    commands_learn: 'Lær inn frå fjernkontrollen',
+    commands_learn_help: 'Trykk på kvar tast på fjernkontrollen framfor huben.',
+    commands_search: 'Søk i databasane',
+    commands_search_help: 'Finn produsent og modell, og importer kodane.',
+    commands_paste: 'Lim inn ein kode',
+    commands_paste_help: 'Ein kode eller ei liste med kodar du alt har.',
+    commands_add: 'Legg til kommandoar over {transport}',
+    commands_net_help: 'Skriv inn adressa, og deretter kommandoane.',
+    commands_plugin_help: 'Frå katalogen til utvidinga, eller med ein eigendefinert kode.',
+    commands_later: 'Seinare',
     kinds: 'Einingstypar',
     chosen: 'Vald',
     kind_ir: 'Infraraud',
@@ -1745,6 +1766,15 @@ const nn: Catalog = {
     banner_push: 'Send til fjernkontrollen',
     push_save_first: 'Lagre endringane på denne sida først.',
     pending_details: 'Ventande endringar',
+    banner_changes: 'Skal sendast: {changes}',
+    pending_device_added: '{name} lagd til',
+    pending_device_changed: '{name} endra',
+    pending_device_removed: '{name} fjerna',
+    pending_activity_added: 'Aktiviteten {name} lagd til',
+    pending_activity_changed: 'Aktiviteten {name} endra',
+    pending_activity_removed: 'Aktiviteten {name} fjerna',
+    pending_other_settings: 'andre innstillingar',
+    pending_more: { one: '{count} endring til', other: '{count} endringar til' },
   },
   remote_settings: {
     long_press_shorter: 'Kortare langt trykk',
@@ -2324,6 +2354,7 @@ const nn: Catalog = {
     bt_delay_hint:
       'Etter kommandoen ovanfor. Ein tast sendt til eininga koplar til att med ein gong.',
     bt_duration: 'Hald fram med å prøve i (s)',
+    bt_duration_hint: '0: så lenge aktiviteten køyrer.',
     calibrate: 'Mål forseinkinga',
     calibrate_intro:
       'Slå av eininga, og start så: huben sender kommandoen nedanfor og måler kor lang tid verten brukar på å kople til.',
@@ -2458,6 +2489,7 @@ const nn: Catalog = {
     proposed: 'Vi fylte inn desse ut frå einingane du valde. {set} av {total} sette.',
     undo: 'Angre',
     no_input: 'Inga inngangsendring',
+    input_in_condition: 'Berre under eit vilkår',
     no_inputs_at_all: 'Ingen av desse einingane har inngangar.',
     without_inputs: 'Ingen inngangar: {names}',
     sequences: 'Steg for å slå på og av',
@@ -2486,6 +2518,7 @@ const nn: Catalog = {
       'Ikkje noko svar frå huben: han kan framleis halde på å sende stega. «Test direkte» kjem tilbake når dei skulle vere ferdige.',
     test_incomplete:
       'Vel ein kommando for kvart steg for å teste dei: huben hoppar over eit steg utan kommando.',
+    test_condition: 'Steg med eit vilkår kan ikkje testast: Huben avgjer det berre under eit byte.',
     step_buttons: 'Knappar',
     buttons_question: 'Kva eining styrer kvar gruppe med tastar?',
     buttons_help:
@@ -2520,6 +2553,7 @@ const nn: Catalog = {
     no_steps: 'Ingen steg.',
     add_command: 'Legg til ein kommando',
     add_delay: 'Legg til ein pause',
+    add_condition: 'Legg til eit vilkår',
     add_switched: 'Legg til punktet «Bytt»',
     step_kind: 'Steg {position}',
     step_command: 'Kommando',
@@ -2534,6 +2568,52 @@ const nn: Catalog = {
     wait_after: 'Vent etterpå (ms)',
     delay_ms: 'Vent (ms)',
     switched_note: 'Aktiviteten blir rekna som starta her; stega etter dette køyrer i bakgrunnen.',
+    step_if: 'Steg {position}: vilkår',
+    if_note:
+      'Her sjekkar Huben ei eining og køyrer deretter éi av to lister med steg. Du kan flytte eller slette det; for å redigere det trengst ein Hub som køyrer vilkår.',
+    if_help:
+      'Huben sjekkar det når bytet kjem hit, og sender deretter stega i éi av dei to listene.',
+    condition_mode: 'Det er oppfylt når',
+    condition_all: 'Alle er oppfylte',
+    condition_any: 'Eitt av dei er oppfylt',
+    condition_row: 'Vilkår {position}',
+    condition_compare: 'Samanlikning',
+    condition_is: 'Er',
+    condition_is_not: 'Er ikkje',
+    condition_state: 'Tilstand',
+    condition_when: 'Når',
+    condition_at_start: 'Då bytet starta',
+    condition_now: 'No, ved dette steget',
+    condition_wait: 'Vent på ein kjend tilstand (sekund)',
+    condition_wait_hint:
+      'Etter eit byte tek det litt tid før Huben kjenner tilstanden til ei eining.',
+    condition_add: 'Sjekk éin tilstand til',
+    condition_delete: 'Slett vilkår {position}',
+    condition_kept:
+      'Dette vilkåret har grupper som appen ikkje kan redigere: Det blir verande som det er.',
+    condition_broken:
+      'Det nemner ei eining eller ein tilstand som ikkje finst lenger, så aktiviteten kan ikkje lagrast slik: Slett dette steget.',
+    condition_branch: 'Steg {position}: {branch}',
+    condition_unknown: 'Om tilstanden ikkje er kjend',
+    condition_unknown_pick: 'Vel kva som skal skje',
+    condition_unknown_then: 'Køyr «Då»',
+    condition_unknown_else: 'Køyr «Elles»',
+    condition_unknown_hint: 'Til dømes når ei eining ikkje svarar. Vel lista som ikkje gjer skade.',
+    condition_then: 'Då',
+    condition_else: 'Elles',
+    condition_state_refused: 'Eininga kan ikkje ha denne tilstanden: vel ein annan.',
+    condition_never_known:
+      'Huben kjenner ikkje denne tilstanden til eininga, så han blir rekna som ikkje kjend. Det kan du endre med «Kvar tilstanden kjem frå» i innstillingane til eininga.',
+    condition_assumed:
+      'Når tilstanden ikkje er kjend, går Huben ut frå kommandoane han har sendt, og det kan vere feil.',
+    condition_bt_link:
+      'Denne tilstanden kjem frå Bluetooth-koplinga: Når Huben sjølv har lukka ho, som når han slår av eininga, veit han ikkje om eininga er på.',
+    condition_power:
+      'Huben slår sjølv einingane på og av, same kva liste som køyrer: vel ein annan kommando.',
+    condition_text: '{device}: {state}',
+    condition_text_not: 'ikkje ({part})',
+    condition_text_any: 'éin av ({parts})',
+    condition_text_all: 'alle ({parts})',
     rules: 'Når det er ferdig, og om det mislukkast',
     done_when: 'Steget er ferdig',
     done_sent: 'Når kommandoen er send',
@@ -2554,6 +2634,7 @@ const nn: Catalog = {
     state_shows: 'Tilstanden viser',
     state_input: 'Inngang {input}',
     state_link: 'Bluetooth-kopling open',
+    state_available: 'Kan nåast',
     state_never: 'Tilstanden til eininga viser aldri dette etter denne kommandoen: vel noko anna.',
     state_seconds: 'I høgst (sekund)',
     state_seconds_hint:
@@ -2607,6 +2688,17 @@ const nn: Catalog = {
       '{sequence}, steg {step}: ingenting stadfestar {command}. Vel «Når kommandoen er send».',
     problem_step_unverified:
       '{sequence}, steg {step}: tilstanden til {device} kan ikkje vise det steget ventar på. Vel noko anna.',
+    problem_condition_device_missing:
+      '{sequence}, steg {step}: vilkåret nemner ei eining som ikkje lenger finst på huben.',
+    problem_condition_state_missing:
+      '{sequence}, steg {step}: {device} kan ikkje ha tilstanden vilkåret nemner.',
+    problem_condition_never_known:
+      '{sequence}, steg {step}: huben kjenner ikkje tilstanden til {device} som vilkåret sjekkar.',
+    problem_condition_unknown_missing:
+      '{sequence}, steg {step}: vel kva som skal skje om tilstanden ikkje er kjend.',
+    problem_condition_empty: '{sequence}, steg {step}: legg til eit steg under «Då» eller «Elles».',
+    problem_condition_power:
+      '{sequence}, steg {step}: {command} slår {device} på eller av, og det kan ikkje eit steg under eit vilkår gjere.',
     problem_input_twice: '{sequence}, steg {step}: {device} byter inngang igjen ({command}).',
     problem_switched_twice: '{sequence}, steg {step}: berre det første «Bytt»-punktet tel.',
     save_failed: 'Huben lagra ikkje aktiviteten: {reason}',
@@ -3640,7 +3732,7 @@ const nn: Catalog = {
       'Huben svara ikkje: {error}. Han kan alt ha slått saman einingane: sjekk einingslista før du prøver igjen.',
     input_renamed: 'Inngangen «{from}» vert «{to}»',
     input_steps: 'Aktivitetar der ein inngang vert eit startsteg: {count}',
-    power_steps: 'Aktivitetar som får av/på-steg for dei andre einingane: {count}',
+    power_steps: 'Aktivitetar der av/på-stega blir endra: {count}',
   },
   usb: {
     title: 'USB-lagring',
@@ -3852,6 +3944,7 @@ const nn: Catalog = {
     fan: 'Vifter',
     media_player: 'Mediespelarar',
     scene: 'Scener og skript',
+    climate: 'Termostatar',
     standard: 'Standardikon',
     reset: 'Standard',
     use: 'Bruk dette ikonet',

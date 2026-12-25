@@ -107,8 +107,23 @@ for (const width of [360, 1440]) {
   });
 }
 
-// Long forms under the sticky top bar, with a save bar: forwards, then back up. At 768 px a
-// sub-page keeps the bottom bar, with the save bar stuck above it.
+test('moves the focus to the title of a screen opened by keyboard, without a ring', async ({
+  page,
+}) => {
+  await open(page, '/remote');
+  const tab = page.getByRole('link', { name: 'Activities', exact: true });
+  await tab.focus();
+  await expect(tab).not.toHaveCSS('box-shadow', 'none');
+  await page.keyboard.press('Enter');
+  const title = page.getByRole('heading', { level: 1, name: 'Activities' });
+  await expect(title).toBeFocused();
+  expect(await title.evaluate((heading) => heading.matches(':focus-visible'))).toBe(true);
+  await expect(title).toHaveCSS('box-shadow', 'none');
+  await expect(title).toHaveCSS('outline-style', 'none');
+});
+
+// Long forms under the sticky top bar, with a save bar: forwards, then back up. At 768 px and
+// more the rail comes first.
 for (const width of [360, 768, 1440]) {
   test.describe(`at ${width} px`, () => {
     test.use({ viewport: { width, height: 800 } });

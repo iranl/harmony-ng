@@ -105,6 +105,7 @@ def test_rest_and_ws():
         check("device_state_reports" in (s or {}).get("capabilities", []), "capability device_state_reports in GET /api/status")
         check("device_state_media" in (s or {}).get("capabilities", []), "capability device_state_media in GET /api/status")
         check("ha_light_color" in (s or {}).get("capabilities", []), "capability ha_light_color in GET /api/status")
+        check("ha_climate" in (s or {}).get("capabilities", []), "capability ha_climate in GET /api/status")
         ws = hub.ws()
         snap = ws.recv_json(timeout=5) or {}
         check("device_state_reports" in snap.get("hub", {}).get("capabilities", []), "and in the snapshot's hub.capabilities")

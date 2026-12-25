@@ -4,8 +4,9 @@
  * hub_daemon instead of sent late, as a key from the RF remote (API.md 3.9); without the field it
  * waited in the send queue of an HTTP or TCP device and went out seconds later.
  *
- * A Bluetooth device's key goes out from here only while its host is the current target; it was
- * sent to the host used last. Its code decides what is sent, as in hub_daemon (#680).
+ * A Bluetooth device's key goes out from here only while its host is the current target and
+ * connected; it was sent to the host used last, or dropped with the link down. Its code decides
+ * what is sent, as in hub_daemon (#680).
  *
  * hub_daemon is a listener on 127.0.0.1:DAEMON_PORT here that keeps every request body. */
 #define TEST_DIR "/tmp/hng_bt_remote_live_test"
@@ -365,6 +366,61 @@ int main(void) {
     dispatch_button_event(&s_inputs[0], "b_hid", 1);
     const char *other = wait_body("/api/ir-send");
     CHECK(other && strstr(other, "Go to Home") && s_reports[0] + s_reports[1] == 0, "a key of another host than the target goes to hub_daemon: %s", other ? other : "(none)");
+
+    /* the box is the target and its link is down; the TV, paired last, is the default host. The key
+     * goes to hub_daemon, which connects the box and keeps the key: it was dropped here, and the
+     * TV was connected instead. */
+    f = fopen(CURRENT_ACT_FILE, "w");
+    if (f) { fputs("4\n", f); fclose(f); }
+    f = fopen(HOST_TARGET_FILE, "w");
+    if (f) { fputs("bdaddr=00:11:22:33:44:02\n", f); fclose(f); }
+    for (int tv_up = 1; tv_up >= 0; tv_up--) {
+        g_active_host_idx = 0;
+        g_hosts[0].connected = false;
+        g_hosts[0].hid_cid = 0;
+        g_hosts[1].connected = tv_up;
+        g_hosts[1].hid_cid = tv_up ? 0x42 : 0;
+        g_host_connected = is_any_host_connected();
+        g_host_hid_cid = get_target_host_hid_cid();
+        reset_requests();
+        reset_calls();
+        s_reports[0] = s_reports[1] = 0;
+        dispatch_button_event(&s_inputs[0], "b_hid", 1);
+        const char *down = wait_body("/api/ir-send");
+        CHECK(down && strstr(down, "Go to Home") && s_reports[0] + s_reports[1] == 0 && count_calls("hid_device_connect 02") == 0,
+              "TV %s: a key of the target host with its link down goes to hub_daemon, and the TV is left alone: %s",
+              tv_up ? "connected" : "off", down ? down : "(none)");
+        dispatch_button_event(&s_inputs[0], "b_hid", 0);
+
+        /* passthrough_bt names no device: kept here for the target host, which is connected */
+        g_host_reconnect_active = g_host_connecting = false;
+        g_pending_wake_btn[0] = '\0';
+        reset_calls();
+        cJSON *pass = cJSON_Parse("{\"action\":\"passthrough_bt\",\"command\":\"Home\"}");
+        bt_send_binding(&s_inputs[0], "home", pass, 1);
+        bt_send_binding(&s_inputs[0], "home", pass, 0);
+        cJSON_Delete(pass);
+        CHECK(count_calls("hid_device_connect 01") == 1 && count_calls("hid_device_connect 02") == 0 &&
+              strstr(g_pending_wake_btn, "CONSUMER 0223"),
+              "TV %s: a passthrough_bt key connects the target host and is kept for it: '%s'",
+              tv_up ? "connected" : "off", g_pending_wake_btn);
+        g_host_reconnect_active = g_host_connecting = false;
+        g_pending_wake_btn[0] = '\0';
+    }
+
+    /* a device without a host address: hub_daemon would send nothing, so its key is kept here */
+    f = fopen(DEVICES_FILE, "w");
+    if (f) {
+        fputs("{\"devices\":[{\"id\":\"70\",\"name\":\"Box\",\"type\":\"BT\",\"commands\":["
+              "{\"name\":\"Go to Home\",\"keyCode\":\"HID:0C:0223\"}]}]}\n", f);
+        fclose(f);
+    }
+    reset_requests();
+    reset_calls();
+    dispatch_button_event(&s_inputs[0], "b_hid", 1);
+    usleep(300 * 1000);
+    CHECK(!find_body("/api/ir-send", 0) && count_calls("hid_device_connect 01") == 1 && strstr(g_pending_wake_btn, "CONSUMER 0223"),
+          "without a host address the key is kept here for the target host: '%s'", g_pending_wake_btn);
 
     shutdown(s_listen_fd, SHUT_RDWR);
     close(s_listen_fd);

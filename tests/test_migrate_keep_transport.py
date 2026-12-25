@@ -101,6 +101,23 @@ class MigrateKeepTransport(unittest.TestCase):
         self.assertEqual([(s.get("transport"), s.get("plugin"), s.get("commandId")) for s in steps],
                          [("plugin", "roku-ecp", "c_3"), (None, None, None)])
 
+    def test_if_step_kept(self):
+        """An If step (docs/API.md 4.6c) keeps its condition and branches; a new device id reaches both"""
+        step = {"type": "If", "when": {"not": {"deviceId": "75563901", "is": "on", "at": "start"}},
+                "on_unknown": "else", "then": [],
+                "else": [{"type": "Command", "deviceId": "75563901", "command": "Home", "hold": 300}]}
+        src = {"activities": [{"id": "1", "name": "Watch", "startSequence": [step], "stopSequence": [step]}]}
+        acts = mig.sanitize_activities_json(src)[0]
+        self.assertEqual((acts["activities"][0]["startSequence"], acts["activities"][0]["stopSequence"]),
+                         ([step], [step]))
+        devices = {"devices": [{"id": "75563901", "name": "Box", "commands": [{"name": "Play"}]}]}
+        mig.apply_device_id_map(devices, acts, {"75563901": "3"})
+        new = acts["activities"][0]["startSequence"][0]
+        self.assertEqual((new["when"]["not"]["deviceId"], new["else"][0]["deviceId"]), ("3", "3"))
+        warnings = []
+        mig.check_step_commands(devices, acts, warnings)
+        self.assertEqual(len(warnings), 2, warnings)  # "Home", in both sequences
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1699,6 +1699,9 @@ def check_step_commands(devices_obj: Dict[str, Any], activities_obj: Optional[Di
 
     def check(where: str, did: str, steps: List[Dict[str, Any]]) -> None:
         for st in steps or []:
+            if _is_if_step(st):
+                check(where, did, st.get("then"))
+                check(where, did, st.get("else"))
             if str(st.get("type", "Command")).lower() not in ("command", "ircommand"):
                 continue
             target = str(st.get("deviceId") or did)
@@ -1773,6 +1776,11 @@ COMMAND_KEPT_FIELDS = ("transport", "commandClass", "macroSteps")
 IR_COMMAND_FIELDS = ("port", "repeats")
 # Step fields that pick one command of a pair on a Combined device (docs/API.md 3.10)
 STEP_KEPT_FIELDS = ("commandId", "transport", "plugin")
+
+
+def _is_if_step(s: Any) -> bool:
+    """A condition with two branches of steps (docs/API.md 4.6c)."""
+    return isinstance(s, dict) and str(s.get("type") or "").lower() == "if"
 
 
 def _is_macro_command(c: Any) -> bool:
@@ -1957,6 +1965,9 @@ def sanitize_activities_json(activities_obj: Dict[str, Any]) -> Tuple[Dict[str, 
         start_seq = a.get("startSequence") or a.get("startSteps") or _stock_activity_actions(a.get("EnterActions"))
         norm_start = []
         for idx, s in enumerate(start_seq):
+            if _is_if_step(s):  # its branches and condition as they are: the Hub checks them
+                norm_start.append(s)
+                continue
             cname = s.get("command") or s.get("CommandName") or s.get("Command") or ""
             stype = s.get("type") or s.get("Type") or "Command"
             is_sw = (stype.lower() in ["switched", "activityswitched"] or cname.lower() == "switched")
@@ -1979,6 +1990,9 @@ def sanitize_activities_json(activities_obj: Dict[str, Any]) -> Tuple[Dict[str, 
         stop_seq = a.get("stopSequence") or a.get("stopSteps") or _stock_activity_actions(a.get("LeaveActions"))
         norm_stop = []
         for idx, s in enumerate(stop_seq):
+            if _is_if_step(s):  # its branches and condition as they are: the Hub checks them
+                norm_stop.append(s)
+                continue
             cname = s.get("command") or s.get("CommandName") or s.get("Command") or ""
             stype = s.get("type") or s.get("Type") or "Command"
             is_sw = (stype.lower() in ["switched", "activityswitched"] or cname.lower() == "switched")
