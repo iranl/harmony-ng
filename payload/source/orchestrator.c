@@ -163,6 +163,7 @@ static int g_job_prev_had;
 static int g_job_prev_on;
 static uint64_t g_job_prev_ready;
 static int g_job_prev_discrete;
+static int g_job_prev_old;
 static int g_job_toggles; /* a power toggle is among its commands (orch_device_power_info_t) */
 /* The devices the Hub knows to be on or off, whatever the current activity says: those the running
  * device-power job and the jobs it took over have powered, and those the running transition (or
@@ -184,7 +185,7 @@ static int g_job_toggles; /* a power toggle is among its commands (orch_device_p
  * by_state: known from the device state alone, no command of the Hub made it so (orch_warm_t).
  * job_state: a device-power job left out its warm-up because the state said on, which can be late: a
  * switch does not take that for granted (warm_hint()).
- * old: from before the running job, or no job runs any more. discrete: a device-power job switched it
+ * old: from before the running job, or the job ended by itself (not a cancelled one). discrete: a device-power job switched it
  * without a toggle. Both: hours can have passed, and the command does no harm, so a switch sends it
  * again (warm_hint()).
  * Room for every device (ORCH_WARM_MAX): a device is listed once and none is dropped. Queue lock. */
@@ -1582,6 +1583,7 @@ static void job_unlist(void) {
     if (g_job_prev_had) {
         int i = warm_set(g_device_job, g_job_prev_on, g_job_prev_ready);
         if (i >= 0) g_warm[i].discrete = (uint8_t)g_job_prev_discrete;
+        if (i >= 0) g_warm[i].old = (uint8_t)g_job_prev_old;
     } else {
         warm_remove(g_device_job);
     }
@@ -1622,7 +1624,9 @@ static void power_known(const char *dev) {
 /* A power command that went out did not reach its device after all: what is known of the device is
  * put right. A discrete command sent since (or what power_known() was told) decided how it is: then
  * nothing changes. A toggle that did nothing leaves it the other way round than it was counted, also
- * when more toggles went out since. Queue lock held. */
+ * when more toggles went out since. The plan of a transition that runs was built from a toggle of a
+ * device-power job: it goes on, and what the Hub knows is kept past its end, where the activity would
+ * say it wrong (the next power off would switch the device on). Queue lock held. */
 static void power_undo(const orch_flight_t *f) {
     int i = f->power_noted ? warm_find(f->power_dev) : -1;
     if (i < 0) return;
@@ -1632,6 +1636,7 @@ static void power_undo(const orch_flight_t *f) {
     if (f->power_was < 0 && g_warm[i].on == on) warm_remove(f->power_dev); /* the activity says it, as before */
     else if (f->power_toggle || (f->power_was >= 0 && f->power_was != on))
         warm_learn(f->power_dev, !g_warm[i].on, f->was_ready_ms);
+    if (f->job && f->power_toggle && orch_is_busy()) left_set(g_target_act, 1);
 }
 
 /* A command that went out to select this input failed. It may have arrived all the same, so the device is on
@@ -4523,6 +4528,7 @@ int orch_power_device_ex(const char *device_id, int on, int dry_run, orch_device
             g_job_prev_on = pi >= 0 ? g_warm[pi].on : 0;
             g_job_prev_ready = pi >= 0 ? g_warm[pi].ready_ms : 0;
             g_job_prev_discrete = pi >= 0 && g_warm[pi].discrete;
+            g_job_prev_old = pi >= 0 && g_warm[pi].old;
             g_job_toggles = info->toggles;
             /* the device goes this way in the job; a power on's ready time is planned from the gaps
              * and set again when its warm-up begins. Only when the job sends some of the device's

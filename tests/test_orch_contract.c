@@ -499,7 +499,7 @@ static void test_abort(void) {
     go("A");
     /* not the lamp: its PowerOn is no toggle, and can be sent again */
     check(strcmp(s_built_from, "from A stop 0 tv=1 amp=0 box=0") == 0, "what the start switched stays known");
-    if (strcmp(s_built_from, "from A stop 0 tv=1 amp=0 box=0 lamp=1") != 0) printf("      %s\n", s_built_from);
+    if (strcmp(s_built_from, "from A stop 0 tv=1 amp=0 box=0") != 0) printf("      %s\n", s_built_from);
     wait_for(NULL, 5000);
 
     begin("a step ends the switch while a tail step holds a key", "B");

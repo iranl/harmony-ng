@@ -504,12 +504,12 @@ The Hub's estimate, what `assumed` means, has two parts, both in RAM:
 - **Power:** the devices of the running activity's device list are on, the others off; a
   transition that was interrupted adds the devices its start powered on, and a device-power job
   (`docs/API.md` 4.4b) the device it powered. This is what a switch is built from (3), so a
-  condition and a switch never disagree, and it survives a Hub restart with the stored
-  activity. A toggle and a Help answer do not change it. A device-power job counts until
-  the next transition, also when it has ended or a cancel has cut it after its power command (also
-  between its toggle and its input), as a cancelled transition does, unless a device state says
-  otherwise. After a job that ended by itself only a toggle is left out: a discrete command is sent
-  again, since the device may have been switched by hand meanwhile.
+  condition and a switch do not disagree (but for the discrete command that is sent again, below),
+  and it survives a Hub restart with the stored activity. A toggle and a Help answer do not change
+  it. A device-power job counts until the next transition, also when it has ended or a cancel has
+  cut it after its power command (also between its toggle and its input), as a cancelled transition
+  does, unless a device state says otherwise. After a job that ended by itself only a toggle is left
+  out: a discrete command is sent again, since the device may have been switched by hand meanwhile.
 - **Input:** the input position of `docs/API.md` 4.6a, moved by a generated input group and `POST
   /api/input-position`, and by every command step that a device's `inputs` name (3.15). It is
   unknown until one of them has run since the Hub started, and again when such a command fails

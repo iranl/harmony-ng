@@ -2565,9 +2565,11 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
   that says otherwise decides (13). So a power toggle is not sent twice (that would switch the device
   back), and an activity that uses a device which this request switched off powers it on, also when the
   activity being left used it too. A command that is not a toggle (`PowerOn`, `PowerOff`, a key that
-  wakes the device) is sent again, with the device's warm-up: it does no harm, and the device may have
-  been switched by hand since. A device that the next activity does not use is left as it is. For the
-  switch that takes a running job over, see below.
+  wakes the device) is sent again after a request that ended by itself, with the device's warm-up: it
+  does no harm, and the device may have been switched by hand since. After a cancelled request it is not
+  sent again. A macro with a toggle in it counts as a toggle. A device that the next activity does not
+  use is left as it is, and from that switch on the Hub no longer counts it as switched. For the switch
+  that takes a running job over, see below.
 - **The activity does not change.** The steps run in the activity the Hub is in (or in
   PowerOff): `activity` and `state` (4.2) stay as they are, `busy` stays `false`, `sending` is
   `true` while the steps run, and the `activity_state` event (10.8) says so. No
