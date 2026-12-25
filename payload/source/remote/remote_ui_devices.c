@@ -156,6 +156,7 @@ static void ha_group_opened(void);
 static struct {
     bool pending;
     bool hold_sent;
+    bool dead; /* another screen came up under the finger: the rest of the touch does nothing */
     bool is_browser;
     uint8_t ctype;
     uint8_t btn_idx;
@@ -200,6 +201,7 @@ static bool page_covered(void) {
 void screen_btn_touch_down(int x, int y, uint64_t now_ms) {
     s_touch_btn.pending = false;
     s_touch_btn.hold_sent = false;
+    s_touch_btn.dead = false;
     s_touch_btn.is_browser = false;
     s_touch_btn.ui_idx = -1;
     s_touch_btn.pulse = 0;
@@ -283,6 +285,13 @@ void screen_btn_touch_move(int x, int y) {
 
 void screen_btn_touch_tick(uint64_t now_ms) {
     if (!s_touch_btn.pending) return;
+    if (page_covered()) {
+        /* A press not sent yet stays unsent, a held button is released now. The lift is no tap,
+         * neither on that screen nor, when it has gone by then, on the button. */
+        screen_btn_touch_up();
+        s_touch_btn.dead = true;
+        return;
+    }
     if (!s_touch_btn.hold_sent) {
         if (now_ms >= s_touch_btn.down_ms + 150) {
             s_touch_btn.hold_sent = true;
@@ -311,6 +320,10 @@ void screen_btn_touch_tick(uint64_t now_ms) {
 }
 
 bool screen_btn_touch_up(void) {
+    if (s_touch_btn.dead) {
+        s_touch_btn.dead = false;
+        return true;
+    }
     if (!s_touch_btn.pending) return false;
     bool was_held = s_touch_btn.hold_sent;
     bool was_browser = s_touch_btn.is_browser;

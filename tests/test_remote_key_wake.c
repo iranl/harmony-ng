@@ -748,6 +748,31 @@ int main(void) {
         usleep(200000);
     }
 
+    /* The screen comes up while the finger is already down: before the press goes out, or later.
+     * Nothing goes out under it, and the lift is no tap on the button when it has gone again. */
+    for (int held = 0; held < 2; held++) {
+        m = mark();
+        finger(true, BTN_X, BTN_Y);
+        if (held) wait_for("btn-press", m, 1000);
+        else usleep(50000);
+        g_switching_total_ms = 20000;
+        g_switching_start_ms = get_monotonic_ms();
+        g_is_switching_activity = true;
+        if (held) wait_for("btn-rel", m, 1000);
+        int up = mark();
+        usleep(KEY_HOLD_INTERVAL_MS * 1000 + 300000);
+        CHECK(g_is_switching_activity && count("btn-press", m) == held && count("btn-rel", m) == held &&
+              count("btn-hold", up) == 0, "the switch screen %s: %d press(es), %d release(s), %d hold(s) under it",
+              held ? "over a held button" : "before the press", count("btn-press", m), count("btn-rel", m),
+              count("btn-hold", up));
+        g_is_switching_activity = false;
+        usleep(100000);
+        up = mark();
+        finger(false, 0, 0);
+        usleep(200000);
+        CHECK(count("btn-tap", up) + count("btn-press", up) + count("btn-rel", up) == 0, "and its lift sends nothing");
+    }
+
     /* 8c. A screen button still held: as a held swipe (9), it keeps the screen on and the remote
      *      awake, for a minute at most, and a lift with the screen off releases it */
     printf("[-] a screen button held when the screen goes off\n");
