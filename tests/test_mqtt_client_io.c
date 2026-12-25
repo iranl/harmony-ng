@@ -7,9 +7,13 @@
  *    (the non-blocking send fills the socket buffer)
  *  - a partial packet left from a connection that was closed by mqtt_disconnect() does not
  *    prefix the next connection's packets
+ *  - mqtt_end_session() publishes the last will before the DISCONNECT, and does not wait when the
+ *    broker takes nothing any more (send buffer full)
  *  - a received packet larger than the receive buffer (also one with a 4-byte length) is dropped
  *    whole: its PUBLISH is acknowledged, nothing inside its payload is parsed as a packet, and the
  *    next packet is delivered; an invalid length field ends the connection
+ *  - a broker that stops answering without closing the connection (power cut) is given up at the
+ *    second keepalive; an answer that waited in the socket while the main loop was busy counts
  */
 #include "mqtt_client.h"
 
@@ -21,9 +25,20 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 int g_dry_run = 0; /* defined by hub_daemon.c in the product */
+
+/* the client's clock, moved on by the test (-Wl,--wrap=clock_gettime) */
+static long g_skip_s;
+int __real_clock_gettime(clockid_t id, struct timespec *ts);
+int __wrap_clock_gettime(clockid_t id, struct timespec *ts);
+int __wrap_clock_gettime(clockid_t id, struct timespec *ts) {
+    int rc = __real_clock_gettime(id, ts);
+    ts->tv_sec += g_skip_s;
+    return rc;
+}
 
 static int g_listen = -1;
 static int g_port = 0;
@@ -156,7 +171,53 @@ static void *broker_partial(void *arg) {
     return NULL;
 }
 
-/* ---- 4. received packets larger than the receive buffer ---- */
+/* ---- 4. the end of a session ---- */
+static volatile int g_deaf_done;
+static char g_end[4][32]; /* the packets after the SUBSCRIBE: "will" or the type in hex */
+static int g_nend;
+
+static void *broker_end(void *arg) {
+    (void)arg;
+    int c = accept_and_connack();
+    if (c < 0) return NULL;
+    uint8_t buf[512];
+    read_packet(c, buf, sizeof(buf));
+    size_t n;
+    while (g_nend < 4 && (n = read_packet(c, buf, sizeof(buf))) > 0) {
+        const uint8_t will[] = {0x31, 0x11, 0x00, 0x08, 't', '/', 's', 't', 'a', 't', 'u', 's',
+                                'o', 'f', 'f', 'l', 'i', 'n', 'e'};
+        if (n == sizeof(will) && memcmp(buf, will, n) == 0) snprintf(g_end[g_nend++], sizeof(g_end[0]), "will");
+        else snprintf(g_end[g_nend++], sizeof(g_end[0]), "%02x", buf[0]);
+    }
+    close(c);
+    return NULL;
+}
+
+static void *broker_deaf(void *arg) {
+    (void)arg;
+    int c = accept_and_connack();
+    if (c < 0) return NULL;
+    for (int i = 0; i < 500 && !g_deaf_done; i++) usleep(10000);
+    close(c);
+    return NULL;
+}
+
+/* Fills the send buffer of the client's socket, found by its peer (the listener's port) */
+static int fill_client_socket(void) {
+    for (int fd = 3; fd < 64; fd++) {
+        struct sockaddr_in a;
+        socklen_t al = sizeof(a);
+        if (getpeername(fd, (struct sockaddr *)&a, &al) != 0 || ntohs(a.sin_port) != g_port) continue;
+        static const uint8_t junk[4096];
+        while (send(fd, junk, sizeof(junk), MSG_DONTWAIT | MSG_NOSIGNAL) > 0) {}
+        usleep(200000); /* what the broker's side still takes */
+        while (send(fd, junk, sizeof(junk), MSG_DONTWAIT | MSG_NOSIGNAL) > 0) {}
+        return 1;
+    }
+    return 0;
+}
+
+/* ---- 5. received packets larger than the receive buffer ---- */
 #define MAX_GOT 8
 static char g_got[MAX_GOT][64];
 static int g_ngot;
@@ -265,6 +326,31 @@ static void run_oversize(const char *name, size_t plen) {
     mqtt_disconnect();
 }
 
+/* ---- 5. the broker answers one ping, then nothing more ---- */
+static volatile int g_pings;
+
+static void *broker_vanishes(void *arg) {
+    (void)arg;
+    int c = accept_and_connack();
+    if (c < 0) return NULL;
+    uint8_t buf[512];
+    read_packet(c, buf, sizeof(buf)); /* SUBSCRIBE */
+    while (g_pings < 2 && read_packet(c, buf, sizeof(buf))) {
+        if (buf[0] != 0xC0) continue;
+        const uint8_t pong[2] = {0xD0, 0x00};
+        if (g_pings == 0) send(c, pong, sizeof(pong), 0);
+        g_pings++;
+    }
+    for (int i = 0; i < 300 && !g_big_stage; i++) usleep(10000);
+    close(c);
+    return NULL;
+}
+
+static void wait_pings(int n) {
+    for (int i = 0; i < 200 && g_pings < n; i++) usleep(10000);
+    usleep(50000); /* the answer reaches the client's socket */
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     struct sockaddr_in a;
@@ -334,6 +420,30 @@ int main(void) {
     mqtt_disconnect();
 
     /* 4 */
+    pthread_create(&t, NULL, broker_end, NULL);
+    mqtt_init("127.0.0.1", g_port, "io-test", "", "");
+    mqtt_subscribe("t/x", on_msg, NULL);
+    mqtt_set_lwt("t/status", "offline", 1);
+    mqtt_connect();
+    mqtt_end_session();
+    pthread_join(t, NULL);
+    check("the end of a session: the last will, then DISCONNECT",
+          g_nend == 2 && strcmp(g_end[0], "will") == 0 && strcmp(g_end[1], "e0") == 0);
+    check("the end of a session disconnects", !mqtt_is_connected());
+
+    pthread_create(&t, NULL, broker_deaf, NULL);
+    mqtt_connect();
+    int filled = mqtt_is_connected() && fill_client_socket();
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    mqtt_end_session();
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    long ms = (long)(t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000;
+    check("the end of a session does not wait for a broker that takes nothing", filled && ms < 1000 && !mqtt_is_connected());
+    g_deaf_done = 1;
+    pthread_join(t, NULL);
+
+    /* 5 */
     run_oversize("11 KB publish (2048-timing raw IR command)", 11300);
     run_oversize("2.1 MB publish (4-byte length)", 2100000);
     g_big_stage = 0;
@@ -347,6 +457,30 @@ int main(void) {
         usleep(5000);
     }
     check("invalid length field ends the connection", !mqtt_is_connected());
+    g_big_stage = 1;
+    pthread_join(t, NULL);
+    mqtt_disconnect();
+
+    /* 5 */
+    g_big_stage = 0;
+    pthread_create(&t, NULL, broker_vanishes, NULL);
+    mqtt_init("127.0.0.1", g_port, "io-test", "", "");
+    mqtt_subscribe("t/#", on_any, NULL);
+    mqtt_connect();
+    g_skip_s += 31;
+    mqtt_tick();
+    wait_pings(1);
+    g_skip_s += 31; /* the main loop was busy: the answer waits in the socket */
+    mqtt_tick();
+    check("an answered ping keeps the connection", g_pings == 1 && mqtt_is_connected());
+    mqtt_tick();
+    wait_pings(2);
+    g_skip_s += 20;
+    mqtt_tick();
+    check("a ping may take a while", g_pings == 2 && mqtt_is_connected());
+    g_skip_s += 11;
+    mqtt_tick();
+    check("a broker that no longer answers is given up", !mqtt_is_connected());
     g_big_stage = 1;
     pthread_join(t, NULL);
     mqtt_disconnect();

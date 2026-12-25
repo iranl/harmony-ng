@@ -30,6 +30,7 @@
   import { transitionTitle } from './transition';
   import RunningRemote from './RunningRemote.svelte';
   import TransitionCard from './TransitionCard.svelte';
+  import { activityBarWindow } from './wide-window.svelte';
 
   interface Props {
     control?: ActivityControl;
@@ -57,10 +58,11 @@
   }: Props = $props();
 
   const isAdmin = $derived(session.role === 'admin');
+  const barred = activityBarWindow();
   const uid = $props.id();
   const noHubPaths = phosphorPaths(hubIcon);
 
-  // The devices line of each card; read again when the devices change on the Hub. The screen
+  // The devices line of each activity; read again when the devices change on the Hub. The screen
   // follows the inventory it opened with: the shell never passes another one. With no Hub there
   // is nothing to read, and the bundle's own origin would answer with an error.
   // svelte-ignore state_referenced_locally
@@ -131,6 +133,7 @@
     <ScreenTitle
       title={t(unknown ? 'remote.unknown_title' : 'remote.off_title')}
       subtitle={t(unknown ? 'remote.unknown_subtitle' : 'remote.off_subtitle')}
+      action={isAdmin && barred.current ? editRemotes : undefined}
     />
     {@render failure()}
     <!-- An empty Hub offers one step at a time: a device, then an activity (UI_DESIGN.md 7.7). -->
@@ -148,7 +151,6 @@
       <!-- role: Safari drops the list, and its name, from a list without markers. -->
       <ul class="tiles" role="list" aria-label={t('nav.activities')}>
         {#each control.activities as activity (activity.id)}
-          {@const devices = devicesLine(activity)}
           <li>
             <button
               type="button"
@@ -159,7 +161,6 @@
                 {#snippet icon()}<Icon paths={activityIconPaths(activity)} />{/snippet}
               </IconTile>
               <strong>{activity.name}</strong>
-              {#if devices}<small>{devices}</small>{/if}
             </button>
           </li>
         {/each}
@@ -186,7 +187,8 @@
         </ul>
       </section>
     {/if}
-    {#if isAdmin}<EditRemotes status={hub.rfStatus} />{/if}
+    <!-- A phone has it after the devices, as on a running activity. -->
+    {#if isAdmin && !barred.current}<EditRemotes status={hub.rfStatus} />{/if}
   </div>
 {/if}
 
@@ -196,6 +198,8 @@
     <FailureCard {control} failure={control.failure} canRepair={isAdmin} />
   {/if}
 {/snippet}
+
+{#snippet editRemotes()}<EditRemotes status={hub.rfStatus} iconOnly />{/snippet}
 
 {#snippet manageHubs()}
   <Button href="#/settings/hubs">{t('remote.manage_hubs')}</Button>
@@ -321,11 +325,6 @@
       background: var(--key);
     }
   }
-  .tiles small {
-    color: var(--text-variant);
-    font-size: var(--size-subtitle);
-  }
-
   /* The Remote route is wide for the running remote; its grids are on an expanded window only. */
   .state {
     display: flex;

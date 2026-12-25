@@ -22,6 +22,7 @@
 #endif
 #include "../atomic_file.h"
 #include "../net_device.h"
+#include "../remote_slots.h"
 
 /* Hosts connected right now, kept in /tmp (BT_HOSTS_UP_FILE, bt_state.h): after a hub_btstack
  * restart (deploy, crash) the same hosts are reconnected, not only the activity's. Gone after a
@@ -231,8 +232,15 @@ void host_link_up(host_conn_t *h) {
     host_note_link(h, BT_LINK_END_NONE); /* the device state's "on" */
 }
 
+/* The host whose HID channel closed last (not by the Hub), with its ACL link, for host_link_lost() */
+static bd_addr_t s_closed_addr;
+static hci_con_handle_t s_closed_handle = HCI_CON_HANDLE_INVALID;
+
 void host_link_hid_closed(host_conn_t *h) {
-    if (h) host_note_link(h, h->hub_close ? BT_LINK_END_HUB : BT_LINK_END_HOST);
+    if (!h) return;
+    s_closed_handle = h->hub_close ? HCI_CON_HANDLE_INVALID : h->acl_handle;
+    memcpy(s_closed_addr, h->addr, 6);
+    host_note_link(h, h->hub_close ? BT_LINK_END_HUB : BT_LINK_END_HOST);
 }
 
 void host_link_acl_dropped(host_conn_t *h, uint8_t reason) {
@@ -475,27 +483,36 @@ void update_status(const char *state_str) {
     update_bthid_status();
 }
 
+/* The remote's address in bt_remote_map.json (hub_daemon's), where a remote is pinned after a
+ * restore: "remote": {"bdaddr": ...}, or "bdaddr" at the top. Asked at every advertising report,
+ * so the map, up to 256 KB with its keys, is read again only when it changed. */
+static int get_map_target(bd_addr_t addr) {
+    static bti_file_sig_t sig;
+    static bd_addr_t pinned;
+    if (bti_file_changed(MAP_FILE, &sig)) {
+        memset(pinned, 0, sizeof(pinned));
+        cJSON *mj = bti_read_json(MAP_FILE, REMOTE_MAP_FILE_MAX);
+        cJSON *rem = mj ? cJSON_GetObjectItemCaseSensitive(mj, "remote") : NULL;
+        cJSON *ja = rem ? cJSON_GetObjectItemCaseSensitive(rem, "bdaddr") : NULL;
+        if (!ja && mj) ja = cJSON_GetObjectItemCaseSensitive(mj, "bdaddr");
+        if (cJSON_IsString(ja)) parse_bd_addr(ja->valuestring, pinned);
+        cJSON_Delete(mj);
+    }
+    if (is_null_bd_addr(pinned)) return 0;
+    memcpy(addr, pinned, sizeof(pinned));
+    return 1;
+}
+
 int get_pinned_target(bd_addr_t addr) {
     /* another adapter's hub_btstack has the BLE remote (bt_instance.h) */
     if (!bt_instance_owns_ble_remote()) return 0;
     FILE *f = fopen(TARGET_FILE, "r");
-    if (!f) f = fopen(MAP_FILE, "r");
-    if (!f) return 0;
-    char buf[1024];
+    if (!f) return get_map_target(addr);
+    char buf[64];
     size_t rn = fread(buf, 1, sizeof(buf) - 1, f);
     fclose(f);
     buf[rn] = 0;
-    if (parse_bd_addr(buf, addr)) return 1;
-    /* bt_remote_map.json (hub_daemon's): "remote": {"bdaddr": ...}, or "bdaddr" at the top. The
-     * text search used before started on the colon after the key and never found the address,
-     * so a remote pinned only in the map (after a restore) was never looked for. */
-    cJSON *mj = cJSON_Parse(buf);
-    cJSON *rem = mj ? cJSON_GetObjectItemCaseSensitive(mj, "remote") : NULL;
-    cJSON *ja = rem ? cJSON_GetObjectItemCaseSensitive(rem, "bdaddr") : NULL;
-    if (!ja && mj) ja = cJSON_GetObjectItemCaseSensitive(mj, "bdaddr");
-    int found = ja && cJSON_IsString(ja) && parse_bd_addr(ja->valuestring, addr) && !is_null_bd_addr(addr);
-    cJSON_Delete(mj);
-    return found;
+    return parse_bd_addr(buf, addr);
 }
 
 int get_pinned_host_target(bd_addr_t addr) {
@@ -1052,22 +1069,39 @@ static bool json_id_str(const cJSON *j, char *out, size_t out_len) {
     return false;
 }
 
-static bool activity_find_host(const char *act_id, const char *device_id, const uint8_t *host, bd_addr_t out);
+static bool activity_find_host(const char *act_id, const char *device_id, const uint8_t *host, bool by_itself,
+                               bd_addr_t out);
 
 bool get_activity_host_target(const char *act_id, bd_addr_t out) {
-    return activity_find_host(act_id, NULL, NULL, out);
+    return activity_find_host(act_id, NULL, NULL, false, out);
 }
 
 bool activity_device_host(const char *act_id, const char *device_id, bd_addr_t out) {
-    return activity_find_host(act_id, device_id, NULL, out);
+    return activity_find_host(act_id, device_id, NULL, false, out);
+}
+
+/* Whether a Bluetooth device of the activity is on this host and may reconnect by itself */
+static bool activity_reconnects_host(const char *act_id, const bd_addr_t host) {
+    bd_addr_t found;
+    return activity_find_host(act_id, NULL, host, true, found);
 }
 
 #ifndef ACTIVITIES_FILE
 #define ACTIVITIES_FILE "/data/harmony/config/activities.json"
 #endif
 
-/* The host of the activity's first Bluetooth device; only device_id's, or only host, when given */
-static bool activity_find_host(const char *act_id, const char *device_id, const uint8_t *host, bd_addr_t out) {
+/* "Reconnect by itself" (btAutoReconnect, on when not set), as hw_action.c reads it */
+static bool device_auto_reconnect(const cJSON *dev) {
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(dev, "btAutoReconnect");
+    if (cJSON_IsNumber(j)) return j->valuedouble != 0;
+    if (cJSON_IsString(j) && j->valuestring) return atoi(j->valuestring) != 0;
+    return !cJSON_IsFalse(j);
+}
+
+/* The host of the activity's first Bluetooth device; only device_id's, or only host, when given.
+ * by_itself: only of a device that may reconnect by itself */
+static bool activity_find_host(const char *act_id, const char *device_id, const uint8_t *host, bool by_itself,
+                               bd_addr_t out) {
     if (!act_id || !act_id[0]) return false;
     bool found = false;
     cJSON *acts = load_json_file(ACTIVITIES_FILE, 1000000);
@@ -1097,7 +1131,7 @@ static bool activity_find_host(const char *act_id, const char *device_id, const 
                                      (device_is_combined(dev) && (device_transports(dev, NULL) & DEV_TR_BT));
                         if (dev_bt && bt_instance_owns_device(dev) &&
                             jaddr && cJSON_IsString(jaddr) && parse_bd_addr(jaddr->valuestring, out) && !is_null_bd_addr(out) &&
-                            (!host || memcmp(out, host, 6) == 0)) {
+                            (!host || memcmp(out, host, 6) == 0) && (!by_itself || device_auto_reconnect(dev))) {
                             found = true;
                         }
                         break;
@@ -1111,6 +1145,47 @@ static bool activity_find_host(const char *act_id, const char *device_id, const 
     if (acts) cJSON_Delete(acts);
     if (devs) cJSON_Delete(devs);
     return found;
+}
+
+/* The running activity's id into act; false when none runs, or in pairing mode: the reconnecting
+ * host would end it (any HID open clears g_host_pairing) and take the pending device link.
+ * pair_host_off reconnects. */
+static bool auto_reconnect_allowed(char *act, size_t len) {
+    read_current_activity(act, len);
+    return !g_host_pairing && act[0] && strcmp(act, "-1") != 0 && strcasecmp(act, "poweroff") != 0;
+}
+
+void host_closed_reconnect(void) {
+    char cur_act[64] = "-1";
+    bd_addr_t tgt;
+    if (!auto_reconnect_allowed(cur_act, sizeof(cur_act)) || !get_reconnect_target(tgt) || host_manual_disconnect(tgt)) return;
+    /* a loop for another host gives way: the keys go to this one */
+    if (is_host_connected(tgt) || (g_host_reconnect_active && memcmp(g_host_reconnect_target, tgt, 6) == 0)) return;
+    char msg[128];
+    snprintf(msg, sizeof(msg), "Host link closed during active activity (%s), auto-reconnecting to %s", cur_act, bd_addr_to_str(tgt));
+    log_msg(msg);
+    start_host_reconnect(tgt, MAX_HOST_RECONNECT_ATTEMPTS);
+}
+
+void host_link_lost(hci_con_handle_t handle, uint8_t reason) {
+    if (handle == HCI_CON_HANDLE_INVALID || handle != s_closed_handle) return;
+    s_closed_handle = HCI_CON_HANDLE_INVALID;
+    host_conn_t *h = NULL;
+    for (int i = 0; i < MAX_HOST_CONNS; i++) {
+        if (memcmp(g_hosts[i].addr, s_closed_addr, 6) == 0) h = &g_hosts[i];
+    }
+    /* 0x08, supervision timeout. The HID channel closed with the link, in the same event: a host
+     * that closed the channel itself some time before switched off, however its link ended. */
+    if (!h || reason != 0x08 || link_now_ms() - h->link_ms > 1000) return;
+    char cur_act[64] = "-1";
+    if (!auto_reconnect_allowed(cur_act, sizeof(cur_act)) || is_host_connected(h->addr) || h->manual_disconnect) return;
+    if (g_host_reconnect_active && memcmp(g_host_reconnect_target, h->addr, 6) == 0) return;
+    if (!activity_reconnects_host(cur_act, h->addr)) return;
+    char msg[128];
+    snprintf(msg, sizeof(msg), "Host %s went away during active activity (%s), auto-reconnecting", bd_addr_to_str(h->addr), cur_act);
+    log_msg(msg);
+    if (g_host_reconnect_active) rq_push(h->addr);
+    else start_host_reconnect(h->addr, MAX_HOST_RECONNECT_ATTEMPTS);
 }
 
 void init_known_hosts(void) {
@@ -1351,7 +1426,7 @@ static bool rq_want_activity(const uint8_t addr[6]) {
     char cur_act[64] = "-1";
     bd_addr_t found;
     read_current_activity(cur_act, sizeof(cur_act));
-    return !rq_skip_host(addr) && activity_find_host(cur_act, NULL, addr, found);
+    return !rq_skip_host(addr) && activity_find_host(cur_act, NULL, addr, false, found);
 }
 
 /* The loop's host had its turn: it swaps with a waiting host that a kept key is for, else with one

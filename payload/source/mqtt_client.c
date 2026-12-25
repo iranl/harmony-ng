@@ -52,7 +52,8 @@ static int subscribe_packet(const char *topic);
  * as it sees the connection, and two threads writing one socket can mix their packets) */
 static volatile int g_connected = 0;
 static uint16_t g_packet_id = 1;
-static time_t g_last_ping = 0;
+static time_t g_last_ping = 0; /* mono_s() */
+static int g_ping_waits = 0; /* a ping is out and nothing came from the broker since */
 
 /* One lock over the connection state: the main loop reads and publishes (mqtt_tick), HTTP
  * workers publish (MQTT-type devices) and the connect worker installs a new socket. Recursive:
@@ -93,6 +94,13 @@ static size_t g_rxlen = 0;
  * next packet is parsed from its own first byte (parsing them as packets put the stream out of
  * step and lost the commands after it) */
 static size_t g_rx_skip = 0;
+
+/* A clock the first NTP answer does not move */
+static time_t mono_s(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec;
+}
 
 /* Writes the whole buffer on the non-blocking socket, waiting up to 2 s for room each time the
  * send buffer is full (a large packet does not fit at once). -1 when the connection failed. */
@@ -215,6 +223,17 @@ void mqtt_disconnect(void) {
         send(fd, disc, 2, MSG_NOSIGNAL);
         close(fd);
     }
+    client_unlock();
+}
+
+void mqtt_end_session(void) {
+    client_lock();
+    /* Only when the packet fits in the send buffer: with a broker that is gone, a stop of the
+     * daemon must not wait for room */
+    struct pollfd pfd = { .fd = g_fd, .events = POLLOUT, .revents = 0 };
+    if (mqtt_is_connected() && g_lwt_topic[0] && poll(&pfd, 1, 0) > 0 && !(pfd.revents & (POLLERR | POLLHUP)))
+        publish_packet(g_lwt_topic, g_lwt_payload, strlen(g_lwt_payload), 0, g_lwt_retain);
+    mqtt_disconnect();
     client_unlock();
 }
 
@@ -448,7 +467,8 @@ int mqtt_connect(void) {
     g_rxlen = 0;
     g_rx_skip = 0;
     g_fd = sock;
-    g_last_ping = time(NULL);
+    g_last_ping = mono_s();
+    g_ping_waits = 0;
 
     /* Subscriptions first, then the birth message: the broker handles one connection's packets in
      * order, so whoever sees "online" can send a command and it reaches a subscription. With the
@@ -683,14 +703,15 @@ static int mqtt_tick_locked(void) {
         return 0;
     }
 
-    time_t now = time(NULL);
-    if (now - g_last_ping >= MQTT_KEEPALIVE_SEC) {
+    time_t now = mono_s();
+    if (!g_ping_waits && now - g_last_ping >= MQTT_KEEPALIVE_SEC) {
         uint8_t ping[2] = {0xC0, 0x00};
         if (send_all(g_fd, ping, 2) != 0) {
             mqtt_disconnect();
             return 0;
         }
         g_last_ping = now;
+        g_ping_waits = 1;
     }
 
     /* Read what is there and process every complete packet; a partial packet waits for the
@@ -699,7 +720,12 @@ static int mqtt_tick_locked(void) {
     const int fd = g_fd;
     ssize_t n = recv(g_fd, rxbuf + g_rxlen, sizeof(g_rxbuf) - g_rxlen, MSG_DONTWAIT);
     if (n < 0) {
-        if (errno == EAGAIN || errno == EWOULDBLOCK) return 0;
+        if (errno == EAGAIN || errno == EWOULDBLOCK) {
+            if (!g_ping_waits || now - g_last_ping < MQTT_KEEPALIVE_SEC) return 0;
+            /* Lost power or its link without closing the connection. TCP alone takes about 16
+             * minutes to give up, and all that is published meanwhile is lost. */
+            fprintf(stderr, "[!] MQTT: the broker did not answer a ping for %d s, reconnecting\n", MQTT_KEEPALIVE_SEC);
+        }
         mqtt_disconnect();
         return -1;
     }
@@ -707,6 +733,7 @@ static int mqtt_tick_locked(void) {
         mqtt_disconnect();
         return -1;
     }
+    g_ping_waits = 0;
     g_rxlen += (size_t)n;
     if (g_rx_skip > 0) { /* the rest of a packet too large to hold */
         size_t d = g_rx_skip < g_rxlen ? g_rx_skip : g_rxlen;

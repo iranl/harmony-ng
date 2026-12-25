@@ -114,9 +114,12 @@ int main(void) {
           "a key used twice keeps the first role in up, down, left, right, select, back order");
     cJSON_Delete(e);
 
-    /* an entry with only its navigation keys binds nothing of its own (the number pad rule) */
+    /* an entry with only its navigation keys or device order binds nothing of its own (the number pad rule) */
     e = cJSON_Parse("{\"navKeys\":{\"up\":\"RockerUp\"}}");
     CHECK(rf_map_entry_nav_only(e), "an entry with only navKeys is nav-only");
+    cJSON_Delete(e);
+    e = cJSON_Parse("{\"deviceOrder\":[\"2\",\"1\"]}");
+    CHECK(rf_map_entry_nav_only(e), "an entry with only a deviceOrder is nav-only");
     cJSON_Delete(e);
     e = cJSON_Parse("{\"navKeys\":{\"up\":\"RockerUp\"},\"VolumeUp\":{\"command\":\"VolumeUp\"}}");
     CHECK(!rf_map_entry_nav_only(e), "an entry with a binding is not nav-only");

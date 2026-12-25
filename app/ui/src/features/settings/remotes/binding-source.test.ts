@@ -249,7 +249,7 @@ describe('binding-source', () => {
     expect(resolveBinding(off, inActivity('10'), 'Number5', devices).source).toBe('default');
   });
 
-  it("takes the fallback's number pad only for an entry with nothing but navigation keys", () => {
+  it("takes the fallback's number pad only for an entry that binds nothing", () => {
     const pad = { numpadDevice: '1' };
     // Navigation keys alone bind nothing: the fallback's pad still sends the digits.
     const navOnly = map({ '-1': pad, '10': { navKeys: { select: 'Select' } } });
@@ -257,6 +257,11 @@ describe('binding-source', () => {
       source: 'name',
       binding: { action: 'device_cmd', deviceId: '1', command: '5' },
     });
+    // So does the order of the activity's devices, alone or with them.
+    for (const more of [{}, { navKeys: { select: 'Select' } }]) {
+      const ordered = map({ '-1': pad, '10': { deviceOrder: ['2', '1'], ...more } });
+      expect(resolveBinding(ordered, inActivity('10'), 'Number5', devices).source).toBe('name');
+    }
     // An entry that binds a key of its own has no pad unless it names one, as before.
     const own = map({ '-1': pad, '10': { VolumeUp: amp, navKeys: { select: 'Select' } } });
     expect(resolveBinding(own, inActivity('10'), 'Number5', devices).source).toBe('none');

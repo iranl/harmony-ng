@@ -151,15 +151,17 @@ Dutch run 30% longer than English: no fixed-width labels.
 | Class | Window | Navigation | Content |
 |---|---|---|---|
 | Compact | under 600 px, or under 480 px high | bottom bar, 80 px, four items with a pill on the selected one | one column |
-| Medium | 600 to 839 px, and at least 480 px high | bottom bar | one column, max 720 px, centred |
+| Medium | 600 to 839 px, and at least 480 px high (a tablet held upright) | rail on the left, 88 px, mark on top | one column, max 720 px |
 | Expanded | 840 px and up, and at least 480 px high | rail on the left, 88 px, mark on top | list and detail side by side where it helps; the remote shows its grid of keys beside the block |
 
-**Widths.** Up to 839 px, lists and forms are never wider than 720 px. On expanded windows the
-page is up to 1200 px wide: the activity bar, lists, grids and list and detail use it. Forms,
-wizard steps and running text stay at 720 px, since long fields and lines are harder to read; they
-start at the page's left edge, so titles keep their place from page to page. On the remotes'
-page the drawing of the remote has a column of its own, and the scope, the keys and the remote's
-settings beside it keep up to 720 px. The remote keypad is never wider than 440 px on any window.
+**Widths.** Up to 839 px, lists and forms are never wider than 720 px. On expanded windows the page
+is up to 1200 px wide: the activity bar, lists, grids and list and detail use it. It starts near the
+rail, at most 48 px after the gutter, however wide the window is: the room left over is at the end.
+The remote starts at the page's left edge too, in both control layouts. Forms, wizard steps and
+running text stay at 720 px, since long fields and lines are harder to read; they start at the
+page's left edge, so titles keep their place from page to page. On the remotes' page the drawing of
+the remote has a column of its own, and the scope, the keys and the remote's settings beside it keep
+up to 720 px. The remote keypad is never wider than 440 px on any window.
 
 Safe-area insets are respected on every edge. Landscape phones (under 480 px high) use the compact
 layout with the remote scaled to the height.
@@ -179,10 +181,14 @@ layout with the remote scaled to the height.
 - **Activity bar.** One button per activity, the running one marked, then the sleep timer and Power
   off. It is on the Remote tab only: a click in Activities, Devices or Settings is meant to open
   something to edit, not to switch what someone is watching. Those pages still show a start or a
-  stop as it runs, and its failure. On expanded windows the bar takes the page's width: the
-  activities wrap when they are many, and the sleep timer and Power off are icon buttons at the
-  end of the first row, each with a tooltip and an accessible name, 24 px or more away from the
-  activities. Power off keeps the power container colour.
+  stop as it runs, and its failure. The bar takes the page's width, on one row: when the activities
+  are many they scroll sideways, faded at the end where there is more, with a small arrow there for
+  the mouse, and the running one comes in view. The sleep timer and Power off do not scroll: they
+  are icon buttons at the end of the row, each with a tooltip and an accessible name, 24 px or more
+  away from the activities. A running timer shows the time left beside its icon, or on medium windows
+  the minutes alone under it. Power off keeps the power container colour. Compact windows have no
+  bar: the remote's header (7.3) switches, sets the timer and turns off, and "Everything's off"
+  (7.1) has the activities as tiles.
 - **Row actions.** On expanded windows a row with room shows its actions as icon buttons, each with
   a tooltip and an accessible name. This is for the rows of Activities and Devices, which look and
   behave the same; the rows of the lists in Settings have their menu at every size.
@@ -200,8 +206,8 @@ layout with the remote scaled to the height.
   and a screen with its own subtitle keeps it. Sub-pages (top bar) and the running remote show
   none. Language lives in Settings, App.
 - An app that knows several Hubs has a menu to switch: the Hubs, the active one checked, and
-  "Manage Hubs". On expanded windows it is in the rail, under the mark, with the Hub's name; on
-  smaller ones it takes the place of the link on the line under the title. It asks before unsaved
+  "Manage Hubs". Where there is a rail it is in it, under the mark, with the Hub's name; on
+  compact windows it takes the place of the link on the line under the title. It asks before unsaved
   changes are lost, and a sub-page gives way to its tab's first page. With a single Hub, and in the
   page a Hub serves, there is no menu.
 
@@ -237,7 +243,7 @@ to the app and independent of theme and control layout.
 ### 7.1 Remote, nothing running
 
 Title "Everything's off", subtitle "What do you want to do?". A grid of tiles, one per activity:
-its icon tile, its name and its devices. Tapping a tile starts the activity. With no activities,
+its icon tile and its name. Tapping a tile starts the activity. With no activities,
 an empty state with one button, "Create an activity" (admins only).
 
 Below it, under the label "Devices", a list of the devices of the Devices tab, so without those
@@ -257,14 +263,18 @@ In All device commands, a pin takes effect immediately and the list reorders on 
 Top to bottom:
 
 1. **Header:** activity name with a chevron (opens Switch activity), the devices in one line
-   with a live dot, and three round buttons: Restart (on a Hub with `activity_restart`), Fix it, Power. Expanded windows have no header: the
-   activity bar above already names the running activity, switches and turns off, so the screen
-   starts at the state strip or the keys, and Fix it is next to More keys. The activity's name stays the page's heading for screen readers.
+   with a live dot, and round buttons: Fix it, the sleep timer with the minutes left under its
+   icon, Power. Under the activity bar (6.2) there is no header: the bar already names the running
+   activity, switches, sets the timer and turns off, so the screen starts with the activity's name
+   as a small title (20 px). At the end of its row are More keys, Edit web remote, Edit remotes,
+   Restart (on a Hub with `activity_restart`) and Fix it, each a 48 px icon button with a tooltip
+   and an accessible name. A name short of room, with large text, has a line of its own over them.
+   On compact windows Restart is a button with its text after More keys.
 2. **State strip** (when any device has a known or reported state): for each device of the
    activity that has a state source, its name and power with a dot ("TV · On"), then chips such as
    "HDMI 2", "Vol 35", "Playing". See section 9.
-   On compact windows the strip is one row that scrolls sideways, by keyboard too, faded at the
-   end while there is more, and the D-pad gives back its height, so the keypad stays in view.
+   On compact windows the strip is one row that scrolls sideways, by keyboard too, faded where
+   there is more, and the D-pad gives back its height, so the keypad stays in view.
 3. **Mode tabs:** Buttons, Keyboard (when the activity has a Bluetooth or text-capable device),
    Touchpad (apps with touch input).
 4. **Keypad:** transport row (rewind, play, pause, forward, more), D-pad ring with OK, a VOL
@@ -291,12 +301,13 @@ The remotes' maps are read once per remote screen. The keys show once these maps
 layout were read, so that none moves under a finger. When no remote is paired or the maps cannot be
 read, the keys keep the guess, with no error on screen.
 
-**Edit web remote** (admins, next to More keys) turns the remote into its own editor, as
-`BUTTON_EDITING_DESIGN.md` 2.3 to 2.5 describe: a press selects a key and sends nothing, and its
-panel is beside the remote from 1200 px, in a sheet below. A key of the grid can be dragged to
-another slot, with a finger once held for 300 ms; the panel moves it without dragging. The panel
-says what the key sends and where that comes from ("changed here", "Buttons step", "found by name").
-Ctrl/Cmd+Z in the label field undoes the whole label, as one change of the remote.
+**Edit web remote** (admins; on the row of the activity's name, on compact windows next to More
+keys) turns the remote into its own editor, as `BUTTON_EDITING_DESIGN.md` 2.3 to 2.5 describe: a
+press selects a key and sends nothing, and its panel is beside the remote from 1200 px, in a sheet
+below. A key of the grid can be dragged to another slot, with a finger once held for 300 ms; the
+panel moves it without dragging. The panel says what the key sends and where that comes from
+("changed here", "Buttons step", "found by name"). Ctrl/Cmd+Z in the label field undoes the whole
+label, as one change of the remote.
 
 A key says what it sends. It may get a label of its own. Without one, it keeps its name and icon
 while it sends one of its own commands (any device's `Menu` on Menu); given another command (a
@@ -311,13 +322,14 @@ Home (or Menu), Back, Exit and the More keys shortcut stay in place. Tap a tab o
 horizontally to switch pages. Changing pages releases held keys. The app remembers the
 choice locally as `remote-layout` without changing the Hub.
 
-**More keys** (sheet): what is not in the remote's grid, the number pad, then "All device commands"
-and "Send log".
+**More keys** (sheet; its button is on the row of the activity's name, on compact windows after the
+last key): what is not in the remote's grid, the number pad, then "All device commands" and "Send
+log".
 
-**Edit remotes** (admins, with a Harmony remote paired): a button with its icon and its text, next
-to More keys, or after the devices strip below 840 px. It opens the remotes' page (7.6) on the
-remote last edited, in the running activity. It is under "Everything's off" too, and opens on Off
-there.
+**Edit remotes** (admins, with a Harmony remote paired): an icon button on the row of the activity's
+name, or on compact windows a button with its text after the devices strip. It opens the remotes'
+page (7.6) on the remote last edited, in the running activity. It is on "Everything's off" too, at
+the end of the title's row or, on compact windows, after the devices, and opens on Off there.
 
 **Switch activity** (sheet): the other activities, and "Turn everything off" on the power
 container.
@@ -374,6 +386,25 @@ sent with that device's "It's off".
   that nothing ends, or for a state the device cannot show, shows as an error, in the folded
   line too, and as a warning of the review step. A device's own turn-on and turn-off steps have
   the same line, and the transition preview shows the rules under each step.
+- **Condition step** (Hubs with the capability `step_conditions`, activity sequences only): "Add a
+  condition" below the list adds one, first with "was this device on when the switch began?" for a
+  device whose state the Hub knows. Its card has, from top to bottom: the state (device, "Is" or "Is
+  not", the state, and "When the switch began" or "Now, at this step", the latter with how long to
+  wait for a known state); "Check one more state", up to eight, with "All of these are true" or "One
+  of these is true" above them; "If the state is not known", which has no default: it reads "Choose
+  what to do" until the user has chosen, and stops the save; and the two lists "Then" and
+  "Otherwise", each indented behind a line and edited like the sequence itself. Their steps are
+  numbered within the step ("Step 3.1"). They have no Switched point, no further condition and no
+  command that turns a device on or off, since the Hub does that itself whichever list runs. The
+  states offered are those the device can show: its inputs only with a source that reports them, the
+  Bluetooth link only with a Bluetooth host. A line under the state says when the Hub never knows it
+  (also a warning in Review), when it goes by the commands it sent (`assumed`), or that the Hub does
+  not know the state after it closed the Bluetooth link itself. A condition with groups in groups
+  shows as one line of text and is kept; its lists can be edited, and so can an `If` step that came
+  in a branch. The Inputs step proposes no input for a device that has one under a condition: there
+  and in Review it reads "Only under a condition". A sequence with a condition cannot be tested
+  live, and the transition preview shows a condition as one line. An older Hub, or one whose
+  capabilities are not read yet, shows the step as a line that can be moved and deleted.
 - **Buttons editor:** three tabs, On-screen (ordered list, add, reorder), Hard keys (list by
   group, each row "key → device · command", with a hold action where supported), Gestures
   (where the remote supports them). Per-remote differences are shown per row ("Elite differs").
@@ -400,7 +431,14 @@ sent with that device's "It's off".
   all.
 - **Add device** (sheet with choices): Infrared (search the database, learn, paste or import
   a file), Bluetooth (pair the Hub as keyboard and remote), a plugin type (fields from the
-  plugin's manifest), Home Assistant (when the integration offers devices).
+  plugin's manifest), Home Assistant (when the integration offers devices). A device created
+  without commands (infrared, HTTP, TCP, and a Combined device, a template or a plugin that
+  brings none) has a last step, "Commands" (10.2); the others open on their page.
+- **A device without commands** says so on its Remote and Commands tabs, with "Add command" for
+  administrators; a Bluetooth one keeps its keyboard and touchpad on the Remote tab.
+- **Add commands** (`/devices/<id>/commands/add/<transport>`, and `/<view>` for one of the infrared
+  creators: `learn`, `paste`, `archive`, `community`): it stays open from one command to the next,
+  and a "Done" bar at the bottom leaves it.
 - **Device settings:** power (discrete, toggle, none; always on), warm-up times, inputs, state
   source, key repeat. A list page with a Save bar (section 10.2).
 - **Tools:** IR lab (send and compare codes), Send all (walk a command list with a gap, stop
@@ -525,7 +563,15 @@ about unsaved changes; Back leaves the remotes, whatever tabs were opened.
   changes brought a new warning, it opens Review, which shows it, before saving. Under 840 px, the
   labels are only "Next" and "Save";
 - closing asks "Discard changes?" only when something changed; the flow closes only after the
-  Hub accepted the save.
+  Hub accepted the save;
+- a new device without commands goes on to step 4, "Commands", once the Hub has created it at the
+  end of Icon (or Setup). The step has its own address (`/devices/new/<type or template>/commands/<id>`),
+  so a reload stays on it, and its own title ("Add to <device>"); the earlier steps cannot be
+  reopened. Opened for a device that has commands, it goes to the Commands tab. Its cards open the
+  add screen of 7.5: learn from the remote, search the databases, paste a code, or each other
+  transport's form.
+  "Later" opens the Commands tab. Either way that tab takes the wizard's place, so Back never
+  returns to it.
 
 **Settings page** (a device's settings, MQTT, remote settings):
 - section labels over list groups; a Save bar fixed at the bottom, disabled until something
@@ -594,7 +640,8 @@ version, and plugins are built for it, so the Hub comes first.
 
 ## 12. Accessibility
 
-- Contrast as in 3.1; focus is always visible (a two-layer ring: canvas, then primary).
+- Contrast as in 3.1; focus is always visible (a two-layer ring: canvas, then primary), but
+  for a screen's title, which takes it for screen readers when the screen opens and has no ring.
 - Every control is a real button, link or input with a name; icons alone have labels; state
   chips are read as text.
 - Sheets and dialogs trap focus and return it on close; Escape closes them.

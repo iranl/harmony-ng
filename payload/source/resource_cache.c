@@ -2,7 +2,7 @@
 #include "config_store.h"
 
 const cJSON *get_device_list_acquire(struct cfg_snap **snap) {
-    return config_store_devices_acquire(snap);
+    return config_store_devices_acquire_now(snap);
 }
 
 void release_device_list(struct cfg_snap **snap) {

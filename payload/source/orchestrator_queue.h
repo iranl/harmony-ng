@@ -37,6 +37,8 @@ typedef struct {
     uint8_t by_state; /* on or off because the device state says so (the builder sets it): its power
                        * steps stay in the plan and are looked at when their turn comes (the skip table,
                        * 5.3; a discrete power off is always sent, for a state that lags) */
+    uint8_t again;    /* off by a device-power job that has ended, without a toggle: hours can have passed,
+                       * so its discrete power off is sent again (does no harm) */
     uint8_t used;     /* set by the builder: the activity the Hub is in uses the device */
 } orch_warm_t;
 void orch_build_set_warm(orch_warm_t *warm, size_t n);
@@ -110,7 +112,7 @@ int orch_build_off_resend(orch_step_t *steps, size_t max, size_t *count_out);
 /* How a step powers its device on (Help, docs/ACTIVITY_FSM_DESIGN.md 10): not at all, with a
  * discrete power on, or with a toggle (ORCH_POWER_*, orchestrator.h). A Home Assistant command by
  * its class; else PowerOn is discrete, PowerToggle, Power and a command that both power sequences
- * of the device name are toggles. */
+ * of the device name are toggles, unless both sequences are discrete (cmd_is_power()). */
 int orch_step_power_on_kind(const struct ir_inventory *inv, const orch_step_t *s);
 
 /* The device's power as its state source sees it (docs/API.md 13.5): "on" or "off" when the
