@@ -1893,6 +1893,7 @@ int orch_build_off_resend(orch_step_t *steps, size_t max, size_t *count_out) {
         return -1;
     }
     if (load_ir_inventory(ir) != 0) {
+        free_activity_inventory(acts);
         free(acts);
         free(ir);
         return -1;
@@ -1900,6 +1901,7 @@ int orch_build_off_resend(orch_step_t *steps, size_t max, size_t *count_out) {
     int rc = build_off_resend_inv(acts, ir, steps, max, count_out);
     free_ir_inventory(ir);
     free(ir);
+    free_activity_inventory(acts);
     free(acts);
     return rc;
 }
