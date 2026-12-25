@@ -17,7 +17,8 @@ Set it up in the web app: **Settings**, **Backup**, **Backups to GitHub (encrypt
   - a *fine-grained* token with the account permission **Gists: Read and write**.
 
   Give it an expiry date you will remember. When it expires the backups stop, and the Backup page
-  says so: enter a new token there.
+  says so: enter a new token there. Until then the Hub only asks GitHub once a day whether it takes
+  the token again.
 - **A passphrase** of at least 8 characters. **Keep it somewhere safe outside the Hub** (a password
   manager). Without it nobody can open the backups, not even the Hub after a factory reset, and there
   is no way to get it back.

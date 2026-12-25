@@ -5691,7 +5691,8 @@ Every route is for admins only (not in the table of 11.5). Firmware without thes
   (`backup_seal.c`); a file asks for at most 5000000 iterations.
 - **Automatic backups** (`enabled`, `schedule` `daily` or `weekly`): the first at the next check
   after they are turned on (once a minute), then once a period; not before the Hub's clock is set;
-  a failed try waits an hour. The time of a try is saved before its upload; when that fails nothing is
+  a failed try waits an hour, or a day when GitHub refused the token (`401`, expired or revoked)
+  and no new one was saved. The time of a try is saved before its upload; when that fails nothing is
   uploaded, and the Hub keeps the try in memory and reports it in `last_error`. One whose configuration (the bundle without its
   `timestamp`) did not change since the last upload is not uploaded, once the Hub has read that the
   gist is still there; deleting a backup makes the next automatic one go up. The newest **10**
