@@ -4365,6 +4365,8 @@ paths:
         remote_settings (the names of GET /api/rf/remote-config). At most 20 entries and 2560
         bytes, sync_pending_changes_omitted counts the others; both are left out while the Hub
         does not know what the remotes have. docs/API.md 7.1.
+        radio_ok is false when the CC2544 radio has sent nothing since hub_rf started: no remote can
+        reach the Hub until it was unplugged for a minute. docs/API.md 7.1.
         When hub_rf does not run, hub_daemon answers this route, and every other /api/rf/*
         request whatever its method, with 200 and
         {"ok": true, "running": false, "state": "stopped", "connected": false,
@@ -4379,6 +4381,7 @@ paths:
               example:
                 running: true
                 ok: true
+                radio_ok: true
                 fw_version: "v1.00"
                 paired: true
                 rf_address: "12345678"

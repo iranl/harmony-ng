@@ -752,6 +752,12 @@ int main(int argc, char **argv) {
         if (g_fw_version == 0 && fw_retries < 5) {
             rf_query_fw_version();
             fw_retries++;
+        } else if (g_radio_silent == g_radio_heard) {
+            /* seen after a short power cut: /dev/rfspi opens and takes writes, but nothing comes */
+            g_radio_silent = !g_radio_heard;
+            printf(g_radio_silent ? "[-] The CC2544 radio does not answer: no remote can reach the Hub. "
+                                    "Unplug the Hub for a minute (a restart does not help)\n"
+                                  : "[+] The CC2544 radio answers now\n");
         }
         if (rf_restart_due()) {
             /* the same way out as SIGTERM: /dev/rfspi is closed below, init.sh starts hub_rf again */
