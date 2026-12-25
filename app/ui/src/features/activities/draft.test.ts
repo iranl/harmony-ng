@@ -49,6 +49,15 @@ const lamp: Device = {
 };
 const devices = [tv, receiver, console_, streamer, lamp];
 
+/** An If step with nothing wrong but its branches, which are empty. */
+const condition = {
+  type: 'If',
+  when: { deviceId: '3', is: 'on', assumed: true },
+  on_unknown: 'else',
+  then: [],
+  else: [],
+};
+
 const stored: Activity = {
   id: '7',
   name: 'Watch TV',
@@ -344,11 +353,11 @@ describe('checkDraft', () => {
 
   it('checks the steps in the branches of an If step, at the step', () => {
     const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
-    const nested = { type: 'If', then: [commandStep('9', 'Play')], else: [] };
+    const nested = { ...condition, then: [commandStep('9', 'Play')] };
     draft.startSequence = [
       delayStep(),
-      { type: 'If', then: [commandStep('3', 'InputHdmi1')], else: [nested, delayStep()] },
-      { type: 'If', then: [commandStep('5', 'PowerToggle')] },
+      { ...condition, then: [commandStep('3', 'InputHdmi1')], else: [nested, delayStep()] },
+      { ...condition, then: [commandStep('6', 'Scene')] },
     ];
 
     expect(checkDraft(draft, devices)).toEqual([
@@ -364,7 +373,7 @@ describe('checkDraft', () => {
         code: 'step_device_outside',
         sequence: 'start',
         step: 3,
-        device: devices.find(({ id }) => id === '5')?.name,
+        device: 'Lamp',
       },
     ]);
   });
@@ -388,7 +397,7 @@ describe('checkDraft', () => {
   it('finds such a wait in a branch of an If step, at the step', () => {
     const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
     const wait = { ...commandStep('3', 'InputHdmi1'), complete: 'acked' };
-    draft.startSequence = [{ type: 'If', then: [], else: [wait] }];
+    draft.startSequence = [{ ...condition, else: [wait] }];
 
     expect(checkDraft(draft, devices)).toEqual([]);
     expect(checkDraft(draft, devices, true)).toEqual([
@@ -400,6 +409,52 @@ describe('checkDraft', () => {
         command: 'InputHdmi1',
       },
     ]);
+  });
+
+  it('finds what the Hub refuses in a condition, each problem once', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3', '5'] };
+    const gone = { deviceId: '99', is: 'on' };
+    const noInput = { deviceId: '3', is: 'input', value: 'HDMI 9' };
+    draft.startSequence = [
+      delayStep(),
+      { type: 'If', when: { all: [gone, { not: gone }, noInput] }, then: [], else: [] },
+      {
+        ...condition,
+        then: [commandStep('3', ''), commandStep('5', 'PowerToggle')],
+        else: [{ ...condition, else: [commandStep('5', '')] }],
+      },
+    ];
+
+    const at = { level: 'error', sequence: 'start' };
+    expect(checkDraft(draft, devices)).toEqual([
+      { ...at, code: 'condition_device_missing', step: 2 },
+      { ...at, code: 'condition_state_missing', step: 2, device: 'TV' },
+      { ...at, code: 'condition_unknown_missing', step: 2 },
+      { ...at, code: 'condition_empty', step: 2 },
+      { ...at, code: 'step_command_missing', step: 3 },
+      { ...at, code: 'condition_power', step: 3, device: 'Console', command: 'PowerToggle' },
+    ]);
+    // Without the devices, only what the step itself says.
+    expect(checkDraft(draft, null).map(({ code }) => code)).toEqual([
+      'condition_unknown_missing',
+      'condition_empty',
+      'step_command_missing',
+    ]);
+  });
+
+  it('warns of a condition on a state that the Hub never knows', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
+    const when = { deviceId: '3', is: 'on' };
+    const step = { ...condition, when, then: [delayStep()] };
+    draft.stopSequence = [step];
+    const seen = devices.map((device) => ({ ...device, stateSource: 'probe' as const }));
+
+    expect(checkDraft(draft, seen)).toEqual([]);
+    expect(checkDraft(draft, devices)).toEqual([
+      { level: 'warning', code: 'condition_never_known', sequence: 'stop', step: 1, device: 'TV' },
+    ]);
+    draft.stopSequence = [{ ...step, when: { ...when, assumed: true } }];
+    expect(checkDraft(draft, devices)).toEqual([]);
   });
 
   it('finds a wait for a state that its device cannot show', () => {
@@ -423,7 +478,7 @@ describe('checkDraft', () => {
       complete: 'verified',
       verify: { condition: 'on' },
     };
-    draft.startSequence = [{ type: 'If', then: [verified], else: [] }];
+    draft.startSequence = [{ ...condition, then: [verified] }];
     const seen = devices.map((device) => ({ ...device, stateSource: 'probe' as const }));
 
     expect(checkDraft(draft, seen, true)).toEqual([]);

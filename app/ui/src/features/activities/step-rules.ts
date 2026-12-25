@@ -79,7 +79,8 @@ export function stateConditions(
   return [...shown.map(inputCondition), ...power];
 }
 
-const INPUT = 'input=';
+/** How a condition names an input: `input=HDMI 1`. */
+export const INPUT = 'input=';
 const inputCondition = ({ name }: { name: string }): string => INPUT + name;
 
 /** Whether the step waits for something that its device's state cannot show. */
@@ -187,17 +188,46 @@ function resendOf(
   if (own !== 'action' || command.class === 'action') return 'never';
   const name = command.name.toLowerCase();
   if (readInputs(device).some((input) => input.command.toLowerCase() === name)) return 'always';
-  // A key such as Home is what wakes the device when its turn-on steps have no power command.
+  return isWakeKey(device, name) ? 'always' : 'never';
+}
+
+/** A key such as Home is what wakes the device when its turn-on steps have no power command. */
+function isWakeKey(device: Device, name: string): boolean {
   const powerOn = powerStepsOf(device, device.powerOnSequence);
-  const wakes =
+  return (
     powerOn.some((step) => stepUsesCommand(step, device.id, [name])) &&
     !powerOn.some((step) => {
       const sent = stepCommand(step, device);
       return (
         sent !== undefined && ['power_on', 'power_toggle'].includes(commandClass(device, sent))
       );
-    });
-  return wakes ? 'always' : 'never';
+    })
+  );
+}
+
+const POWER_CLASSES = ['power_on', 'power_off', 'power_toggle', 'wake'];
+
+/**
+ * Whether the command switches the device or wakes it, itself or as a part of a sequence, which the
+ * Hub refuses in a branch of an `If` step (orchestrator_queue.c, `branch_power`).
+ */
+export function powersDevice(device: Device, command: DeviceCommand): boolean {
+  if (POWER_CLASSES.includes(commandClass(device, command))) return true;
+  if (isWakeKey(device, command.name)) return true;
+  const commands = device.commands.map(commandOf);
+  return (command.macroSteps ?? []).some((step) => {
+    const target = commands[commandIndex(commands, step)];
+    return target !== undefined && !isMacro(target) && powersDevice(device, target);
+  });
+}
+
+/** The same of the command a step sends; one the device no longer has counts by its name. */
+export function stepPowers(step: ActivityStep, device: Device): boolean {
+  if (!step.command || step.type.toLowerCase() === 'btcommand') return false;
+  const command = stepCommand(step, device);
+  // A Home Assistant device's commands count by their class, never by the name alone.
+  if (!command && device.type === 'HomeAssistant') return false;
+  return powersDevice(device, command ?? { name: step.command });
 }
 
 /** `powerSteps`: the step is one of the device's own turn-on or turn-off steps. */
@@ -238,6 +268,7 @@ export function conditionLabel(condition: string): string {
   if (condition === 'on') return t('devices.state_on');
   if (condition === 'off') return t('devices.state_off');
   if (condition === 'link_up') return t('activity_editor.state_link');
+  if (condition === 'available') return t('activity_editor.state_available');
   if (!condition.startsWith(INPUT)) return condition;
   return t('activity_editor.state_input', { input: condition.slice(INPUT.length) });
 }

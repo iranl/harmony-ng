@@ -374,6 +374,24 @@ sent with that device's "It's off".
   that nothing ends, or for a state the device cannot show, shows as an error, in the folded
   line too, and as a warning of the review step. A device's own turn-on and turn-off steps have
   the same line, and the transition preview shows the rules under each step.
+- **Condition step** (Hubs with the capability `step_conditions`, activity sequences only): "Add a
+  condition" below the list adds one, first with "was this device on when the switch began?" for a
+  device whose state the Hub knows. Its card has, from top to bottom: the state (device, "Is" or "Is
+  not", the state, and "When the switch began" or "Now, at this step", the latter with how long to
+  wait for a known state); "Check one more state", up to eight, with "All of these are true" or "One
+  of these is true" above them; "If the state is not known", which has no default: it reads "Choose
+  what to do" until the user has chosen, and stops the save; and the two lists "Then" and
+  "Otherwise", each indented behind a line and edited like the sequence itself. Their steps are
+  numbered within the step ("Step 3.1"). They have no Switched point, no further condition and no
+  command that turns a device on or off, since the Hub does that itself whichever list runs. The
+  states offered are those the device can show: its inputs only with a source that reports them, the
+  Bluetooth link only with a Bluetooth host. A line under the state says when the Hub never knows it
+  (also a warning in Review), when it goes by the commands it sent (`assumed`), or that a closed
+  Bluetooth link says nothing. A condition with groups in groups shows as one line of text and is
+  kept; its lists can be edited, and so can an `If` step that came in a branch. A sequence with a
+  condition cannot be tested live, and the transition preview shows a condition as one line. An older
+  Hub, or one whose capabilities are not read yet, shows the step as a line that can be moved and
+  deleted.
 - **Buttons editor:** three tabs, On-screen (ordered list, add, reorder), Hard keys (list by
   group, each row "key → device · command", with a hold action where supported), Gestures
   (where the remote supports them). Per-remote differences are shown per row ("Elite differs").

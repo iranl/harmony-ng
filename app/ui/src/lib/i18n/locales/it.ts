@@ -2538,6 +2538,7 @@ const it: Catalog = {
     no_steps: 'Nessun passo.',
     add_command: 'Aggiungi un comando',
     add_delay: 'Aggiungi una pausa',
+    add_condition: 'Aggiungi una condizione',
     add_switched: 'Aggiungi il punto Switched',
     step_kind: 'Passo {position}',
     step_command: 'Comando',
@@ -2555,7 +2556,47 @@ const it: Catalog = {
       'Qui l’attività conta come avviata; i passi successivi vengono eseguiti in background.',
     step_if: 'Passo {position}: condizione',
     if_note:
-      'Qui l’Hub controlla un dispositivo, poi esegue una di due liste di passi. Puoi spostarla o eliminarla; l’app non può ancora modificarla.',
+      'Qui l’Hub controlla un dispositivo, poi esegue una di due liste di passi. Puoi spostarla o eliminarla; per modificarla serve un Hub che gestisce le condizioni.',
+    if_help:
+      'L’Hub la controlla quando il cambio arriva qui, poi invia i passi di una delle due liste.',
+    condition_mode: 'È vera quando',
+    condition_all: 'Sono vere tutte',
+    condition_any: 'Ne è vera una',
+    condition_row: 'Condizione {position}',
+    condition_compare: 'Confronto',
+    condition_is: 'È',
+    condition_is_not: 'Non è',
+    condition_state: 'Stato',
+    condition_when: 'Quando',
+    condition_at_start: 'All’inizio del cambio',
+    condition_now: 'Ora, a questo passo',
+    condition_wait: 'Attendi uno stato noto (secondi)',
+    condition_wait_hint:
+      'Dopo un cambio, l’Hub ha bisogno di un momento per conoscere lo stato di un dispositivo.',
+    condition_add: 'Controlla un altro stato',
+    condition_delete: 'Elimina la condizione {position}',
+    condition_kept: 'Questa condizione ha gruppi che l’app non può modificare: resta com’è.',
+    condition_unknown: 'Se lo stato non è noto',
+    condition_unknown_pick: 'Scegli cosa fare',
+    condition_unknown_then: 'Esegui «Allora»',
+    condition_unknown_else: 'Esegui «Altrimenti»',
+    condition_unknown_hint:
+      'Per esempio quando un dispositivo non risponde. Scegli la lista che non fa danni.',
+    condition_then: 'Allora',
+    condition_else: 'Altrimenti',
+    condition_state_refused: 'Il dispositivo non può avere questo stato: scegline un altro.',
+    condition_never_known:
+      'L’Hub non conosce questo stato del dispositivo: decide ogni volta «Se lo stato non è noto». Puoi cambiarlo con «Da dove viene il suo stato» nelle impostazioni del dispositivo.',
+    condition_assumed:
+      'Quando lo stato non è noto, l’Hub si basa sui comandi che ha inviato e può sbagliare.',
+    condition_bt_link:
+      'Questo stato viene dal collegamento Bluetooth: quando è chiuso, l’Hub non sa se il dispositivo è acceso.',
+    condition_power:
+      'L’Hub accende e spegne da sé i dispositivi, qualunque lista esegua: scegli un altro comando.',
+    condition_text: '{device}: {state}',
+    condition_text_not: 'non ({part})',
+    condition_text_any: 'una di ({parts})',
+    condition_text_all: 'tutte ({parts})',
     rules: 'Quando è concluso e cosa fare se non riesce',
     done_when: 'Il passo è concluso',
     done_sent: 'Appena il comando è inviato',
@@ -2576,6 +2617,7 @@ const it: Catalog = {
     state_shows: 'Il suo stato mostra',
     state_input: 'Ingresso {input}',
     state_link: 'Collegamento Bluetooth aperto',
+    state_available: 'Raggiungibile',
     state_never:
       'Lo stato del dispositivo non mostra mai questo dopo questo comando: scegli altro.',
     state_seconds: 'Per al massimo (secondi)',
@@ -2630,6 +2672,18 @@ const it: Catalog = {
       '{sequence}, passo {step}: nulla conferma {command}. Scegli «Appena il comando è inviato».',
     problem_step_unverified:
       '{sequence}, passo {step}: lo stato di {device} non può mostrare ciò che il passo attende. Scegli altro.',
+    problem_condition_device_missing:
+      '{sequence}, passo {step}: la condizione indica un dispositivo che non è più sull’Hub.',
+    problem_condition_state_missing:
+      '{sequence}, passo {step}: {device} non può avere lo stato indicato dalla condizione.',
+    problem_condition_never_known:
+      '{sequence}, passo {step}: l’Hub non conosce lo stato di {device}, quindi la condizione fa ogni volta la stessa cosa.',
+    problem_condition_unknown_missing:
+      '{sequence}, passo {step}: scegli cosa fare se lo stato non è noto.',
+    problem_condition_empty:
+      '{sequence}, passo {step}: aggiungi un passo sotto «Allora» o «Altrimenti».',
+    problem_condition_power:
+      '{sequence}, passo {step}: {command} accende o spegne {device}, cosa che un passo sotto una condizione non può fare.',
     problem_input_twice: '{sequence}, passo {step}: {device} cambia di nuovo ingresso ({command}).',
     problem_switched_twice: '{sequence}, passo {step}: conta solo il primo punto Switched.',
     save_failed: 'L’Hub non ha salvato l’attività: {reason}',

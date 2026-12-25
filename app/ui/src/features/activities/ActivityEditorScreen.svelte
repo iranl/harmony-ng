@@ -51,6 +51,7 @@
   import { problemText } from './editor/problems';
   import SequencesStep from './editor/SequencesStep.svelte';
   import { STEP_TITLES, wizardSteps, type SequenceId, type StepId } from './editor/steps';
+  import { hasStepConditions } from './conditions';
   import { hasStepRules } from './step-rules';
 
   /**
@@ -120,6 +121,7 @@
     draft !== null && saved !== null && (draftChanged(draft, saved) || buttons.changed),
   );
   const rules = $derived(hasStepRules(hub));
+  const conditions = $derived(hasStepConditions(hub));
   const problems = $derived(draft ? checkDraft(draft, inventory.devices, rules) : []);
   /** The first problem that keeps the activity from being saved. */
   const blocking = $derived(problems.find((problem) => problem.level === 'error'));
@@ -241,7 +243,8 @@
     await tick();
     const field = stepElement?.querySelector<HTMLElement>(
       position
-        ? `ol.steps > li:nth-child(${position}) [data-missing='true'] select`
+        ? // The sequence's own list: the branches of an If step have lists of their own.
+          `[role='tabpanel'] > ol.steps > li:nth-child(${position}) [data-missing='true'] :is(select, button)`
         : '[aria-invalid="true"]',
     );
     // In the middle: the bar covers more of the page once it says the problem.
@@ -441,6 +444,7 @@
           {liveTest}
           bind:selected={sequence}
           {rules}
+          {conditions}
         />
       {:else}
         <ReviewStep

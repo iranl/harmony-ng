@@ -529,10 +529,10 @@ describe('ActivityEditorScreen, an existing activity', () => {
     ]);
   });
 
-  it('shows an If step as a line that cannot be edited, and saves it as it came', async () => {
+  it('only shows an If step while the Hub does not run them, and saves it as it came', async () => {
     const condition = {
       type: 'If',
-      when: { any: [{ deviceId: '3', is: 'input', value: 'HDMI 1', wait_ms: 500 }] },
+      when: { any: [{ deviceId: '3', is: 'on', assumed: true, wait_ms: 500 }] },
       on_unknown: 'else',
       then: [],
       else: [{ type: 'Command', deviceId: '3', command: 'InputHdmi1', delay: 700 }],
@@ -569,6 +569,76 @@ describe('ActivityEditorScreen, an existing activity', () => {
       condition,
       { type: 'Command', deviceId: '1', command: 'InputCd', delay: 50 },
     ]);
+  });
+
+  it('makes a condition with a step in a branch, on a Hub that runs them', async () => {
+    const { saves, store } = open({ id: '2' });
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
+    expect(screen.queryByRole('button', { name: 'Add a condition' })).toBeNull();
+    store.snapshot = snapshotWith('step_conditions');
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a condition' }));
+    expect(screen.getByRole('button', { name: 'Test live' })).toBeDisabled();
+
+    // Save goes to what is still to choose, in the step's own order.
+    await next('Save changes');
+    const unknown = screen.getByRole('combobox', { name: 'If the state is not known' });
+    await waitFor(() => expect(unknown).toHaveFocus());
+    await userEvent.selectOptions(unknown, 'else');
+    await next('Save changes');
+    const then = within(screen.getByRole('region', { name: 'Then' }));
+    const add = then.getByRole('button', { name: 'Add a command' });
+    await waitFor(() => expect(add).toHaveFocus());
+    await userEvent.click(add);
+    await next('Save changes');
+    const command = then.getByRole('combobox', { name: 'Command' });
+    await waitFor(() => expect(command).toHaveFocus());
+    await userEvent.selectOptions(command, 'Mute');
+    expect(saves).toEqual([]);
+
+    // The receiver has no state source: Review says so before the save.
+    await next('Save changes');
+    expect(
+      await screen.findByText(/^Turn on, step 4: the Hub does not know the state of Receiver/),
+    ).toBeInTheDocument();
+    await next('Save changes');
+    expect((saves[0]!.startSequence as unknown[])[3]).toEqual({
+      type: 'If',
+      when: { deviceId: '1', is: 'on', at: 'start' },
+      on_unknown: 'else',
+      then: [{ type: 'Command', deviceId: '1', command: 'Mute' }],
+      else: [],
+    });
+  });
+
+  it('goes to the step a problem names, not to one of that number in a branch', async () => {
+    const steps = [
+      {
+        type: 'If',
+        when: { deviceId: '3', is: 'on', assumed: true },
+        on_unknown: 'else',
+        then: [
+          { type: 'Delay', delay: 100 },
+          { type: 'Command', deviceId: '1', command: 'InputCd' },
+        ],
+        else: [],
+      },
+      { type: 'Command', deviceId: '1', command: 'InputCd' },
+    ];
+    const { store } = open({ id: '2' }, fakeHub([{ ...music, startSequence: steps }]));
+    store.snapshot = snapshotWith('step_conditions');
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
+    const devices = await screen.findAllByRole('combobox', { name: 'Device' });
+    // The condition's, that of step 1.2 and that of step 2; the last two lose their command.
+    await userEvent.selectOptions(devices[2]!, '3');
+    await next('Save changes');
+    const commands = screen.getAllByRole('combobox', { name: 'Command' });
+    await waitFor(() => expect(commands[1]).toHaveFocus());
+    await userEvent.selectOptions(commands[1]!, 'Mute');
+    await userEvent.selectOptions(devices[1]!, '3');
+    await next('Save changes');
+    await waitFor(() => expect(commands[0]).toHaveFocus());
   });
 
   it('offers when a step is done and what its failure does only on a Hub that has it', async () => {

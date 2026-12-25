@@ -2558,6 +2558,7 @@ const nl: Catalog = {
     no_steps: 'Geen stappen.',
     add_command: 'Commando toevoegen',
     add_delay: 'Pauze toevoegen',
+    add_condition: 'Voorwaarde toevoegen',
     add_switched: 'Switched-punt toevoegen',
     step_kind: 'Stap {position}',
     step_command: 'Commando',
@@ -2574,7 +2575,48 @@ const nl: Catalog = {
     switched_note: 'Hier geldt de activiteit als gestart; de stappen erna lopen op de achtergrond.',
     step_if: 'Stap {position}: voorwaarde',
     if_note:
-      'De Hub controleert hier een apparaat en voert dan een van twee lijsten met stappen uit. Je kunt ze verplaatsen of verwijderen; de app kan ze nog niet bewerken.',
+      'De Hub controleert hier een apparaat en voert dan een van twee lijsten met stappen uit. Je kunt ze verplaatsen of verwijderen; om ze te bewerken is een Hub nodig die voorwaarden uitvoert.',
+    if_help:
+      'De Hub controleert dit als de wissel hier aankomt en verstuurt dan de stappen van een van de twee lijsten.',
+    condition_mode: 'Ze klopt als',
+    condition_all: 'Ze allemaal kloppen',
+    condition_any: 'Een ervan klopt',
+    condition_row: 'Voorwaarde {position}',
+    condition_compare: 'Vergelijking',
+    condition_is: 'Is',
+    condition_is_not: 'Is niet',
+    condition_state: 'Status',
+    condition_when: 'Wanneer',
+    condition_at_start: 'Aan het begin van de wissel',
+    condition_now: 'Nu, bij deze stap',
+    condition_wait: 'Wachten op een bekende status (seconden)',
+    condition_wait_hint:
+      'Na een wissel duurt het even voordat de Hub de status van een apparaat kent.',
+    condition_add: 'Nog een status controleren',
+    condition_delete: 'Voorwaarde {position} verwijderen',
+    condition_kept:
+      'Deze voorwaarde heeft groepen die de app niet kan bewerken: ze blijft zoals ze is.',
+    condition_unknown: 'Als de status niet bekend is',
+    condition_unknown_pick: 'Kies wat er moet gebeuren',
+    condition_unknown_then: '“Dan” uitvoeren',
+    condition_unknown_else: '“Anders” uitvoeren',
+    condition_unknown_hint:
+      'Bijvoorbeeld als een apparaat niet antwoordt. Kies de lijst die geen kwaad kan.',
+    condition_then: 'Dan',
+    condition_else: 'Anders',
+    condition_state_refused: 'Het apparaat kan deze status niet hebben: kies een andere.',
+    condition_never_known:
+      'De Hub kent deze status van het apparaat niet: “Als de status niet bekend is” beslist elke keer. Met “Waar de status vandaan komt” in de instellingen van het apparaat kun je dat veranderen.',
+    condition_assumed:
+      'Als de status niet bekend is, gaat de Hub uit van de verstuurde commando’s, en dat kan fout zijn.',
+    condition_bt_link:
+      'Deze status komt van de Bluetooth-verbinding: als die gesloten is, weet de Hub niet of het apparaat aan staat.',
+    condition_power:
+      'De Hub zet de apparaten zelf aan en uit, welke lijst er ook loopt: kies een ander commando.',
+    condition_text: '{device}: {state}',
+    condition_text_not: 'niet ({part})',
+    condition_text_any: 'een van ({parts})',
+    condition_text_all: 'alle ({parts})',
     rules: 'Wanneer hij klaar is, en als hij mislukt',
     done_when: 'De stap is klaar',
     done_sent: 'Zodra het commando is verstuurd',
@@ -2595,6 +2637,7 @@ const nl: Catalog = {
     state_shows: 'De status is',
     state_input: 'Ingang {input}',
     state_link: 'Bluetooth-verbinding open',
+    state_available: 'Bereikbaar',
     state_never:
       'De status van het apparaat laat dit nooit zien na dit commando: kies iets anders.',
     state_seconds: 'Hoogstens (seconden)',
@@ -2651,6 +2694,17 @@ const nl: Catalog = {
       '{sequence}, stap {step}: niets bevestigt {command}. Kies “Zodra het commando is verstuurd”.',
     problem_step_unverified:
       '{sequence}, stap {step}: de status van {device} kan niet laten zien waar de stap op wacht. Kies iets anders.',
+    problem_condition_device_missing:
+      '{sequence}, stap {step}: de voorwaarde noemt een apparaat dat niet meer op de Hub staat.',
+    problem_condition_state_missing:
+      '{sequence}, stap {step}: {device} kan de status uit de voorwaarde niet hebben.',
+    problem_condition_never_known:
+      '{sequence}, stap {step}: de Hub kent de status van {device} niet, dus de voorwaarde doet elke keer hetzelfde.',
+    problem_condition_unknown_missing:
+      '{sequence}, stap {step}: kies wat er moet gebeuren als de status niet bekend is.',
+    problem_condition_empty: '{sequence}, stap {step}: voeg een stap toe onder “Dan” of “Anders”.',
+    problem_condition_power:
+      '{sequence}, stap {step}: {command} zet {device} aan of uit, en dat kan een stap onder een voorwaarde niet.',
     problem_input_twice:
       '{sequence}, stap {step}: {device} wisselt opnieuw van ingang ({command}).',
     problem_switched_twice: '{sequence}, stap {step}: alleen het eerste Switched-punt telt.',

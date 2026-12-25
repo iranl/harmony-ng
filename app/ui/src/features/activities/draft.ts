@@ -13,7 +13,15 @@ import {
   stepUsesCommand,
   withCommand,
 } from './sequence';
-import { hasLostState, hasLostWait, withoutLostWait } from './step-rules';
+import {
+  branchesEmpty,
+  conditionLeaves,
+  leafDevice,
+  neverKnown,
+  stateRefused,
+  unknownChosen,
+} from './conditions';
+import { hasLostState, hasLostWait, stepPowers, withoutLostWait } from './step-rules';
 
 /**
  * An activity being edited: what the editor changes, and the stored activity's other fields,
@@ -311,6 +319,12 @@ export type ProblemCode =
   | 'step_device_outside'
   | 'step_unconfirmed'
   | 'step_unverified'
+  | 'condition_device_missing'
+  | 'condition_state_missing'
+  | 'condition_never_known'
+  | 'condition_unknown_missing'
+  | 'condition_empty'
+  | 'condition_power'
   | 'input_twice'
   | 'switched_twice';
 
@@ -365,6 +379,51 @@ function checkCommand(
   return device;
 }
 
+/**
+ * The checks of an If step and of every step in its branches, all reported at it, each problem
+ * once. What stops the save is what the Hub refuses (docs/API.md 4.6c).
+ */
+function checkCondition(
+  draft: ActivityDraft,
+  step: ActivityStep,
+  devices: readonly Device[] | null,
+  rules: boolean,
+  at: Pick<DraftProblem, 'sequence' | 'step'>,
+): DraftProblem[] {
+  const problems: DraftProblem[] = [];
+  const add = (
+    level: DraftProblem['level'],
+    code: ProblemCode,
+    named: Pick<DraftProblem, 'device' | 'command'> = {},
+  ) => problems.push({ level, code, ...named, ...at });
+  const checkIf = (condition: ActivityStep) => {
+    for (const leaf of conditionLeaves(condition.when)) {
+      if (devices === null) break;
+      const device = devices.find(({ id }) => id === leafDevice(leaf));
+      if (!device) add('error', 'condition_device_missing');
+      else if (stateRefused(leaf, device)) {
+        add('error', 'condition_state_missing', { device: device.name });
+      } else if (neverKnown(leaf, device)) {
+        add('warning', 'condition_never_known', { device: device.name });
+      }
+    }
+    if (!unknownChosen(condition)) add('error', 'condition_unknown_missing');
+    if (branchesEmpty(condition)) add('error', 'condition_empty');
+  };
+  for (const inner of allSteps([step])) {
+    if (stepKind(inner) === 'if') checkIf(inner);
+    else if (commandMissing(inner)) add('error', 'step_command_missing');
+    else {
+      const device = checkCommand(draft, inner, devices, rules, at, problems);
+      if (device && stepPowers(inner, device)) {
+        add('error', 'condition_power', { device: device.name, command: inner.command });
+      }
+    }
+  }
+  const texts = problems.map((problem) => JSON.stringify(problem));
+  return problems.filter((_, index) => texts.indexOf(texts[index]!) === index);
+}
+
 function checkSequence(
   draft: ActivityDraft,
   sequence: 'start' | 'stop',
@@ -386,8 +445,7 @@ function checkSequence(
       return;
     }
     if (kind === 'if') {
-      for (const inner of allSteps([step]))
-        checkCommand(draft, inner, devices, rules, at, problems);
+      problems.push(...checkCondition(draft, step, devices, rules, at));
       return;
     }
     const command = step.command ?? '';

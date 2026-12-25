@@ -2532,6 +2532,7 @@ const nn: Catalog = {
     no_steps: 'Ingen steg.',
     add_command: 'Legg til ein kommando',
     add_delay: 'Legg til ein pause',
+    add_condition: 'Legg til eit vilkår',
     add_switched: 'Legg til punktet «Bytt»',
     step_kind: 'Steg {position}',
     step_command: 'Kommando',
@@ -2548,7 +2549,47 @@ const nn: Catalog = {
     switched_note: 'Aktiviteten blir rekna som starta her; stega etter dette køyrer i bakgrunnen.',
     step_if: 'Steg {position}: vilkår',
     if_note:
-      'Her sjekkar Huben ei eining og køyrer deretter éi av to lister med steg. Du kan flytte eller slette det; appen kan ikkje redigere det enno.',
+      'Her sjekkar Huben ei eining og køyrer deretter éi av to lister med steg. Du kan flytte eller slette det; for å redigere det trengst ein Hub som køyrer vilkår.',
+    if_help:
+      'Huben sjekkar det når bytet kjem hit, og sender deretter stega i éi av dei to listene.',
+    condition_mode: 'Det er oppfylt når',
+    condition_all: 'Alle er oppfylte',
+    condition_any: 'Eitt av dei er oppfylt',
+    condition_row: 'Vilkår {position}',
+    condition_compare: 'Samanlikning',
+    condition_is: 'Er',
+    condition_is_not: 'Er ikkje',
+    condition_state: 'Tilstand',
+    condition_when: 'Når',
+    condition_at_start: 'Då bytet starta',
+    condition_now: 'No, ved dette steget',
+    condition_wait: 'Vent på ein kjend tilstand (sekund)',
+    condition_wait_hint:
+      'Etter eit byte tek det litt tid før Huben kjenner tilstanden til ei eining.',
+    condition_add: 'Sjekk éin tilstand til',
+    condition_delete: 'Slett vilkår {position}',
+    condition_kept:
+      'Dette vilkåret har grupper som appen ikkje kan redigere: Det blir verande som det er.',
+    condition_unknown: 'Om tilstanden ikkje er kjend',
+    condition_unknown_pick: 'Vel kva som skal skje',
+    condition_unknown_then: 'Køyr «Då»',
+    condition_unknown_else: 'Køyr «Elles»',
+    condition_unknown_hint: 'Til dømes når ei eining ikkje svarar. Vel lista som ikkje gjer skade.',
+    condition_then: 'Då',
+    condition_else: 'Elles',
+    condition_state_refused: 'Eininga kan ikkje ha denne tilstanden: vel ein annan.',
+    condition_never_known:
+      'Huben kjenner ikkje denne tilstanden til eininga: «Om tilstanden ikkje er kjend» avgjer kvar gong. Det kan du endre med «Kvar tilstanden kjem frå» i innstillingane til eininga.',
+    condition_assumed:
+      'Når tilstanden ikkje er kjend, går Huben ut frå kommandoane han har sendt, og det kan vere feil.',
+    condition_bt_link:
+      'Denne tilstanden kjem frå Bluetooth-koplinga: Når ho er lukka, veit ikkje Huben om eininga er på.',
+    condition_power:
+      'Huben slår sjølv einingane på og av, same kva liste som køyrer: vel ein annan kommando.',
+    condition_text: '{device}: {state}',
+    condition_text_not: 'ikkje ({part})',
+    condition_text_any: 'éin av ({parts})',
+    condition_text_all: 'alle ({parts})',
     rules: 'Når det er ferdig, og om det mislukkast',
     done_when: 'Steget er ferdig',
     done_sent: 'Når kommandoen er send',
@@ -2569,6 +2610,7 @@ const nn: Catalog = {
     state_shows: 'Tilstanden viser',
     state_input: 'Inngang {input}',
     state_link: 'Bluetooth-kopling open',
+    state_available: 'Kan nåast',
     state_never: 'Tilstanden til eininga viser aldri dette etter denne kommandoen: vel noko anna.',
     state_seconds: 'I høgst (sekund)',
     state_seconds_hint:
@@ -2622,6 +2664,17 @@ const nn: Catalog = {
       '{sequence}, steg {step}: ingenting stadfestar {command}. Vel «Når kommandoen er send».',
     problem_step_unverified:
       '{sequence}, steg {step}: tilstanden til {device} kan ikkje vise det steget ventar på. Vel noko anna.',
+    problem_condition_device_missing:
+      '{sequence}, steg {step}: vilkåret nemner ei eining som ikkje lenger finst på huben.',
+    problem_condition_state_missing:
+      '{sequence}, steg {step}: {device} kan ikkje ha tilstanden vilkåret nemner.',
+    problem_condition_never_known:
+      '{sequence}, steg {step}: huben kjenner ikkje tilstanden til {device}, så vilkåret gjer det same kvar gong.',
+    problem_condition_unknown_missing:
+      '{sequence}, steg {step}: vel kva som skal skje om tilstanden ikkje er kjend.',
+    problem_condition_empty: '{sequence}, steg {step}: legg til eit steg under «Då» eller «Elles».',
+    problem_condition_power:
+      '{sequence}, steg {step}: {command} slår {device} på eller av, og det kan ikkje eit steg under eit vilkår gjere.',
     problem_input_twice: '{sequence}, steg {step}: {device} byter inngang igjen ({command}).',
     problem_switched_twice: '{sequence}, steg {step}: berre det første «Bytt»-punktet tel.',
     save_failed: 'Huben lagra ikkje aktiviteten: {reason}',
