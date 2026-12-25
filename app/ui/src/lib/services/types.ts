@@ -862,11 +862,12 @@ export interface DeviceCommand {
  */
 /**
  * One of a device's inputs (docs/API.md 3.2): its name, and the device's command that selects it.
- * A `HomeAssistant` device's come from its input select (12.2), each with that select command.
+ * One without a command is reached through the device's `inputSwitching`. A `HomeAssistant`
+ * device's come from its input select (12.2), each with that select command.
  */
 export interface DeviceInput {
   name: string;
-  command: string;
+  command?: string;
 }
 
 export interface Device {
@@ -875,6 +876,8 @@ export interface Device {
   type: string;
   /** Its inputs, when it has a list (capability `device_inputs`). */
   inputs?: DeviceInput[];
+  /** How the inputs without a command are reached: the device's menu (docs/API.md 4.6a). */
+  inputSwitching?: Record<string, unknown> | null;
   manufacturer?: string;
   model?: string;
   icon?: string;
