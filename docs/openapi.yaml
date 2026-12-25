@@ -3888,7 +3888,7 @@ paths:
                   description: "Bluetooth address of the host (also accepted as bdaddr or deviceId, but always an address). Left out: the default host (the running activity's host, else the pinned one)."
                 duration:
                   type: integer
-                  description: Connection attempt timeout in seconds (at most 3600)
+                  description: How long the Hub tries to connect the host, in seconds (at most 3600)
                   default: 30
                 delay:
                   type: integer

@@ -38,7 +38,7 @@ describe('deviceForm', () => {
     expect(form.pressMinRepeats).toBe(3);
     expect(form.repeatPerHold).toBe(false);
     expect(form.btReconnectDelaySec).toBe(2);
-    expect(form.btReconnectDurationSec).toBe(60);
+    expect(form.btReconnectDurationSec).toBe(0);
     expect(form.btAutoReconnect).toBe(true);
     expect(form.controlPort).toBe(7);
     expect(form.stateSource).toBe('assumed');

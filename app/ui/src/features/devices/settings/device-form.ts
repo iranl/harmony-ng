@@ -43,8 +43,8 @@ const HUB_DELAYS_MS = {
 } as const;
 /** Frames a press sends after the first; the Hub sends 3 without a value. */
 export const PRESS_REPEATS = { min: 0, max: 20, hubDefault: 3 } as const;
-/** The legacy page's bounds; the Hub reconnects for 60 s and waits 2 s after the trigger without a value (hw_action.c). */
-export const BT_DURATION_S = { min: 1, max: 120, hubDefault: 60 } as const;
+/** The legacy page's bounds, and 0 for no limit; without a value the Hub has none and waits 2 s after the trigger (hw_action.c). */
+export const BT_DURATION_S = { min: 0, max: 120, hubDefault: 0 } as const;
 export const BT_DELAY_S = { min: 0, max: 60, hubDefault: 2 } as const;
 
 /** The blasters a port mask drives (docs/API.md 3.1), in the legacy list's order. */

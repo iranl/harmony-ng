@@ -88,6 +88,11 @@ void try_connect_host_addr(const bd_addr_t addr);
  * served for it, the keyboard with every page is served again (outside pairing mode) */
 void bt_host_sdp_done(const bd_addr_t addr);
 void try_connect_host(void);
+/* The attempts to connect this host, which gets an entry in the host table, end after secs seconds
+ * (0: no limit) */
+void host_try_limit(const bd_addr_t addr, unsigned long secs);
+/* A new request for this host: a limit that has passed no longer counts */
+void host_try_renew(const bd_addr_t addr);
 void start_host_reconnect(const bd_addr_t target, int max_attempts);
 /* Explicit user-initiated connect/test: bypasses the PowerOff suppression. */
 void start_host_reconnect_forced(const bd_addr_t target, int max_attempts);

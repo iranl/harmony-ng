@@ -7,7 +7,8 @@ reconnects; the test reads the log after each POST /api/ir-send.
 A Bluetooth device is reconnected when a command named by its btTriggerCommandName (optionally
 "<deviceId>:<command>") is sent to the trigger device, or when a command is sent to the device
 itself; a held key does it once, at its press. Never for power-down commands, never for a device
-with btAutoReconnect 0, never while no activity runs.
+with btAutoReconnect 0, never while no activity runs. btReconnectDurationSec goes with it: how long
+hub_btstack tries, 0 without a value.
 
 Replaces tests/test_bt_reconnect_trigger.c, which tested a copy of the function kept inside the
 test file (the copy had already lost the "no activity" rule).
@@ -41,7 +42,7 @@ def devices_config():
     cfg["devices"] += [
         {"id": "5", "name": "Stream Box", "type": "BT", "bdaddr": "00:11:22:33:44:55",
          "btTriggerDeviceId": "1", "btTriggerCommandName": "PowerOn", "btReconnectDelaySec": 0,
-         "commands": [{"name": "Home", "keyCode": "HID:0C:0223"}]},
+         "btReconnectDurationSec": 45, "commands": [{"name": "Home", "keyCode": "HID:0C:0223"}]},
         {"id": "6", "name": "Game Pad", "type": "BT", "bdaddr": "00:11:22:33:44:66",
          "btAutoReconnect": 0, "btTriggerDeviceId": "1", "btTriggerCommandName": "PowerOn",
          "commands": [{"name": "Home", "keyCode": "HID:0C:0223"}]},
@@ -98,13 +99,17 @@ def main():
 
             print("[-] activity running")
             hub.http_post("/api/ir-send", {"deviceId": "1", "command": "PowerOn"})
-            got = triggered(log.new_lines())
+            text = log.new_lines()
+            got = triggered(text)
             check(got == ["Stream Box"], "PowerOn on the trigger device reconnects its BT device only",
                   str(got))
+            check("connect_host 00:11:22:33:44:55 45\n" in text, "it is tried for its btReconnectDurationSec", text)
 
             hub.http_post("/api/ir-send", {"deviceId": "1", "command": "InputHdmi1"})
-            got = triggered(log.new_lines())
+            text = log.new_lines()
+            got = triggered(text)
             check(got == ["Audio Link"], "\"<deviceId>:<command>\" trigger form", str(got))
+            check("connect_host 00:11:22:33:44:77 0\n" in text, "without the setting it is tried without a limit", text)
 
             hub.http_post("/api/ir-send", {"deviceId": "1", "command": "PowerOff"})
             check(triggered(log.new_lines()) == [], "a power-down command never reconnects")

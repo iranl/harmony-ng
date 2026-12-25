@@ -289,6 +289,7 @@
       <li class="field">
         <Stepper
           label={t('device_settings.bt_duration')}
+          hint={t('device_settings.bt_duration_hint')}
           min={BT_DURATION_S.min}
           max={BT_DURATION_S.max}
           bind:value={form.btReconnectDurationSec}
