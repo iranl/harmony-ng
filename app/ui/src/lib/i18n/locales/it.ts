@@ -647,7 +647,7 @@ const it: Catalog = {
       one: '{count} passaggio',
       other: '{count} passaggi',
     },
-    hold_class_label: 'Comportamento alla pressione',
+    hold_class_label: 'Comportamento tenendo premuto',
     hold_class_auto: 'Auto (predefinito protocollo)',
     hold_class_repeatable: 'Ripetibile (ripeti finché premuto)',
     hold_class_fire_once: 'Attivazione singola',
@@ -1071,7 +1071,7 @@ const it: Catalog = {
     start_page_favorites: 'Preferiti',
     numpad_device: 'I tasti numerici vanno a',
     numpad_device_hint:
-      'Un tasto assegnato qui ha la precedenza; gli altri inviano il comando con lo stesso nome del dispositivo.',
+      'Un tasto assegnato qui ha la precedenza; gli altri inviano il comando del dispositivo con il nome del tasto.',
     numpad_device_keys: 'Ogni tasto come assegnato',
     gestures: 'Gesti',
     gestures_hint:
@@ -1088,9 +1088,9 @@ const it: Catalog = {
     source_reserved: 'Riservato alla navigazione',
     nav_keys: 'Tasti di navigazione',
     nav_keys_hint:
-      "I tasti che si muovono nello schermo mentre questa attività è in corso. Un tasto scelto qui comanda lo schermo e non viene inviato all'Hub.",
+      "I tasti per muoversi nello schermo mentre questa attività è in corso. Un tasto scelto qui comanda lo schermo e non viene inviato all'Hub.",
     nav_keys_hint_off:
-      "I tasti che si muovono nello schermo quando nessuna attività è in corso. Un tasto scelto qui comanda lo schermo e non viene inviato all'Hub.",
+      "I tasti per muoversi nello schermo quando nessuna attività è in corso. Un tasto scelto qui comanda lo schermo e non viene inviato all'Hub.",
     nav_role_up: 'Su',
     nav_role_down: 'Giù',
     nav_role_left: 'Sinistra (pagina precedente)',
@@ -1108,7 +1108,7 @@ const it: Catalog = {
     hint_default:
       'Dalle assegnazioni di Spento / Inattivo, che ogni attività eredita. Assegna il tasto per sostituirla qui.',
     hint_name:
-      "Non c'è nulla di assegnato: l'Hub invia il comando con lo stesso nome del dispositivo.",
+      "Non c'è nulla di assegnato: l'Hub invia il comando del dispositivo con il nome del tasto.",
     hint_fixed: "L'Hub termina sempre l'attività con questo tasto.",
     hint_layer: "Non in questo livello: vale l'assegnazione dell'attività.",
     hint_device:
@@ -1126,7 +1126,7 @@ const it: Catalog = {
       "Script salvato: {script}. L'Hub non esegue script dai tasti del telecomando: scegli un'altra azione.",
     preset_navigation: 'Navigazione e volume da un dispositivo',
     preset_navigation_detail:
-      'Frecce, OK, Indietro, volume, canali, riproduzione e tasti colorati prendono i comandi con lo stesso nome del dispositivo.',
+      'Frecce, OK, Indietro, volume, canali, riproduzione e tasti colorati prendono i comandi del dispositivo con gli stessi nomi.',
     preset_numbers: 'Tasti numerici da un dispositivo',
     preset_numbers_detail: '0-9, il trattino e Invio prendono i comandi numerici del dispositivo.',
     preset_device: 'Dispositivo',
@@ -3559,7 +3559,7 @@ const it: Catalog = {
     clear_key: 'Cancella tasto',
     auto_map: 'Assegnazione automatica',
     auto_map_hint:
-      'Assegna accensione, ingresso, numeri, colori, frecce, OK, Indietro, Home, volume, muto e canali ai comandi con lo stesso nome di questo dispositivo, per l’attività o il livello qui sopra.',
+      'Assegna accensione, ingresso, numeri, colori, frecce, OK, Indietro, Home, volume, muto e canali ai comandi di questo dispositivo con lo stesso nome, per l’attività o il livello qui sopra.',
     auto_mapped: {
       one: '{count} tasto assegnato: controllalo, poi salva.',
       other: '{count} tasti assegnati: controllali, poi salva.',
@@ -3719,7 +3719,7 @@ const it: Catalog = {
     theme_system: 'Sistema',
     theme_system_hint: 'Segue l’impostazione chiara o scura del dispositivo.',
     theme_plugin_hint: 'Un plugin di tema di questo Hub.',
-    theme_plugin_missing: 'Questo Hub ora non ha questo tema. Torna quando il Hub lo ha di nuovo.',
+    theme_plugin_missing: 'Questo Hub ora non ha questo tema. Torna quando l’Hub lo ha di nuovo.',
     about: 'Informazioni',
     version: 'Versione',
     licences: 'Licenze',
@@ -3733,7 +3733,7 @@ const it: Catalog = {
     legacy_ui_hint: 'L’interfaccia precedente dell’Hub, mantenuta finché questa app la sostituisce',
   },
   hold_ui: {
-    section_title: 'Comportamento alla pressione',
+    section_title: 'Comportamento tenendo premuto',
     presets_label: 'Preset tempi',
     preset_fast: 'Veloce',
     preset_standard: 'Predefinito',
