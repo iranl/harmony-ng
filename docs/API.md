@@ -2742,10 +2742,14 @@ Saves activity configuration with start and stop sequence steps.
     `GET /api/activities` again.
   - Defaults of a new activity: `name` `"Custom Activity"`, `type` `"Custom"`, `icon` `"Default"`,
     `order` after the highest one (99 at most), so it is listed last.
-  - `order` left out (or empty) keeps the stored Display Order of an existing activity.
+  - A field left out keeps the stored value of an existing activity, and so does an empty `name`,
+    `type`, `icon` or `order`: `{"id": "123456", "name": "Films"}` only renames it. An empty list
+    clears a sequence. A Hub up to 4.1.0 clears a sequence and the `deviceIds` left out, and sets a
+    `type` left out to `"Custom"`.
   - `deviceIds` (also `devices`): the devices of the activity, as a list or as text separated by
     commas. When left out, the list is built from the devices the steps of the two sequences send
-    commands to, those in a branch of an `If` step included (4.6c).
+    commands to, those in a branch of an `If` step included (4.6c); it stays as stored when the
+    request has no sequence either.
   - Steps are stored in one form, each with `type`, `command` and `deviceId`. Types: `Command` (a
     device command, with an optional `delay` after it, and an optional `hold`: how long the key is
     held, in ms, 0 to 10000; without it the key is tapped), `BTCommand` (a Bluetooth command: also any
