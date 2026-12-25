@@ -3726,8 +3726,9 @@ main loop): `{"seq", "ts", "dts", "slot", "button", "action", "deviceId", "comma
 decided; `kts` then holds the key-down), `dts` when `hub_rf` handed it to the channel and `kd` 1
 for a key that binds a long or double press (the times of 1.13). `hub_daemon` sends the device command as
 `POST /api/ir-send` with that `action` does and gives the same button event as this route. A
-press or hold older than 1000 ms is skipped (logged), a release always runs. A key from this
-channel is sent at once: the device's `interDeviceDelay`, `interKeyDelay` and
+press or hold older than 1000 ms is skipped (logged), a release always runs. A configuration save
+does not hold a key up: until the new device list is on flash, its command is the one of the list
+before. A key from this channel is sent at once: the device's `interDeviceDelay`, `interKeyDelay` and
 `holdInterKeyDelay` apply to commands from every other source (this API, MQTT, activity
 sequences), not to a key the user just pressed on a remote. Not an API for other callers: format
 in `payload/source/hub_key_channel.h`.

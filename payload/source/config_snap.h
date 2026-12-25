@@ -6,7 +6,7 @@
  * releases it (at once when nobody holds it). Readers pay one counter update instead of a deep
  * copy of the whole list.
  *
- * Every function here is called with the config store lock held (config_store.c); readers use
+ * Every function here is called with the snapshot lock of config_store.c held; readers use
  * config_store_*_acquire() / config_store_release() from config_store.h.
  */
 #ifndef HARMONY_CONFIG_SNAP_H
