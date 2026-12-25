@@ -18,6 +18,7 @@ export interface HubForm {
   led_night_enabled: boolean;
   led_night_start: string;
   led_night_end: string;
+  parallel_activities: boolean;
 }
 
 export type HubFormField = keyof HubForm;
@@ -46,6 +47,7 @@ export function hubForm(settings: HubSettings): HubForm {
     led_night_enabled: Boolean(settings.led_night_enabled),
     led_night_start: settings.led_night_start ?? NIGHT_START,
     led_night_end: settings.led_night_end ?? NIGHT_END,
+    parallel_activities: Boolean(settings.parallel_activities),
   };
 }
 

@@ -61,6 +61,7 @@
     led_night_enabled: false,
     led_night_start: NIGHT_START,
     led_night_end: NIGHT_END,
+    parallel_activities: false,
   });
   let loadError = $state('');
   let saving = $state(false);
@@ -253,6 +254,17 @@
         bind:value={form.led_night_end}
       />
     </div>
+  {/if}
+
+  <!-- docs/API.md 4.4c. An older Hub does not know it. -->
+  {#if saved?.parallel_activities !== undefined}
+    <SectionLabel label={t('hub_page.activities')} />
+    <SwitchRow
+      label={t('hub_page.parallel')}
+      description={t('hub_page.parallel_hint')}
+      disabled={saving}
+      bind:checked={form.parallel_activities}
+    />
   {/if}
 
   <!-- Every update runs from the Updates screen, in order (docs/UI_DESIGN.md 10.2). -->

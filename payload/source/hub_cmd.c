@@ -904,6 +904,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         cJSON_AddBoolToObject(r, "sending", os.sending ? 1 : 0);
         if (os.queued[0]) cJSON_AddStringToObject(r, "queued", os.queued);
         else cJSON_AddNullToObject(r, "queued");
+        orch_running_json(&os, r);
         orch_problem_json(&os.problem, r);
         return r;
     }
@@ -1128,7 +1129,9 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
     }
     if (strcmp(action, "stop_activity") == 0 || strcmp(action, "power_off") == 0) {
         /* resendOff true: while off, the discrete power offs again (4.4, #534) */
-        int rc = orch_power_off_ex(0, cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "resendOff")), NULL, 0);
+        int rc = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "all")) /* 4.4c */
+                     ? orch_power_off_all()
+                     : orch_power_off_ex(0, cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "resendOff")), NULL, 0);
         if (rc < 0) return ack(req, action, 0, 500, "could not build the transition");
         cJSON *r = ack(req, action, 1, 200, NULL);
         if (r) cJSON_AddStringToObject(r, "state", rc == 1 ? "queued" : "stopping");

@@ -2210,6 +2210,7 @@ const de: Catalog = {
     everything_off_detail: 'Starte eine Aktion aus der Liste.',
     next: 'Als Nächstes: {name}',
     running: 'Läuft',
+    running_beside: 'Läuft nebenher',
     no_devices: 'Keine Geräte',
     steps: 'Schritte: {start} beim Einschalten, {stop} beim Ausschalten',
     steps_power_off:
@@ -2789,6 +2790,10 @@ const de: Catalog = {
     led_night_start: 'Aus ab',
     led_night_end: 'Wieder an um',
     led_night_same: 'Wähle eine andere Endzeit als die Startzeit.',
+    activities: 'Aktivitäten',
+    parallel: 'Zwei Aktivitäten gleichzeitig',
+    parallel_hint:
+      'Aktivitäten ohne gemeinsames Gerät können nebeneinander laufen, etwa eine in jedem Raum. Aus beendet die ausgewählte, nochmals Aus beide.',
     source: 'Update-Quelle',
     source_address: 'Adresse',
     source_hint:

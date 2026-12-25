@@ -355,6 +355,7 @@ void rf_perform_unpair_cleanup(bool notify_hub) {
         memcpy(s_unpaired_hub_addr, g_paired_hub_addr, sizeof(s_unpaired_hub_addr));
     memset(g_paired_hub_addr, 0, sizeof(g_paired_hub_addr));
     g_active_activity_id[0] = '\0';
+    g_beside_activity_id[0] = '\0';
     g_active_activity_name[0] = '\0';
     g_config_version = 0;
     g_unpair_confirm_active = false;
@@ -822,7 +823,7 @@ void send_version_report_rf(void) {
      * payload[8] belongs to another capability (HARMONY_RF_PROTOCOL.md 5.1) and stays 0. */
     payload[7] = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_HA_DEVICES | RF_CAP_KEY_FEEDBACK | remote_ir_caps()) >> 16);
     payload[9] = RF_CAP9_DEVICE_ICONS | RF_CAP9_STEP_STATE | RF_CAP9_HA_LIGHT_COLOR | RF_CAP9_HA_OWN_ORDER |
-                 RF_CAP9_HA_CLIMATE;
+                 RF_CAP9_HA_CLIMATE | RF_CAP9_BESIDE;
     payload[10] = remote_plugin_api_version();
     payload[11] = remote_theme_api_version();
     rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 12);

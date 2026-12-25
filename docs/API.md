@@ -53,7 +53,7 @@ use it to decide whether an install or update fits.
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_help_fix", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "fsm", "step_conditions"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_help_fix", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "fsm", "parallel_activities", "step_conditions"],
     "ir_outputs": 3,
     "legacy_enabled": false,
     "mdns_enabled": true,
@@ -521,6 +521,7 @@ Returns global hub settings from `/data/harmony/config/settings.json`.
     "legacy_enabled": false,
     "update_repo": "",
     "update_repo_default": "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4",
+    "parallel_activities": false,
     "auto_update_check": true,
     "custom_icon_max_bytes": 16384,
     "custom_icon_max_count": 128,
@@ -549,6 +550,8 @@ Returns global hub settings from `/data/harmony/config/settings.json`.
     small public file from the update source (`VERSION`) and sends nothing about the Hub: no id,
     no version, no setting (the project collects no telemetry). It never installs anything. Off:
     the Hub checks only when a client asks (`POST /api/update-check`).
+  - `parallel_activities` (default `false`): two activities that share no device can run side by
+    side (4.4c).
   - `dry_run`: while `true`, `hub_daemon` simulates its outputs: nothing goes out over infrared,
     Bluetooth or MQTT, the sends are only logged. It is the state of the running daemon (set
     here, or by starting `hub_daemon` with `--dry-run`), not a stored setting: it is never stored
@@ -589,6 +592,7 @@ Updates global hub settings.
     "led_night_now": false,
     "mdns_enabled": true,
     "legacy_enabled": false,
+    "parallel_activities": false,
     "auto_update_check": true
   }
   ```
@@ -2421,7 +2425,8 @@ Executes exit sequences for running devices and transitions to idle (`-1`).
     "resendOff": false
   }
   ```
-  `resendOff` (optional, default `false`): see "While the Hub is already off" below.
+  `resendOff` (optional, default `false`): see "While the Hub is already off" below. `"all": true`
+  (optional, capability `parallel_activities`): with two activities side by side both end (4.4c).
 - **Response `200 OK`**:
   ```json
   {
@@ -2719,6 +2724,32 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
   out as a toggle is, since it would switch a device that is on off. When a command of a power macro
   cannot be sent, the job does not count its device as powered.
 - WebSocket and MQTT: the `device_power` action (10.6d, 8.1).
+
+### 4.4c Two Activities Side by Side
+Off by default; the setting `parallel_activities` (1.9, capability `parallel_activities`) turns it on. Two activities whose
+`deviceIds` have no device in common can then run at the same time: one in the living room and one in the
+bedroom, for example. For a receiver with two zones, give each zone a Hub device of its own.
+One of them is the **current** activity: everything that asks for "the" activity takes it (the keys, the activity's
+page on a remote, `activity` in every answer and event, the sleep timer, Help). The other one runs beside it.
+- A start (4.3) of an activity that shares no device with the running one starts it beside: only its own devices
+  are switched, and it becomes the current one. The other one goes on.
+- A start of the activity beside selects it: nothing is sent.
+- A start of an activity that shares a device with a running one replaces that one, as a switch does; the
+  other one stays. When it shares devices with both, both end, the one beside without its own stop sequence. When
+  it shares none while two run, it replaces the current one: at most two run.
+- A power off (4.4) ends the current activity, and the one beside becomes current. A second one ends that one too,
+  also when it comes while the first still runs. `POST /api/poweroff` with `{"all": true}` ends both at once.
+- A start beside, and a selection, wait for a transition that runs and for the steps after its `Switched`
+  marker: the answer has `"state": "queued"`. A start of an activity that shares devices with the one that is
+  starting takes over from it, as in 4.3.
+- `GET /api/activity`, `get_state` (10.5) and the `activity_state` event have `running` while the setting is on: the
+  ids of the activities that run, the current one first (`[]`: the Hub is off).
+- Both are kept over a restart of the Hub. With the setting turned off while two run, the next start or power off
+  ends both.
+- A configured PowerOff activity's own sequences run only when the whole Hub goes off.
+- The files for other daemons: `/tmp/activity_beside` has the id of the one beside; there is none when it is missing.
+- A touchscreen remote that reports `RF_CAP9_BESIDE` marks the one beside in red in its list, the current one in
+  green; Off pressed twice ends both (`docs/HARMONY_RF_PROTOCOL.md`, `RF_MSG_BESIDE`).
 
 ### 4.5 Reset Interlock / Cancel Activity
 #### `POST /api/activity-cancel` or `POST /api/interlock-reset` or `POST /api/activity-reset`
@@ -6550,7 +6581,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_command", "device_state_media", "fsm", "step_conditions", "ha_light_color", "ha_climate"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_command", "device_state_media", "fsm", "parallel_activities", "step_conditions", "ha_light_color", "ha_climate"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "update_available": false, "remote_version": "v2.2.0",
           "last_check": 1762380000, "auth_enabled": false, "uptime_sec": 34821},

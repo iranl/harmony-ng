@@ -2169,6 +2169,7 @@ const nn: Catalog = {
     everything_off_detail: 'Start ein aktivitet frå lista.',
     next: 'Neste: {name}',
     running: 'Køyrer',
+    running_beside: 'Køyrer ved sida av',
     no_devices: 'Ingen einingar',
     steps: 'Steg: {start} på, {stop} av',
     steps_power_off: 'Steg: {off} når alt blir slått av, {leave} når du går ut av «Slå av»',
@@ -2737,6 +2738,10 @@ const nn: Catalog = {
     led_night_start: 'Av frå',
     led_night_end: 'På att kl.',
     led_night_same: 'Vel eit sluttidspunkt som er ulikt starttidspunktet.',
+    activities: 'Aktivitetar',
+    parallel: 'To aktivitetar samstundes',
+    parallel_hint:
+      'Aktivitetar utan felles eining kan køyre side om side, til dømes éin i kvart rom. Av avsluttar den valde; Av ein gong til avsluttar begge.',
     source: 'Oppdateringskjelde',
     source_address: 'Adresse',
     source_hint: 'Tom: den offisielle kjelda. Ein spegel er ei http://- eller https://-adresse.',

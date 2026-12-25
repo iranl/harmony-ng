@@ -20,6 +20,8 @@ python3 "$SCRIPT_DIR/test_activity_help_state.py"
 python3 "$SCRIPT_DIR/test_activity_help_fix.py"
 # If steps in a sequence: save, import, start, Help, a restart, what a condition names (tests/test_orch_if.c has the machine's cases)
 python3 "$SCRIPT_DIR/test_activity_conditions.py"
+# Two activities side by side: the setting, "running", a selection, power off of one and of all, a restart
+python3 "$SCRIPT_DIR/test_parallel_activities.py"
 python3 "$SCRIPT_DIR/test_mdns.py"
 # tools/hub_discovery.py against the daemon's own mDNS and SSDP responders
 python3 "$SCRIPT_DIR/test_hub_discovery_daemon.py"

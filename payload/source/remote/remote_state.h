@@ -241,6 +241,7 @@ extern activity_item_t g_activities[MAX_ACTIVITIES];
 extern int g_activity_count;
 extern int g_selected_activity;
 extern char g_active_activity_id[32];
+extern char g_beside_activity_id[13]; /* the activity that runs beside the active one (RF_MSG_BESIDE), "" none */
 extern char g_active_activity_name[48];
 extern bool g_initial_sync_received;
 

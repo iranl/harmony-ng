@@ -21,6 +21,8 @@
     activity: Activity;
     devices: readonly Device[];
     running: boolean;
+    /** It runs beside the current activity (docs/API.md 4.4c): Start selects it. */
+    beside?: boolean;
     busy: boolean;
     canEdit: boolean;
     /** Whether the row has room for all its buttons. */
@@ -39,6 +41,7 @@
     activity,
     devices,
     running,
+    beside = false,
     busy,
     canEdit,
     wide,
@@ -58,7 +61,7 @@
       stop: readSequence(activity.stopSequence).length,
     });
     return [
-      running ? t('activities.running') : null,
+      running ? t('activities.running') : beside ? t('activities.running_beside') : null,
       names.length > 0 ? names.join(', ') : t('activities.no_devices'),
       steps,
     ]
@@ -74,7 +77,7 @@
   chevron={canEdit}
 >
   {#snippet leading()}
-    <IconTile active={running}>
+    <IconTile active={running || beside}>
       {#snippet icon()}<Icon paths={activityIconPaths(activity)} />{/snippet}
     </IconTile>
   {/snippet}

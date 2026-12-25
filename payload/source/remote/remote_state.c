@@ -25,6 +25,7 @@ int g_activity_count = 0;
 int g_selected_activity = 0;
 char g_active_activity_id[32] = "-1";
 char g_active_activity_name[48] = "PowerOff";
+char g_beside_activity_id[13] = "";
 bool g_initial_sync_received = false;
 
 int g_selected_device_cmd = 0;

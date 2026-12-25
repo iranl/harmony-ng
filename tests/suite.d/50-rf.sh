@@ -47,6 +47,10 @@ build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$
     $RF50_SRCS "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && \
     HARMONY_MOCK_DIR="$RF50_MOCK/unpair_backup" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_rf_unpair_backup"
 
+# Two activities side by side: RF_MSG_BESIDE to the remotes that know it, RF_ACT_REQ_ALL_OFF
+build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_beside" "$SCRIPT_DIR/test_rf_beside.c" \
+    -Wl,--wrap=enqueue_remote_power_off_all -Wl,--wrap=enqueue_remote_activity $RF50_SRCS "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_beside"
+
 # Pairing into a chosen slot: the CC2544 pipe and the slot are translated both ways and kept
 build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_slot_map" "$SCRIPT_DIR/test_rf_slot_map.c" \
     $RF50_SRCS "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_slot_map"

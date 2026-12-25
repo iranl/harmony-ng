@@ -2171,6 +2171,7 @@ const it: Catalog = {
     everything_off_detail: 'Avvia un’attività dall’elenco.',
     next: 'Dopo: {name}',
     running: 'In corso',
+    running_beside: 'In corso in parallelo',
     no_devices: 'Nessun dispositivo',
     steps: 'Passi: {start} all’accensione, {stop} allo spegnimento',
     steps_power_off: 'Passi: {off} quando tutto si spegne, {leave} uscendo da Power Off',
@@ -2748,6 +2749,10 @@ const it: Catalog = {
     led_night_start: 'Spenta dalle',
     led_night_end: 'Di nuovo accesa alle',
     led_night_same: 'Scegli un orario di fine diverso da quello di inizio.',
+    activities: 'Attività',
+    parallel: 'Due attività insieme',
+    parallel_hint:
+      'Le attività che non condividono dispositivi possono funzionare insieme, per esempio una in ogni stanza. Spegni termina quella selezionata; di nuovo, entrambe.',
     source: 'Origine degli aggiornamenti',
     source_address: 'Indirizzo',
     source_hint: 'Vuoto: l’origine ufficiale. Un mirror è un indirizzo http:// o https://.',

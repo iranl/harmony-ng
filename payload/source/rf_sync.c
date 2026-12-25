@@ -302,6 +302,8 @@ int rf_send_settings_push_slot(uint8_t slot, int bright, int timeout, int touch,
                                          physical_nav, RF_FONT_NORMAL, 1);
 }
 
+static void send_beside(uint8_t slot);
+
 void rf_send_hub_activity_sync_slot(const char *act_id, uint8_t seq, uint8_t slot, uint8_t state) {
     if (g_rf_fd < 0 || !g_has_paired_device) return;
     if (is_companion_slot(slot)) return;
@@ -321,6 +323,36 @@ void rf_send_hub_activity_sync_slot(const char *act_id, uint8_t seq, uint8_t slo
     payload[24] = state; /* RF_ACT_SYNC_COMPLETE, _QUERY or _STARTING */
 
     rf_build_frame(&f, slot ? slot : 0x01, RF_MSG_ACTIVITY_SYNC, seq, 0, payload, 25);
+    /* before the activity: it goes first, so the remote draws both at once */
+    if (state != RF_ACT_SYNC_STARTING && state != RF_ACT_SYNC_QUERY_SWITCHING) send_beside(slot ? slot : 0x01);
+    rf_send_frame(&f);
+}
+
+/* The activity beside the current one, "" none (orchestrator.c) */
+static void read_beside(char *out, size_t len) {
+    out[0] = '\0';
+    FILE *f = fopen("/tmp/activity_beside", "r");
+    if (!f) return;
+    char line[40] = "";
+    if (fgets(line, sizeof(line), f)) line[strcspn(line, "\r\n")] = '\0';
+    fclose(f);
+    snprintf(out, len, "%s", line);
+}
+
+/* RF_MSG_BESIDE goes with the activity to a remote that knows it. No ACK: the remote asks every 800 ms
+ * while it is awake. "None" goes a few times only, so a Hub without a second activity stays quiet. */
+static void send_beside(uint8_t slot) {
+    static uint8_t s_told_none[MAX_PAIRED_REMOTES];
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES || !(g_remote_versions[slot - 1].caps9 & RF_CAP9_BESIDE)) return;
+    char beside[13];
+    read_beside(beside, sizeof(beside));
+    if (beside[0]) s_told_none[slot - 1] = 0;
+    else if (s_told_none[slot - 1] >= 5) return;
+    else s_told_none[slot - 1]++;
+    uint8_t payload[25] = {0};
+    memcpy(payload, beside, strlen(beside));
+    rf_frame_t f;
+    rf_build_frame(&f, slot, RF_MSG_BESIDE, ++g_tx_seq, 0, payload, 25);
     rf_send_frame(&f);
 }
 

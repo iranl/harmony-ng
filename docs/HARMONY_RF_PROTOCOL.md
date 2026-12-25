@@ -284,6 +284,7 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x4A` | `RF_MSG_STEP_STATE` | Hub -> Remote | The step a running activity switch is at, and its result (no ACK); only to remotes that report `RF_CAP9_STEP_STATE` in `VERSION_REPORT` `payload[9]` |
 | `0x4B` | `RF_MSG_FIX_REQUEST` | Remote -> Hub | Help: the list of single fixes of the running activity, or one fix of it |
 | `0x4C` | `RF_MSG_FIX_STATUS` | Hub -> Remote | Help: the list's entries, or what came of a fix (ACK'd except `heard`); sent only in reply to `RF_MSG_FIX_REQUEST` |
+| `0x4D` | `RF_MSG_BESIDE` | Hub -> Remote | The activity that runs beside the current one (no ACK); only to remotes that report `RF_CAP9_BESIDE` in `VERSION_REPORT` `payload[9]` |
 
 The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_CONFIG_BACKUP`, `RF_MSG_VERSION_REPORT`, `RF_MSG_UNIT_ID` and `RF_MSG_OTA_REQUEST`; the Hub answers each of them with `RF_MSG_ACK` all the same (not the first two while an RF OTA runs).
 
@@ -380,6 +381,8 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
     (`RF_MSG_HA_TEXT` `4`), and the state fields `mode` and `fan_mode`. To a remote without the bit
     the Hub sends such a slider as not sendable (`0xF`), since it would set the target by the percent,
     and no `4`. The bit makes the Hub push again too.
+  - `0x40` (`RF_CAP9_BESIDE`): takes `RF_MSG_BESIDE`, and asks for the end of both activities with
+    `RF_ACT_REQ_ALL_OFF`
 - `payload[10]`: the remote plugin (app) API the remote runs (`RF_REMOTE_PLUGIN_API`), `0` = none.
 - `payload[11]`: the theme package API (`RF_REMOTE_THEME_API`), `0` = none. Both are `0` on the
   stock kernel (read from `uname` at each report, like `RF_CAP_TIME64_KERNEL`): the Hub offers
@@ -691,6 +694,12 @@ while the link is up, also one applied from a settings push, and when the Hub as
 - The remote opens the activity's screen (or home for `"-1"`) only while it shows home or an activity screen. In Settings, pairing or the device browser it records the new activity and keeps the page; the activity is there when the user goes back. A switch started on the remote itself always ends on its target screen.
 - Switch screen: `0x02` opens it on home and activity screens (or keeps the one the remote opened for its own switch). `0x03` does the same (a remote that woke or restarted during the switch). After a `0x02`, the next `0x00` or `0x01` closes it, whatever activity it names: the Hub answers `0x03` while the switch runs, so a `0x01` means it is over, also when the end notice was lost (the remote asks every 800 ms while the screen is on). The remote's own estimate closes it only 10 s after the estimated end, and not while the last `0x02` or `0x03` is less than 10 s old. The Hub reads its state and then sends the answer, so a notice can go out in between: the remote ignores a `0x01` or `0x03` that answers a query sent before the last `0x00` or `0x02` arrived. A `0x03` received with the screen off (a wake for an alarm) opens no switch screen; the first query with the screen on does. Without a `0x02` (older Hub) the screen closes on the `0x00` of its target or 400 ms after the estimate, as before. Once a Hub sent `0x02`, a `0x00` for a switch the remote did not show opens no switch screen (that switch is over).
 
+#### `RF_MSG_BESIDE` (`0x4D`, Hub -> Remote, not ACK'd)
+The second of two activities side by side (`docs/API.md` 4.4c), for the remote's activity list.
+- `payload[0..11]`: its ID, NUL-padded; empty: none
+- It goes out right before every `RF_MSG_ACTIVITY_SYNC` that says which activity runs (`0x00`, `0x01`), so also with every answer to a sync query, and a lost one is made good within a second. "None" goes only five times in a row to each remote.
+- `RF_MSG_ACTIVITY_SYNC` names the current activity, as without it.
+
 #### `RF_MSG_STEP_STATE` (`0x4A`, Hub -> Remote, not ACK'd)
 What a switch is doing, for the switch screen. It never opens, holds or closes that screen: `RF_MSG_ACTIVITY_SYNC` and the remote's time limits do, whether or not these frames arrive.
 - `payload[0]`: `0x00` a wait between commands, `0x01` waiting (sent, its result is waited for, or it is sent again), `0x02` sent, `0x03` acknowledged, `0x04` verified, `0x05` skipped, `0x06` failed, `0x07` failed and the Hub waits for an answer, which the user gives in an app. A remote shows a value it does not know as sent.
@@ -848,7 +857,8 @@ The remote shows its own estimate, as before, until the first of these frames co
     4.3b); ignored with `"-1"`. `0x02` (`RF_ACT_REQ_RESEND_OFF`), with `"-1"` only: while the Hub
     is already off, send the discrete power offs again, no switch (`docs/API.md` 4.4
     `resendOff`, #534); today's `remote_ui` sets it only after a second press of Off; ignored with
-    an activity ID or while an activity runs (a plain power off). An older Hub reads only the ID
+    an activity ID or while an activity runs (a plain power off). `0x04` (`RF_ACT_REQ_ALL_OFF`),
+    with `"-1"` only: both running activities end (`RF_MSG_BESIDE`). An older Hub reads only the ID
     and does nothing on either flag. No capability bit: the byte is zero in older remotes' frames.
 
 #### `RF_MSG_DEVICE_CMD_INDEX` (`0x13`)

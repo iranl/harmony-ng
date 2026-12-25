@@ -2196,6 +2196,7 @@ const fr: Catalog = {
     everything_off_detail: 'Lancez une activité depuis la liste.',
     next: 'Ensuite : {name}',
     running: 'En cours',
+    running_beside: 'En cours en parallèle',
     no_devices: 'Aucun appareil',
     steps: 'Étapes : {start} à l’allumage, {stop} à l’extinction',
     steps_power_off: 'Étapes : {off} quand tout s’éteint, {leave} en quittant Power Off',
@@ -2775,6 +2776,10 @@ const fr: Catalog = {
     led_night_start: 'Éteint à partir de',
     led_night_end: 'Rallumé à',
     led_night_same: "Choisissez une heure de fin différente de l'heure de début.",
+    activities: 'Activités',
+    parallel: 'Deux activités à la fois',
+    parallel_hint:
+      'Les activités sans appareil commun peuvent tourner en même temps, par exemple une dans chaque pièce. Éteindre arrête celle sélectionnée ; une seconde fois, les deux.',
     source: 'Source des mises à jour',
     source_address: 'Adresse',
     source_hint: 'Vide : la source officielle. Un miroir est une adresse http:// ou https://.',

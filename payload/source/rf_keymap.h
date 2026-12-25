@@ -40,6 +40,8 @@ void enqueue_remote_activity(const char *act_id);
 void enqueue_remote_activity_restart(const char *act_id);
 /* A remote asked, after its confirm, to send the power offs again while off (RF_ACT_REQ_RESEND_OFF) */
 void enqueue_remote_power_off_resend(void);
+/* ... or to end every running activity (RF_ACT_REQ_ALL_OFF) */
+void enqueue_remote_power_off_all(void);
 void *dispatch_worker(void *arg);
 /* Set by rx_worker() (rf_spi.c) while it handles a packet: CLOCK_MONOTONIC ms right after the
  * read from /dev/rfspi, the time a key queued from that packet came in ("ts" on the key channel,

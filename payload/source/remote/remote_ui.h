@@ -373,6 +373,8 @@ bool activity_confirm_is_restart(void);
 void trigger_activity_restart(const char *id, const char *name);
 /* Off while no activity runs (#534): the Hub sends the discrete power offs again */
 void trigger_power_off_resend(void);
+/* Off pressed again while the first power off runs and another activity runs beside: both end */
+void trigger_power_off_all(void);
 /* Clears any pending activity-switch confirmation prompt and notice */
 void ui_clear_activity_confirm(void);
 /* Opens the running activity's command screen (VIEW_DEVICES); false when powered off */

@@ -52,6 +52,9 @@ static cJSON *snapshot_activity_state(void) {
     char queued[32];
     if (orch_get_queued_activity(queued, sizeof(queued))) cJSON_AddStringToObject(st, "queued", queued);
     else cJSON_AddNullToObject(st, "queued");
+    orch_status_t os;
+    orch_get_status(&os);
+    orch_running_json(&os, st);
     return st;
 }
 

@@ -334,7 +334,7 @@ typedef struct {
 } orch_status_t;
 void orch_get_status(orch_status_t *st);
 /* Adds "running", the ids of the activities that run, the current one first; nothing while
- * activities cannot run side by side (docs/API.md 4.3b) */
+ * activities cannot run side by side (docs/API.md 4.4c) */
 void orch_running_json(const orch_status_t *st, cJSON *to);
 /* Adds the problem as "ask" or "failed" to the activity's state (docs/API.md 4.3a) */
 void orch_problem_json(const orch_problem_t *pr, cJSON *to);

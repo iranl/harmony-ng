@@ -1142,6 +1142,12 @@ int main(int argc, char **argv) {
                         if (ev.value != 1) continue;
                     }
 
+                    /* Off twice: the second one during the first one's switch screen */
+                    if (g_is_switching_activity && ev.value == 1 && g_beside_activity_id[0] &&
+                        strcmp(g_switching_target_id, "-1") == 0) {
+                        const activity_trigger_btn_t *off = remote_key_trigger(linux_to_harmony_rf_key(ev.code));
+                        if (off && (off->atype == 0x03 || strcmp(off->target_act_id, "-1") == 0)) trigger_power_off_all();
+                    }
                     if (g_is_switching_activity || g_is_syncing_config || g_is_ota_updating) continue;
 
                     if (ev.value == 1 && (ui_charging_page_dismiss() || ui_key_hint_dismiss())) {
