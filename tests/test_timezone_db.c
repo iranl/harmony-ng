@@ -1,7 +1,17 @@
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>
-#include "timezone_db.h"
+#include "../payload/source/timezone_db.c" /* its tables are static */
+
+/* uClibc-ng (Hub and remotes) refuses a rule hour above 24, and the clock then runs on UTC */
+static void check_rule_hours(const tz_entry_t *t, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        for (const char *p = strchr(t[i].posix, '/'); p; p = strchr(p + 1, '/')) {
+            if (atoi(p + 1) > 24) printf("%s: %s\n", t[i].name, t[i].posix);
+            assert(atoi(p + 1) <= 24);
+        }
+    }
+}
 
 int main(void) {
     printf("[*] Running timezone_db unit tests...\n");
@@ -22,7 +32,7 @@ int main(void) {
     assert(strcmp(out, "JST-9") == 0);
 
     timezone_to_posix("Asia/Jerusalem", out, sizeof(out));
-    assert(strcmp(out, "IST-2IDT,M3.4.4/26,M10.5.0") == 0);
+    assert(strcmp(out, "IST-2IDT,M3.4.4/24,M10.5.0") == 0);
 
     timezone_to_posix("Australia/Sydney", out, sizeof(out));
     assert(strcmp(out, "AEST-10AEDT,M10.1.0,M4.1.0/3") == 0);
@@ -47,6 +57,15 @@ int main(void) {
     /* 2. Test explicit POSIX rule pass-through */
     timezone_to_posix("CUST-2CDT,M3.1.0,M10.1.0", out, sizeof(out));
     assert(strcmp(out, "CUST-2CDT,M3.1.0,M10.1.0") == 0);
+
+    /* A string saved by the old web page, or copied from tzdata: hours above 24 are lowered */
+    timezone_to_posix("IST-2IDT,M3.4.4/26,M10.5.0", out, sizeof(out));
+    assert(strcmp(out, "IST-2IDT,M3.4.4/24,M10.5.0") == 0);
+    timezone_to_posix("CUST-2CDT,M3.1.0/100:30,M10.1.0/25", out, sizeof(out));
+    assert(strcmp(out, "CUST-2CDT,M3.1.0/24:30,M10.1.0/24") == 0);
+
+    check_rule_hours(s_iana_mappings, sizeof(s_iana_mappings) / sizeof(s_iana_mappings[0]));
+    check_rule_hours(s_prefix_mappings, sizeof(s_prefix_mappings) / sizeof(s_prefix_mappings[0]));
 
     /* 3. Test RF prefix extraction (<= 14 bytes) */
     char prefix[32];
@@ -73,7 +92,7 @@ int main(void) {
     assert(strcmp(out, "EST5EDT,M3.2.0,M11.1.0") == 0);
 
     timezone_expand_prefix("IST-2IDT", out, sizeof(out));
-    assert(strcmp(out, "IST-2IDT,M3.4.4/26,M10.5.0") == 0);
+    assert(strcmp(out, "IST-2IDT,M3.4.4/24,M10.5.0") == 0);
 
     timezone_expand_prefix("BRT3BRST", out, sizeof(out));
     assert(strcmp(out, "BRT3BRST,M10.3.0/0,M2.3.0/0") == 0);

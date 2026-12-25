@@ -37,8 +37,8 @@ static const tz_entry_t s_prefix_mappings[] = {
     { "CLT4CLST",       "CLT4CLST,M9.1.6/24,M4.1.6/24" },
     { "PYT4PYST",       "PYT4PYST,M10.1.0,M3.4.0" },
 
-    /* Middle East */
-    { "IST-2IDT",       "IST-2IDT,M3.4.4/26,M10.5.0" },
+    /* Middle East (Israel: Friday 02:00 is M3.4.4/26, an hour uClibc-ng refuses) */
+    { "IST-2IDT",       "IST-2IDT,M3.4.4/24,M10.5.0" },
     { "IRST-3:30IRDT",  "IRST-3:30IRDT,M3.3.4,M9.3.4" },
 
     /* Australia & Pacific */
@@ -150,8 +150,8 @@ static const tz_entry_t s_iana_mappings[] = {
     { "America/Montevideo",         "UYT3" },
 
     /* Middle East */
-    { "Asia/Jerusalem",             "IST-2IDT,M3.4.4/26,M10.5.0" },
-    { "Asia/Tel_Aviv",              "IST-2IDT,M3.4.4/26,M10.5.0" },
+    { "Asia/Jerusalem",             "IST-2IDT,M3.4.4/24,M10.5.0" },
+    { "Asia/Tel_Aviv",              "IST-2IDT,M3.4.4/24,M10.5.0" },
     { "Asia/Beirut",                "EET-2EEST,M3.5.0/0,M10.5.0/0" },
     { "Asia/Amman",                 "AST-3" },
     { "Asia/Damascus",              "AST-3" },
@@ -261,6 +261,17 @@ static int posix_tz_head_ok(const char *s, size_t len) {
     return n == len;
 }
 
+/* Rule hours above 24 become 24. tzdata has them (M3.4.4/26), but uClibc-ng then refuses the whole
+ * string and the clock runs on UTC. */
+static void cap_rule_hours(char *tz) {
+    for (char *p = strchr(tz, '/'); p; p = strchr(p + 1, '/')) {
+        if (atoi(p + 1) <= 24) continue;
+        size_t digits = strspn(p + 1, "0123456789");
+        memmove(p + 3, p + 1 + digits, strlen(p + 1 + digits) + 1);
+        memcpy(p + 1, "24", 2);
+    }
+}
+
 /* The POSIX string for in; returns 0 when in is a name the table does not know (out is then the
  * default) */
 static int tz_resolve(const char *in, char *out, size_t out_sz) {
@@ -305,6 +316,7 @@ static int tz_resolve(const char *in, char *out, size_t out_sz) {
     /* 3. If it already contains comma rules (full POSIX TZ), preserve it */
     const char *comma1 = strchr(clean, ',');
     if (comma1 && strchr(comma1 + 1, ',') && posix_tz_head_ok(clean, (size_t)(comma1 - clean))) {
+        cap_rule_hours(clean);
         snprintf(out, out_sz, "%s", clean);
         return 1;
     }
