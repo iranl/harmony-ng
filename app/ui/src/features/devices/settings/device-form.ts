@@ -8,7 +8,6 @@ import {
 import type {
   ActivityStep,
   Device,
-  DeviceInput,
   StateProbe,
   StateSource,
   StoredSequence,
@@ -16,10 +15,12 @@ import type {
 import { commandStep, readSequence, stepKind } from '../../activities/sequence';
 import {
   filledInputs,
+  hasInputMenu,
   hasInputProblems,
   inputCommands,
   inputProblems,
   readInputs,
+  type InputRow,
 } from './device-inputs';
 
 /**
@@ -120,7 +121,7 @@ export interface DeviceForm {
   probePort: number;
   probeUrl: string;
   /** The inputs as typed: a save trims the names and leaves out the empty rows. */
-  inputs: DeviceInput[];
+  inputs: InputRow[];
 }
 
 /** What the page shows of a device, by how the Hub reaches it. */
@@ -483,7 +484,8 @@ export function formProblem(device: Device, form: DeviceForm): MessageKey | null
       return 'device_settings.step_command_required';
     }
   }
-  if (!kinds.ha && hasInputProblems(inputProblems(form.inputs, inputCommands(device)))) {
+  const inputs = inputProblems(form.inputs, inputCommands(device), hasInputMenu(device));
+  if (!kinds.ha && hasInputProblems(inputs)) {
     return 'device_inputs.invalid';
   }
   if (kinds.bluetooth) {

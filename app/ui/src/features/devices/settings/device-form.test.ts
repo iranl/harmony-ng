@@ -371,6 +371,25 @@ describe('inputs', () => {
     expect(formProblem(ha, { ...deviceForm(ha), inputs: [{ name: '', command: 'x' }] })).toBeNull();
   });
 
+  it('saves the other settings of a device with an input its menu selects', () => {
+    const menu: Device = {
+      ...listed,
+      inputs: [{ name: 'HDMI 1', command: 'Input HDMI 1' }, { name: 'HDMI 2' }],
+      inputSwitching: { mode: 'current', open: 'Source', next: 'DirectionDown' },
+    };
+    const form = { ...deviceForm(menu), name: 'Den TV' };
+    expect(formProblem(menu, form)).toBeNull();
+    expect(edited(menu, (form) => (form.name = 'Den TV'))).toEqual({ name: 'Den TV' });
+    // A list that did change goes whole; the Hub takes an empty command as none.
+    expect(edited(menu, (form) => form.inputs.push({ name: 'TV', command: 'PowerOn' }))).toEqual({
+      inputs: [
+        { name: 'HDMI 1', command: 'Input HDMI 1' },
+        { name: 'HDMI 2', command: '' },
+        { name: 'TV', command: 'PowerOn' },
+      ],
+    });
+  });
+
   it('keeps a list that breaks a rule from being saved', () => {
     const form = deviceForm(listed);
     form.inputs.push({ name: 'hdmi 1', command: 'PowerOn' });
