@@ -1245,7 +1245,9 @@ bit `0x80` ("RF remote", `IR_PORT_REMOTE`) is sent from the remote, not from the
   own. ACK status: `0x00` sending, `0x01` another IR config version or no such code (the Hub pushes
   the config again), `0x02` failed, `0x03` busy. A remote that does not answer is woken once with
   `RF_MSG_WAKE`. The Hub asks the remote that started the running activity, else the remote heard
-  last. A press repeats on the remote until its release, 60 s at most.
+  last; only one whose IR config has the Hub's present list of commands, as the index counts in
+  that list. A press repeats on the remote until its release, 60 s at most: the release goes to the
+  same remote with the index of the press.
 
 #### Remote plugins: blob transfer (`0x40`..`0x42`), `RF_MSG_PLUGIN_CTRL` (`0x44`), `RF_MSG_PLUGIN_DATA` (`0x45`)
 docs/REMOTE_PLUGINS.md describes the packages; these frames carry them. Only a remote that reports

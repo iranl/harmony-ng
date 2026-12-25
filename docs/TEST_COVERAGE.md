@@ -103,7 +103,7 @@ The number is the section of API.md.
 | 4.12, 4.13 Activity keys, favorites | `test_activity_keys_api.py`, `test_rf_keymap_api.c`, `test_rf_api_keys.c` | asserted | |
 | 5.1, 5.2 Send infrared, Pronto | `test_ir_send_status.py`, `test_dispatch_commands.py`, `test_ir_encoder.c`, `test_ir_press_frames.py`, `test_ir_hold.py` | asserted | |
 | 5.2a Learn infrared | `test_ir_learn_capture.c`, `test_ir_rx_decode.c` | asserted | |
-| 5.2b Infrared from a screen remote | `test_rf_blob_rx.c`, `test_ir_tables.c`, `test_remote_rf_decoders.c` | partly | the learned code from a remote, the IR protocol table and the blob routing are checked; the "RF remote" output (`0x80`), `POST /api/rf/ir-play`, `/api/ir-learned` and its event, and the remote's own emitter and receiver are not |
+| 5.2b Infrared from a screen remote | `test_rf_blob_rx.c`, `test_rf_ir_push.c`, `test_ir_tables.c`, `test_remote_rf_decoders.c` | partly | the learned code from a remote, the code and the remote `RF_MSG_IR_PLAY` names, the IR protocol table and the blob routing are checked; the "RF remote" output (`0x80`), the body and answers of `POST /api/rf/ir-play`, `/api/ir-learned` and its event, and the remote's own emitter and receiver are not |
 | 5.3 Button press, MQTT | `test_mqtt_device_command.py`, `test_route_alias_role.py` | asserted | |
 | 5.4 Raw infrared | `test_ir_raw.py` | asserted | |
 | 5.5 Capture mode | `test_ir_capture_mode_race.c`, `test_ir_rx_wait_cpu.c`, `test_ws_events.py` | asserted | |
