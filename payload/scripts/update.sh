@@ -1975,6 +1975,9 @@ apply_kernel6() {
   # flash since kernel6_fetch). Before the root file system is staged, so that little time passes
   # between that and the written kernel.
   kpkg_bring_optional "$K6_PF"
+  # hub_rf and hub_btstack stop below: not in the middle of an activity switch. Waited for here,
+  # so that no root file system stands staged beside the old kernel meanwhile.
+  wait_activity_switch
   # a crossing: its stage first, then its root (stage_commit above)
   if [ -n "$STAGE" ] && ! stage_commit; then
     rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs
