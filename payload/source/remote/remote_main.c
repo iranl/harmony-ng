@@ -297,8 +297,9 @@ static int touch_scale(int v, int max, int out) {
     return scaled;
 }
 
-/* A touch that began while the screen faded to sleep only keeps it on: the whole touch, down to
- * the lift, goes to nothing else (no button, swipe, scroll or tap) */
+/* A touch that began while the screen faded to sleep only keeps it on, and one on the dark screen
+ * only wakes it: the whole touch, down to the lift, goes to nothing else (no button, swipe, scroll
+ * or tap) */
 static bool s_touch_swallowed = false;
 static bool s_page_drag;
 
@@ -1239,8 +1240,20 @@ int main(int argc, char **argv) {
                     if (should_wake) {
                         log_power_debug("[*] Touch / Cap button wake event: type=%d, code=%d, val=%d\n",
                                         ev.type, ev.code, ev.value);
-                        if (!(ev.type == EV_KEY && (ev.code == 102 || ev.code == 364))) gestures_touch_woke();
                         reset_idle_timer();
+                        if (g_screen_on && !(ev.type == EV_KEY && (ev.code == 102 || ev.code == 364))) {
+                            /* The touch only wakes: what it held since before the blank goes up, and
+                             * the rest of it, to its lift, goes to nothing */
+                            ui_press_cancel();
+                            ha_slider_touch_cancel();
+                            home_scroll_cancel();
+                            list_scroll_cancel();
+                            screen_btn_touch_up();
+                            gestures_screen_off_lift();
+                            g_touch_is_down = true;
+                            g_touch_need_down_latch = false;
+                            s_touch_swallowed = true;
+                        }
                     }
                     /* A lift with the screen off still ends the touch: a swipe's key it held goes
                      * up (the gesture screen), whatever blanked the screen under the finger */
