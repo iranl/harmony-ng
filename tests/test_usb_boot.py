@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = REPO / "build" / "kernel6" / "usb_boot.sh"
@@ -147,6 +148,72 @@ class UsbBoot(unittest.TestCase):
         self.assertEqual((s / "rootfs.sqfs.new.kernel").read_text(), "01020304\n")
         self.assertEqual((s / "rootfs.sqfs.new").read_bytes(), b"N" * 10)
         self.assertFalse((s / "rootfs.sqfs.tmp").exists() or (s / "uImage.tmp").exists())
+
+    def stub(self, name: str, body: str) -> None:
+        """a command of the script replaced (first in PATH)"""
+        d = self.root / "stub"
+        d.mkdir(exist_ok=True)
+        (d / name).write_text(f"#!/bin/sh\n{body}\n")
+        (d / name).chmod(0o755)
+
+    def updated(self, *rename_fails: str, cut: bool = False):
+        """update main (kernel tag 01020304) with the rename onto each of rename_fails failing, or
+        ending the script there (cut: SIGKILL, as a power cut)"""
+        self.cmdline.write_text("console=none harmony.usb=other\n")
+        if not (self.usb / "harmony/main").exists():
+            self.install("main")
+        new, kernel = self.root / "new.sqfs", self.root / "new.uImage"
+        new.write_bytes(b"N" * 10)
+        kernel.write_bytes(b"L" * 24 + b"\x01\x02\x03\x04" + b"L" * 4)
+        stop = "kill -9 $PPID; exit 1" if cut else "exit 1"
+        cases = "".join(f"*/{n}) {stop} ;; " for n in rename_fails)
+        self.stub("mv", f'for t; do :; done; case "$t" in {cases}esac; exec /bin/mv "$@"')
+        env = dict(os.environ, PATH=f"{self.root}/stub:{os.environ['PATH']}", USB_BOOT_USB=str(self.usb),
+                   USB_BOOT_MOUNTS=str(self.mounts), USB_BOOT_CMDLINE=str(self.cmdline),
+                   USB_BOOT_PSKEYS=str(self.pskeys))
+        res = subprocess.run(["sh", str(SCRIPT), "update", "main", str(new), str(kernel)],
+                             capture_output=True, text=True, timeout=30, env=env)
+        return res, self.usb / "harmony" / "main"
+
+    def next_boot(self, s: pathlib.Path) -> tuple[bytes, bytes]:
+        """(kernel, root) after usb_root.sh at the next boot"""
+        subprocess.run(["sh", str(SCRIPT.with_name("usb_root.sh")), "--new", str(s)], check=True, capture_output=True)
+        return (s / "uImage").read_bytes()[:1], (s / "rootfs.sqfs").read_bytes()[:1]
+
+    def test_update_renames_the_kernel_last(self):
+        """cut or failed at the kernel's rename: the old kernel boots with the old root"""
+        for cut in (True, False):
+            res, s = self.updated("uImage", cut=cut)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertEqual((s / "rootfs.sqfs.new").exists(), cut, "a failed update leaves nothing, a cut one the root")
+            self.assertEqual(self.next_boot(s), (b"K", b"R"))
+        res, s = self.updated("rootfs.sqfs.new")
+        self.assertIn("stays as it was", res.stderr)
+        self.assertEqual(sorted(p.name for p in s.iterdir()), ["cache", "data", "rootfs.sqfs", "uImage"])
+
+    def test_a_failed_second_update_keeps_the_first(self):
+        """two updates without a restart in between: the first one's root is in place under its
+        kernel before the second starts"""
+        res, s = self.updated()
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertTrue((s / "rootfs.sqfs.new").exists())
+        res, s = self.updated("uImage")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertEqual(self.next_boot(s), (b"L", b"N"))
+
+    def test_no_room_changes_nothing(self):
+        self.cmdline.write_text("console=none harmony.usb=other\n")
+        self.install("main")
+        s = self.usb / "harmony" / "main"
+        self.stub("df", "echo 'Filesystem 1K-blocks Used Available'; echo '/dev/sda 9000 8000 1000'")
+        with mock.patch.dict(os.environ, PATH=f"{self.root}/stub:{os.environ['PATH']}"):
+            for args in (("install", "test"), ("update", "main")):
+                files = (self.kernel, self.rootfs) if args[0] == "install" else (self.rootfs, self.kernel)
+                res = self.run_script(*args, *map(str, files))
+                self.assertNotEqual(res.returncode, 0, args)
+                self.assertIn("not enough room", res.stderr)
+        self.assertEqual([p.name for p in (self.usb / "harmony").iterdir() if p.is_dir()], ["main"])
+        self.assertEqual(sorted(p.name for p in s.iterdir()), ["cache", "data", "rootfs.sqfs", "uImage"])
 
     def test_bad_names_are_refused(self):
         # the daemon's rule (usb_boot_name_ok): at most 32, no dot names (install .. would put

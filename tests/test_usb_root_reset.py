@@ -111,6 +111,15 @@ class NewRoot(unittest.TestCase):
         self.assertEqual((self.s / "rootfs.sqfs").read_bytes(), b"old")
         self.assertEqual(sorted(p.name for p in self.s.iterdir()), ["rootfs.sqfs", "uImage"])
 
+    def test_a_tag_cut_short_drops_the_root(self):
+        """a power cut can leave the tag's file empty or short: it names no kernel"""
+        for tag in ("", "\n", "12ab"):
+            (self.s / "rootfs.sqfs.new").write_bytes(b"new")
+            (self.s / "rootfs.sqfs.new.kernel").write_text(tag)
+            self.new()
+            self.assertEqual((self.s / "rootfs.sqfs").read_bytes(), b"old", repr(tag))
+            self.assertEqual(sorted(p.name for p in self.s.iterdir()), ["rootfs.sqfs", "uImage"])
+
     def test_a_root_without_a_tag_goes_in_place(self):
         """usb_boot.sh update of an older root file system wrote none"""
         self.new()

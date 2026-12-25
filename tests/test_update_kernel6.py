@@ -73,7 +73,13 @@ class ApplyKernel6(unittest.TestCase):
             "killall": "exit 0",
             "sleep": "exit 0",
             # MV_FAIL=1: staging the root file system fails
-            "mv": '[ "${MV_FAIL:-}" = 1 ] && exit 1; exec /bin/mv "$@"',
+            # MV_FAIL_ON=<file>: only the rename onto that file; MV_CUT=1: the shell ends there
+            "mv": '[ "${MV_FAIL:-}" = 1 ] && exit 1; for t; do :; done; '
+                  'if [ "${t##*/}" = "${MV_FAIL_ON:-/}" ]; then [ "${MV_CUT:-}" = 1 ] && kill -9 $PPID; exit 1; fi; '
+                  'exec /bin/mv "$@"',
+            # CP_FAIL_ON=<file>: that copy fails half way (a full stick)
+            "cp": 'for t; do :; done; '
+                  'if [ "${t##*/}" = "${CP_FAIL_ON:-/}" ]; then echo half > "$t"; exit 1; fi; exec /bin/cp "$@"',
         }
         for name, body in stubs.items():
             f = r / "stub" / name
@@ -94,6 +100,7 @@ class ApplyKernel6(unittest.TestCase):
             "exit ${FLASH_RC:-0}\n")
         hub_util.chmod(0o755)
         func = "".join(function_text(n) for n in ("flash_reserve_kb", "flash_free_kb", "flash_bytes", "icons_dest", "drop_icons",
+                                                  "k6_stick_dir", "k6_tmp_drop", "k6_stick_settle",
                                                   "kernel6_fetch", "kernel6_incomplete", "kernel6_not_written",
                                                   "kernel_retry_early", "kernel6_flash", "kernel6_stick", "stage_commit",
                                                   "apply_kernel6", "stage_drop", "file_md5", "kpkg_name_ok",
@@ -126,6 +133,7 @@ download_retry() {{ echo "${{1%%\\?*}}" >> '{r}/downloads'; cp "{r}/serve/$(base
 # as hub_util ota-verify for the files the manifest gives a SHA-256 (the images here have none)
 verify_files() {{
   [ "${{BAD_SIG:-}}" != 1 ] || return 1
+  case "$1" in "kernel6/${{BAD_FILE:-none}}="*) return 1 ;; esac
   for _vf; do
     _vs=$(kpkg_manifest_sha "${{_vf%%=*}}")
     case "$_vf" in kernel6/harmony*) continue ;; esac
@@ -317,6 +325,78 @@ echo "rc=$?"
         self.assertEqual((s / "uImage").read_bytes(), b"O" * 1000)
         self.assertEqual(sorted(p.name for p in s.iterdir()), ["rootfs.sqfs", "uImage"])
         self.assertEqual((self.root / "data/harmony/kernel_retry").read_text().strip(), "9.9.9")
+
+    OLD = ["rootfs.sqfs", "uImage"]
+
+    def next_boot(self, s: pathlib.Path) -> tuple[bytes, bytes]:
+        """(kernel, root) after usb_root.sh at the next boot"""
+        subprocess.run(["sh", str(REPO_DIR / "build/kernel6/usb_root.sh"), "--new", str(s)], check=True, capture_output=True)
+        return (s / "uImage").read_bytes()[:1], (s / "rootfs.sqfs").read_bytes()[:1]
+
+    def test_stick_system_renames_the_kernel_last(self):
+        """a power cut at the kernel's rename: the old kernel boots with the old root"""
+        s = self.stick_release()
+        self.run_it(MV_FAIL_ON="uImage", MV_CUT="1")
+        self.assertTrue((s / "rootfs.sqfs.new").exists(), "the root is there, the kernel is not")
+        self.assertEqual(self.next_boot(s), (b"O", b"o"))
+
+    def test_stick_system_whose_copy_fails_changes_nothing(self):
+        s = self.stick_release()
+        for name in ("uImage.tmp", "rootfs.sqfs.tmp"):
+            out = self.run_it(CP_FAIL_ON=name)
+            self.assertIn("fetch=1", out, name)
+            self.assertIn("Nothing was changed", out)
+            self.assertEqual(sorted(p.name for p in s.iterdir()), self.OLD, name)
+            self.assertEqual(self.next_boot(s), (b"O", b"o"))
+
+    def test_stick_system_checks_both_images_against_the_manifest(self):
+        s = self.stick_release()
+        for name in ("harmony-hub-usb.uImage", "harmony-hub-rootfs.sqfs"):
+            out = self.run_it(BAD_FILE=name)
+            self.assertIn("fetch=1", out, name)
+            self.assertIn(f"kernel6/{name} does not match", out)
+            self.assertEqual(sorted(p.name for p in s.iterdir()), self.OLD, name)
+
+    def test_stick_system_without_room_stops(self):
+        """more than the image itself: 1 MB stays free on the stick"""
+        s = self.stick_release()
+        out = self.run_it(CACHE_FREE="1000")
+        self.assertIn("fetch=1", out)
+        self.assertEqual(sorted(p.name for p in s.iterdir()), self.OLD)
+
+    def test_stick_system_drops_the_copies_of_a_cut_update(self):
+        s = self.stick_release()
+        for name in ("rootfs.sqfs.tmp", "uImage.tmp"):
+            (s / name).write_bytes(b"cut")
+        self.assertIn("fetch=1", self.run_it(BAD_SIG="1"))
+        self.assertEqual(sorted(p.name for p in s.iterdir()), self.OLD)
+
+    def test_stick_system_frees_the_kernels_ram_early(self):
+        """the USB kernel is on the stick, not in RAM, when the root file system comes"""
+        s = self.stick_release()
+        (self.root / "serve/harmony-hub-rootfs.sqfs").unlink()
+        self.harness.write_text(self.harness.read_text().replace(
+            "download_retry() {", f"download_retry() {{ ls '{self.root}/tmpdir' >> '{self.root}/ram'; ls '{s}' >> '{self.root}/stick';", 1))
+        out = self.run_it()
+        self.assertIn("fetch=1", out)
+        self.assertNotIn("harmony-hub-usb.uImage", (self.root / "ram").read_text())
+        self.assertIn("uImage.tmp", (self.root / "stick").read_text())
+        self.assertEqual(sorted(p.name for p in s.iterdir()), self.OLD)
+
+    def test_stick_system_finishes_a_waiting_update_first(self):
+        """updated (from a PC) without a restart since, then an update that fails: the first one's
+        kernel and root stay a pair"""
+        s = self.stick_release()
+        (s / "uImage").write_bytes(b"P" * 24 + b"\x01\x02\x03\x04" + b"P" * 100)
+        (s / "rootfs.sqfs.new").write_bytes(b"p" * 100)
+        (s / "rootfs.sqfs.new.kernel").write_text("01020304\n")
+        self.assertIn("rc=3", self.run_it(MV_FAIL_ON="uImage"))
+        self.assertEqual(self.next_boot(s), (b"P", b"p"))
+        # one of another kernel goes, as at the boot
+        (s / "rootfs.sqfs.new").write_bytes(b"x" * 100)
+        (s / "rootfs.sqfs.new.kernel").write_text("")
+        self.assertIn("rc=3", self.run_it(MV_FAIL_ON="uImage"))
+        self.assertEqual(self.next_boot(s), (b"P", b"p"))
 
     def test_stick_system_without_its_folder_stops(self):
         s = self.stick_release()
@@ -1450,11 +1530,12 @@ drop_icons 10 100
             (root / "proc/mtd").write_text("")
             (root / "proc/mounts").write_text("")
             (root / "tmp").mkdir()
+            (root / "proc/cmdline").write_text("console=none\n")
             (root / "tmp/manifest.json").write_text(
                 '{"kernel6/harmony-hub-flash.uImage": {}, "kernel6/harmony-hub-rootfs.sqfs": {}}'
             )
             (root / "tmp/harmony-hub-rootfs.sqfs").write_bytes(b"r" * (200 * 1024))
-            funcs = "".join(function_text(n) for n in ("flash_bytes", "icons_dest", "kernel6_fetch"))
+            funcs = "".join(function_text(n) for n in ("flash_bytes", "icons_dest", "k6_stick_dir", "k6_tmp_drop", "kernel6_fetch"))
             funcs = re.sub(r"(?<![\w/.-])/(cache|data|etc|proc)/", lambda m: tmp + m[0], funcs)
             script = f"""
 TMPDIR="{tmp}/tmp"

@@ -81,6 +81,25 @@ set_default() {
     sync
 }
 
+# the kernel tag of the uImage $1: the data CRC of its header, as 8 hex digits
+kernel_tag() { od -An -tx1 -j24 -N4 "$1" | tr -d ' \n'; }
+
+# A root file system that waits in the folder $1 for its next boot, settled now as usb_root.sh does
+# then (new_root): in place under the kernel of its tag, else dropped. Then uImage and rootfs.sqfs
+# are a pair, and another update that fails leaves that pair.
+settle() {
+    if [ -f "$1/rootfs.sqfs.new" ]; then
+        if [ ! -f "$1/rootfs.sqfs.new.kernel" ] ||
+           { tag=$(head -c 8 "$1/rootfs.sqfs.new.kernel"); [ ${#tag} = 8 ] && [ "$tag" = "$(kernel_tag "$1/uImage")" ]; }; then
+            mv -f "$1/rootfs.sqfs.new" "$1/rootfs.sqfs" || die "cannot finish the last update of $1"
+        else
+            rm -f "$1/rootfs.sqfs.new"
+        fi
+        sync
+    fi
+    rm -f "$1/rootfs.sqfs.new.kernel"
+}
+
 case "$1" in
 format)
     dev="$2"
@@ -165,22 +184,26 @@ update)
     stick
     S=$MNT/harmony/$2
     [ -d "$S" ] || die "no system $2"
+    rm -f "$S/rootfs.sqfs.tmp" "$S/uImage.tmp"
+    settle "$S"
     room_for "$3" ${4:+"$4"}
     # both copied first under temporary names: a copy that fails changes nothing
-    rm -f "$S/rootfs.sqfs.tmp" "$S/uImage.tmp"
     cp "$3" "$S/rootfs.sqfs.tmp" || { rm -f "$S/rootfs.sqfs.tmp"; die "cannot copy the root file system"; }
     if [ -n "$4" ]; then
         cp "$4" "$S/uImage.tmp" || { rm -f "$S/rootfs.sqfs.tmp" "$S/uImage.tmp"; die "cannot copy the kernel"; }
     fi
     sync
-    if [ -n "$4" ]; then
-        mv -f "$S/uImage.tmp" "$S/uImage" || { rm -f "$S/rootfs.sqfs.tmp" "$S/uImage.tmp"; die "cannot copy the kernel"; }
+    # in place in the order of update.sh (kernel6_stick): the tag of the kernel the new root goes
+    # with, the root, the kernel last. usb_root.sh puts the root in place only under that kernel, so
+    # a cut in between boots the old kernel with the old root.
+    if [ -n "$4" ]; then k=$S/uImage.tmp; else k=$S/uImage; fi
+    if ! { kernel_tag "$k"; echo; } > "$S/rootfs.sqfs.new.kernel" || ! sync ||
+       ! mv -f "$S/rootfs.sqfs.tmp" "$S/rootfs.sqfs.new" || ! sync ||
+       { [ -n "$4" ] && ! mv -f "$S/uImage.tmp" "$S/uImage"; }; then
+        rm -f "$S/rootfs.sqfs.tmp" "$S/uImage.tmp" "$S/rootfs.sqfs.new" "$S/rootfs.sqfs.new.kernel"
+        sync
+        die "cannot put the new system in place: $2 stays as it was"
     fi
-    # the kernel the new root goes with (usb_root.sh puts it in place only under that one): the
-    # one in place now, so that the tag an earlier update left does not drop this root
-    { od -An -tx1 -j24 -N4 "$S/uImage" | tr -d ' \n'; echo; } > "$S/rootfs.sqfs.new.kernel" ||
-        rm -f "$S/rootfs.sqfs.new.kernel"
-    mv -f "$S/rootfs.sqfs.tmp" "$S/rootfs.sqfs.new" || die "cannot copy the root file system"
     sync
     echo "$ME: $2 updated: in place at its next boot (its data stay)"
     ;;

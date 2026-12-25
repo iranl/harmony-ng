@@ -57,8 +57,9 @@ new_root() {
     if [ -f "$1/rootfs.sqfs.new.kernel" ]; then
         tag=$(head -c 8 "$1/rootfs.sqfs.new.kernel")
         have=$(od -An -tx1 -j24 -N4 "$1/uImage" 2>/dev/null | tr -d ' \n')
-        if [ ${#tag} = 8 ] && [ "$tag" != "$have" ]; then
-            say "the new root file system belongs to another kernel than $1/uImage: dropped"
+        # also a tag file a power cut left empty or short: it names no kernel
+        if [ ${#tag} != 8 ] || [ "$tag" != "$have" ]; then
+            say "the new root file system is not of the kernel $1/uImage: dropped"
             rm -f "$1/rootfs.sqfs.new" "$1/rootfs.sqfs.new.kernel"
             sync
             return 0
