@@ -34,9 +34,10 @@ static int step_hold_ms(const cJSON *step) {
     return h->valuedouble > HW_HOLD_MAX_MS ? HW_HOLD_MAX_MS : (int)h->valuedouble;
 }
 
-/* A push skipped because a remote update was being prepared or sent: pushed once the update
- * state is idle again (rf_config_push_retry_skipped(), from the main loop) */
-static volatile bool s_skipped_for_update;
+/* A push skipped because a remote update was being prepared or sent, or a remote plugin sent:
+ * pushed once that is over (rf_config_push_retry_skipped(), from the main loop). The last reason
+ * counts. */
+static volatile enum { SKIPPED_NOT, SKIPPED_FOR_UPDATE, SKIPPED_FOR_PLUGIN } s_skipped;
 /* The slot table and which slots hold a remote, when the running push picked its targets
  * (config_push_worker() below) */
 static uint8_t s_push_table[2 * MAX_PAIRED_REMOTES];
@@ -523,9 +524,10 @@ static void *config_push_once(void *arg) {
         printf("[-] Config push already in progress\n");
         return NULL;
     }
-    if (is_ota_busy() || g_rf_ota.status_code == 3 || rf_plugin_busy()) {
+    bool update = is_ota_busy() || g_rf_ota.status_code == 3;
+    if (update || rf_plugin_busy()) {
         printf("[-] Config push skipped: RF OTA or plugin transfer in progress on slot %d\n", g_rf_ota.target_slot);
-        s_skipped_for_update = true;
+        s_skipped = update ? SKIPPED_FOR_UPDATE : SKIPPED_FOR_PLUGIN;
         pthread_mutex_unlock(&push_lock);
         return NULL;
     }
@@ -1832,18 +1834,19 @@ bool rf_config_push_active(void) {
 }
 
 int rf_config_push_retry_skipped(void) {
-    if (!s_skipped_for_update || is_ota_busy() || rf_plugin_busy()) return 0;
+    if (s_skipped == SKIPPED_NOT || is_ota_busy() || rf_plugin_busy()) return 0;
     int st = g_rf_ota.status_code;
     if (st == 1 || st == 3) return 0; /* still preparing or sending */
-    s_skipped_for_update = false;
-    if (st == 2) {
+    bool update = s_skipped == SKIPPED_FOR_UPDATE;
+    s_skipped = SKIPPED_NOT;
+    if (st == 2 && update) { /* after a plugin transfer, 2 is from some update before it */
         /* the update was installed: the remote restarts and asks for its config itself, and
          * that push goes to every linked remote (a push now would go to a remote that is
          * restarting, and keep its own request out while it waits for it) */
         printf("[*] Skipped config push dropped: the updated remote asks for its config after its restart\n");
         return 0;
     }
-    printf("[*] Config push skipped during the update: pushing now\n");
+    printf("[*] Config push skipped during the %s: pushing now\n", update ? "update" : "plugin transfer");
     rf_request_config_push();
     return 1;
 }
