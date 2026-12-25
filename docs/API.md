@@ -3809,8 +3809,9 @@ and learn codes with its IR receiver (`ir_tx`, `ir_rx` in `GET /api/rf/status` p
   "RF remote" fails with `504` "Remote not reachable" when no remote sent it.
 - `hub_rf` (port 8092, loopback) has `POST /api/rf/ir-play` for this:
   `{"deviceId":"12","command":"VolumeUp","commandId":"","action":"tap|press|release","slot":0,"toggle":-1}`
-  (`slot` 0: as above). `200 {"ok":true,"slot":2}`; `404` `not_remote_ir` / `no_remote`, `504`
-  `unreachable`, `502` `failed`, `409` `busy`.
+  (`slot` 0: as above). `200 {"ok":true,"slot":2}`; `404` `not_remote_ir` / `no_remote` (also when
+  the remote does not hold the present list of commands yet), `504` `unreachable`, `502` `failed`,
+  `409` `busy`.
 
 #### `GET /api/ir-learned` (admin)
 Codes learned on a screen remote (Settings > System > Learn infrared), newest first, at most 20
