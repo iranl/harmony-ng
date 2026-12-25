@@ -188,6 +188,7 @@ static void send_notify(int alive) {
 }
 
 static int open_socket(void) {
+    static int s_bind_errno; /* the failure already logged: hub_ssdp_tick() tries again every 10 s */
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
     if (fd < 0) return -1;
     fcntl(fd, F_SETFD, FD_CLOEXEC); /* a helper started with system() never reads it, so it fills up */
@@ -199,10 +200,14 @@ static int open_socket(void) {
     sin.sin_port = htons((uint16_t)g_port);
     sin.sin_addr.s_addr = htonl(INADDR_ANY);
     if (bind(fd, (struct sockaddr *)&sin, sizeof(sin)) != 0) {
-        fprintf(stderr, "[-] SSDP: bind 0.0.0.0:%d failed: %s\n", g_port, strerror(errno));
+        if (errno != s_bind_errno) {
+            s_bind_errno = errno;
+            fprintf(stderr, "[-] SSDP: bind 0.0.0.0:%d failed: %s\n", g_port, strerror(errno));
+        }
         close(fd);
         return -1;
     }
+    s_bind_errno = 0;
     /* g_ip stays the advertised address (LOCATION); the socket's interface is loopback in tests */
     const char *if_ip = SSDP_LOOPBACK_ONLY ? "127.0.0.1" : g_ip;
     struct ip_mreq mreq;
