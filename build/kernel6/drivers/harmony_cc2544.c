@@ -75,10 +75,10 @@ static const struct cc2544_variant remote_variant = {
 /* remote only. The CC2544 cannot fetch the next frame from the Hub while its chip select is low,
  * so the time of an exchange limits the transfer speed. The frame goes out as one transfer; the
  * controller driver makes the pause between bytes (kernel6_remote/patches/0008). */
-static unsigned int remote_hz;
+static unsigned int remote_hz = 2000000;	/* measured: clean at 4 MHz, damaged frames at 8 MHz */
 module_param(remote_hz, uint, 0644);
 MODULE_PARM_DESC(remote_hz, "remote: SPI clock (0: spi-max-frequency of the device tree)");
-static unsigned int remote_gap_ns = 10000;
+static unsigned int remote_gap_ns = 5000;	/* clean down to 2500 at 4 MHz */
 module_param(remote_gap_ns, uint, 0644);
 MODULE_PARM_DESC(remote_gap_ns, "remote: pause between two bytes");
 static unsigned int remote_wake_us = 200;
@@ -144,17 +144,21 @@ static void queue_frame(struct cc2544 *c, const u8 *data, int len)
 	wake_up_interruptible(&c->rx_wait);
 }
 
-/* Remote: one REMOTE_FRAME-byte exchange. The CC2544 sleeps between frames; chip select wakes it,
- * it takes its ready line high once its clock runs, then loads its first byte. */
+/* Remote: one REMOTE_FRAME-byte exchange. Chip select interrupts the CC2544, which may sleep
+ * (firmware 72.00, 0x297a): it takes its ready line high once its clock runs, loads its first byte
+ * and takes the interrupt line low. With a frame to read that is the signal to start; without one
+ * the ready line (low before) is, and the first byte follows it. */
 static int remote_xfer(struct cc2544 *c, int n)
 {
 	struct spi_controller *ctlr = c->spi->controller;
 	struct spi_transfer *t = c->t;
 	struct spi_message m;
 	unsigned int us;
+	bool frame;
 	int ret;
 
 	spi_bus_lock(ctlr);
+	frame = gpiod_get_value_cansleep(c->dc);
 	/* no bytes: chip select goes low and stays low */
 	memset(t, 0, sizeof(*t));
 	t->cs_change = 1;
@@ -162,9 +166,12 @@ static int remote_xfer(struct cc2544 *c, int n)
 	ret = spi_sync_locked(c->spi, &m);
 	if (ret)
 		goto unlock;
-	for (us = 0; us < remote_wake_us && !gpiod_get_value_cansleep(c->ready); us += 5)
-		udelay(5);
-	udelay(min(remote_settle_us, 1000U));
+	for (us = 0; us < remote_wake_us; us += 2) {
+		if (frame ? !gpiod_get_value_cansleep(c->dc) : gpiod_get_value_cansleep(c->ready))
+			break;
+		udelay(2);
+	}
+	udelay(frame ? 2 : min(remote_settle_us, 1000U));
 
 	memset(t, 0, sizeof(*t));
 	t->tx_buf = c->txb;
@@ -203,6 +210,10 @@ static int cc2544_xfer(struct cc2544 *c, const u8 *tx, int tx_len)
 	if (tx)
 		memcpy(txb, tx, tx_len);
 
+	/* remote: the ready line says that the CC2544 has room for a frame of ours. It goes low on the
+	 * CC2544's next 0.95 ms tick only, and a read (the zeros are no frame) has no use for it. */
+	if (c->var->whole_frame && !tx)
+		goto ready;
 	end = jiffies + msecs_to_jiffies(READY_WAIT_MS);
 	while (gpiod_get_value_cansleep(c->ready)) {
 		if (time_after(jiffies, end)) {
@@ -215,6 +226,7 @@ static int cc2544_xfer(struct cc2544 *c, const u8 *tx, int tx_len)
 			usleep_range(500, 1000);
 	}
 
+ready:
 	if (c->var->whole_frame) {
 		n = max(tx_len, REMOTE_FRAME);
 		ret = remote_xfer(c, n);
