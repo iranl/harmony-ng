@@ -7,7 +7,7 @@ RF52_SRCS=$(sed -n 's/^ *RF_SRCS="\(.*\)"$/\1/p' "$REPO_ROOT/build/compile_all.s
 RF52_MOCK=$(mktemp -d /tmp/hng_rf52.XXXXXX)
 
 build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_push_again" "$SCRIPT_DIR/test_rf_push_again.c" \
-    $RF52_SRCS "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm
+    -Wl,--wrap=rf_plugin_busy $RF52_SRCS "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm
 for rf52_case in B D U; do
     HARMONY_MOCK_DIR="$RF52_MOCK/push_$rf52_case" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_rf_push_again" "$rf52_case"
 done
