@@ -11,8 +11,8 @@ flash, so a stick system can be any size, any build, and can be thrown away by p
 ## What you need
 
 - A Hub with U-Boot-NG (`tools/install_kernel6.py --uboot-ng`). A Hub back on the stock firmware
-  keeps U-Boot-NG and boots sticks too, but only at the first start after a power cut: the stock
-  system never marks a healthy boot (see [How it boots](#how-it-boots)).
+  keeps U-Boot-NG and boots sticks too, but reliably only at the first start after a power cut: the
+  stock system never marks a healthy boot (see [How it boots](#how-it-boots)).
 - A USB stick on an **OTG Y cable** or a **powered USB hub** that also powers the Hub: the Hub has
   one micro-USB port, which is then a USB host. Fastboot over USB needs the port back (unplug the
   stick, plug in the PC).
@@ -84,7 +84,9 @@ as before (`bootlimit` 7). Pair at power on still starts fastboot.
 A stick system that never comes up is therefore tried again after each healthy boot of the flash
 system (Linux 6.18) and after each power cut (unplugging the Hub). The way out is to pull the
 stick, or `--off`. The stock firmware never marks a healthy boot: under it, the stick is tried
-only after a power cut, and its starts never lead to fastboot.
+after a power cut, and its starts never lead to fastboot. It does not reserve the RAM that holds the
+boot count either: once it has used that RAM (after a longer uptime), the count starts over, and the
+next restart tries the stick once more.
 
 ## The stick
 

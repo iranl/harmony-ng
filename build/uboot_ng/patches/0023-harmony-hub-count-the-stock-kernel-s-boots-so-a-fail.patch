@@ -14,6 +14,10 @@ tried at the first start after a power cut, then the flash boots until
 the next one. The count stays at 2 there: enough to keep the stick from
 its next try, and below bootlimit, so that a 6.18 kernel written behind
 U-Boot-NG later gets its tries.
+
+The stock kernel does not reserve the RAM page of the count. Once it has
+used that page (after a longer uptime), the check word fails, the count
+starts over, and the next restart tries the stick once more.
 ---
  board/logitech/harmony-hub/harmony_hub.c | 25 ++++++++++++++----------
  include/configs/harmony-hub.h            |  2 +-
@@ -32,9 +36,9 @@ index 6389bf85..db6983e1 100644
 - * fastboot" lead to fastboot there.
 + * Why this boot goes to fastboot instead of Linux, or NULL; counts the boot. The boots of the
 + * stock kernel count too: the stick (boot_usb) is tried only at a count of 1, so a stick system
-+ * that fails gives way to the flash until a power cut clears the count. But they never lead to
-+ * fastboot: the stock kernel does not mark a healthy boot (harmony_bootstate.c), so only Pair and
-+ * "reboot fastboot" do there.
++ * that fails gives way to the flash until the count is lost: a power cut, or the stock kernel used
++ * its RAM (not reserved there). But they never lead to fastboot: the stock kernel does not mark a
++ * healthy boot (harmony_bootstate.c), so only Pair and "reboot fastboot" do there.
   */
 +#define HUB_STOCK_MAX	2	/* the stock kernel's count stops here, below bootlimit */
 +
