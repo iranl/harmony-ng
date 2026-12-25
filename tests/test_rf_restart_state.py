@@ -16,6 +16,8 @@ mock library for /data, a unix socket in place of /dev/rfspi that answers the pi
    garbage collection can. hub_rf arms alarm(5) again after the close, so the move gets its own
    5 s and completes; with one alarm for both, SIGALRM ended the process with the slots half
    moved (slot 2 with slot 4's files, slot 4 never rewritten).
+4. A remote speaks while hub_rf starts: its frame is there before the slot table was read, and its
+   version went into the file of another slot (the pipe's number).
 
 The battery cache lives in the real /tmp (hub_rf_battery_slot<N>.json, as on the Hub): removed
 before and after.
@@ -72,8 +74,9 @@ class Radio:
     """The CC2544 behind /dev/rfspi: answers the EquadID query of the pipes in `remotes` as a
     paired remote, sends nothing else (the receive thread of hub_rf waits in read())"""
 
-    def __init__(self, mock_dir, remotes):
+    def __init__(self, mock_dir, remotes, first=b""):
         self.remotes = set(remotes)
+        self.first = first  # a frame that is there when hub_rf starts to read
         self.path = os.path.join(mock_dir, "hub_rf.sock")
         self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.srv.bind(self.path)
@@ -89,6 +92,7 @@ class Radio:
             threading.Thread(target=self._serve, args=(c,), daemon=True).start()
 
     def _serve(self, c):
+        c.sendall(self.first)
         buf = b""
         while True:
             try:
@@ -317,6 +321,22 @@ def main():
         check("[test] fsync 5 after the close" in log, "slow write: the stall was reached (fsync 5 after the close)",
               log[-400:])
         check_moved(data, "slow close: ")
+        radio.close()
+
+        # 4. a remote speaks while hub_rf starts: the version report of pipe 2 is slot 4's
+        clear_batteries()
+        md = os.path.join(root, "m4")
+        data = setup_swap(md)
+        with open(os.path.join(data, "rf_slot_map.txt"), "w") as f:
+            f.write("1 4 3 2 5 6\n")
+        report = bytes([0x12, 0x02, 0x41, 0x1A, 0x02, 4, 0, 1, 7, 0x7F]) + bytes(20)
+        radio = Radio(md, {1, 2, 3, 4}, first=report)
+        p = start(md, os.path.join(root, "e.log"))
+        for slot, version in ((4, "4.0.1"), (2, "2.5.2")):
+            v = read_json(os.path.join(data, "remote_slot%d_version.json" % slot)) or {}
+            check(v.get("version") == version, "a frame during the start: slot %d has version %s" % (slot, version), str(v))
+        p.kill()
+        p.wait()
         radio.close()
     finally:
         clear_batteries()

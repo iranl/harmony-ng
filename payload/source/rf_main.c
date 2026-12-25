@@ -678,6 +678,9 @@ int main(int argc, char **argv) {
     rf_write_cmd(pkt_power, sizeof(pkt_power));
     usleep(50000);
 
+    /* Before the first frame is read: it names a pipe, and without the table another slot takes it */
+    rf_slot_map_load();
+
     pthread_t rx_th;
     if (rf_create_thread(&rx_th, 64 * 1024, rx_worker, NULL) != 0) {
         perror("pthread_create rx_worker");
@@ -704,7 +707,6 @@ int main(int argc, char **argv) {
     rf_query_fw_version();
     usleep(50000);
 
-    rf_slot_map_load();
     g_rf_push_starter = rf_request_config_push; /* a pipe moved to a chosen slot pushes again */
     g_rf_pending_settle = rf_pending_settle;
     query_paired_devices();
