@@ -3647,7 +3647,7 @@ const it: Catalog = {
     flash: 'La memoria flash dell’Hub',
     flash_note: 'Si avvia quando la chiavetta manca o nessun sistema è scelto',
     use_flash: 'Usa la flash',
-    note: 'La scelta vale dal prossimo riavvio. Un sistema che non si avvia non viene ritentato: si avvia la flash.',
+    note: 'La scelta vale dal prossimo riavvio. Se un sistema non si avvia, si avvia la flash. La chiavetta USB viene ritentata dopo il prossimo avvio riuscito della flash e dopo un’interruzione di corrente.',
     action_failed: 'L’Hub ha rifiutato: {error}',
   },
   combine: {

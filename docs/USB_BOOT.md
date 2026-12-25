@@ -45,12 +45,19 @@ On the Hub the same is `/usr/lib/kernel6/usb_boot.sh` (`format`, `install`, `def
 A stick system takes software updates as the flash system does, the Linux 6.18 system included:
 the programs go to its `data/upper`, and the USB kernel (`kernel6/harmony-hub-usb.uImage` of the
 release) and the root file system go to its folder on the stick. Nothing is written to the flash.
-The new root is copied as `rootfs.sqfs.new` with the tag of its kernel
+Both are copied beside the running ones first. Then the new root becomes `rootfs.sqfs.new` with the tag of its kernel
 (`rootfs.sqfs.new.kernel`), then the new kernel takes the place of `uImage`. At the next boot
 `usb_root.sh` puts the new root in place, but only under the kernel of its tag: an update cut
 between the two steps boots the old kernel with the old root, and offers the update again. A
 release from before the USB kernel was published updates only the programs when it has the
 kernel build the stick runs, and stops for another build.
+
+A root that still waits for its boot (two updates without a restart in between) is put in place
+before the next update starts.
+
+Before an update of the **flash** system, pull the stick or turn it off
+(`tools/install_usb_boot.py <hub> --off`): the restart at the end of the update otherwise boots the
+stick's default system, and the flash's new root file system waits for the next boot of the flash.
 
 From a PC: `tools/install_usb_boot.py <hub> --update` (`kernel6/` of the release bundle), or on
 the Hub `usb_boot.sh update <name> <rootfs.sqfs> [<uImage>]`. `tools/install_kernel6.py` writes

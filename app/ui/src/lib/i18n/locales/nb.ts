@@ -3629,7 +3629,7 @@ const nb: Catalog = {
     flash: 'Hubens flashminne',
     flash_note: 'Starter når pinnen mangler eller ingen system er valgt',
     use_flash: 'Bruk flash',
-    note: 'Valget gjelder fra neste omstart. Et system som ikke starter, prøves ikke igjen: da starter flash.',
+    note: 'Valget gjelder fra neste omstart. Hvis et system ikke starter, starter flash i stedet. USB-pinnen prøves igjen etter neste vellykkede start av flash og etter et strømbrudd.',
     action_failed: 'Huben avviste: {error}',
   },
   combine: {

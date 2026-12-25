@@ -3676,7 +3676,7 @@ const nl: Catalog = {
     flash: 'Het flashgeheugen van de Hub',
     flash_note: 'Start op als de stick er niet is of er geen systeem gekozen is',
     use_flash: 'Flash gebruiken',
-    note: 'De keuze geldt vanaf de volgende herstart. Een systeem dat niet opstart, wordt niet opnieuw geprobeerd: dan start de flash.',
+    note: 'De keuze geldt vanaf de volgende herstart. Start een systeem niet op, dan start de flash. De USB-stick wordt opnieuw geprobeerd na de volgende goede start van de flash en na een stroomonderbreking.',
     action_failed: 'De Hub weigerde: {error}',
   },
   combine: {

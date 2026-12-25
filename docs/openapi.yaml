@@ -5963,6 +5963,51 @@ paths:
         '409':
           description: An action is already running
 
+  /api/usb-boot:
+    get:
+      tags:
+        - System & Status
+      summary: Systems on a USB stick that U-Boot-NG boots
+      description: |
+        Kernel, root file system, data and cache on the stick, the flash read-only
+        (docs/USB_BOOT.md). running is the stick system this boot runs, empty when the Hub runs
+        from its flash; systems is empty then, as reading the stick would take the USB port to
+        host mode. default is the system U-Boot-NG boots at the next start, empty for the flash.
+      responses:
+        '200':
+          description: Stick systems
+          content:
+            application/json:
+              example: {ok: true, running: main, systems: [{name: main, size_kb: 9760}, {name: test, size_kb: 9700}], default: main}
+    post:
+      tags:
+        - System & Status
+      summary: Pick the system that boots at the next start
+      description: |
+        default (that stick system boots from the next start) or off (the flash boots; the systems
+        stay on the stick). Only while the Hub runs from the stick.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: {type: string, enum: [default, 'off']}
+                system: {type: string, maxLength: 32, pattern: "^[A-Za-z0-9_-][A-Za-z0-9._-]*$", description: "default: a system of the stick"}
+            example: {action: default, system: test}
+      responses:
+        '200':
+          description: Changed; the answer of GET /api/usb-boot
+          content:
+            application/json:
+              example: {ok: true, running: main, systems: [{name: main, size_kb: 9760}, {name: test, size_kb: 9700}], default: test}
+        '400':
+          description: Unknown action, a bad or unknown system name, or the stick could not be written
+        '409':
+          description: The Hub runs from its flash (pick from a PC with tools/install_usb_boot.py --use)
+
   /api/ethernet-save:
     post:
       tags:

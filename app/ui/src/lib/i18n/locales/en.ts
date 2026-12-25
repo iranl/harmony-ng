@@ -3582,7 +3582,7 @@ const en = {
     flash: "The Hub's flash",
     flash_note: 'Boots when the stick is out, or when no system is picked',
     use_flash: 'Use the flash',
-    note: 'The pick takes effect at the next restart. A system that does not start is not tried again: the flash starts instead.',
+    note: 'The pick takes effect at the next restart. If a system does not start, the flash starts instead. The stick is tried again after the next good start of the flash, and after a power cut.',
     action_failed: 'The Hub refused: {error}',
   },
   combine: {

@@ -3705,7 +3705,7 @@ const de: Catalog = {
     flash: 'Flash-Speicher des Hubs',
     flash_note: 'Startet, wenn der Stick fehlt oder kein System gewählt ist',
     use_flash: 'Flash verwenden',
-    note: 'Die Wahl gilt ab dem nächsten Neustart. Ein System, das nicht startet, wird nicht erneut versucht: Dann startet der Flash.',
+    note: 'Die Wahl gilt ab dem nächsten Neustart. Startet ein System nicht, startet stattdessen der Flash. Der Stick wird nach dem nächsten erfolgreichen Start des Flash und nach einem Stromausfall wieder versucht.',
     action_failed: 'Der Hub hat abgelehnt: {error}',
   },
   combine: {

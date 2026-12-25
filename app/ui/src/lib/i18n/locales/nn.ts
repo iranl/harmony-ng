@@ -3636,7 +3636,7 @@ const nn: Catalog = {
     flash: 'Flashminnet til huben',
     flash_note: 'Startar når pinnen manglar eller inkje system er valt',
     use_flash: 'Bruk flash',
-    note: 'Valet gjeld frå neste omstart. Eit system som ikkje startar, blir ikkje prøvd igjen: då startar flash.',
+    note: 'Valet gjeld frå neste omstart. Om eit system ikkje startar, startar flash i staden. USB-pinnen blir prøvd igjen etter neste vellukka start av flash og etter eit straumbrot.',
     action_failed: 'Huben avviste: {error}',
   },
   combine: {

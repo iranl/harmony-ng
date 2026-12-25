@@ -3683,7 +3683,7 @@ const fr: Catalog = {
     flash: 'La mémoire flash du Hub',
     flash_note: 'Démarre quand la clé est absente ou qu’aucun système n’est choisi',
     use_flash: 'Utiliser la flash',
-    note: 'Le choix s’applique au prochain redémarrage. Un système qui ne démarre pas n’est pas réessayé : la flash démarre à sa place.',
+    note: 'Le choix s’applique au prochain redémarrage. Si un système ne démarre pas, la flash démarre à sa place. La clé USB est réessayée après le prochain démarrage réussi de la flash et après une coupure de courant.',
     action_failed: 'Le Hub a refusé : {error}',
   },
   combine: {

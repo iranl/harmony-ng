@@ -3648,7 +3648,7 @@ const es: Catalog = {
     flash: 'La memoria flash del Hub',
     flash_note: 'Arranca cuando la memoria USB no está o no hay ningún sistema elegido',
     use_flash: 'Usar la flash',
-    note: 'La elección se aplica en el próximo reinicio. Un sistema que no arranca no se vuelve a intentar: arranca la flash.',
+    note: 'La elección se aplica en el próximo reinicio. Si un sistema no arranca, arranca la flash en su lugar. La memoria USB se vuelve a intentar tras el siguiente arranque correcto de la flash y tras un corte de corriente.',
     action_failed: 'El Hub lo rechazó: {error}',
   },
   combine: {
