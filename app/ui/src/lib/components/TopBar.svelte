@@ -86,10 +86,6 @@
     /* A long title or a large text size wraps: the screen's name is never cut. */
   }
 
-  .top-bar__title:focus {
-    outline: none;
-  }
-
   .top-bar__trailing {
     display: flex;
     flex: 0 0 auto;

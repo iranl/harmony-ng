@@ -71,15 +71,15 @@ Wide window                                       Phone
 
 ### 2.2 Two buttons
 
-Both are for admins, with an icon and a text, under the names alexdelprete proposed:
+Both are for admins, under the names alexdelprete proposed:
 
 - **Edit web remote** edits the web remote in place (2.3).
 - **Edit remotes** opens the page of section 3 on the running activity. It shows only when a remote
   is paired.
 
-On expanded windows they stand next to More keys, where the on-screen buttons editor (the pencil) is
-today (`UI_DESIGN.md` 7.3). On smaller windows they come after the last section: the header, which
-has the pencil today, has no room for a fourth button.
+On tablets and desktops they are icon buttons on the row of the activity's name, with More keys
+(`UI_DESIGN.md` 7.3), so they stay in view. On a phone they have an icon and a text and come after
+the last section: the header has no room for them.
 
 ### 2.3 Editing
 

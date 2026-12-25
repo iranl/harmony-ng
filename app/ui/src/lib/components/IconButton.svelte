@@ -14,6 +14,8 @@
     class?: string;
     /** The underlying button, for callers that need its DOM node. */
     element?: HTMLButtonElement;
+    /** Draws the button as a link to this address, for an action that opens another screen. */
+    href?: string;
     onclick?: (event: MouseEvent) => void;
   }
 
@@ -26,24 +28,28 @@
     disabled = false,
     class: className = '',
     element = $bindable(),
+    href,
     onclick,
     ...rest
   }: Props = $props();
 </script>
 
-<button
+<!-- A link opens its screen: it has no type and no disabled state. -->
+<svelte:element
+  this={href ? 'a' : 'button'}
   {...rest}
-  bind:this={element}
-  {type}
+  bind:this={() => element, (node) => (element = node as HTMLButtonElement)}
+  {href}
+  type={href ? undefined : type}
   class="icon-button {className}"
   data-variant={variant}
   data-size={size}
-  {disabled}
+  disabled={href ? undefined : disabled}
   aria-label={ariaLabel}
   {onclick}
 >
   <span class="icon" aria-hidden="true">{@render icon()}</span>
-</button>
+</svelte:element>
 
 <style>
   .icon-button {
