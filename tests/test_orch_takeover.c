@@ -3577,6 +3577,7 @@ static void t_discrete(void) {
 }
 #endif
 
+#ifndef ORCH_TAKEOVER_NO_MAIN /* test_orch_beside.c has its own */
 int main(void) {
     sandbox_make();
     s_acts = cJSON_Parse("{\"activities\":[{\"id\":\"A\"},{\"id\":\"B\"},{\"id\":\"C\"},{\"id\":\"S\"},{\"id\":\"M\"},{\"id\":\"H\"},{\"id\":\"T\"},{\"id\":\"D\"},{\"id\":\"R\"},{\"id\":\"X\"},{\"id\":\"Y\"},{\"id\":\"P\"},{\"id\":\"K\"},{\"id\":\"Q\"}]}");
@@ -3623,3 +3624,4 @@ int main(void) {
     printf("[+] Transitions that take over: all checks passed\n");
     return 0;
 }
+#endif

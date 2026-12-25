@@ -215,6 +215,7 @@ int orch_build_input(const char *device_id, uint32_t key, const char *from, orch
     return -1;
 }
 void orch_build_set_early(const orch_warm_t *early, size_t n) { (void)early; (void)n; }
+void orch_build_set_beside(const char *ends, int stays) { (void)ends; (void)stays; }
 void orch_build_set_warm(orch_warm_t *warm, size_t n) {
     if (n && s_rec_warm) rec("warm %s %s rest>0=%d", warm[0].device_id, warm[0].off ? "off" : "on", warm[0].rest_ms > 0);
 }

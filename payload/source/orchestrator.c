@@ -47,6 +47,27 @@ static char g_current_act[32] = ORCH_POWEROFF_ID;
 static char g_target_act[32] = ORCH_POWEROFF_ID;
 static pthread_mutex_t g_act_lock = PTHREAD_MUTEX_INITIALIZER;
 
+/* Activities side by side (orch_set_parallel()). g_side: the one that runs beside the current one, ""
+ * none; g_act_lock, as g_current_act. The rest is of the transition that runs, or that ended on the way
+ * (transition_left()), queue lock: */
+static int g_parallel;
+static char g_side[32];
+static int g_beside;       /* it starts its target beside the current activity, whose devices it leaves alone */
+static int g_side_ends;    /* the activity beside ends with it too */
+static int g_queued_after; /* the queued request waits for its end, and for its tail */
+static int g_queued_all;   /* ... and is a power off of all */
+static int g_off_all;      /* orch_power_off_all(), for its own call */
+/* What a request means while activities can run side by side (side_look()) */
+typedef struct {
+    int after;     /* wait for the end of the transition that runs, and of its tail */
+    int done;      /* nothing to do: what runs ends there already */
+    int go;        /* not the request that runs already, though its target is the same (a power off of all) */
+    int swap;      /* the activity beside becomes the current one first */
+    int select;    /* and that is all */
+    int beside;    /* g_beside, g_side_ends of the new transition */
+    int side_ends;
+} side_t;
+
 /* Values one thread writes under a lock and others read without it (orch_is_busy(),
  * orch_is_sending(): a request thread's quick look) */
 #define AT_GET(x) __atomic_load_n(&(x), __ATOMIC_ACQUIRE)
@@ -251,6 +272,9 @@ static int job_commands_out(void);
 static void job_count(const char *dev, uint32_t job, uint64_t up_ms);
 static void job_warm_exact(void);
 static int at_boundary(void);
+static int other_runs(void);
+static void running_json(int parallel, const char *cur, const char *side, cJSON *to);
+static void side_copy(char *buf, size_t len);
 static int warm_find(const char *id);
 static int warm_set(const char *id, int on, uint64_t ready_ms);
 static void warm_remove(const char *id);
@@ -570,6 +594,44 @@ static void write_activity_mirror(const char *act_id) {
     (void)atomic_file_write_str("/tmp/current_activity", line);
 }
 
+/* The activity beside the current one: in RAM for hub_rf, on flash for a restart */
+#define SIDE_FILE "/tmp/activity_beside"
+#define SIDE_FILE_KEPT "/data/harmony/activity_beside"
+static void save_side(void) {
+    static char s_kept[sizeof(g_side)] = "?";
+    char line[40];
+    if (strcmp(s_kept, g_side) == 0) return;
+    snprintf(line, sizeof(line), "%s\n", g_side);
+    int ok = 1;
+    if (g_side[0]) {
+        (void)atomic_file_write_str(SIDE_FILE, line);
+        ok = atomic_file_write_str(SIDE_FILE_KEPT, line) == 0;
+    } else {
+        unlink(SIDE_FILE);
+        unlink(SIDE_FILE_KEPT);
+    }
+    snprintf(s_kept, sizeof(s_kept), "%s", ok ? g_side : "?");
+}
+
+/* The transition is in its target: which activity is current now, and which runs beside it (queue lock
+ * and g_act_lock held). A power off leaves the Hub in the other one, when that goes on. */
+static void reach_target(void) {
+    const int off = strcmp(g_target_act, ORCH_POWEROFF_ID) == 0;
+    if (off && g_beside) {
+        /* what was starting beside the current activity is off again */
+    } else if (off && g_side[0] && !g_side_ends) {
+        snprintf(g_current_act, sizeof(g_current_act), "%s", g_side);
+        g_side[0] = '\0';
+    } else {
+        if (g_side_ends || strcmp(g_side, g_target_act) == 0) g_side[0] = '\0';
+        else if (g_beside && strcmp(g_current_act, g_target_act) != 0) snprintf(g_side, sizeof(g_side), "%s", g_current_act);
+        snprintf(g_current_act, sizeof(g_current_act), "%s", g_target_act);
+    }
+    g_beside = g_side_ends = 0;
+    save_current_activity(g_current_act);
+    save_side();
+}
+
 static void write_activity_target(const char *act_id) {
     if (!act_id || !act_id[0]) return;
     char line[40];
@@ -617,6 +679,19 @@ static void load_current_activity(void) {
     }
 }
 
+/* After load_current_activity(): the other one of two that ran, when both are still configured */
+static void load_side(void) {
+    g_side[0] = '\0';
+    FILE *f = fopen(SIDE_FILE_KEPT, "r");
+    if (f) {
+        if (fscanf(f, "%31s", g_side) != 1) g_side[0] = '\0';
+        fclose(f);
+    }
+    if (g_side[0] && (strcmp(g_side, ORCH_POWEROFF_ID) == 0 || strcmp(g_side, g_current_act) == 0 ||
+                      strcmp(g_current_act, ORCH_POWEROFF_ID) == 0 || !activity_known(g_side))) g_side[0] = '\0';
+    save_side();
+}
+
 /* Activity state event (spec 3.2): one HUB_EV_ACTIVITY_STATE per change of state, activity,
  * queued request or sending flag, same shape as the WebSocket get_state reply and GET
  * /api/activity. The first call (from orch_init) always emits, so sinks have a baseline. Callers
@@ -625,6 +700,8 @@ static void load_current_activity(void) {
 static int g_last_emitted_state = -1;
 static char g_last_emitted_act[32] = "";
 static char g_last_emitted_queued[32] = "";
+static char g_last_emitted_side[32] = "";
+static int g_last_emitted_parallel;
 static int g_last_emitted_sending = -1;
 static unsigned g_last_emitted_problem;
 
@@ -648,6 +725,18 @@ void orch_problem_json(const orch_problem_t *pr, cJSON *to) {
     cJSON_AddStringToObject(o, "reason", pr->reason);
 }
 
+static void running_json(int parallel, const char *cur, const char *side, cJSON *to) {
+    if (!parallel && !side[0]) return;
+    cJSON *a = cJSON_AddArrayToObject(to, "running");
+    if (!a) return;
+    if (cur[0] && strcmp(cur, ORCH_POWEROFF_ID) != 0) cJSON_AddItemToArray(a, cJSON_CreateString(cur));
+    if (side[0]) cJSON_AddItemToArray(a, cJSON_CreateString(side));
+}
+
+void orch_running_json(const orch_status_t *st, cJSON *to) {
+    running_json(st->parallel, st->activity, st->beside, to);
+}
+
 /* emit 0: the state changes without an event, for a transition whose steps are not queued yet
  * (its event follows once they are, so it carries the right sending flag) */
 static void set_state_ex(orch_state_t st, int emit) {
@@ -659,7 +748,10 @@ static void set_state_ex(orch_state_t st, int emit) {
     int sending = orch_is_sending(); /* a held key too, as GET /api/activity */
     if ((int)st == g_last_emitted_state && strcmp(g_current_act, g_last_emitted_act) == 0 &&
         strcmp(g_queued_act, g_last_emitted_queued) == 0 && sending == g_last_emitted_sending &&
-        g_problem_seq == g_last_emitted_problem) return;
+        g_problem_seq == g_last_emitted_problem && strcmp(g_side, g_last_emitted_side) == 0 &&
+        g_parallel == g_last_emitted_parallel) return;
+    snprintf(g_last_emitted_side, sizeof(g_last_emitted_side), "%s", g_side);
+    g_last_emitted_parallel = g_parallel;
     g_last_emitted_problem = g_problem_seq;
     g_last_emitted_state = (int)st;
     g_last_emitted_sending = sending;
@@ -677,6 +769,7 @@ static void set_state_ex(orch_state_t st, int emit) {
     /* the request queued behind the running transition, null when none (spec 3.2, #105) */
     if (g_queued_act[0]) cJSON_AddStringToObject(p, "queued", g_queued_act);
     else cJSON_AddNullToObject(p, "queued");
+    running_json(g_parallel, g_current_act, g_side, p);
     orch_problem_json(&g_problem, p);
     hub_events_emit(HUB_EV_ACTIVITY_STATE, p);
 }
@@ -694,14 +787,28 @@ static void orch_check_current_known(void) {
     char cur[32];
     pthread_mutex_lock(&g_act_lock);
     snprintf(cur, sizeof(cur), "%s", g_current_act);
+    char side[32];
+    snprintf(side, sizeof(side), "%s", g_side);
     pthread_mutex_unlock(&g_act_lock);
+    if (side[0] && !activity_known(side)) {
+        HUB_LOG_WARN("Orch: activity %s, which ran beside, is no longer configured", side);
+        pthread_mutex_lock(&g_act_lock);
+        if (!orch_is_busy() && strcmp(g_side, side) == 0) {
+            g_side[0] = '\0';
+            save_side();
+            set_state(g_state);
+        }
+        pthread_mutex_unlock(&g_act_lock);
+    }
     if (strcmp(cur, ORCH_POWEROFF_ID) == 0 || activity_known(cur)) return;
     pthread_mutex_lock(&g_act_lock);
     if (!orch_is_busy() && strcmp(g_current_act, cur) == 0) {
-        HUB_LOG_WARN("Orch: activity %s is no longer configured, now PowerOff", cur);
-        snprintf(g_current_act, sizeof(g_current_act), "%s", ORCH_POWEROFF_ID);
+        HUB_LOG_WARN("Orch: activity %s is no longer configured, now %s", cur, g_side[0] ? g_side : "PowerOff");
+        snprintf(g_current_act, sizeof(g_current_act), "%s", g_side[0] ? g_side : ORCH_POWEROFF_ID);
+        g_side[0] = '\0';
         save_current_activity(g_current_act); /* writes /tmp/current_activity too */
-        set_state(ORCH_STATE_IDLE);
+        save_side();
+        set_state(strcmp(g_current_act, ORCH_POWEROFF_ID) == 0 ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING);
     }
     pthread_mutex_unlock(&g_act_lock);
 }
@@ -741,6 +848,8 @@ int orch_init(void) {
         HUB_LOG_WARN("Orch: saved activity %s is not configured, starting as PowerOff", g_current_act);
         snprintf(g_current_act, sizeof(g_current_act), "%s", ORCH_POWEROFF_ID);
     }
+    g_beside = g_side_ends = g_queued_after = g_queued_all = 0;
+    load_side();
     write_activity_mirror(g_current_act);
     clear_activity_target();
     /* Emits the baseline activity_state event */
@@ -781,6 +890,8 @@ void orch_get_status(orch_status_t *st) {
     st->sending = orch_is_sending();
     snprintf(st->queued, sizeof(st->queued), "%s", g_queued_act);
     st->problem = g_problem;
+    st->parallel = g_parallel;
+    snprintf(st->beside, sizeof(st->beside), "%s", g_side);
     pthread_mutex_unlock(&g_act_lock);
 }
 
@@ -832,6 +943,12 @@ static void current_act_copy(char *buf, size_t len) {
     pthread_mutex_unlock(&g_act_lock);
 }
 
+static void side_copy(char *buf, size_t len) {
+    pthread_mutex_lock(&g_act_lock);
+    snprintf(buf, len, "%s", g_side);
+    pthread_mutex_unlock(&g_act_lock);
+}
+
 /* At a step boundary: start the queued request, if any */
 static void orch_start_queued(void) {
     char next[32];
@@ -864,7 +981,10 @@ static void orch_start_queued(void) {
     const char *d = getenv("HARMONY_TEST_HANDOFF_DELAY_MS");
     if (d && *d) usleep((useconds_t)strtoul(d, NULL, 10) * 1000);
 #endif
-    if (switch_activity_locked(next, 0, NULL, 0) < 0) {
+    g_off_all = g_queued_all;
+    int rc = switch_activity_locked(next, 0, NULL, 0);
+    g_off_all = 0;
+    if (rc < 0) {
         /* deleted since it was queued (its id is still in the queue), or its transition cannot
          * be built (the queue was emptied, not published yet) */
         pthread_mutex_lock(&g_act_lock);
@@ -982,9 +1102,8 @@ void orch_cancel(void) {
      * the daemon (SIGTERM at a reboot) used to take that for a power off and saved "-1", so every
      * reboot forgot the running activity. */
     if (g_state == ORCH_STATE_STOPPING) {
-        strncpy(g_current_act, ORCH_POWEROFF_ID, sizeof(g_current_act) - 1);
-        save_current_activity(g_current_act);
-        set_state(ORCH_STATE_IDLE);
+        reach_target();
+        set_state((strcmp(g_current_act, ORCH_POWEROFF_ID) == 0) ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING);
     } else {
         set_state((strcmp(g_current_act, ORCH_POWEROFF_ID) == 0) ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING);
         write_activity_mirror(g_current_act); /* a cancelled start: back to the activity the Hub is in */
@@ -2484,9 +2603,12 @@ static void cond_guess(const struct activity_inventory *acts, const char *dev, c
     int w = warm_find(dev);
     cond_unknown(r);
     current_act_copy(cur, sizeof(cur));
+    char side[sizeof(g_side)];
+    side_copy(side, sizeof(side));
     config_input_estimate(dev, r->input);
     if (w >= 0) r->power = (int8_t)g_warm[w].on;
     else if (strcmp(cur, ORCH_POWEROFF_ID) != 0 && act_uses(acts, cur, dev)) r->power = COND_TRUE;
+    else if (side[0] && act_uses(acts, side, dev)) r->power = COND_TRUE;
     else /* a transition that has nothing to switch at a device of its target: it is on already */
         r->power = orch_is_busy() && strcmp(g_target_act, ORCH_POWEROFF_ID) != 0 && act_uses(acts, g_target_act, dev)
                        ? COND_TRUE : COND_FALSE;
@@ -3045,8 +3167,7 @@ static void step_marker(const orch_step_t *step, uint64_t now) {
     tail_anchor(4, now);
     if (!step->if_again) g_if_run = g_if_new;
     pthread_mutex_lock(&g_act_lock);
-    strncpy(g_current_act, g_target_act, sizeof(g_current_act) - 1);
-    save_current_activity(g_current_act);
+    reach_target();
     clear_activity_target();
     set_state((strcmp(g_current_act, ORCH_POWEROFF_ID) == 0) ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING);
     pthread_mutex_unlock(&g_act_lock);
@@ -3097,8 +3218,7 @@ static int sequence_end(void) {
     }
     pthread_mutex_lock(&g_act_lock);
     if (g_state != ORCH_STATE_RUNNING && g_state != ORCH_STATE_IDLE) {
-        strncpy(g_current_act, g_target_act, sizeof(g_current_act) - 1);
-        save_current_activity(g_current_act);
+        reach_target();
         set_state((strcmp(g_current_act, ORCH_POWEROFF_ID) == 0) ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING);
     } else {
         set_state(g_state); /* after a Switched marker: publishes sending false when nothing is left */
@@ -3579,9 +3699,110 @@ static int plan_cut(const char *target_id) {
     return 1;
 }
 
+/* The hints without the devices of the two activities, "" none */
+static size_t hints_without(orch_warm_t *hint, size_t n, char acts[2][sizeof(g_side)]) {
+    if (!n || (!acts[0][0] && !acts[1][0])) return n;
+    struct activity_inventory *inv = acts_load();
+    size_t kept = 0;
+    for (size_t i = 0; inv && i < n; i++) {
+        if ((acts[0][0] && act_uses(inv, acts[0], hint[i].device_id)) ||
+            (acts[1][0] && act_uses(inv, acts[1], hint[i].device_id))) continue;
+        if (kept != i) hint[kept] = hint[i];
+        kept++;
+    }
+    int loaded = inv != NULL;
+    acts_free(inv);
+    return loaded ? kept : 0; /* the plan cannot be built without the activities either */
+}
+
+/* Something runs that a request about the other activity has to wait for: a transition, its tail, or a
+ * device-power job (queue lock held) */
+static int other_runs(void) {
+    return orch_is_busy() || tail_waiting() || g_device_job[0];
+}
+
+/* The two activities have a device in common. 1 when that cannot be told: a switch then, as without
+ * activities side by side. */
+static int acts_share(const struct activity_inventory *inv, const char *a, const char *b) {
+    if (!inv) return 1;
+    for (int i = 0; i < inv->count; i++) {
+        const struct activity_item *x = &inv->items[i];
+        for (int d = 0; strcmp(x->id, a) == 0 && d < x->device_count; d++)
+            if (act_uses(inv, b, x->device_ids[d])) return 1;
+    }
+    return 0;
+}
+
+/* What the request for target means now (orch_set_parallel()). Queue lock held, g_act_lock not. */
+static void side_look(const char *target, side_t *z) {
+    memset(z, 0, sizeof(*z));
+    char cur[sizeof(g_current_act)], side[sizeof(g_side)], going[sizeof(g_target_act)];
+    current_act_copy(cur, sizeof(cur));
+    side_copy(side, sizeof(side));
+    snprintf(going, sizeof(going), "%s", g_target_act);
+    if (!g_parallel && !side[0] && !g_beside) return;
+    const int busy = orch_is_busy(), left = !busy && transition_left();
+    const int off = strcmp(target, ORCH_POWEROFF_ID) == 0;
+    const int stopping = busy && strcmp(going, ORCH_POWEROFF_ID) == 0;
+    const int beside = (busy || left) && g_beside;
+    const int ends = busy && g_side_ends;
+    if (!g_parallel || (off && g_off_all)) { /* one activity, or none, is left after this */
+        z->side_ends = side[0] != 0;
+        z->go = busy && strcmp(target, going) == 0 && (g_beside || (side[0] && !g_side_ends));
+        return;
+    }
+    if (off) {
+        /* once more while it runs: the other one too */
+        z->go = stopping && (beside || (side[0] && !ends));
+        z->beside = beside && !z->go;
+        z->side_ends = ends || (z->go && side[0]);
+        return;
+    }
+    if (busy && strcmp(target, going) == 0) { /* it goes there already */
+        z->beside = beside;
+        z->side_ends = ends;
+        return;
+    }
+    if (strcmp(target, cur) == 0) {
+        if (!busy || !beside) z->side_ends = ends; /* nothing to do, or back from the switch that runs */
+        else if (stopping) z->done = 1;             /* the Hub ends there */
+        else z->after = 1;                          /* then it is the one beside */
+        return;
+    }
+    if (strcmp(target, side) == 0 && !ends) {
+        if (stopping) z->done = 1;
+        else {
+            z->after = 1;
+            z->swap = z->select = !busy;
+        }
+        return;
+    }
+    struct activity_inventory *inv = acts_load();
+    const int with_cur = strcmp(cur, ORCH_POWEROFF_ID) != 0 && acts_share(inv, target, cur);
+    const int with_side = side[0] && acts_share(inv, target, side);
+    const int with_going = busy && acts_share(inv, target, going);
+    acts_free(inv);
+    if (beside) { /* it takes the place of what was starting beside, or of both */
+        z->beside = !with_cur;
+    } else if (busy) {
+        z->side_ends = ends || with_side;
+        z->after = !stopping && !side[0] && !with_going;
+    } else if (strcmp(cur, ORCH_POWEROFF_ID) == 0) {
+        /* the first one */
+    } else if (!side[0]) {
+        z->beside = z->after = !with_cur;
+    } else if (with_cur && with_side) {
+        z->side_ends = 1;
+    } else if (with_side) {
+        z->swap = z->after = 1;
+    } else {
+        z->after = strcmp(going, cur) != 0; /* the tail that waits is the other one's */
+    }
+}
+
 /* Builds the plan from the activity the Hub is in to target_id, with the devices known to be on or
  * off; it takes over a transition that runs, and drops a tail that waits (queue lock held) */
-static int plan_build(const char *target_id, orch_plan_t *p) {
+static int plan_build(const char *target_id, const side_t *z, orch_plan_t *p) {
     memset(p, 0, sizeof(*p));
     p->main = (orch_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_step_t));
     p->bg = (orch_bg_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_bg_step_t));
@@ -3589,22 +3810,36 @@ static int plan_build(const char *target_id, orch_plan_t *p) {
         plan_free(p);
         return -1;
     }
-    char cur[sizeof(g_current_act)];
-    current_act_copy(cur, sizeof(cur));
+    char cur[sizeof(g_current_act)], side[sizeof(g_side)];
+    if (z->swap) {
+        side_copy(cur, sizeof(cur));
+        current_act_copy(side, sizeof(side));
+    } else {
+        current_act_copy(cur, sizeof(cur));
+        side_copy(side, sizeof(side));
+    }
+    /* beside the current activity the plan goes from a Hub that is off, and never sees the devices of
+     * what goes on running: neither what is known of them, nor a warm-up of theirs */
+    char stays[2][sizeof(g_side)];
+    snprintf(stays[0], sizeof(stays[0]), "%s", z->beside ? cur : "");
+    snprintf(stays[1], sizeof(stays[1]), "%s", side[0] && !z->side_ends ? side : "");
+    if (z->beside) snprintf(cur, sizeof(cur), "%s", ORCH_POWEROFF_ID);
     /* a transition that ended on the way is taken over as one that runs */
     int busy = orch_is_busy() || transition_left();
     const char *cut = orch_is_busy() ? g_target_act : g_left_act;
     orch_takeover_t take = {.interrupted = busy && strcmp(cut, cur) != 0 ? cut : NULL,
                             .stop_done = busy ? g_stop_done : 0, .stop_branch = g_if_stop};
-    g_hint_n = warm_hint(g_hint);
+    g_hint_n = hints_without(g_hint, warm_hint(g_hint), stays);
     orch_build_set_warm(g_hint, g_hint_n);
     static orch_warm_t early[ORCH_WARM_MAX]; /* queue lock; not on a request thread's stack */
-    orch_build_set_early(early, early_hint(early));
-    if (busy || (strcmp(cur, target_id) != 0 && (tail_waiting() || g_left_tail))) orch_build_set_takeover(&take);
+    orch_build_set_early(early, hints_without(early, early_hint(early), stays));
+    orch_build_set_beside(z->side_ends && side[0] ? side : NULL, stays[0][0] || stays[1][0]);
+    if (busy || (z->side_ends && side[0]) || (strcmp(cur, target_id) != 0 && (tail_waiting() || g_left_tail))) orch_build_set_takeover(&take);
     int rc = orch_build_steps(cur, target_id, p->main, ORCH_MAX_STEPS, &p->nmain,
                               p->bg, ORCH_MAX_STEPS, &p->nbg, &p->switched_ms, &p->end_ms);
     p->cut = plan_cut(target_id);
     orch_build_set_takeover(NULL);
+    orch_build_set_beside(NULL, 0);
     g_hint_built = orch_build_warm_count();
     orch_build_set_warm(NULL, 0);
     orch_build_set_early(NULL, 0);
@@ -3948,6 +4183,16 @@ static int power_off_resend_locked(void) {
     return 0;
 }
 
+/* The two running activities change places. Queue lock and g_act_lock held. */
+static void side_swap(void) {
+    char was[sizeof(g_current_act)];
+    snprintf(was, sizeof(was), "%s", g_current_act);
+    snprintf(g_current_act, sizeof(g_current_act), "%s", g_side);
+    snprintf(g_side, sizeof(g_side), "%s", was);
+    save_current_activity(g_current_act);
+    save_side();
+}
+
 int orch_switch_activity(const char *target_activity_id, int dry_run,
                          char *preview_json, size_t preview_len) {
     queue_lock();
@@ -3972,6 +4217,9 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
             return ORCH_ERR_SEQUENCE;
         }
     }
+    side_t z;
+    side_look(target_activity_id, &z);
+    const int wait_other = z.after && other_runs();
     /* the queue is read and cleared by the machine (orch_start_queued) and written from the
      * request threads: the busy check and the queue update are one step under the lock */
     pthread_mutex_lock(&g_act_lock);
@@ -3983,19 +4231,23 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
     /* Help or a restart in the activity a switch from it did not get out of: asked again, that
      * activity still has to put right what the switch changed */
     int help_after_left = busy && transition_left() && (help_runs() || rerun_runs());
-    if (busy && strcmp(target_activity_id, g_target_act) == 0 && g_sender != SENDER_CANCEL && !help_after_left) {
+    if (busy && (z.done || (!z.go && strcmp(target_activity_id, g_target_act) == 0)) && g_sender != SENDER_CANCEL &&
+        !help_after_left) {
         g_queued_act[0] = '\0'; /* the running transition already goes there */
         set_state(g_state);     /* publishes the emptied queue (no event when it was empty) */
         pthread_mutex_unlock(&g_act_lock);
         return 0;
     }
     int same = !busy && !transition_left() && g_sender != SENDER_CANCEL &&
-               strcmp(target_activity_id, g_current_act) == 0;
+               (strcmp(target_activity_id, g_current_act) == 0 || (z.select && !wait_other)) && !z.go;
     /* It takes over at the next step boundary: now, or when the command that goes out has gone, the
      * input menu walk has ended, or the device-power job has sent its commands (so the two never
      * send at the same time). The latest request wins. */
-    if (!dry_run && !same && !at_boundary()) {
+    if (!dry_run) g_queued_after = 0; /* at_boundary(): this request, not the last one */
+    if (!dry_run && !same && (wait_other || !at_boundary())) {
         int changed = (strcmp(g_queued_act, target_activity_id) != 0);
+        g_queued_after = wait_other;
+        g_queued_all = g_off_all;
         if (changed) {
             snprintf(g_queued_act, sizeof(g_queued_act), "%s", target_activity_id);
             set_state(g_state); /* same state and activity: the event carries the new queued id */
@@ -4025,6 +4277,14 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
         }
         /* the latest request wins: a switch queued behind a device-power job is dropped */
         g_queued_act[0] = '\0';
+        if (z.select) { /* the activity beside: selected, nothing is sent */
+            side_swap();
+            pthread_mutex_unlock(&g_act_lock);
+            ORCH_LOG("Orch: %s runs already, now it is the current activity", target_activity_id);
+            write_activity_target(target_activity_id);
+            note_activity_switch();
+            pthread_mutex_lock(&g_act_lock);
+        }
         /* The events stay those of an empty transition (starting or stopping, then running or
          * idle): the Logitech shim answers a runactivity on them. */
         set_state(off ? ORCH_STATE_STOPPING : ORCH_STATE_STARTING);
@@ -4051,7 +4311,7 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
             memcpy(warm, g_warm, sizeof(g_warm));
             if (g_device_job[0] && !job_commands_out()) job_unlist();
             orch_plan_t plan;
-            int built = plan_build(target_activity_id, &plan) == 0;
+            int built = plan_build(target_activity_id, &z, &plan) == 0;
             memcpy(g_warm, warm, sizeof(g_warm));
             g_warm_n = warm_n;
             char cur[sizeof(g_current_act)];
@@ -4061,7 +4321,7 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
             /* Every switch built to another activity has its Switched marker: a plan without it
              * could not be built (no memory for the inventories). No plan then, not an empty one
              * (the caller answers an error). */
-            if (plan.nmain == 0 && strcmp(cur[0] ? cur : ORCH_POWEROFF_ID, target_activity_id) != 0)
+            if (plan.nmain == 0 && !z.select && strcmp(cur[0] ? cur : ORCH_POWEROFF_ID, target_activity_id) != 0)
                 preview_json[0] = '\0';
             if (built) plan_free(&plan);
         }
@@ -4074,7 +4334,14 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
      * activity uses the device. */
     job_warm_exact();
     orch_plan_t plan;
-    if (plan_build(target_activity_id, &plan) != 0) return -1; /* what runs goes on */
+    if (plan_build(target_activity_id, &z, &plan) != 0) return -1; /* what runs goes on */
+    if (z.swap) {
+        pthread_mutex_lock(&g_act_lock);
+        side_swap();
+        pthread_mutex_unlock(&g_act_lock);
+    }
+    g_beside = z.beside;
+    g_side_ends = z.side_ends;
     if (g_device_job[0]) job_hand_over(target_activity_id);
     if (busy || transition_left()) {
         ORCH_LOG("Orch: %s takes over the switch to %s%s", target_activity_id,
@@ -4102,8 +4369,8 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
      * target takes it for a Help re-send, and lets a layer come on (rf_keymap.c) */
     write_activity_target(target_activity_id);
     note_activity_switch();
-    if (strcmp(target_activity_id, ORCH_POWEROFF_ID) == 0) {
-        hub_send_btstack_cmd("stop_reconnect\n");
+    if (strcmp(target_activity_id, ORCH_POWEROFF_ID) == 0 && !g_beside && (!g_side[0] || g_side_ends)) {
+        hub_send_btstack_cmd("stop_reconnect\n"); /* the Hub is off after it */
     }
 
     memset(&g_if_new, 0, sizeof(g_if_new));
@@ -4118,8 +4385,7 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
         /* nothing to send: still publish starting (or stopping) before running (or idle), so a
          * client waiting for the end of the transition sees it, as for any other request */
         set_state(g_state);
-        strncpy(g_current_act, g_target_act, sizeof(g_current_act) - 1);
-        save_current_activity(g_current_act);
+        reach_target();
         clear_activity_target();
         set_state((strcmp(g_current_act, ORCH_POWEROFF_ID) == 0) ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING);
         pthread_mutex_unlock(&g_act_lock);
@@ -4142,6 +4408,26 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
 
 int orch_power_off(int dry_run, char *preview_json, size_t preview_len) {
     return orch_switch_activity(ORCH_POWEROFF_ID, dry_run, preview_json, preview_len);
+}
+
+int orch_power_off_all(void) {
+    queue_lock();
+    g_off_all = 1;
+    int rc = switch_activity_locked(ORCH_POWEROFF_ID, 0, NULL, 0);
+    g_off_all = 0;
+    queue_unlock_wake();
+    return rc;
+}
+
+void orch_set_parallel(int on) {
+    queue_lock();
+    pthread_mutex_lock(&g_act_lock);
+    if (g_parallel != (on != 0)) {
+        g_parallel = on != 0;
+        set_state(g_state); /* the state event has "running" now, or no longer */
+    }
+    pthread_mutex_unlock(&g_act_lock);
+    queue_unlock();
 }
 
 int orch_power_off_ex(int dry_run, int resend_off, char *preview_json, size_t preview_len) {
@@ -4352,6 +4638,7 @@ static int job_commands_out(void) {
  * acknowledgement or the device state too, ends at once. Queue lock held. */
 static int at_boundary(void) {
     if (g_sender != SENDER_NONE) return 0;
+    if (g_queued_after && g_queued_act[0] && other_runs()) return 0;
     if (g_device_job[0]) return job_commands_out() && g_step_state != ORCH_STEP_REPAIR; /* it is sent again */
     if (g_current_step == 0 || g_current_step >= g_queue_len) return 1;
     const orch_step_t *last = &g_queue[g_current_step - 1];

@@ -94,6 +94,7 @@ void orch_device_power_state(const char *device_id, char *out, size_t len) {
     if (len) out[0] = '\0';
 }
 void orch_build_set_early(const orch_warm_t *early, size_t n) { (void)early; (void)n; }
+void orch_build_set_beside(const char *ends, int stays) { (void)ends; (void)stays; }
 void orch_build_set_warm(orch_warm_t *warm, size_t n) { (void)warm; (void)n; }
 size_t orch_build_warm_count(void) { return 0; }
 int orch_build_cut(void) { return 0; }

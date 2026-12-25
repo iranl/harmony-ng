@@ -544,6 +544,14 @@ void orch_build_set_takeover(const orch_takeover_t *t) {
     else memset(&s_take, 0, sizeof(s_take));
 }
 
+static const char *s_ends; /* orch_build_set_beside() */
+static int s_stays;
+
+void orch_build_set_beside(const char *ends, int stays) {
+    s_ends = ends;
+    s_stays = stays;
+}
+
 static orch_warm_t *hint_any(const char *dev_id) {
     for (size_t i = 0; dev_id && i < s_warm_n; i++) {
         if (strcmp(s_warm[i].device_id, dev_id) == 0) return &s_warm[i];
@@ -1233,12 +1241,18 @@ int orch_build_steps(const char *current_id, const char *target_id,
 
     struct activity_item *leaving_act = NULL;
     struct activity_item *entering_act = NULL;
-    struct activity_item *cut_devs = NULL; /* the target of the transition this one takes over */
+    /* the target of the transition this one takes over, and an activity beside that ends with it */
+    struct activity_item *cuts[2] = {NULL, NULL};
     for (int i = 0; i < act_inv->count; i++) {
         if (s_takeover && s_take.interrupted && strcmp(s_take.interrupted, ORCH_POWEROFF_ID) != 0 &&
-            strcmp(act_inv->items[i].id, s_take.interrupted) == 0) cut_devs = &act_inv->items[i];
+            strcmp(act_inv->items[i].id, s_take.interrupted) == 0) cuts[0] = &act_inv->items[i];
+        if (s_takeover && s_ends && strcmp(act_inv->items[i].id, s_ends) == 0) cuts[1] = &act_inv->items[i];
         if (strcmp(act_inv->items[i].id, leaving_id) == 0) leaving_act = &act_inv->items[i];
         if (strcmp(act_inv->items[i].id, entering_id) == 0) entering_act = &act_inv->items[i];
+    }
+    if (s_stays) { /* the PowerOff activity is for a Hub that is off */
+        if (strcmp(leaving_id, ORCH_POWEROFF_ID) == 0) leaving_act = NULL;
+        if (strcmp(entering_id, ORCH_POWEROFF_ID) == 0) entering_act = NULL;
     }
 
     /* For the power steps (sections 2 and 3) PowerOff means "no device is on". A configured
@@ -1252,29 +1266,35 @@ int orch_build_steps(const char *current_id, const char *target_id,
     /* The devices the plan can switch off. A takeover: the current activity's, the ones of the
      * activity that was being started, and those a transition before them left on, or with a
      * Bluetooth link still to be closed. */
-    const char *from_devs[ORCH_WARM_MAX * 3];
+    const char *from_devs[ORCH_WARM_MAX * 4];
     int from_n = 0;
     for (int i = 0; leaving_devs && i < leaving_devs->device_count; i++) from_devs[from_n++] = leaving_devs->device_ids[i];
-    for (int i = 0; cut_devs && i < cut_devs->device_count; i++) {
-        if (!act_has(leaving_devs, cut_devs->device_ids[i])) from_devs[from_n++] = cut_devs->device_ids[i];
+    for (int c = 0; c < 2; c++) {
+        for (int i = 0; cuts[c] && i < cuts[c]->device_count; i++) {
+            const char *id = cuts[c]->device_ids[i];
+            if (!act_has(leaving_devs, id) && !(c && act_has(cuts[0], id))) from_devs[from_n++] = id;
+        }
     }
     if (s_takeover) {
         size_t listed = s_warm_n;
         /* what the interrupted switch did not list was on already: the activity being left uses it
          * too, or did when that switch began (the configuration can change meanwhile) */
-        for (int i = 0; s_warm && cut_devs && i < cut_devs->device_count && s_warm_n < ORCH_WARM_MAX; i++) {
-            const char *id = cut_devs->device_ids[i];
-            if (act_has(leaving_devs, id) || hint_any(id)) continue;
-            orch_warm_t *h = &s_warm[s_warm_n++];
-            memset(h, 0, sizeof(*h));
-            snprintf(h->device_id, sizeof(h->device_id), "%s", id);
-            h->seq = 1;
+        for (int c = 0; c < 2; c++) {
+            for (int i = 0; s_warm && cuts[c] && i < cuts[c]->device_count && s_warm_n < ORCH_WARM_MAX; i++) {
+                const char *id = cuts[c]->device_ids[i];
+                if (act_has(leaving_devs, id) || hint_any(id)) continue;
+                orch_warm_t *h = &s_warm[s_warm_n++];
+                memset(h, 0, sizeof(*h));
+                snprintf(h->device_id, sizeof(h->device_id), "%s", id);
+                h->seq = 1;
+            }
         }
         for (int i = 0; i < from_n; i++) state_to_hint(from_devs[i]);
         for (int i = 0; entering_devs && i < entering_devs->device_count; i++) state_to_hint(entering_devs->device_ids[i]);
         for (size_t i = 0; i < listed; i++) {
             const orch_warm_t *h = &s_warm[i];
-            if (!h->seq || act_has(leaving_devs, h->device_id) || act_has(cut_devs, h->device_id)) continue;
+            if (!h->seq || act_has(leaving_devs, h->device_id) || act_has(cuts[0], h->device_id) ||
+                act_has(cuts[1], h->device_id)) continue;
             /* one that its state says off stays in the plan: a discrete power off is still sent */
             int was_on = !h->off;
             state_to_hint(h->device_id);

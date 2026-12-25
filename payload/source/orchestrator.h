@@ -329,10 +329,30 @@ typedef struct {
     int sending;
     char queued[32]; /* "" when nothing is queued */
     orch_problem_t problem;
+    int parallel;     /* activities may run side by side (orch_set_parallel()) */
+    char beside[32];  /* the activity that runs beside the current one, "" none */
 } orch_status_t;
 void orch_get_status(orch_status_t *st);
+/* Adds "running", the ids of the activities that run, the current one first; nothing while
+ * activities cannot run side by side (docs/API.md 4.3b) */
+void orch_running_json(const orch_status_t *st, cJSON *to);
 /* Adds the problem as "ask" or "failed" to the activity's state (docs/API.md 4.3a) */
 void orch_problem_json(const orch_problem_t *pr, cJSON *to);
+
+/*
+ * Activities side by side (#815, the setting parallel_activities, off by default): two activities that
+ * share no device (deviceIds) can run at the same time. The current activity is the selected one: keys
+ * and everything else that asks for "the" activity take it. The other one runs beside it.
+ * - An activity that shares no device with the running one starts beside it: only its own devices
+ *   are switched. It becomes the current one, the other one stays on.
+ * - A request for the activity beside selects it: nothing is sent.
+ * - An activity that shares a device with a running one replaces that one, as a switch does; the other
+ *   stays. With both: both end. With none while two run: the current one is replaced.
+ * - A power off ends the current activity, and the one beside becomes current. One more, also while the
+ *   first runs, ends that one too; orch_power_off_all() ends both at once.
+ * Such a request waits (queued) for the end of a transition of the other activity and of its tail.
+ */
+void orch_set_parallel(int on);
 
 /*
  * Power off all devices in current activity. While the Hub is already off: nothing (an empty
@@ -343,6 +363,9 @@ int orch_power_off(int dry_run, char *preview_json, size_t preview_len);
  * off and nothing runs, the discrete power offs of the activities' devices go out again
  * (orch_build_off_resend): no switch, the activity stays Power Off. */
 int orch_power_off_ex(int dry_run, int resend_off, char *preview_json, size_t preview_len);
+
+/* Every running activity ends (orch_set_parallel()); as orch_power_off() with one */
+int orch_power_off_all(void);
 
 /* Power off, only while the Hub is in act_id or going to it (a Help re-send) with no other
  * activity queued: the check and the start are one step, so a switch that begins at the same
