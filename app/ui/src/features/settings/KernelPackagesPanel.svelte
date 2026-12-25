@@ -47,8 +47,11 @@
     try {
       status = await getKernelPackages(http);
     } catch {
-      status = null; // an older Hub: no packages
-      return;
+      // while an install runs, one failed request does not end the polling
+      if (!status?.busy) {
+        status = null; // an older Hub: no packages
+        return;
+      }
     }
     if (status.busy && !destroyed) timer = setTimeout(() => void load(), pollMs);
   }

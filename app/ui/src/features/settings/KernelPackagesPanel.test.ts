@@ -163,4 +163,25 @@ describe('KernelPackagesPanel', () => {
       vi.useRealTimers();
     }
   });
+
+  it('keeps polling an install after one failed request', async () => {
+    vi.useFakeTimers();
+    try {
+      const { http } = fakeHttp([
+        status({ busy: true }),
+        new Error('Cannot reach the Hub'),
+        status({}, { installed: true }),
+      ]);
+      render(KernelPackagesPanel, { names: ['usb-wifi'], http, pollMs: 50 });
+      await settle();
+      await vi.advanceTimersByTimeAsync(60);
+      await settle();
+      expect(screen.getByText(/Installing/)).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(60);
+      await settle();
+      expect(screen.getByText('Installed')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
