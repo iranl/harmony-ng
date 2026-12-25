@@ -306,6 +306,7 @@ static void binds_build_locked(uint8_t slot, binds_t *b) {
     char acts[RF_MAX_ACTIVITIES + 1][32];
     int nacts = 0;
     snprintf(acts[nacts++], sizeof(acts[0]), "-1");
+    rf_activities_cache_lock();
     cJSON *aroot = rf_get_activities_cache();
     cJSON *alist = cJSON_IsArray(aroot) ? aroot : cJSON_GetObjectItemCaseSensitive(aroot, "activities");
     cJSON *a = NULL;
@@ -314,6 +315,7 @@ static void binds_build_locked(uint8_t slot, binds_t *b) {
         jid(a, "id", acts[nacts], sizeof(acts[0]));
         if (acts[nacts][0] && strcmp(acts[nacts], "-1") != 0) nacts++;
     }
+    rf_activities_cache_unlock();
 
     pthread_mutex_lock(&g_map_lock);
     cJSON *map = get_remote_map_unlocked(slot);

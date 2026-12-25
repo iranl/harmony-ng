@@ -303,6 +303,14 @@ void rf_devices_cache_unlock(void) {
     pthread_mutex_unlock(&g_rf_devices_lock);
 }
 
+void rf_activities_cache_lock(void) {
+    pthread_mutex_lock(&g_rf_activities_lock);
+}
+
+void rf_activities_cache_unlock(void) {
+    pthread_mutex_unlock(&g_rf_activities_lock);
+}
+
 void rf_keymap_invalidate_activities_cache(void) {
     pthread_mutex_lock(&g_rf_activities_lock);
     if (g_rf_activities_cache) {
@@ -363,6 +371,7 @@ cJSON *rf_get_devices_cache(void) {
     return g_rf_devices_cache;
 }
 
+/* The caller holds rf_activities_cache_lock() */
 cJSON *rf_get_activities_cache(void) {
     if (!g_rf_activities_cache) {
         FILE *f = fopen("/data/harmony/config/activities.json", "r");

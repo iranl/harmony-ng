@@ -9,15 +9,20 @@
  *   - A press goes out, the list changes, the release: it goes to the same remote with the index
  *     of the press (the remote repeats the code until then, 60 s at most).
  *   - A push that changes no command leaves the remote that missed it usable.
+ *   - The activities read for a config stay in memory while they are read: another push or
+ *     POST /api/rf/push-config, which drops them, waits.
  */
 #undef main
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#include <pthread.h>
 #include "rf_state.h"
 #include "rf_spi.h"
 #include "rf_blob.h"
 #include "rf_ir_push.h"
+#include "rf_keymap.h"
 #include "hw_action.h"
 #include "ir_remote_config.h"
 
@@ -157,10 +162,47 @@ static void one_remote(void) {
     s_during_send = NULL;
 }
 
+/* rf_get_activities_cache() as rf_ir_push.c calls it: another thread drops the activities at once */
+cJSON *__real_rf_get_activities_cache(void);
+static bool s_drop;
+static volatile bool s_dropped;
+static pthread_t s_dropper;
+
+static void *drop_activities(void *arg) {
+    (void)arg;
+    rf_keymap_invalidate_activities_cache();
+    s_dropped = true;
+    return NULL;
+}
+
+cJSON *__wrap_rf_get_activities_cache(void) {
+    cJSON *root = __real_rf_get_activities_cache();
+    if (!s_drop) return root;
+    s_drop = false;
+    pthread_create(&s_dropper, NULL, drop_activities, NULL);
+    for (int i = 0; i < 30 && !s_dropped; i++) usleep(10000);
+    CHECK(!s_dropped, "the activities are not freed while the config reads them");
+    return s_dropped ? __real_rf_get_activities_cache() : root;
+}
+
+static void activities_dropped(void) {
+    printf("[-] The activities dropped while an IR config is built\n");
+    FILE *f = fopen("/data/harmony/config/activities.json", "w");
+    if (!f) { perror("activities.json"); exit(2); }
+    fprintf(f, "{\"activities\":[{\"id\":\"100\",\"name\":\"TV\"},{\"id\":\"101\",\"name\":\"Music\"}]}");
+    fclose(f);
+    s_drop = true;
+    rf_ir_push_after_config(1, 12);
+    CHECK(!s_drop, "the config read them");
+    pthread_join(s_dropper, NULL);
+    CHECK(s_dropped, "they are dropped once it is done");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     two_remotes();
     one_remote();
+    activities_dropped();
     if (s_failures) {
         printf("[!] test_rf_ir_push: %d failure(s)\n", s_failures);
         return 1;
