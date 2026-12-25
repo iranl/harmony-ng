@@ -471,8 +471,8 @@ int remote_plugins_install_file(int slot, const char *tar_path, const char *want
         status = 409;
         goto out;
     }
-    if (stat(tar_path, &st) != 0 || st.st_size <= 0 || (unsigned long)st.st_size > RF_BLOB_MAX_BYTES) {
-        snprintf(err, err_sz, "the package must be 1 byte to 1 MB");
+    if (stat(tar_path, &st) != 0 || st.st_size <= 0 || (unsigned long)st.st_size > RF_PLUGIN_MAX_BYTES) {
+        snprintf(err, err_sz, "the package must be 1 byte to 4 MB");
         status = 413;
         goto out;
     }
@@ -575,7 +575,7 @@ int remote_plugins_install_file(int slot, const char *tar_path, const char *want
     snprintf(staged, sizeof(staged), RF_PLUGIN_STAGE_DIR "/%s-%u.%u.%u.tar.gz", m.id, m.ver[0], m.ver[1], m.ver[2]);
     if (strcmp(staged, tar_path) != 0) {
         size_t len = 0;
-        char *data = read_file_text_alloc(tar_path, RF_BLOB_MAX_BYTES + 1, &len);
+        char *data = read_file_text_alloc(tar_path, RF_PLUGIN_MAX_BYTES + 1, &len);
         int ok = data && len == (size_t)st.st_size && atomic_file_write(staged, data, len) == 0;
         free(data);
         if (!ok) {
@@ -834,14 +834,14 @@ int http_api_remote_plugins_handle(int client_fd, const char *method, const char
                 if (code == 0) code = remote_plugins_install_file(slot, tmp, want, cat, false, accept, &resp, err, sizeof(err));
             }
         } else if (b64) {
-            if (strlen(b64) > (size_t)(RF_BLOB_MAX_BYTES / 3 * 4 + 4)) {
-                snprintf(err, sizeof(err), "package larger than 1 MB");
+            if (strlen(b64) > (size_t)(RF_PLUGIN_MAX_BYTES / 3 * 4 + 4)) {
+                snprintf(err, sizeof(err), "package larger than 4 MB");
                 code = 413;
             } else {
                 size_t len = 0;
                 unsigned char *data = b64_decode(b64, &len);
                 snprintf(tmp, sizeof(tmp), "/tmp/rplugin_up_%d.tar.gz", (int)getpid());
-                if (!data || !len || len > RF_BLOB_MAX_BYTES) snprintf(err, sizeof(err), "archive_base64 does not decode, or is larger than 1 MB");
+                if (!data || !len || len > RF_PLUGIN_MAX_BYTES) snprintf(err, sizeof(err), "archive_base64 does not decode, or is larger than 4 MB");
                 else if (atomic_file_write(tmp, data, len) != 0) { snprintf(err, sizeof(err), "no RAM left in /tmp"); code = 507; }
                 else code = remote_plugins_install_file(slot, tmp, sha, NULL, dev, accept, &resp, err, sizeof(err));
                 free(data);

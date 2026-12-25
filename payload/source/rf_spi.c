@@ -43,9 +43,36 @@ static void ack_cv_init(void) {
 /* CC2544 NAKs in a row (logged; senders retry on their own ACK timeouts) */
 static int g_nak_count = 0;
 
+/* Per pipe, so a frame and its report meet whatever the slot map does in between */
+static uint32_t s_radio_sent[16], s_radio_done[16];
+
+static void radio_note_done(uint8_t pipe) {
+    pipe &= 0x0F;
+    uint32_t done = __atomic_load_n(&s_radio_done[pipe], __ATOMIC_RELAXED);
+    /* a report for a frame forgotten by rf_radio_queue_reset() must not open a second place */
+    if (done != __atomic_load_n(&s_radio_sent[pipe], __ATOMIC_RELAXED))
+        __atomic_store_n(&s_radio_done[pipe], done + 1, __ATOMIC_RELAXED);
+}
+
+unsigned rf_radio_queued(uint8_t slot, uint32_t *reports) {
+    uint8_t pipe = rf_slot_to_pipe(slot & 0x0F) & 0x0F;
+    uint32_t done = __atomic_load_n(&s_radio_done[pipe], __ATOMIC_RELAXED);
+    if (reports) *reports = done;
+    return __atomic_load_n(&s_radio_sent[pipe], __ATOMIC_RELAXED) - done;
+}
+
+void rf_radio_queue_reset(uint8_t slot) {
+    uint8_t pipe = rf_slot_to_pipe(slot & 0x0F) & 0x0F;
+    pthread_mutex_lock(&g_rf_mutex);
+    __atomic_store_n(&s_radio_sent[pipe], __atomic_load_n(&s_radio_done[pipe], __ATOMIC_RELAXED), __ATOMIC_RELAXED);
+    pthread_mutex_unlock(&g_rf_mutex);
+}
+
 int rf_write_cmd(const uint8_t *cmd, size_t len) {
     if (g_rf_fd < 0) return -1;
     pthread_mutex_lock(&g_rf_mutex);
+    /* before the write: the report can arrive before write() returns */
+    if (len >= 2 && cmd[0] == 0x12) __atomic_add_fetch(&s_radio_sent[cmd[1] & 0x0F], 1, __ATOMIC_RELAXED);
     ssize_t w = write(g_rf_fd, cmd, len);
     pthread_mutex_unlock(&g_rf_mutex);
     /* Only a negative result is an error: the CC2544 driver (/dev/rfspi) returns 0 for a
@@ -417,6 +444,7 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
        so a frame counts as delivered only when the remote sends RF_MSG_ACK. */
     if (len >= 4 && pkt[0] == 0x20 && pkt[2] == 0x42) {
         uint8_t status = pkt[3];
+        radio_note_done(raw[1]);
         if (status == 0x00) {
             if (g_debug_logging)
                 printf("[+] CC2544 hardware TX OK (0x42) for seq=%d\n", g_pending_ack_seq);
@@ -497,6 +525,7 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
         /* 0x8F: Error / NAK */
         if (sub_id == 0x8F) {
             /* 10 <slot> 8F <report of the refused send> ... */
+            if (pkt[3] == 0x12) radio_note_done(raw[1]);
             if (link_idx(pkt[1]) >= 0) g_remote_link[link_idx(pkt[1])].naks++;
             g_nak_count++;
             if (g_debug_logging || g_nak_count <= 5)

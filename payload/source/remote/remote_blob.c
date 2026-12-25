@@ -101,8 +101,7 @@ static void send_ack(uint8_t seq, uint8_t status, uint8_t detail, bool with_cont
     rf_build_ack(&ack, g_remote_slot, seq, status);
     if (with_contig) {
         uint32_t c = blob_contig();
-        ack.payload[2] = (uint8_t)(c & 0xFF);
-        ack.payload[3] = (uint8_t)(c >> 8);
+        rf_put_contig(ack.payload, c);
         ack.payload[4] = RF_OTA_WINDOWED;
     } else {
         ack.payload[2] = detail;
@@ -209,8 +208,7 @@ bool remote_blob_handle_frame(const rf_frame_t *f) {
             if (st == RF_BLOB_OK) {
                 ack.payload[4] = RF_OTA_WINDOWED;
                 uint32_t resume = s_blob.chunk_bytes == RF_OTA_DATA_BYTES ? blob_contig() : 0;
-                ack.payload[6] = (uint8_t)(resume & 0xFF);
-                ack.payload[7] = (uint8_t)(resume >> 8);
+                rf_put_resume(ack.payload, resume);
                 /* stop-and-wait senders read the 22-byte chunk to resume from in [2..3] */
                 uint32_t resume22 = s_blob.chunk_bytes == RF_BLOB_CHUNK_BYTES ? blob_contig() : 0;
                 ack.payload[2] = (uint8_t)(resume22 & 0xFF);

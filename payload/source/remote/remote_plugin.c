@@ -489,7 +489,7 @@ int remote_plugin_set_theme(const char *id, int slot) {
 
 /* ---------------------------------------------------------------- blob receiver */
 
-#define BLOB_MAX_CHUNKS ((RF_BLOB_MAX_BYTES + RF_BLOB_CHUNK_BYTES - 1) / RF_BLOB_CHUNK_BYTES)
+#define BLOB_MAX_CHUNKS ((RF_PLUGIN_MAX_BYTES + RF_BLOB_CHUNK_BYTES - 1) / RF_BLOB_CHUNK_BYTES)
 static uint8_t s_bitmap[(BLOB_MAX_CHUNKS + 7) / 8];
 static struct {
     bool open;          /* between an accepted BLOB_START and its END (or the idle drop) */
@@ -547,8 +547,7 @@ static void send_ack(uint8_t seq, uint8_t status, uint8_t detail, bool with_cont
     rf_build_ack(&ack, g_remote_slot, seq, status);
     if (with_contig) {
         uint32_t c = blob_contig();
-        ack.payload[2] = (uint8_t)(c & 0xFF);
-        ack.payload[3] = (uint8_t)(c >> 8);
+        rf_put_contig(ack.payload, c);
         ack.payload[4] = RF_OTA_WINDOWED;
     } else {
         ack.payload[2] = detail;
@@ -593,7 +592,7 @@ static uint8_t blob_start(const rf_frame_t *f) {
                    (uint32_t)f->payload[9] << 24;
     if (kind != RF_BLOB_KIND_PLUGIN || fmt != RF_BLOB_FMT_TGZ || !remote_theme_api_version()) return RF_BLOB_BAD_KIND;
     if (g_is_ota_updating) return RF_BLOB_BUSY;
-    if (size == 0 || size > RF_BLOB_MAX_BYTES) return RF_BLOB_TOO_LARGE;
+    if (size == 0 || size > RF_PLUGIN_MAX_BYTES) return RF_BLOB_TOO_LARGE;
     if (!work_dir_ok()) return RF_BLOB_NO_SPACE;
     bool same = s_blob.resumable && s_blob.size == size && s_blob.crc == crc && s_blob.kind == kind;
     if (!same) {
@@ -861,8 +860,7 @@ bool remote_plugin_handle_frame(const rf_frame_t *f) {
             if (st == RF_BLOB_OK) {
                 ack.payload[4] = RF_OTA_WINDOWED;
                 uint32_t resume = s_blob.chunk_bytes == RF_OTA_DATA_BYTES ? blob_contig() : 0;
-                ack.payload[6] = (uint8_t)(resume & 0xFF);
-                ack.payload[7] = (uint8_t)(resume >> 8);
+                rf_put_resume(ack.payload, resume);
                 /* stop-and-wait senders read the 22-byte chunk to resume from in [2..3] */
                 uint32_t resume22 = s_blob.chunk_bytes == RF_BLOB_CHUNK_BYTES ? blob_contig() : 0;
                 ack.payload[2] = (uint8_t)(resume22 & 0xFF);

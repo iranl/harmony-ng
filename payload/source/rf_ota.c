@@ -30,10 +30,17 @@
  * CC2544 queues 8 frames: more than about one frame per 2 ms overflows it and frames are lost.
  * At 2 ms the losses still come in bursts on a Harmony Elite (Linux 6.18 image, 51,970 chunks):
  * about 780 rewinds, 111 chunks/s, 429 s. 3 ms was the fastest pace measured: no rewind,
- * 263 chunks/s, 198 s (3.5 ms: 232 chunks/s, 4 ms: 206). */
+ * 263 chunks/s, 198 s (3.5 ms: 232 chunks/s, 4 ms: 206).
+ *
+ * That fixed pace is now only the fallback. The radio reports each frame the remote took (0x42), so
+ * the sender keeps at most OTA_WIN_RADIO_QUEUE frames in its queue of 8 and goes as fast as the
+ * remote fetches them. A radio that reports nothing within OTA_WIN_REPORT_MS gets the fixed pace;
+ * one that did report before had a remote out of reach, and the sender starts counting again. */
 #define OTA_WIN_ACK_EVERY   16
 #define OTA_WIN_GAP_US      3000
 #define OTA_WIN_IN_FLIGHT   64
+#define OTA_WIN_RADIO_QUEUE 6
+#define OTA_WIN_REPORT_MS   100
 #define OTA_WIN_REWIND_MS   300
 #define OTA_WIN_STALL_MS    20000
 /* OTA_END: sent this many times, each waiting this long for the ACK */
@@ -46,7 +53,7 @@ static volatile uint8_t s_win_slot; /* slot of the windowed transfer in progress
 void ota_note_chunk_ack(uint8_t slot, const uint8_t *payload) {
     if (!payload || payload[4] != RF_OTA_WINDOWED) return;
     if (!s_win_slot || (slot & 0x0F) != s_win_slot) return; /* another remote's ACK */
-    uint32_t c = (uint32_t)payload[2] | ((uint32_t)payload[3] << 8);
+    uint32_t c = rf_get_contig(payload);
     if (c > s_win_contig) s_win_contig = c; /* ACKs can arrive out of order */
 }
 
@@ -63,6 +70,13 @@ bool rf_send_windowed(FILE *f, uint8_t target_slot, uint32_t start, uint32_t tot
      * the resends, which must not count as progress or a remote that is gone is retried forever */
     uint64_t last_progress = get_monotonic_ms(), last_rewind = last_progress, t0 = last_progress;
     unsigned rewinds = 0;
+    /* frames in the radio's queue: reports0 = its count of reports at the start */
+    uint32_t reports0, reports, last_reports;
+    bool fixed_pace = false;
+    rf_radio_queue_reset(target_slot);
+    rf_radio_queued(target_slot, &reports0);
+    last_reports = reports0;
+    uint64_t last_report = t0;
 
     while (g_running) {
         uint32_t contig = s_win_contig;
@@ -90,7 +104,21 @@ bool rf_send_windowed(FILE *f, uint8_t target_slot, uint32_t start, uint32_t tot
                    (uint32_t)((contig * 100ULL) / tot_chunks), contig, tot_chunks);
         }
 
-        if (next < tot_chunks && next - contig < OTA_WIN_IN_FLIGHT) {
+        unsigned queued = rf_radio_queued(target_slot, &reports);
+        if (reports != last_reports || queued == 0) {
+            last_reports = reports;
+            last_report = now;
+        } else if (now - last_report > OTA_WIN_REPORT_MS) {
+            if (reports == reports0 && !fixed_pace) {
+                fixed_pace = true;
+                printf("[*] Hub RF %s: the radio reports no deliveries, fixed pace\n", label);
+            }
+            rf_radio_queue_reset(target_slot);
+            last_report = now;
+            queued = 0;
+        }
+
+        if (next < tot_chunks && next - contig < OTA_WIN_IN_FLIGHT && (fixed_pace || queued < OTA_WIN_RADIO_QUEUE)) {
             uint8_t chunk_data[RF_OTA_DATA_BYTES];
             fseek(f, (long)next * RF_OTA_DATA_BYTES, SEEK_SET);
             size_t rd = fread(chunk_data, 1, sizeof(chunk_data), f);
@@ -102,9 +130,9 @@ bool rf_send_windowed(FILE *f, uint8_t target_slot, uint32_t start, uint32_t tot
             bool want_ack = (next + 1 == tot_chunks) || (next % OTA_WIN_ACK_EVERY == 0);
             rf_send_ota_data(target_slot, next, want_ack, chunk_data, rd);
             next++;
-            usleep(OTA_WIN_GAP_US);
+            if (fixed_pace) usleep(OTA_WIN_GAP_US);
         } else {
-            usleep(1000); /* window full or everything sent: wait for ACKs */
+            usleep(fixed_pace ? 1000 : 300); /* window or queue full, or everything sent: wait for reports and ACKs */
         }
     }
     s_win_slot = 0;
