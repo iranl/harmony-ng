@@ -24,7 +24,6 @@
  *     keys go to another host; one that closed its link itself, or that the activity does not use,
  *     is left alone */
 #include "bt_fake_btstack.h"
-
 #define ACTIVITIES_FILE TEST_DIR "/activities.json"
 
 /* ---- the code ---- */
@@ -332,6 +331,8 @@ static void setup_turns(const char *activity) {
     start_host_reconnect(ADDR_A, MAX_HOST_RECONNECT_ATTEMPTS);
 }
 
+static void link_ends(int i, uint8_t reason, unsigned int ms_between);
+
 static void test_turns(void) {
     printf("[-] two hosts that do not answer take turns\n");
     write_file(DEVICES_FILE, "{\"devices\":[{\"id\":\"1\",\"type\":\"BT\",\"bdaddr\":\"00:11:22:33:44:01\"},"
@@ -342,7 +343,7 @@ static void test_turns(void) {
     run_turns();
     CHECK(s_first_b == 4, "both of the activity: B's turn comes after three more attempts to A (it was %d; it waited for all 25)", s_first_b);
     CHECK(!g_host_reconnect_active && rq_count() == 0, "both give up in the end (%d ticks)", s_ticks);
-    CHECK(s_tries_a >= 25 && s_tries_a <= 35 && s_tries_b >= 25 && s_tries_b <= 35, "each host has its 25 attempts (A %d, B %d)", s_tries_a, s_tries_b);
+    CHECK(s_tries_a >= 24 && s_tries_a <= 26 && s_tries_b >= 24 && s_tries_b <= 26, "each host has its 25 attempts (A %d, B %d)", s_tries_a, s_tries_b);
 
     setup_turns("2");
     rq_push(ADDR_B); /* connected before a restart, for example */
@@ -354,6 +355,20 @@ static void test_turns(void) {
     CHECK(memcmp(g_host_reconnect_target, ADDR_A, 6) == 0 && rq_count() == 1, "a key for B while A is tried: B waits");
     run_turns();
     CHECK(s_first_b == 4, "a kept key is for B: its turn comes, though the activity does not use it (%d)", s_first_b);
+
+    setup_turns("1");
+    fifo_lines("TARGET 00:11:22:33:44:01\nCONSUMER 0223\n"); /* for the loop's own host */
+    rq_push(ADDR_B);
+    run_turns();
+    CHECK(s_first_b > 25, "a key is kept for A: A keeps the turn (%d)", s_first_b);
+
+    setup_turns("1");
+    host_tries_set(ADDR_B, 21); /* from the turns before it connected */
+    g_hosts[1].connected = true;
+    g_hosts[1].hid_cid = 0x42;
+    g_hosts[1].acl_handle = 0x4d;
+    link_ends(1, 0x08, 0);
+    CHECK(rq_count() == 1 && host_tries(ADDR_B) == 0, "a host that connected and lost its link waits with no attempts (%d)", host_tries(ADDR_B));
 
     setup_turns("1");
     host_tries_set(ADDR_B, 20);
