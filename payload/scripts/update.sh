@@ -1666,7 +1666,7 @@ K6_ROOT_NEW=/cache/kernel6/rootfs.sqfs.new
 
 # the folder of the running stick system, empty on a flash boot
 k6_stick_dir() {
-  _sys=$(tr ' ' '\n' < /proc/cmdline 2>/dev/null | sed -n 's/^harmony\.usb=//p' | head -n 1)
+  _sys=$(tr ' ' '\n' < /proc/cmdline 2>/dev/null | sed -n '/^harmony\.usb=/{s/^harmony\.usb=//p;q}')
   case "$_sys" in "" | .* | */* | *[!A-Za-z0-9._-]*) return 0 ;; esac
   echo "${K6_USB_MNT:-/usb}/harmony/$_sys"
 }
@@ -1720,7 +1720,7 @@ kernel6_fetch() {
   # kernel6_stick). A release without the USB kernel (from before it was published) updates only
   # the programs when it has the kernel build the stick runs, and stops for another build.
   if grep -q '\(^\| \)harmony\.usb=' /proc/cmdline 2>/dev/null; then
-    _sys=$(tr ' ' '\n' < /proc/cmdline | sed -n 's/^harmony\.usb=//p' | head -n 1)
+    _sys=$(tr ' ' '\n' < /proc/cmdline | sed -n '/^harmony\.usb=/{s/^harmony\.usb=//p;q}')
     case "$_sys" in
       "" | .* | */* | *[!A-Za-z0-9._-]*)
         echo "[-] This Hub runs a system from a USB stick with a bad name ('$_sys'). Nothing was changed."
@@ -2047,6 +2047,13 @@ kernel6_stick() {
   _s=$K6_STICK
   [ -n "$LED_UPDATING" ] && led_keep
   sync
+  # a copy gone since kernel6_fetch (usb_boot.sh update meanwhile): no tag, and what is in the
+  # folder now stays as it is
+  if [ ! -f "$_s/uImage.tmp" ] || [ ! -f "$_s/rootfs.sqfs.tmp" ]; then
+    stage_drop
+    kernel6_not_written "[-] The new system's copies on the USB stick are gone (changed by another tool meanwhile): nothing was put in place, the system on the stick stays as it is. Run the update again."
+    return $?
+  fi
   if ! { $BB od -An -tx1 -j24 -N4 "$_s/uImage.tmp" | tr -d ' \n'; echo; } > "$_s/rootfs.sqfs.new.kernel" || ! sync ||
      ! mv -f "$_s/rootfs.sqfs.tmp" "$_s/rootfs.sqfs.new" || ! sync || ! mv -f "$_s/uImage.tmp" "$_s/uImage"; then
     rm -f "$_s/rootfs.sqfs.tmp" "$_s/uImage.tmp" "$_s/rootfs.sqfs.new" "$_s/rootfs.sqfs.new.kernel"

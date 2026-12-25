@@ -578,6 +578,22 @@ class InstallUbootNg(unittest.TestCase):
         self.assertNotIn("cannot finish it", err)
         self.assertFalse(restart)
 
+    def test_light_after_the_write(self):
+        """LED_WRITING for the write; on the paths that go on without a restart the light goes back
+        to hub_daemon's (it writes it only on a change); exit 5 keeps the "do not unplug" light"""
+        for answer, back in (("ubootng-install: U-Boot-NG updated, 2 blocks rewritten and verified\nrc=0\n", True),
+                             ("ubootng-install: this is a Hub Pro 2400 (skin 115)\nrc=3\n", True),
+                             ("ubootng-install: an earlier install was cut\nrc=4\n", True),
+                             ("ubootng-install: erase failed. Do not restart: run it again\nrc=5\n", False)):
+            hub, _restart, _err = self.run_install(answer)
+            self.assertEqual(hub.leds, [ik.LED_WRITING], answer)
+            write = next(i for i, c in enumerate(hub.cmds) if "ubootng-install" in c)
+            steady = [i for i, c in enumerate(hub.cmds) if "/tmp/hub_led_steady" in c]
+            self.assertEqual(bool(steady), back, answer)
+            if back:
+                self.assertGreater(steady[0], write)
+                self.assertLess(steady[0], next(i for i, c in enumerate(hub.cmds) if "init.sh start" in c))
+
 
 class RunAgain(unittest.TestCase):
     """The tool says "run this tool again" after a failed kernel write: the second run must get

@@ -179,6 +179,10 @@ install)
 
 update)
     name_ok "$2"
+    # never beside "update.sh apply": it puts its own copies in the same folder (kernel6_stick)
+    if ps 2>/dev/null | grep -q '[u]pdate\.sh apply'; then
+        die "an update runs on the Hub: run this again when it has ended (nothing was changed)"
+    fi
     [ -f "$3" ] || die "usage: update <name> <rootfs.sqfs> [<uImage>]"
     [ -z "$4" ] || [ -f "$4" ] || die "$4 not found"
     stick
