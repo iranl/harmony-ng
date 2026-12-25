@@ -6,8 +6,8 @@ reconnects; the test reads the log after each POST /api/ir-send.
 
 A Bluetooth device is reconnected when a command named by its btTriggerCommandName (optionally
 "<deviceId>:<command>") is sent to the trigger device, or when a command is sent to the device
-itself. Never for power-down commands, never for a device with btAutoReconnect 0, never while no
-activity runs.
+itself; a held key does it once, at its press. Never for power-down commands, never for a device
+with btAutoReconnect 0, never while no activity runs.
 
 Replaces tests/test_bt_reconnect_trigger.c, which tested a copy of the function kept inside the
 test file (the copy had already lost the "no activity" rule).
@@ -112,6 +112,15 @@ def main():
             hub.http_post("/api/ir-send", {"deviceId": "5", "command": "Home"})
             got = triggered(log.new_lines())
             check(got == ["Stream Box"], "a command for the BT device itself reconnects it", str(got))
+
+            print("[-] held keys")
+            for dev, name, box in (("1", "InputHdmi1", "Audio Link"), ("5", "Home", "Stream Box")):
+                for action in ("press", "hold", "hold", "release"):
+                    st, r = hub.http_post("/api/ir-send", {"deviceId": dev, "command": name, "action": action})
+                    if dev == "1":  # no hub_btstack here: a key of the Bluetooth device itself fails
+                        check(st == 200, "%s of %s" % (action, name), "%s %s" % (st, r))
+                got = triggered(log.new_lines())
+                check(got == [box], "%s held: one reconnect, at the press" % name, str(got))
 
             hub.http_post("/api/ir-send", {"deviceId": "6", "command": "Home"})
             check(triggered(log.new_lines()) == [], "btAutoReconnect 0: never reconnected")
