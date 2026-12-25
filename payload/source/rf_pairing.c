@@ -25,10 +25,17 @@ static unsigned s_led_changes;
 
 #define HUB_LED_FAILURE_S 5
 
-/* Puts the Hub light back to the led_mode setting hub_daemon saved.
+/* Puts the Hub light back to the steady light hub_daemon chose (HUB_LED_STEADY_FILE: the
+   led_mode colour, or off in the night window); without that file, the led_mode setting.
    The caller holds s_led_lock. */
 static void led_restore_locked(void) {
     ++s_led_changes;
+    int steady = hub_led_steady_read();
+    if (steady >= 0) {
+        hub_led_write(steady);
+        unlink(HUB_LED_BUSY_FILE);
+        return;
+    }
     char mode[32] = {0};
     FILE *f = fopen(HARMONY_SETTINGS_FILE, "r");
     if (f) {

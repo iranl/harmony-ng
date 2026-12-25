@@ -13,6 +13,8 @@
 #include "cJSON.h"
 #include "rf_slot_table.h"
 #include "http_api_ota.h"
+#include "http_api_system.h"
+#include "hub_mqtt.h"
 #include "remote_slots.h"
 
 #include <stdio.h>
@@ -82,6 +84,19 @@ static void import_take_left_out(struct import_secrets *secrets, cJSON *root) {
     else cJSON_Delete(list);
 }
 
+/* An activity with a step this Hub cannot run (docs/API.md 4.6c) refuses the import: it could not be started */
+static int import_activities_ok(const cJSON *tree) {
+    const cJSON *a;
+    char why[160];
+    cJSON_ArrayForEach(a, cJSON_GetObjectItemCaseSensitive(tree, "activities")) {
+        if (config_activity_problem(a, why, sizeof(why)) == 0) continue;
+        const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(a, "name"));
+        snprintf(g_import_refusal, sizeof(g_import_refusal), "'activities': %.60s: %s", name ? name : "", why);
+        return 0;
+    }
+    return 1;
+}
+
 /* The text for one section's file. A JSON section must be an object, sent as an object or as a
  * string that parses completely to one; devices needs a "devices" array and activities an
  * "activities" array. Returns 1 when out is ready, 0 when there is nothing to write (the empty
@@ -141,7 +156,7 @@ static int import_prepare(const char *key, const char *path, const cJSON *sec, s
         }
         if (tree) {
             sanitize_activities_json(tree);
-            out->text = cJSON_Print(tree);
+            if (import_activities_ok(tree)) out->text = cJSON_Print(tree);
             if (tree != parsed) cJSON_Delete(tree);
         }
         if (out->text && strlen(out->text) >= CONFIG_FILE_MAX_BYTES) {
@@ -220,6 +235,25 @@ static int import_commit(const struct import_file *files, int n) {
         }
     }
     return rc;
+}
+
+static int import_has(const struct import_file *files, int n, const char *path) {
+    for (int i = 0; i < n; i++)
+        if (strcmp(files[i].path, path) == 0) return 1;
+    return 0;
+}
+
+/* The restored settings and MQTT connection run from now on, as after their own saves (1.9, 8.1).
+ * Without the config store's lock: the settings have one of their own. */
+static void import_apply(int settings_in, int mqtt_in) {
+    if (settings_in) {
+        struct hub_settings s;
+        config_store_settings_lock();
+        config_store_get_settings(&s);
+        apply_hub_settings(&s);
+        config_store_settings_unlock();
+    }
+    if (mqtt_in) daemon_sync_mqtt();
 }
 
 static void import_free(struct import_file *files, int n) {
@@ -437,6 +471,97 @@ static void import_secrets_free(struct import_secrets *secrets) {
     cJSON_Delete(secrets->report.removed);
 }
 
+/* The bundle of GET /export/bundle: every stored file as a section. with_secrets 0: the passwords
+ * and keys are left out and listed in secrets_left_out (9.1 "Secrets"). Also the gist backups'
+ * (backup_gist_daemon.c), which always take the secrets: their file is sealed. */
+cJSON *backup_bundle_build(int with_secrets) {
+    cJSON *left_out = with_secrets ? NULL : cJSON_CreateArray();
+    cJSON *bundle = cJSON_CreateObject();
+    cJSON_AddNumberToObject(bundle, "version", 1);
+    cJSON_AddNumberToObject(bundle, "timestamp", (double)time(NULL));
+
+    static const struct { const char *key; const char *path; } b_files[] = {
+        { "devices", "/data/harmony/config/devices.json" },
+        { "activities", "/data/harmony/config/activities.json" },
+        { "settings", "/data/harmony/config/settings.json" },
+        { "mqtt", "/data/harmony/mqtt.json" },
+        { "network", "/data/harmony/ethernet.conf" },
+        { "wifi", NULL }, /* wifi_conf() */
+        /* Legacy file, only there until hub_daemon has migrated it into devices.json
+         * (which the bundle carries anyway); skipped when absent like any other file */
+        { "bluetooth", "/data/harmony/bt-devices.json" },
+        { "bt_remote_map", "/data/harmony/bt_remote_map.json" },
+        { "remote_slot1_map", "/data/harmony/remote_slot1_map.json" },
+        { "remote_slot2_map", "/data/harmony/remote_slot2_map.json" },
+        { "remote_slot3_map", "/data/harmony/remote_slot3_map.json" },
+        { "remote_slot4_map", "/data/harmony/remote_slot4_map.json" },
+        { "remote_slot5_map", "/data/harmony/remote_slot5_map.json" },
+        { "remote_slot6_map", "/data/harmony/remote_slot6_map.json" },
+        /* which CC2544 pipe each slot is (pairing into a chosen slot): without it a
+         * restored Hub has the maps but its remotes in other slots */
+        { "rf_slot_map", "/data/harmony/rf_slot_map.txt" },
+        { "ui_remote_layout", "/data/harmony/web_remote_layouts.json" },
+        { "auth", "/data/harmony/webui_auth.conf" },
+        { "users", HARMONY_USERS_JSON },
+        { "hub_id", "/data/harmony/hub_id" },
+        /* what each Bluetooth host paired the Hub as (a PS3: the BD Remote), with the keys */
+        { "bt_host_profiles", "/data/harmony/bt_host_profiles" },
+        /* the icons chosen for the remotes' Home Assistant levels (API.md 12.6) */
+        { "ha_icons", "/data/harmony/config/ha_icons.json" },
+        { NULL, NULL }
+    };
+
+    for (int i = 0; b_files[i].key; i++) {
+        if (left_out && is_secret_section(b_files[i].key)) continue;
+        const char *use_path = b_files[i].path ? b_files[i].path : wifi_conf();
+        size_t flen = 0;
+        char *txt = read_file_text_alloc(use_path, 2000000, &flen);
+        uint8_t pipes[RF_SLOT_TABLE_SLOTS];
+        if (txt && strcmp(b_files[i].key, "rf_slot_map") == 0 && !rf_slot_table_parse(txt, pipes)) {
+            /* hub_rf ignores such a file (slots and pipes the same, as with none), and the
+             * import refuses it: the bundle leaves it out like a missing file */
+            free(txt);
+            txt = NULL;
+        }
+        if (txt) {
+            /* text files stay text: cJSON_Parse read "1 2 3 4 5 6" (rf_slot_map) or a
+             * hub_id like "20130507121425-002126" as just their first number */
+            cJSON *parsed = import_is_json_section(b_files[i].key) ? cJSON_Parse(txt) : NULL;
+            if (parsed && left_out) export_strip(b_files[i].key, parsed, left_out);
+            if (!parsed && left_out && section_has_secrets(b_files[i].key)) {
+                /* not readable, so its secrets cannot be taken out: like a missing file */
+                cJSON_AddItemToObject(bundle, b_files[i].key, strcmp(b_files[i].key, "devices") == 0
+                                      ? cJSON_CreateArray() : cJSON_CreateObject());
+            } else if (parsed) {
+                cJSON_AddItemToObject(bundle, b_files[i].key, parsed);
+            } else {
+                cJSON_AddStringToObject(bundle, b_files[i].key, txt);
+            }
+            free(txt);
+        } else {
+            if (strcmp(b_files[i].key, "devices") == 0 || strcmp(b_files[i].key, "activities") == 0) {
+                cJSON_AddItemToObject(bundle, b_files[i].key, cJSON_CreateArray());
+            } else if (strcmp(b_files[i].key, "settings") == 0 || strcmp(b_files[i].key, "mqtt") == 0) {
+                cJSON_AddItemToObject(bundle, b_files[i].key, cJSON_CreateObject());
+            }
+        }
+    }
+
+    if (left_out) {
+        for (int i = 0; secret_sections[i]; i++) {
+            if (hub_has_section(secret_sections[i])) backup_secrets_add_section(left_out, secret_sections[i]);
+        }
+        cJSON_AddItemToObject(bundle, BACKUP_LEFT_OUT_KEY, left_out);
+        left_out = NULL;
+    } else {
+        int paired;
+        char *keys = bt_keys_export(&paired);
+        if (keys) cJSON_AddStringToObject(bundle, "btstack_keys", keys);
+        free(keys);
+    }
+    return bundle;
+}
+
 static int backup_handle(int client_fd, const char *method, const char *clean_path,
                          const char *query, const char *body, const char *req) {
     (void)req;
@@ -449,90 +574,9 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
         http_query_param(query, "secrets", ask, sizeof(ask));
         cJSON *left_out = strcmp(ask, "1") == 0 ? NULL : cJSON_CreateArray();
         if (strcmp(tgt, "bundle") == 0) {
-            cJSON *bundle = cJSON_CreateObject();
-            cJSON_AddNumberToObject(bundle, "version", 1);
-            cJSON_AddNumberToObject(bundle, "timestamp", (double)time(NULL));
-
-            static const struct { const char *key; const char *path; } b_files[] = {
-                { "devices", "/data/harmony/config/devices.json" },
-                { "activities", "/data/harmony/config/activities.json" },
-                { "settings", "/data/harmony/config/settings.json" },
-                { "mqtt", "/data/harmony/mqtt.json" },
-                { "network", "/data/harmony/ethernet.conf" },
-                { "wifi", NULL }, /* wifi_conf() */
-                /* Legacy file, only there until hub_daemon has migrated it into devices.json
-                 * (which the bundle carries anyway); skipped when absent like any other file */
-                { "bluetooth", "/data/harmony/bt-devices.json" },
-                { "bt_remote_map", "/data/harmony/bt_remote_map.json" },
-                { "remote_slot1_map", "/data/harmony/remote_slot1_map.json" },
-                { "remote_slot2_map", "/data/harmony/remote_slot2_map.json" },
-                { "remote_slot3_map", "/data/harmony/remote_slot3_map.json" },
-                { "remote_slot4_map", "/data/harmony/remote_slot4_map.json" },
-                { "remote_slot5_map", "/data/harmony/remote_slot5_map.json" },
-                { "remote_slot6_map", "/data/harmony/remote_slot6_map.json" },
-                /* which CC2544 pipe each slot is (pairing into a chosen slot): without it a
-                 * restored Hub has the maps but its remotes in other slots */
-                { "rf_slot_map", "/data/harmony/rf_slot_map.txt" },
-                { "ui_remote_layout", "/data/harmony/web_remote_layouts.json" },
-                { "auth", "/data/harmony/webui_auth.conf" },
-                { "users", HARMONY_USERS_JSON },
-                { "hub_id", "/data/harmony/hub_id" },
-                /* what each Bluetooth host paired the Hub as (a PS3: the BD Remote), with the keys */
-                { "bt_host_profiles", "/data/harmony/bt_host_profiles" },
-                /* the icons chosen for the remotes' Home Assistant levels (API.md 12.6) */
-                { "ha_icons", "/data/harmony/config/ha_icons.json" },
-                { NULL, NULL }
-            };
-
-            for (int i = 0; b_files[i].key; i++) {
-                if (left_out && is_secret_section(b_files[i].key)) continue;
-                const char *use_path = b_files[i].path ? b_files[i].path : wifi_conf();
-                size_t flen = 0;
-                char *txt = read_file_text_alloc(use_path, 2000000, &flen);
-                uint8_t pipes[RF_SLOT_TABLE_SLOTS];
-                if (txt && strcmp(b_files[i].key, "rf_slot_map") == 0 && !rf_slot_table_parse(txt, pipes)) {
-                    /* hub_rf ignores such a file (slots and pipes the same, as with none), and the
-                     * import refuses it: the bundle leaves it out like a missing file */
-                    free(txt);
-                    txt = NULL;
-                }
-                if (txt) {
-                    /* text files stay text: cJSON_Parse read "1 2 3 4 5 6" (rf_slot_map) or a
-                     * hub_id like "20130507121425-002126" as just their first number */
-                    cJSON *parsed = import_is_json_section(b_files[i].key) ? cJSON_Parse(txt) : NULL;
-                    if (parsed && left_out) export_strip(b_files[i].key, parsed, left_out);
-                    if (!parsed && left_out && section_has_secrets(b_files[i].key)) {
-                        /* not readable, so its secrets cannot be taken out: like a missing file */
-                        cJSON_AddItemToObject(bundle, b_files[i].key, strcmp(b_files[i].key, "devices") == 0
-                                              ? cJSON_CreateArray() : cJSON_CreateObject());
-                    } else if (parsed) {
-                        cJSON_AddItemToObject(bundle, b_files[i].key, parsed);
-                    } else {
-                        cJSON_AddStringToObject(bundle, b_files[i].key, txt);
-                    }
-                    free(txt);
-                } else {
-                    if (strcmp(b_files[i].key, "devices") == 0 || strcmp(b_files[i].key, "activities") == 0) {
-                        cJSON_AddItemToObject(bundle, b_files[i].key, cJSON_CreateArray());
-                    } else if (strcmp(b_files[i].key, "settings") == 0 || strcmp(b_files[i].key, "mqtt") == 0) {
-                        cJSON_AddItemToObject(bundle, b_files[i].key, cJSON_CreateObject());
-                    }
-                }
-            }
-
-            if (left_out) {
-                for (int i = 0; secret_sections[i]; i++) {
-                    if (hub_has_section(secret_sections[i])) backup_secrets_add_section(left_out, secret_sections[i]);
-                }
-                cJSON_AddItemToObject(bundle, BACKUP_LEFT_OUT_KEY, left_out);
-                left_out = NULL;
-            } else {
-                int paired;
-                char *keys = bt_keys_export(&paired);
-                if (keys) cJSON_AddStringToObject(bundle, "btstack_keys", keys);
-                free(keys);
-            }
-
+            cJSON_Delete(left_out);
+            left_out = NULL;
+            cJSON *bundle = backup_bundle_build(strcmp(ask, "1") == 0);
             char *json_out = cJSON_Print(bundle);
             cJSON_Delete(bundle);
             if (json_out) {
@@ -696,6 +740,7 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
          * between them; refused at once while a catalog is applied (API.md 12.1). */
         int locked = 0, gate_refused = 0, devices_in = 0;
         int ha_taken = 0; /* the import took Home Assistant devices (12.3 "Import on a Hub without them") */
+        int settings_in = 0, mqtt_in = 0; /* these files were restored: applied before the answer */
         g_import_refusal[0] = '\0';
         cJSON *params = parse_request_params(body);
         int success = 0;
@@ -928,6 +973,8 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
                     }
                 }
             }
+            settings_in = success && import_has(files, nfiles, HARMONY_SETTINGS_FILE);
+            mqtt_in = success && import_has(files, nfiles, HARMONY_MQTT_FILE);
             import_free(files, nfiles);
             if (gate_refused) {
                 cJSON_Delete(params);
@@ -970,6 +1017,7 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
         int pruned = 0;
         if (success && !ha_taken) pruned = ha_bridge_prune_after_save() > 0;
         if (locked) config_store_unlock();
+        import_apply(settings_in, mqtt_in);
         ha_bridge_drop_pages();
         if (success && devices_in && !pruned) ha_bridge_changed(); /* devices, notExported (12.6) */
         cJSON *resp = cJSON_CreateObject();
@@ -1020,6 +1068,13 @@ static int backup_take_slot(void) {
         if (backup_now_ms() >= until) return 0;
         usleep(BACKUP_BUSY_RETRY_MS * 1000);
     }
+}
+
+cJSON *backup_bundle_build_locked(int with_secrets) {
+    if (!backup_take_slot()) return NULL;
+    cJSON *bundle = backup_bundle_build(with_secrets);
+    pthread_mutex_unlock(&g_backup_busy);
+    return bundle;
 }
 
 int http_api_backup_handle(int client_fd, const char *method, const char *clean_path,

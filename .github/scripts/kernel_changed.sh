@@ -1,6 +1,6 @@
 #!/bin/sh
 # Does a change need the Linux 6.18 kernel builds (Hub and remote)? Reads the changed paths, one
-# per line, on stdin (the full list of .github/scripts/changed_files.sh, not its --docs list) and
+# per line, on stdin (the list of .github/scripts/changed_files.sh) and
 # prints "true" or "false". "true" when a path is a kernel source: the two kernel trees with their
 # out-of-tree drivers, the scripts that build the kernels, the root file systems, BusyBox and
 # dropbear, and the check of the fallback modules. Also "true" for an empty list (nothing to

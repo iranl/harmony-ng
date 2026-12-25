@@ -27,7 +27,16 @@
   import { appHubUpdate, type HubUpdate } from '../../update/hub-update.svelte';
   import { offerMessage, rolledBackMessage } from '../../update/offer';
   import { hubIdleMessage } from '../updates/hub-state';
-  import { formChanges, formErrors, hubForm, LED_MODES, type HubForm } from './hub-form';
+  import {
+    formChanges,
+    formErrors,
+    hubForm,
+    LED_MODES,
+    NIGHT_END,
+    NIGHT_START,
+    nightTimes,
+    type HubForm,
+  } from './hub-form';
   import { detectTimeZone, HUB_TIME_ZONES, timeZoneLabel } from './timezones';
 
   /**
@@ -49,6 +58,9 @@
     ntp_server: '',
     led_mode: 'green',
     led_ack: false,
+    led_night_enabled: false,
+    led_night_start: NIGHT_START,
+    led_night_end: NIGHT_END,
   });
   let loadError = $state('');
   let saving = $state(false);
@@ -70,6 +82,15 @@
 
   const ledOptions = $derived(
     LED_MODES.map((mode) => ({ value: mode, label: t(`hub_page.led_${mode}`) })),
+  );
+  const nightNote = $derived(
+    t(saved?.led_night_now && !dirty ? 'hub_page.led_night_now' : 'hub_page.led_night_hint'),
+  );
+  const nightStartOptions = $derived(
+    nightTimes(form.led_night_start).map((time) => ({ value: time, label: time })),
+  );
+  const nightEndOptions = $derived(
+    nightTimes(form.led_night_end).map((time) => ({ value: time, label: time })),
   );
 
   function show(settings: HubSettings): void {
@@ -206,6 +227,33 @@
     disabled={saving || form.led_mode === 'off'}
     bind:checked={form.led_ack}
   />
+  <!-- The night window (docs/HUB_LED.md): pairing and updates still use the light in it. An older
+       Hub does not know it. -->
+  {#if saved?.led_night_enabled !== undefined}
+    <SwitchRow
+      label={t('hub_page.led_night')}
+      description={nightNote}
+      disabled={saving || form.led_mode === 'off'}
+      bind:checked={form.led_night_enabled}
+    />
+  {/if}
+  {#if form.led_night_enabled && form.led_mode !== 'off'}
+    <div class="fields">
+      <SelectField
+        label={t('hub_page.led_night_start')}
+        options={nightStartOptions}
+        disabled={saving}
+        bind:value={form.led_night_start}
+      />
+      <SelectField
+        label={t('hub_page.led_night_end')}
+        options={nightEndOptions}
+        error={errors.led_night_end && t(errors.led_night_end)}
+        disabled={saving}
+        bind:value={form.led_night_end}
+      />
+    </div>
+  {/if}
 
   <!-- Every update runs from the Updates screen, in order (docs/UI_DESIGN.md 10.2). -->
   <SectionLabel label={t('update.title')} id="software-label" />

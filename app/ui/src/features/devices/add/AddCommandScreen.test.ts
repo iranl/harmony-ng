@@ -1,6 +1,7 @@
 import { fireEvent, cleanup, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
 import { createRouter } from '../../../lib/router/router.svelte';
 import { CommandsPartlySaved } from '../../../lib/services/commands';
 import { HubError } from '../../../lib/services/http';
@@ -182,7 +183,8 @@ function renderScreen(
   const view = render(AddCommandHost, props);
   /** What the shell does when the address names another transport. */
   const showTransport = (next: string) => view.rerender({ params: { id, transport: next } });
-  return { ...tab, http, hub, router, showTransport };
+  const showView = (next: string) => view.rerender({ params: { id, transport, view: next } });
+  return { ...tab, http, hub, router, showTransport, showView };
 }
 
 /** A device saved as the Hub does it: its token dropped on another address, kept when not typed. */
@@ -208,6 +210,29 @@ afterEach(() => {
 });
 
 describe('AddCommandScreen', () => {
+  it('opens on the infrared creator its address names, and Done leaves', async () => {
+    const { router, showView } = renderScreen('2001', 'ir');
+    const back = vi.spyOn(router, 'back').mockReturnValue();
+    await showView('paste');
+    expect(await screen.findByRole('tab', { name: 'Paste code' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Learn' }));
+    expect(screen.getByRole('tab', { name: 'Learn' })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(back).toHaveBeenCalledWith('/devices/2001/commands');
+  });
+
+  it('keeps the app snackbar above its Done bar', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(72);
+    renderScreen('2001', 'ir');
+    await screen.findByRole('button', { name: 'Done' });
+
+    expect(appSnackbar().clearance).toBe(72);
+  });
+
   describe('learning', () => {
     it('learns a press, shows its code and what it is, tests and saves it', async () => {
       const { http } = renderScreen('2001', 'ir', async (path) =>
@@ -929,6 +954,39 @@ describe('AddCommandScreen', () => {
       await userEvent.click(await screen.findByRole('tab', { name: 'Custom code' }));
       return shown;
     }
+
+    it('puts Ctrl, Shift, Alt and Win on the code typed, and saves the chord', async () => {
+      const { http } = await openCustom();
+      const code = screen.getByLabelText('HID code or script');
+      await userEvent.type(code, 'T');
+      expect(screen.getByRole('button', { name: 'Shift' })).toHaveAttribute('aria-pressed', 'true');
+      await userEvent.click(screen.getByRole('button', { name: 'Ctrl' }));
+      expect(code).toHaveValue('ctrl+shift+t');
+      expect(screen.getByText('Sends Ctrl+Shift+T')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Shift' }));
+      expect(code).toHaveValue('ctrl+t');
+      await userEvent.type(screen.getByRole('textbox', { name: 'Command name' }), 'New tab');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() =>
+        expect(http.post).toHaveBeenCalledWith(
+          '/api/command-save',
+          expect.objectContaining({ name: 'New tab', raw: 'ctrl+t' }),
+        ),
+      );
+    });
+
+    it('offers no modifiers to a PlayStation 3 host', async () => {
+      const ps3 = btStatusFixture.hosts.map((host) =>
+        host.addr === 'AA:BB:CC:DD:EE:FF' ? { ...host, profile: 'ps3' } : host,
+      );
+      renderScreen('2002', 'bt', undefined, undefined, {
+        btStatus: { ...btStatusFixture, hosts: ps3 } as BtStatusEvent,
+      });
+      await userEvent.click(await screen.findByRole('tab', { name: 'Custom code' }));
+      await userEvent.type(screen.getByLabelText('HID code or script'), 't');
+      expect(screen.getByRole('button', { name: 'Ctrl' })).toBeDisabled();
+      expect(screen.getByText(/The host is a PlayStation 3/)).toBeInTheDocument();
+    });
 
     it('keeps a custom command being typed across a visit to the standard keys', async () => {
       await openCustom();

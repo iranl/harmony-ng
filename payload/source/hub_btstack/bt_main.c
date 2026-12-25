@@ -518,23 +518,9 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     g_host_hid_cid = get_target_host_hid_cid();
                     update_status(app_state == APP_READY ? "ready" : "standby");
                     update_bthid_status();
-
-                    char cur_act[64] = "-1";
-                    read_current_activity(cur_act, sizeof(cur_act));
-                    /* No auto-reconnect in pairing mode: the reconnecting host would end it (any HID open
-                     * clears g_host_pairing) and take the pending device link. pair_host_off reconnects. */
-                    if (!g_host_pairing && cur_act[0] && strcmp(cur_act, "-1") != 0 && strcasecmp(cur_act, "poweroff") != 0) {
-                        bd_addr_t tgt;
-                        if (get_reconnect_target(tgt) && !host_manual_disconnect(tgt)) {
-                            if (!g_host_reconnect_active) {
-                                char bmsg[128];
-                                snprintf(bmsg, sizeof(bmsg), "Host idle disconnect during active activity (%s), auto-reconnecting to %s", cur_act, bd_addr_to_str(tgt));
-                                log_msg(bmsg);
-                                start_host_reconnect(tgt, MAX_HOST_RECONNECT_ATTEMPTS);
-                            }
-                        }
-                    }
+                    host_closed_reconnect();
                 }
+                host_link_lost(disconn_handle, disconn_reason);
             }
             break;
         }
@@ -803,20 +789,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     g_host_hid_cid = get_target_host_hid_cid();
                     update_status(app_state == APP_READY ? "ready" : "standby");
                     update_bthid_status();
-
-                    char cur_act[64] = "-1";
-                    read_current_activity(cur_act, sizeof(cur_act));
-                    if (!g_host_pairing && cur_act[0] && strcmp(cur_act, "-1") != 0 && strcasecmp(cur_act, "poweroff") != 0) {
-                        bd_addr_t tgt;
-                        if (get_reconnect_target(tgt) && !host_manual_disconnect(tgt)) {
-                            if (!g_host_reconnect_active) {
-                                char bmsg[128];
-                                snprintf(bmsg, sizeof(bmsg), "Host HID closed during active activity (%s), auto-reconnecting to %s", cur_act, bd_addr_to_str(tgt));
-                                log_msg(bmsg);
-                                start_host_reconnect(tgt, MAX_HOST_RECONNECT_ATTEMPTS);
-                            }
-                        }
-                    }
+                    host_closed_reconnect();
                     break;
                 }
                 default:

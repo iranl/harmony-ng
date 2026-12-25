@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Harmony Hub Control API
-  version: 4.0.1
+  version: 4.1.0
   description: |
     REST and WebSocket API for the open-source **Harmony Hub** firmware and **Harmony remote** RF daemon.
     
@@ -193,7 +193,7 @@ paths:
           get_sleep_timer: {reply: ack, description: "As GET /api/sleep-timer: the ack carries the timer's state (docs/API.md 10.6e)"}
           sleep_timer: {reply: ack, fields: [minutes, activity], description: "As POST /api/sleep-timer (minutes 1 to 240 start or replace the timer, 0 cancels it; same codes and role). The ack carries the timer's state"}
           activity_help_list: {reply: ack, fields: [activity], description: "As GET /api/activity/help (user role); the ack carries the reply's fields"}
-          activity_help_fix: {reply: ack, fields: [device, fix, dry_run], description: "As POST /api/activity/help/fix (user role); the ack carries the reply's fields"}
+          activity_help_fix: {reply: ack, fields: [device, fix, activity, dry_run], description: "As POST /api/activity/help/fix (user role); the ack carries the reply's fields"}
           activity_key: {reply: ack, fields: [slot, button, cmdAction], description: "As POST /api/activity-key (cmdAction is its action). The ack carries what the key resolved to; a refusal also carries reason"}
           favorite: {reply: ack, fields: [slot, label], description: "As POST /api/favorite. The ack carries what the favorite resolved to; a refusal also carries reason"}
           activity_step_answer: {reply: ack, fields: [answer, activity, step], description: "As POST /api/activity/step-answer (user role): retry, skip or abort for a step that waits for an answer; 409 when none does (docs/API.md 4.3a)"}
@@ -253,7 +253,7 @@ paths:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_command, device_state_media, fsm], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle, update_available: false, remote_version: v2.2.0, last_check: 1762380000}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_command, device_state_media, fsm, step_conditions, ha_light_color, ha_climate], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle, update_available: false, remote_version: v2.2.0, last_check: 1762380000}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -294,7 +294,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_command, device_state_media, fsm]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_command, device_state_media, fsm, step_conditions, ha_light_color, ha_climate]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -1198,6 +1198,108 @@ paths:
         '503':
           description: The token list is busy, try again
 
+  /api/ssh-keys:
+    get:
+      tags:
+        - Authentication & Users
+      summary: List the Hub's SSH authorized keys (Admin only)
+      description: >-
+        The keys in root's .ssh/authorized_keys (docs/API.md 11.8), by type, OpenSSH SHA256
+        fingerprint and comment. Never the key data.
+      responses:
+        '200':
+          description: Keys listed
+          content:
+            application/json:
+              example:
+                ok: true
+                auth_enabled: true
+                max_keys: 32
+                keys:
+                  - type: ssh-ed25519
+                    fingerprint: "SHA256:/LJM77MPUAkXNWDuX7KyN6HF1UBUxLYxoHqGQ+7ac3I"
+                    comment: me@laptop
+                    usable: true
+        '403':
+          description: Forbidden (Admin role required)
+        '500':
+          description: The file cannot be read or is larger than 64 KB
+    post:
+      tags:
+        - Authentication & Users
+      summary: Add an SSH public key (Admin only)
+      description: >-
+        Adds one public key line (ssh-ed25519, ssh-rsa of 2048 bits or more, ecdsa-sha2-nistp256,
+        -nistp384 or -nistp521; no key options; at most 4096 bytes of printable ASCII). Refused
+        while authentication is off, and with an access token: an admin logged in with an account
+        (session or Basic). The Hub's SSH server takes Ed25519 keys only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key]
+              properties:
+                key:
+                  type: string
+                  example: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOlxnKJUyEfORZgIsnWAFutSSY7yDZtKgfWhuslh2NHO me@laptop"
+      responses:
+        '201':
+          description: Key added
+          content:
+            application/json:
+              example:
+                ok: true
+                key:
+                  type: ssh-ed25519
+                  fingerprint: "SHA256:/LJM77MPUAkXNWDuX7KyN6HF1UBUxLYxoHqGQ+7ac3I"
+                  comment: me@laptop
+                  usable: true
+        '400':
+          description: Not a key line that is taken (the error says why)
+        '403':
+          description: Not an admin, authentication is off, or called with an access token
+        '409':
+          description: >-
+            The key is already authorized, 32 keys are stored, or the key is not Ed25519 while no
+            usable key is stored ("Add an Ed25519 key first")
+        '500':
+          description: The file could not be read or written (left unchanged)
+    delete:
+      tags:
+        - Authentication & Users
+      summary: Remove an SSH public key (Admin only)
+      description: >-
+        Removes every line of the key with this fingerprint. Refused while authentication is off,
+        with an access token (an admin logged in with an account only), for the last key, and for
+        an ssh-ed25519 key when no usable key would be left.
+      parameters:
+        - name: fingerprint
+          in: query
+          required: true
+          schema:
+            type: string
+            example: "SHA256:/LJM77MPUAkXNWDuX7KyN6HF1UBUxLYxoHqGQ+7ac3I"
+      responses:
+        '200':
+          description: Key removed
+          content:
+            application/json:
+              example:
+                ok: true
+                fingerprint: "SHA256:/LJM77MPUAkXNWDuX7KyN6HF1UBUxLYxoHqGQ+7ac3I"
+        '400':
+          description: No fingerprint given
+        '403':
+          description: Not an admin, authentication is off, or called with an access token
+        '404':
+          description: No key with this fingerprint
+        '409':
+          description: It is the last key, or an ssh-ed25519 key and no usable key (one the Hub's SSH server logs in with) would be left
+        '500':
+          description: The file could not be read or written (left unchanged)
+
   /api/users/delete:
     post:
       tags:
@@ -1364,6 +1466,10 @@ paths:
                 timezone: Europe/Amsterdam
                 led_mode: green
                 led_ack: false
+                led_night_enabled: false
+                led_night_start: "22:00"
+                led_night_end: "07:00"
+                led_night_now: false
                 mdns_enabled: true
                 legacy_enabled: false
                 update_repo: ""
@@ -1394,6 +1500,9 @@ paths:
                   type: string
                   description: "Front light colour while the Hub runs normally: green, amber (also orange), red or off. The older values always_on (green) and always_off (off) are still accepted. Stored as sent without a check; a value the Hub does not know shows green."
                 led_ack: {type: boolean, default: false, description: "When true and led_mode is not off, briefly blink the front light dark (60 ms, rate-limited to 180 ms) when a command is accepted"}
+                led_night_enabled: {type: boolean, default: false, description: "The front light is off from led_night_start to led_night_end (local time; needs a set clock). Pairing and updates still use the light. docs/HUB_LED.md"}
+                led_night_start: {type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", default: "22:00", description: "HH:MM: the first minute of the night window; anything else gets 400"}
+                led_night_end: {type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", default: "07:00", description: "HH:MM: the window ends at this minute (it may pass midnight); the same as the start while enabled gets 400"}
                 mdns_enabled: {type: boolean, default: true, description: "mDNS responder for _harmony-ng._tcp; takes effect at once"}
                 legacy_enabled: {type: boolean, default: false, description: "Logitech protocol shim on port 8088 (never authenticated) and its SSDP responder; takes effect at once, off closes every 8088 client"}
                 auto_update_check: {type: boolean, default: true, description: "The Hub checks by itself for a new release, once a day at a time of its own and a few minutes after it starts (docs/API.md 2.2). It reads one small public file from the update source and sends nothing about the Hub; it never installs anything. Off: the Hub checks only when a client asks."}
@@ -1408,6 +1517,9 @@ paths:
               timezone: Europe/Amsterdam
               led_mode: green
               led_ack: false
+              led_night_enabled: false
+              led_night_start: "22:00"
+              led_night_end: "07:00"
               mdns_enabled: true
               legacy_enabled: false
               auto_update_check: true
@@ -1424,6 +1536,10 @@ paths:
                 timezone: Europe/Amsterdam
                 led_mode: green
                 led_ack: false
+                led_night_enabled: false
+                led_night_start: "22:00"
+                led_night_end: "07:00"
+                led_night_now: false
                 mdns_enabled: true
                 legacy_enabled: false
                 update_repo: ""
@@ -1735,6 +1851,48 @@ paths:
         '500':
           description: devices.json could not be written (ok false, with error)
 
+  /api/devices/combine:
+    post:
+      tags:
+        - Devices & Commands
+      summary: Combine devices into a new Combined device
+      description: |
+        2 to 8 devices become one new device of type Combined; activities, other devices, remote
+        maps and web remote layouts are pointed at it, then the old devices are deleted, all in one
+        go (a failed step puts back what was written). A command name an earlier device already has
+        on the same transport is renamed after its device. Each source keeps its own power steps and
+        inputs; an activity's input target moves too. preview answers the same and changes
+        nothing. Admin only. docs/API.md 3.11.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sources: {type: array, items: {type: string}, minItems: 2, maxItems: 8}
+                name: {type: string, maxLength: 63}
+                preview: {type: boolean, default: false}
+              required: [sources, name]
+            example: {sources: ["1", "3"], name: Living room}
+      responses:
+        '200':
+          description: Combined (or the preview)
+          content:
+            application/json:
+              example:
+                ok: true
+                id: "5"
+                device: {id: "5", name: Living room, type: Combined, transports: [ir], commands: [{id: c_1, name: PowerOn, transport: ir}]}
+                renamed: [{deviceId: "3", from: PowerOn, to: PowerOn (Soundbar)}]
+                inputs: [{deviceId: "3", from: HDMI 1, to: HDMI 1 (Soundbar)}]
+                inputSteps: 1
+                powerSteps: 1
+                activities: 2
+                devices: 1
+                maps: [{file: remote_slot1_map.json, changes: 4}]
+        '400': {description: Devices that cannot be combined; nothing changed}
+        '409': {description: An activity runs, a catalog is applied, or a remote map could not be written; nothing changed}
   /api/device-delete:
     post:
       tags:
@@ -2011,7 +2169,7 @@ paths:
       tags:
         - Activities
       summary: Start or switch activity
-      description: Initiates transition to target activity. Also available under /api/activity-start. A request made while another transition runs is not refused but takes over from it at the next step boundary, with a plan built from the devices that are on (state starting, or queued while a command, an input menu walk or the commands of a device power request go out). With dry_run true nothing is sent and the reply is the list of steps the switch would run.
+      description: Initiates transition to target activity. Also available under /api/activity-start. A request made while another transition runs is not refused but takes over from it at the next step boundary, with a plan built from the devices that are on (state starting, or queued while a command, an input menu walk or the commands of a device power request go out). With dry_run true nothing is sent and the reply is the list of steps the switch would run. An activity with a step the Hub cannot run (docs/API.md 4.6c) is refused with 409, which names the step.
       requestBody:
         required: true
         content:
@@ -2055,7 +2213,12 @@ paths:
                 ok: false
                 error: Activity not found
         '409':
-          description: Only with dry_run, while a transition runs (Interlock busy)
+          description: The activity has a step the Hub cannot run, which the error names (docs/API.md 4.6c); or, with dry_run, a transition runs (Interlock busy)
+          content:
+            application/json:
+              example:
+                ok: false
+                error: 'startSequence[3]: unknown step type "Loop"'
         '500':
           description: The transition could not be built (Could not build the transition); with dry_run, the plan could not be listed (Could not build the plan, The plan is too large to list)
 
@@ -2126,7 +2289,8 @@ paths:
       description: |
         For each device of the activity (the running one, or `activity`): the expected power (always on) with the kind of its power
         command, the expected input (the input whose command the activity's start sequence names last for the device), what the
-        device state observes, and whether a fix is needed (null when the state cannot tell). Sends nothing. Open to the user role.
+        device state observes, and whether a fix is needed (null when the state cannot tell). With If steps in the configuration,
+        `branches` says which branch each one of the activity took (docs/API.md 4.11). Sends nothing. Open to the user role.
       parameters:
         - name: activity
           in: query
@@ -2165,7 +2329,7 @@ paths:
       summary: Repair the running activity
       description: |
         Re-sends the running activity's start sequence, as if starting from Power Off. Its power-on steps follow the device state (API.md 4.11):
-        a device the state shows on keeps none, a toggle the state shows off is sent, and a toggle without a known state is left out and listed in
+        a discrete power on is always sent, a toggle only when the state shows the device off, and a toggle without a known state is left out and listed in
         `toggleDevices` so the caller can ask whether it is on. `devices` lists every device with a power-on step, its state and what was done.
         With `dry_run: true`, nothing is sent and `preview` holds the steps that would be sent.
       requestBody:
@@ -2246,6 +2410,9 @@ paths:
                 fix:
                   type: string
                   enum: [power, input]
+                activity:
+                  type: string
+                  description: The activity the fix is for; when another one runs by now, nothing is sent (409)
                 dry_run:
                   type: boolean
                   default: false
@@ -2271,11 +2438,11 @@ paths:
                     deviceId: "1"
                     command: InputHdmi1
         '400':
-          description: JSON object required, no device, or fix is not power or input
+          description: JSON object required, no device, fix is not power or input, or activity is not an activity id
         '404':
           description: Device is not in the running activity, the activity selects no input of this device, or Device not found
         '409':
-          description: Activity is not running, or busy (an activity switch, Help or a device-power job is sending commands; for power, busy and busyId as for POST /api/device-power)
+          description: Activity is not running, the activity named is no longer running, or busy (an activity switch, Help or a device-power job is sending commands; for power, busy and busyId as for POST /api/device-power)
 
   /api/activity/help/answer:
     post:
@@ -2582,12 +2749,46 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KeyRefusal'
+  /api/activity-restart:
+    post:
+      tags:
+        - Activities
+      summary: Restart the running activity
+      description: |
+        Runs the running activity's start sequence again, as from Power Off (discrete power ons, warm-up, inputs, start steps),
+        without its stop sequence and without a switch: the activity stays, the switch count does not change, the state goes
+        starting and back to running. A power toggle is left out unless the device state says off. Capability activity_restart.
+        Open to the user role (docs/API.md 4.3b).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                activity: {type: string, description: "Activity ID (defaults to the running activity); it must be the running one"}
+                dry_run: {type: boolean, default: false}
+            example:
+              activity: "30"
+      responses:
+        '200':
+          description: The restart began (state starting). With dry_run the step preview instead.
+          content:
+            application/json:
+              examples:
+                starting:
+                  value: {ok: true, success: true, activity: "30", state: starting}
+        '409':
+          description: Interlock busy (a transition, Help, a restart or a device-power job runs) or Activity is not running
+        '500':
+          description: Could not build the activity's commands
   /api/poweroff:
     post:
       tags:
         - Activities
       summary: Stop activity and power off
-      description: Initiates activity shutdown sequence. Also available under /api/activity-stop. While another transition runs it takes over from it at the next step boundary and also powers off what that transition had powered on (state stopping, or queued as for a start). With dry_run true nothing is sent and the reply is the step preview, as for POST /api/activity.
+      description: >-
+        Initiates activity shutdown sequence. Also available under /api/activity-stop. While another transition runs it takes over from it at the next step boundary and also powers off what that transition had powered on (state stopping, or queued as for a start). With dry_run true nothing is sent and the reply is the step preview, as for POST /api/activity. While the Hub is already off it does nothing, unless resendOff is true: then it sends the discrete power offs of the activities' devices again (no toggle, no Bluetooth device, no isPowerAlwaysOn device), without a switch (docs/API.md 4.4, capability activity_restart).
       requestBody:
         required: false
         content:
@@ -2596,6 +2797,7 @@ paths:
               type: object
               properties:
                 dry_run: {type: boolean, default: false}
+                resendOff: {type: boolean, default: false, description: "While off: send the discrete power offs again (no switch)"}
             example:
               dry_run: false
       responses:
@@ -2723,7 +2925,7 @@ paths:
         - Devices & Commands
       summary: Device state
       description: |
-        The state the Hub keeps for each device that has a state source (docs/API.md section 13): whether it is on (power on, off or unknown), whether the source can see it (available), when that last changed (since, Hub clock seconds, null before the clock is set) and how old the last value is (age, seconds, null before the first one). Only devices whose stateSource is not assumed are listed. Display fields (volume, muted, playing, app, level, title, artist, album, elapsed, elapsedAt, duration) are present for the ha and plugin sources only, always all eleven; commands (the state of single commands, power and level each) only when the reporter gave some. Open to the user role. Also pushed as the device_state WebSocket event and the retained MQTT <base>/device_state. A ha device is unknown until its reporter sends a report (POST below); a plugin device stays unknown until the plugin protocol has a state datagram.
+        The state the Hub keeps for each device that has a state source (docs/API.md section 13): whether it is on (power on, off or unknown), whether the source can see it (available), when that last changed (since, Hub clock seconds, null before the clock is set) and how old the last value is (age, seconds, null before the first one). Only devices whose stateSource is not assumed are listed. Display fields (volume, muted, playing, app, level, color_temp, hue, mode, fan_mode, temperature, title, artist, album, elapsed, elapsedAt, duration) are present for the ha and plugin sources only, always all sixteen; commands (the state of single commands, power and level each) only when the reporter gave some. Open to the user role. Also pushed as the device_state WebSocket event and the retained MQTT <base>/device_state. A ha device is unknown until its reporter sends a report (POST below); a plugin device stays unknown until the plugin protocol has a state datagram.
       parameters:
         - name: device
           in: query
@@ -2739,7 +2941,7 @@ paths:
                 ok: true
                 devices:
                   - {device: "5", source: bt_link, available: true, power: "off", input: null, since: 1764768800, age: 1210}
-                  - {device: "9", source: ha, available: false, power: unknown, input: null, volume: null, muted: null, playing: null, app: null, level: null, title: null, artist: null, album: null, elapsed: null, elapsedAt: null, duration: null, since: 1764768000, age: null}
+                  - {device: "9", source: ha, available: false, power: unknown, input: null, volume: null, muted: null, playing: null, app: null, level: null, color_temp: null, hue: null, mode: null, fan_mode: null, temperature: null, title: null, artist: null, album: null, elapsed: null, elapsedAt: null, duration: null, since: 1764768000, age: null}
     post:
       tags:
         - Devices & Commands
@@ -2774,6 +2976,11 @@ paths:
                       playing: {type: [string, "null"], enum: [playing, paused, idle, null]}
                       app: {type: [string, "null"], maxLength: 32, description: "UTF-8 text without control characters; maxLength in bytes"}
                       level: {type: [number, "null"], minimum: 0, maximum: 1}
+                      color_temp: {type: [number, "null"], minimum: 0, maximum: 1, description: "A light's white: 0 its warmest, 1 its coldest (capability ha_light_color)"}
+                      hue: {type: [number, "null"], minimum: 0, maximum: 1, description: "A light's colour: 0 to 1 for 0 to 360 degrees (capability ha_light_color)"}
+                      mode: {type: [string, "null"], minLength: 1, maxLength: 31, description: "A thermostat's mode, one of the options of its select; UTF-8 text without control characters, maxLength in bytes (capability ha_climate)"}
+                      fan_mode: {type: [string, "null"], minLength: 1, maxLength: 31, description: "A thermostat's fan speed, as mode (capability ha_climate)"}
+                      temperature: {type: [number, "null"], minimum: -999, maximum: 9999, description: "The temperature a thermostat measures, in the unit of its target (capability ha_climate)"}
                       title: {type: [string, "null"], maxLength: 127, description: "UTF-8 text without control characters; maxLength in bytes"}
                       artist: {type: [string, "null"], maxLength: 127, description: "UTF-8 text without control characters; maxLength in bytes"}
                       album: {type: [string, "null"], maxLength: 127, description: "UTF-8 text without control characters; maxLength in bytes"}
@@ -2844,9 +3051,9 @@ paths:
         sequence, else PowerOn / PowerOff, else PowerToggle / Power (for a HomeAssistant device by
         class: power_on / power_off, else power_toggle); on: its warm-up (powerOnDelay);
         off: the close of its Bluetooth link. When a measured device state (bt_link, probe, ha, plugin)
-        already shows the result, its toggle, and on a power on its PowerOn, are left out with the Delay
-        steps right after them, and no warm-up (a PowerOff is always sent); unknown or assumed sends
-        them. A power command that is a device macro goes out as the macro's steps, which are the
+        already shows the result, its toggle is left out with the Delay steps right after it, and on a
+        power on the warm-up (a PowerOn or PowerOff is always sent); unknown or assumed leaves nothing
+        out. A power command that is a device macro goes out as the macro's steps, which are the
         job's steps. The activity does not change; no activity_progress frames.
         Refused (409) while an activity switch or Help runs or its steps are still being sent, and while
         another device's commands go out. The running job's own device asked the same way answers 200
@@ -3053,7 +3260,7 @@ paths:
       tags:
         - Activities
       summary: Save activity definition
-      description: No field is required. Without id (also accepted as activityId) a new activity is created with the lowest free number from 1 to 99 as its id. Defaults for a new activity are name "Custom Activity", type "Custom", icon "Default", order 1.
+      description: No field is required. Without id (also accepted as activityId) a new activity is created with the lowest free number from 1 to 99 as its id. Defaults for a new activity are name "Custom Activity", type "Custom", icon "Default", order 1. A field left out keeps the stored value of an existing activity; an empty array clears a sequence.
       requestBody:
         required: true
         content:
@@ -3071,9 +3278,9 @@ paths:
                   maxProperties: 8
                   additionalProperties: {type: string}
                   description: "Participating device IDs mapped to desired input names. Omit to preserve, send {} to clear."
-                startSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 31 bytes): the fixed value sent (docs/API.md 12.4)"}, complete: {type: string, enum: [sent, acked, timed, verified], description: "When the step is complete (docs/API.md 4.6); acked only for a transport that confirms, verified only for a device with a state source and with verify"}, verify: {type: object, required: [condition], description: "With complete verified: what the device state has to show, and how long the step waits for it (docs/API.md 4.6)", properties: {condition: {type: string, pattern: "^(on|off|link_up|input=.+)$", description: "input=<name> names an entry of the device's inputs"}, timeout_ms: {type: integer, minimum: 1000, maximum: 120000, default: 15000}}}, on_fail: {type: string, enum: [retry, ask, abort], description: "What a failure does (docs/API.md 4.3a); left out, it is reported and the sequence goes on"}}}}
-                stopSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 31 bytes): the fixed value sent (docs/API.md 12.4)"}, complete: {type: string, enum: [sent, acked, timed, verified], description: "When the step is complete (docs/API.md 4.6); acked only for a transport that confirms, verified only for a device with a state source and with verify"}, verify: {type: object, required: [condition], description: "With complete verified: what the device state has to show, and how long the step waits for it (docs/API.md 4.6)", properties: {condition: {type: string, pattern: "^(on|off|link_up|input=.+)$", description: "input=<name> names an entry of the device's inputs"}, timeout_ms: {type: integer, minimum: 1000, maximum: 120000, default: 15000}}}, on_fail: {type: string, enum: [retry, ask, abort], description: "What a failure does (docs/API.md 4.3a); left out, it is reported and the sequence goes on"}}}}
-                deviceIds: {type: array, items: {type: string}, description: "Devices of the activity (also accepted as devices)"}
+                startSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched, If]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 31 bytes): the fixed value sent (docs/API.md 12.4)"}, complete: {type: string, enum: [sent, acked, timed, verified], description: "When the step is complete (docs/API.md 4.6); acked only for a transport that confirms, verified only for a device with a state source and with verify"}, verify: {type: object, required: [condition], description: "With complete verified: what the device state has to show, and how long the step waits for it (docs/API.md 4.6)", properties: {condition: {type: string, pattern: "^(on|off|link_up|input=.+)$", description: "input=<name> names an entry of the device's inputs"}, timeout_ms: {type: integer, minimum: 1000, maximum: 120000, default: 15000}}}, on_fail: {type: string, enum: [retry, ask, abort], description: "What a failure does (docs/API.md 4.3a); left out, it is reported and the sequence goes on"}, when: {type: object, description: "If steps: the condition (docs/API.md 4.6c): deviceId and is (on, off, input with value, available, link_up), with at start, wait_ms and assumed as options, or one of all, any and not"}, on_unknown: {type: string, enum: [then, else], description: "If steps: the branch that runs when the condition is unknown"}, then: {type: array, items: {type: object}, description: "If steps: the steps that run when the condition is true, in the form of these"}, else: {type: array, items: {type: object}, description: "If steps: the steps that run when it is false"}}}}
+                stopSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched, If]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 31 bytes): the fixed value sent (docs/API.md 12.4)"}, complete: {type: string, enum: [sent, acked, timed, verified], description: "When the step is complete (docs/API.md 4.6); acked only for a transport that confirms, verified only for a device with a state source and with verify"}, verify: {type: object, required: [condition], description: "With complete verified: what the device state has to show, and how long the step waits for it (docs/API.md 4.6)", properties: {condition: {type: string, pattern: "^(on|off|link_up|input=.+)$", description: "input=<name> names an entry of the device's inputs"}, timeout_ms: {type: integer, minimum: 1000, maximum: 120000, default: 15000}}}, on_fail: {type: string, enum: [retry, ask, abort], description: "What a failure does (docs/API.md 4.3a); left out, it is reported and the sequence goes on"}, when: {type: object, description: "If steps: the condition (docs/API.md 4.6c): deviceId and is (on, off, input with value, available, link_up), with at start, wait_ms and assumed as options, or one of all, any and not"}, on_unknown: {type: string, enum: [then, else], description: "If steps: the branch that runs when the condition is unknown"}, then: {type: array, items: {type: object}, description: "If steps: the steps that run when the condition is true, in the form of these"}, else: {type: array, items: {type: object}, description: "If steps: the steps that run when it is false"}}}}
+                deviceIds: {type: array, items: {type: string}, description: "Devices of the activity (also accepted as devices). Left out, they are those the steps of both sequences send commands to; as stored when no sequence is sent either"}
             example:
               id: "123456"
               name: Watch TV
@@ -3099,7 +3306,7 @@ paths:
                 ok: true
                 message: Activity saved successfully
         '400':
-          description: 'No usable body: {"ok": false, "message": "Failed to save activity"}. A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: startSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved. A name of only <, > and control characters (ok false, with error).'
+          description: 'No usable body: {"ok": false, "message": "Failed to save activity"}. A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: startSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved. A name of only <, > and control characters (ok false, with error). A step type, a condition or a branch the Hub does not take, with the step: {"ok": false, "error": "startSequence[3]: unknown step type \"Loop\""} (docs/API.md 4.6, 4.6c).'
         '500':
           description: activities.json could not be written (ok false, with error)
 
@@ -3170,7 +3377,7 @@ paths:
                 ok: true
                 executed: 2
         '400':
-          description: 'More than 64 steps (the most a saved sequence can hold). A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: steps[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved.'
+          description: 'More than 64 steps (the most a saved sequence can hold). A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: steps[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved. An If step: a test sequence takes none (docs/API.md 4.6c).'
           content:
             application/json:
               example:
@@ -3693,7 +3900,7 @@ paths:
                   description: "Bluetooth address of the host (also accepted as bdaddr or deviceId, but always an address). Left out: the default host (the running activity's host, else the pinned one)."
                 duration:
                   type: integer
-                  description: Connection attempt timeout in seconds (at most 3600)
+                  description: How long the Hub tries to connect the host, in seconds (at most 3600)
                   default: 30
                 delay:
                   type: integer
@@ -4166,7 +4373,15 @@ paths:
         RF_CAP_TIME64_KERNEL (switch over USB with tools/install_remote_kernel6.py, or if already on
         6.18 update once with remote/deploy_remote.py). docs/API.md 2.4, 7.1.
         An address that is not known is the string "None". sync_pending_diff is a text for the
-        user; it has a value also while sync_pending is false.
+        user; it has a value also while sync_pending is false. sync_pending_changes lists what
+        differs from what the remotes received with their last push, one entry per thing: kind
+        (device, activity, ha_device, remote_buttons, remote_settings), action (added, changed,
+        removed), id and name of a device or activity, slot of what concerns one remote, fields of
+        remote_settings (the names of GET /api/rf/remote-config). At most 20 entries and 2560
+        bytes, sync_pending_changes_omitted counts the others; both are left out while the Hub
+        does not know what the remotes have. docs/API.md 7.1.
+        radio_ok is false when the CC2544 radio has sent nothing since hub_rf started: no remote can
+        reach the Hub until it was unplugged for a minute. docs/API.md 7.1.
         When hub_rf does not run, hub_daemon answers this route, and every other /api/rf/*
         request whatever its method, with 200 and
         {"ok": true, "running": false, "state": "stopped", "connected": false,
@@ -4181,14 +4396,25 @@ paths:
               example:
                 running: true
                 ok: true
+                radio_ok: true
                 fw_version: "v1.00"
                 paired: true
                 rf_address: "12345678"
                 hub_rf_address: "12345678"
                 pairing_active: false
-                sync_pending: false
+                sync_pending: true
                 sync_pending_slot: 0
-                sync_pending_diff: "Hub configuration changed. Push settings to sync."
+                sync_pending_diff: "Devices and activities updated. Push settings to sync remotes."
+                sync_pending_changes:
+                  - kind: "device"
+                    action: "changed"
+                    id: "12"
+                    name: "Living room TV"
+                  - kind: "remote_settings"
+                    action: "changed"
+                    slot: 2
+                    fields: ["brightness"]
+                sync_pending_changes_omitted: 0
                 hub_config_version: 3
                 ota:
                   in_progress: false
@@ -6190,6 +6416,145 @@ paths:
         '500':
           description: The devices or mqtt file cannot be read, so its secrets cannot be left out
 
+  /api/backup/gist:
+    get:
+      tags:
+        - Backup & Restore
+      summary: Encrypted gist backups, settings and list
+      description: |
+        Admin only. The settings (never the token or the passphrase) and the backups in the secret
+        gist: the newest 10 automatic ones, up to 10 manual ones. docs/API.md 9.3.
+      responses:
+        '200':
+          description: The status
+          content:
+            application/json:
+              example:
+                enabled: true
+                schedule: daily
+                has_token: true
+                has_passphrase: true
+                owner: octo
+                gist_id: aa5a315d61ae9438b18d
+                html_url: https://gist.github.com/aa5a315d61ae9438b18d
+                auto_keep: 10
+                manual_max: 10
+                manual_count: 1
+                running: false
+                last_try: 1800000000
+                last_ok: 1800000000
+                last_error: ""
+                next_auto: 1800086400
+                files:
+                  - {name: harmony-ng-manual-20270115-080000.json, manual: true, time: 1800000000, size: 41210, label: Before the party}
+    post:
+      tags:
+        - Backup & Restore
+      summary: Set the gist backup's token, passphrase and schedule
+      description: |
+        Any of token (checked with GitHub first), passphrase (8 to 256 characters), enabled,
+        schedule (daily or weekly), forget (clears all the Hub keeps; the gist stays). Answers the
+        status with ok. docs/API.md 9.3.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token: {type: string}
+                passphrase: {type: string}
+                enabled: {type: boolean}
+                schedule: {type: string, enum: [daily, weekly]}
+                forget: {type: boolean}
+      responses:
+        '200': {description: Saved; the status}
+        '400': {description: Not valid, or GitHub refused the token}
+        '409': {description: A backup is running}
+        '502': {description: GitHub could not be reached}
+  /api/backup/gist/run:
+    post:
+      tags:
+        - Backup & Restore
+      summary: Make a manual gist backup now
+      description: |
+        In the background; the status shows running, then last_ok or last_error. At most 10 manual
+        backups; they are never removed by the Hub. docs/API.md 9.3.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label: {type: string, maxLength: 63}
+      responses:
+        '202': {description: Started}
+        '400': {description: No token or passphrase}
+        '409': {description: 10 manual backups kept, or one is running}
+        '503': {description: hub_fetch is missing}
+  /api/backup/gist/delete:
+    post:
+      tags:
+        - Backup & Restore
+      summary: Delete one gist backup
+      description: Removes the file from the gist (GitHub keeps the gist's earlier revisions); with its last file the gist itself is deleted. docs/API.md 9.3.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string}
+              required: [name]
+      responses:
+        '200': {description: Deleted}
+        '404': {description: No such backup}
+        '409': {description: A backup is running}
+        '500': {description: "Deleted on GitHub, but the list on the Hub could not be saved"}
+        '502': {description: GitHub refused or could not be reached}
+  /api/backup/gist/restore:
+    post:
+      tags:
+        - Backup & Restore
+      summary: Open one gist backup
+      description: |
+        Downloads the file and opens it with the stored passphrase or the one given; answers the
+        bundle, which the client restores with POST /import. docs/API.md 9.3.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string}
+                passphrase: {type: string}
+              required: [name]
+      responses:
+        '200': {description: "{ok: true, bundle: {...}}"}
+        '404': {description: No such backup}
+        '422': {description: Wrong passphrase}
+        '502': {description: GitHub could not be reached}
+  /api/backup/decrypt:
+    post:
+      tags:
+        - Backup & Restore
+      summary: Open an encrypted backup file
+      description: |
+        file (the envelope as an object) or text (as text), and passphrase; answers the bundle. The
+        body may be up to 3 MB. docs/API.md 9.3.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                file: {type: object}
+                text: {type: string}
+                passphrase: {type: string}
+              required: [passphrase]
+      responses:
+        '200': {description: "{ok: true, bundle: {...}}"}
+        '400': {description: Not an encrypted Harmony-NG backup}
+        '422': {description: Wrong passphrase, or the file was changed}
   /import:
     post:
       tags:
@@ -6205,7 +6570,8 @@ paths:
         needs an admin account that can sign in. Every section is checked first; when
         one is not valid nothing is changed. The body may be up to 2 MB. A file with
         secrets_left_out keeps the Hub's own passwords and keys, except those of a device or broker
-        whose address changed (docs/API.md 9.2).
+        whose address changed (docs/API.md 9.2). Restored settings and mqtt sections apply at once,
+        without a restart.
       requestBody:
         required: true
         content:
@@ -6253,7 +6619,7 @@ paths:
       tags:
         - Plugins
       summary: List installed plugins and plugin storage
-      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. Admin role only. kind is "device" or "remote". Data-only remote input and output plugins report running without a pid. pid (of the process hub_daemon started) is present only while an executable plugin runs. stopped is true after a stop request (the watchdog does not restart it). storage.reserve_bytes is the space an install keeps free, storage.reuse_unchanged tells that identical files can be shared with the installed version, and storage.update_window_bytes (optional) is present only when an update can check the space in batches (JFFS2). docs/PLUGINS.md.'
+      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. Admin role only. kind is "device", "remote" or "app-theme" (an app theme, docs/PLUGINS.md App themes). Data-only remote input, output and app theme plugins report running without a pid. pid (of the process hub_daemon started) is present only while an executable plugin runs. stopped is true after a stop request (the watchdog does not restart it). storage.reserve_bytes is the space an install keeps free, storage.reuse_unchanged tells that identical files can be shared with the installed version, and storage.update_window_bytes (optional) is present only when an update can check the space in batches (JFFS2). docs/PLUGINS.md.'
       responses:
         '200':
           description: Installed plugins
@@ -6311,6 +6677,28 @@ paths:
           description: Plugin not installed
         '409':
           description: A plugin install is running
+
+  /api/plugins/app-themes:
+    get:
+      tags:
+        - Plugins
+      summary: List the app themes the web and mobile app can apply
+      description: 'The installed, enabled and valid app theme plugins (docs/PLUGINS.md, App themes), for every signed-in user, not only admins. Each manifest is checked again, so a theme changed by hand after its install is left out. tokens holds only CSS custom properties (--name) with a colour or length value; the app applies the ones it knows over the base theme.'
+      responses:
+        '200':
+          description: The enabled app themes
+          content:
+            application/json:
+              example:
+                ok: true
+                themes:
+                  - id: ocean-theme
+                    name: Ocean
+                    version: 1.0.0
+                    base: dark
+                    tokens:
+                      --canvas: '#06141f'
+                      --primary: '#3cc8f0'
 
   /api/plugins/uninstall:
     post:

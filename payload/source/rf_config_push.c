@@ -8,6 +8,7 @@
 #include "rf_keymap.h"
 #include "rf_ota.h"
 #include "rf_sync.h"
+#include "rf_pending.h"
 #include "rf_push_queue.h"
 #include "rf_button_list.h"
 #include "rf_ha.h"
@@ -15,6 +16,7 @@
 #include "remote_stock_icons.h"
 #include "custom_icon_registry.h"
 #include "atomic_file.h"
+#include "step_condition.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,9 +35,10 @@ static int step_hold_ms(const cJSON *step) {
     return h->valuedouble > HW_HOLD_MAX_MS ? HW_HOLD_MAX_MS : (int)h->valuedouble;
 }
 
-/* A push skipped because a remote update was being prepared or sent: pushed once the update
- * state is idle again (rf_config_push_retry_skipped(), from the main loop) */
-static volatile bool s_skipped_for_update;
+/* A push skipped because a remote update was being prepared or sent, or a remote plugin sent:
+ * pushed once that is over (rf_config_push_retry_skipped(), from the main loop). The last reason
+ * counts. */
+static volatile enum { SKIPPED_NOT, SKIPPED_FOR_UPDATE, SKIPPED_FOR_PLUGIN } s_skipped;
 /* The slot table and which slots hold a remote, when the running push picked its targets
  * (config_push_worker() below) */
 static uint8_t s_push_table[2 * MAX_PAIRED_REMOTES];
@@ -122,18 +125,18 @@ static void queue_ha_device(push_queue_t *q, uint8_t slot, int dev, const cJSON 
     rf_ha_iter_t it;
     rf_ha_entry_t e;
     int total = 0;
-    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan->selects);
+    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan);
     while (rf_ha_page_next(&it, &e)) total++;
-    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan->selects);
+    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan);
     while (rf_ha_page_next(&it, &e)) queue_device_cmd(q, slot, dev, it.idx, total, e.label);
 
-    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan->selects);
+    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan);
     int first = 0;
     do { /* one frame also for a page without a command, so the texts follow it */
         uint8_t payload[25] = {0};
         int n = total - first < RF_HA_FRAME_CMDS ? total - first : RF_HA_FRAME_CMDS;
         payload[0] = (uint8_t)dev;
-        payload[1] = 0; /* flags: none yet */
+        payload[1] = it.from_sbtns ? RF_HA_DEV_OWN_ORDER : 0;
         payload[2] = (uint8_t)n;
         payload[15] = (uint8_t)first;
         for (int i = 0; i < n && rf_ha_page_next(&it, &e); i++) {
@@ -149,10 +152,13 @@ static void queue_ha_device(push_queue_t *q, uint8_t slot, int dev, const cJSON 
 
     queue_ha_text(q, slot, RF_HA_TEXT_GROUP, dev, 0, 0, push_str(d, "group"));
     if (plan->with_area) queue_ha_text(q, slot, RF_HA_TEXT_AREA, dev, 0, 0, push_str(d, "area"));
-    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan->selects);
+    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan);
     while (rf_ha_page_next(&it, &e)) {
         if (plan->with_label && rf_ha_label_is_long(e.label))
             queue_ha_text(q, slot, RF_HA_TEXT_LABEL, dev, it.idx, 0, e.label);
+        char range[RF_HA_RANGE_TEXT_MAX];
+        if (e.kind == RF_HA_KIND_SLIDER && rf_ha_range_text(e.cmd, range, sizeof(range)))
+            queue_ha_text(q, slot, RF_HA_TEXT_RANGE, dev, it.idx, 0, range);
         for (int k = 0; e.kind == RF_HA_KIND_SELECT && k < RF_HA_OPTIONS_MAX; k++)
             queue_ha_text(q, slot, RF_HA_TEXT_OPTION, dev, it.idx, k, rf_ha_option(e.cmd, k));
     }
@@ -160,7 +166,7 @@ static void queue_ha_device(push_queue_t *q, uint8_t slot, int dev, const cJSON 
     rf_ha_pages_t *pages = &s_push_pages[slot - 1];
     if (pages->n < RF_MAX_DEVICES) {
         snprintf(pages->page[pages->n].id, sizeof(pages->page[0].id), "%.7s", dev_id);
-        pages->page[pages->n++].sum = rf_ha_page_sum(map, d, dev_id, first_select, plan->selects);
+        pages->page[pages->n++].sum = rf_ha_page_sum(map, d, dev_id, first_select, plan);
     }
 }
 
@@ -287,6 +293,32 @@ static void queue_button_label(push_queue_t *q, uint8_t slot, int idx, const cha
     char bounded[RF_BUTTON_LABEL_SIZE];
     rf_label_copy(bounded, sizeof(bounded), label);
     if (strlen(bounded) > 12) queue_name_tail(q, slot, 2, idx, bounded, 0);
+}
+
+#define RF_STEP_NAME_LEN 11 /* RF_MSG_STEP_LIST_CHUNK payload[14..24] */
+
+/* cond_leaf_fn: the device of the condition's first part */
+static int leaf_device(const cJSON *leaf, void *user) {
+    cond_device_id(cJSON_GetObjectItemCaseSensitive(leaf, "deviceId"), (char *)user, 32);
+    return 1;
+}
+
+/* The remote's step list has one entry for an If step, with the name of its condition's device, and none for
+ * the steps of its branches: which one runs is not known here. The If steps of a sequence (our copy of the
+ * file) become entries like a command's. The entry "Switched" is the marker, for the remote too: a device of
+ * that name keeps the name "If". */
+static void if_steps_named(cJSON *seq, char ids[][32], const char *names, size_t name_size, int count) {
+    cJSON *st;
+    cJSON_ArrayForEach(st, seq) {
+        char id[32] = "", name[RF_STEP_NAME_LEN + 1] = "If";
+        if (!step_is_if(st)) continue;
+        cond_leaves_each(cJSON_GetObjectItemCaseSensitive(st, "when"), 1, leaf_device, id);
+        for (int i = 0; i < count; i++)
+            if (strcmp(ids[i], id) == 0 && names[(size_t)i * name_size]) rf_label_copy(name, sizeof(name), &names[(size_t)i * name_size]);
+        if (strcasecmp(name, "Switched") == 0) snprintf(name, sizeof(name), "If");
+        cJSON_DeleteItemFromObject(st, "command");
+        cJSON_AddStringToObject(st, "command", name);
+    }
 }
 
 /* A custom icon an on-screen button uses: sent after the push (8b), as the activity and device
@@ -529,13 +561,15 @@ static void *config_push_once(void *arg) {
         printf("[-] Config push already in progress\n");
         return NULL;
     }
-    if (is_ota_busy() || g_rf_ota.status_code == 3 || rf_plugin_busy()) {
+    bool update = is_ota_busy() || g_rf_ota.status_code == 3;
+    if (update || rf_plugin_busy()) {
         printf("[-] Config push skipped: RF OTA or plugin transfer in progress on slot %d\n", g_rf_ota.target_slot);
-        s_skipped_for_update = true;
+        s_skipped = update ? SKIPPED_FOR_UPDATE : SKIPPED_FOR_PLUGIN;
         pthread_mutex_unlock(&push_lock);
         return NULL;
     }
     g_config_push_running = true;
+    rf_pending_push_begin();
     rf_keymap_invalidate_map(0);
     rf_keymap_invalidate_devices_cache();
     rf_keymap_invalidate_activities_cache();
@@ -916,13 +950,13 @@ static void *config_push_once(void *arg) {
     /* 3b. Device command names, for browsing devices on the remote */
     for (int t = 0; t < num_targets; t++) {
         uint8_t target_slot = target_slots[t];
-        int can_dev_icons = (target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES) &&
-                            ((g_remote_versions[target_slot - 1].caps9 & RF_CAP9_DEVICE_ICONS) != 0);
+        uint8_t caps9 = target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES ? g_remote_versions[target_slot - 1].caps9 : 0;
+        int can_dev_icons = (caps9 & RF_CAP9_DEVICE_ICONS) != 0;
         pthread_mutex_lock(&g_map_lock);
         cJSON *map = get_remote_map_unlocked(target_slot);
         int dev_lim = dev_lims[t];
         rf_ha_plan_t plan;
-        rf_ha_plan_make(map, dev_objs, dev_full_ids, plain_count, dev_order[t], dev_lim, &plan);
+        rf_ha_plan_make(map, dev_objs, dev_full_ids, plain_count, dev_order[t], dev_lim, caps9, &plan);
         for (int i = 0; i < dev_lim; i++) {
             int d = dev_order[t][i];
             dev_icons_t icons = { .q = &queue[t], .slot = target_slot, .dev = (uint8_t)i, .dev_root = dev_root,
@@ -931,7 +965,7 @@ static void *config_push_once(void *arg) {
                 queue_ha_device(&queue[t], target_slot, i, map, dev_objs[d], dev_full_ids[d], plan.first_select[d], &plan);
                 rf_ha_iter_t it;
                 rf_ha_entry_t e;
-                rf_ha_page_begin(&it, map, dev_objs[d], dev_full_ids[d], plan.first_select[d], plan.selects);
+                rf_ha_page_begin(&it, map, dev_objs[d], dev_full_ids[d], plan.first_select[d], &plan);
                 while (can_dev_icons && rf_ha_page_next(&it, &e))
                     if (e.label && e.label[0]) dev_icons_add(&icons, it.idx, e.item, it.from_sbtns, dev_full_ids[d]);
                 dev_icons_flush(&icons);
@@ -1272,6 +1306,9 @@ static void *config_push_once(void *arg) {
 
                             /* startSequence -> Modern Harmony format */
                             cJSON *start_seq = cJSON_GetObjectItem(act_obj, "startSequence");
+                            if_steps_named(start_seq, dev_full_ids, devs[0].name, sizeof(devs[0]), dev_count);
+                            if_steps_named(cJSON_GetObjectItem(act_obj, "stopSequence"), dev_full_ids, devs[0].name,
+                                           sizeof(devs[0]), dev_count);
                             if (start_seq && cJSON_IsArray(start_seq)) {
                                 cJSON *sitem = NULL;
                                 cJSON_ArrayForEach(sitem, start_seq) {
@@ -1549,7 +1586,7 @@ static void *config_push_once(void *arg) {
             strncpy((char *)&payload[3], out[i].act_id, 9);
             payload[12] = (uint8_t)(out[i].delay_ms & 0xFF);
             payload[13] = (uint8_t)((out[i].delay_ms >> 8) & 0xFF);
-            strncpy((char *)&payload[14], out[i].name, 11);
+            strncpy((char *)&payload[14], out[i].name, RF_STEP_NAME_LEN);
             if (out[i].warm_dev) payload[21] = out[i].warm_dev; /* after "Warmup" and its NUL */
 
             rf_build_frame(&f, target_slot, RF_MSG_STEP_LIST_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 26);
@@ -1667,6 +1704,7 @@ static void *config_push_once(void *arg) {
 
     /* 8. Send each remote its queued config */
     int failed_count = 0;
+    uint32_t reached = 0; /* bit <slot>: the remotes that have this push */
     for (int t = 0; t < num_targets; t++) {
         uint8_t target_slot = target_slots[t];
         int sent = push_queue_send(target_slot, config_ver, &queue[t]);
@@ -1752,12 +1790,15 @@ static void *config_push_once(void *arg) {
             g_rf_ha_pages[target_slot - 1] = s_push_pages[target_slot - 1];
             pthread_mutex_unlock(&g_rf_ha_pages_lock);
             rf_state_note_config_pushed(target_slot, config_ver);
+            reached |= 1u << target_slot;
             /* the custom icons chosen for the Home Assistant levels, RF_MSG_HA_BRIDGE and the
                devices' states (5.3) */
             rf_ha_after_push(target_slot, had_ids, had_count);
         }
     }
 
+    /* a change saved while this push ran keeps the notice */
+    rf_pending_push_end(reached, failed_count == 0 && !waiting);
     if (failed_count == 0 && waiting) {
         /* the pending flag stays for the remote that has not spoken yet */
         printf("[+] Config v%d pushed to the heard remotes; one not heard yet gets it with its first frame\n",
@@ -1765,8 +1806,6 @@ static void *config_push_once(void *arg) {
     } else if (failed_count == 0) {
         printf("[+] Config push complete (acts=%d devs=%d btns=%d steps=%d ver=%d)\n",
                act_count, dev_count, btn_count, total_step_count, config_ver);
-        unlink("/data/harmony/rf_sync_pending.flag");
-        unlink("/data/harmony/rf_sync_pending_details.json");
     } else {
         /* Update pending details to specify which slot(s) remain unsynced */
         for (int t = 0; t < num_targets; t++) {
@@ -1866,18 +1905,19 @@ bool rf_config_push_active(void) {
 }
 
 int rf_config_push_retry_skipped(void) {
-    if (!s_skipped_for_update || is_ota_busy() || rf_plugin_busy()) return 0;
+    if (s_skipped == SKIPPED_NOT || is_ota_busy() || rf_plugin_busy()) return 0;
     int st = g_rf_ota.status_code;
     if (st == 1 || st == 3) return 0; /* still preparing or sending */
-    s_skipped_for_update = false;
-    if (st == 2) {
+    bool update = s_skipped == SKIPPED_FOR_UPDATE;
+    s_skipped = SKIPPED_NOT;
+    if (st == 2 && update) { /* after a plugin transfer, 2 is from some update before it */
         /* the update was installed: the remote restarts and asks for its config itself, and
          * that push goes to every linked remote (a push now would go to a remote that is
          * restarting, and keep its own request out while it waits for it) */
         printf("[*] Skipped config push dropped: the updated remote asks for its config after its restart\n");
         return 0;
     }
-    printf("[*] Config push skipped during the update: pushing now\n");
+    printf("[*] Config push skipped during the %s: pushing now\n", update ? "update" : "plugin transfer");
     rf_request_config_push();
     return 1;
 }

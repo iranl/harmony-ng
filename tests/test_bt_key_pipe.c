@@ -155,6 +155,8 @@ void set_host_manual_disconnect(const bd_addr_t addr, bool on) { UNUSED(addr); U
 void start_host_reconnect(const bd_addr_t target, int max_attempts) { UNUSED(target); UNUSED(max_attempts); }
 void start_host_reconnect_forced(const bd_addr_t target, int max_attempts) { UNUSED(target); UNUSED(max_attempts); }
 void stop_host_reconnect(void) {}
+void host_try_limit(const bd_addr_t addr, unsigned long secs) { UNUSED(addr); UNUSED(secs); }
+void host_try_renew(const bd_addr_t addr) { UNUSED(addr); }
 void host_reconnect_next(void) {}
 void try_connect_host_addr(const bd_addr_t addr) { UNUSED(addr); }
 void try_connect_host(void) {}

@@ -1,6 +1,7 @@
 /* The remote's side of Home Assistant devices (docs/HARMONY_RF_PROTOCOL.md 5.3), on the real
  * remote_ui sources with rf_send_frame wrapped:
- * - VERSION_REPORT carries RF_CAP_HA_DEVICES in payload[7], beside RF_CAP9_DEVICE_ICONS in payload[9];
+ * - VERSION_REPORT carries RF_CAP_HA_DEVICES in payload[7], beside RF_CAP9_DEVICE_ICONS and
+ *   RF_CAP9_HA_LIGHT_COLOR, RF_CAP9_HA_OWN_ORDER and RF_CAP9_HA_CLIMATE in payload[9];
  * - a push with RF_MSG_HA_DEVICE and RF_MSG_HA_TEXT (each ACKed and counted as a chunk): the kinds,
  *   the group, the area, a long label and the options joined from their parts, a part sent twice
  *   changing nothing; CONFIG_END clear empties it all; save and reload keep it;
@@ -162,6 +163,8 @@ static unsigned value_of(const rf_frame_t *f) {
     return f->payload[6] | (f->payload[7] << 8);
 }
 
+static uint8_t s_page_flags; /* push(): RF_MSG_HA_DEVICE payload[1] */
+
 static void push(void) {
     uint8_t p[25] = {0};
     p[0] = 0; p[1] = 9; p[2] = 40; /* clear, version 9, 40 chunks */
@@ -180,7 +183,7 @@ static void push(void) {
     cmd_chunk(1, 5, 7, "Mute");
     cmd_chunk(1, 6, 7, "Gone");
     memset(p, 0, sizeof(p));
-    p[0] = 1; p[2] = 7;
+    p[0] = 1; p[1] = s_page_flags; p[2] = 7;
     p[3] = (RF_HA_KIND_SLIDER << 4) | RF_HA_KIND_SWITCH;
     p[4] = RF_HA_KIND_SELECT;
     p[5] = RF_HA_KIND_SLIDER;                /* 4 Volume, 5 Mute (a button) */
@@ -237,6 +240,7 @@ static int row_y(int n) {
  * at 0 % is clear of the 40 px of Back; and what a drag of dx pixels adds to the value */
 #define TRACK_X 54
 #define TRACK_W (FB_WIDTH - 8 - 12 - TRACK_X)
+_Static_assert(HA_TRACK_X == TRACK_X && HA_TRACK_W == TRACK_W, "the slider's track moved");
 #define MOVED(dx) ((dx) * 1000u / TRACK_W)
 
 /* A drag along row n's slider: the values sent, -1 when the slider did not take the touch */
@@ -297,6 +301,720 @@ static void render_whole_page(void) {
     list_scroll_to(0);
 }
 
+/* RF_MSG_HA_STATE of device "2", a light that is on at 60 %: its white, its colour and its range */
+static void hub_light(unsigned white, unsigned hue, unsigned warmest, unsigned coldest) {
+    uint8_t p[25] = {'2', 0, 0, 0, 1, 1, 600 & 0xFF, 600 >> 8, 0xFF, 0xFF, 2, 0xFF};
+    const unsigned v[] = { white, hue, warmest, coldest };
+    for (int i = 0; i < 4; i++) {
+        p[12 + 2 * i] = (uint8_t)v[i];
+        p[13 + 2 * i] = (uint8_t)(v[i] >> 8);
+    }
+    hub_frame(RF_MSG_HA_STATE, p);
+    assert(count_of(RF_MSG_ACK) == 1);
+}
+
+/* The middle of row n's band as drawn, at v thousandths: halfway down its card, which may go on below
+ * the screen. The page's first two cards are sliders too, so they give the height. */
+static uint16_t band_at(int n, int v) {
+    int y = row_y(n) + (row_y(2) - row_y(0)) / 2;
+    assert(y < FB_HEIGHT);
+    return g_backbuffer[y * FB_WIDTH + TRACK_X + TRACK_W * v / 1000];
+}
+static int red(uint16_t c) { return c >> 11; }
+static int green(uint16_t c) { return (c >> 5 & 63) / 2; }
+static int blue(uint16_t c) { return c & 31; }
+
+static unsigned key_sends(int n) {
+    s_sent_count = 0;
+    device_browser_activate(n);
+    assert(count_of(RF_MSG_HA_VALUE) == 1);
+    return value_of(last_of(RF_MSG_HA_VALUE));
+}
+
+/* A light's white and colour: sliders with the state fields 6 and 7 */
+static void test_light_color(void) {
+    uint8_t p[25] = {0, 9, 40};
+    hub_frame(RF_MSG_CONFIG_END, p);
+    memset(p, 0, sizeof(p));
+    p[1] = 2; p[2] = 1; p[3] = '1'; memcpy(&p[7], "TV", 2);
+    hub_frame(RF_MSG_DEVICE_LIST_CHUNK, p);
+    p[0] = 1; p[3] = '2'; memcpy(&p[7], "Lamp", 4);
+    hub_frame(RF_MSG_DEVICE_LIST_CHUNK, p);
+    cmd_chunk(1, 0, 4, "Toggle");
+    cmd_chunk(1, 1, 4, "Brightness");
+    cmd_chunk(1, 2, 4, "ColorTemperature");
+    cmd_chunk(1, 3, 4, "Hue");
+    memset(p, 0, sizeof(p));
+    p[0] = 1; p[2] = 4;
+    p[3] = (RF_HA_KIND_SLIDER << 4) | RF_HA_KIND_SWITCH;
+    p[4] = (RF_HA_KIND_SLIDER << 4) | RF_HA_KIND_SLIDER;
+    put_fields(p, (const uint8_t[]){ RF_HA_FIELD_POWER, RF_HA_FIELD_LEVEL, RF_HA_FIELD_COLOR_TEMP, RF_HA_FIELD_HUE }, 4);
+    hub_frame(RF_MSG_HA_DEVICE, p);
+    hub_text(RF_HA_TEXT_LABEL, 1, 2, 0, "White");
+    hub_text(RF_HA_TEXT_LABEL, 1, 3, 0, "Color");
+    memset(p, 0, sizeof(p));
+    p[0] = 1; p[1] = 9;
+    hub_frame(RF_MSG_CONFIG_END, p);
+    const int WHITE = 2, COLOR = 4; /* the rows, after Brightness: two each */
+    const unsigned NONE = RF_HA_LEVEL_NONE;
+    assert(remote_ha_field(1, 2) == RF_HA_FIELD_COLOR_TEMP && remote_ha_field(1, 3) == RF_HA_FIELD_HUE);
+
+    /* on a white: its kelvin left of the band, no knob on the colours, no title over either */
+    hub_frame(RF_MSG_HA_BRIDGE, (uint8_t[25]){1});
+    hub_light(154, NONE, 2000, 6535);
+    render_page();
+    assert(remote_ha_value(1, 2) == 154 && remote_ha_value(1, 3) == -1 && remote_ha_kelvin(1, 154) == 2700);
+    assert(drawn("60%") >= 0 && (drawn("2700") >= 0 || drawn("2700 K") >= 0) && drawn("RGB") >= 0);
+    assert(drawn("White") < 0 && drawn("Color") < 0 && drawn("15%") < 0);
+    /* the band goes from warm to cold and once round the colours; the knob has the colour chosen */
+    assert(red(band_at(WHITE, 20)) > blue(band_at(WHITE, 20)) + 15 && blue(band_at(WHITE, 980)) > red(band_at(WHITE, 980)) + 8);
+    assert(band_at(WHITE, 154) != 0xFFFF && red(band_at(WHITE, 154)) == 31 && green(band_at(WHITE, 154)) < 26);
+    for (int v = 15; v < 1000; v += 970) /* red at both ends */
+        assert(red(band_at(COLOR, v)) == 31 && green(band_at(COLOR, v)) < 5 && blue(band_at(COLOR, v)) < 5);
+    assert(green(band_at(COLOR, 333)) > 28 && red(band_at(COLOR, 333)) < 3 && blue(band_at(COLOR, 667)) > 28 &&
+           green(band_at(COLOR, 667)) < 3);
+    assert(remote_ha_kelvin(1, 0) == 2000 && remote_ha_kelvin(1, 1000) == 6535 && /* not past the range */
+            remote_ha_kelvin(1, -1) == -1 &&
+           remote_ha_kelvin(0, 500) == -1);
+
+    /* on a colour: the band of the whites has its name instead */
+    hub_light(NONE, 667, 2000, 6535);
+    render_page();
+    assert(remote_ha_value(1, 2) == -1 && remote_ha_value(1, 3) == 667);
+    assert(drawn("White") >= 0 && drawn("RGB") >= 0 && drawn("67%") < 0 && drawn("2700") < 0);
+    assert(blue(band_at(COLOR, 667)) > 28 && red(band_at(COLOR, 667)) < 3);
+    /* no range: the white is shown without a number */
+    hub_light(154, NONE, 0, 0);
+    render_page();
+    assert(remote_ha_kelvin(1, 154) == -1 && drawn("White") >= 0 && drawn("15%") < 0);
+    hub_light(154, NONE, 6535, 2000);
+    assert(remote_ha_kelvin(1, 154) == -1);
+    puts("PASS: a light's white and colour: the band, the kelvin or the name beside it");
+
+    /* a drag on the band without a knob takes the point under the finger; the other one is not
+     * shown any more, before the state says so, and is not sent again */
+    hub_light(154, NONE, 2000, 6535);
+    render_page();
+    assert(drag(WHITE, 100, 140) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 154 + MOVED(40));
+    render_page();
+    assert(drag(COLOR, 100, TRACK_X + TRACK_W / 2) == 1);
+    rf_frame_t f = *last_of(RF_MSG_HA_VALUE);
+    assert(value_of(&f) == 500 && f.payload[4] == 3);
+    assert(remote_ha_value(1, 2) == -1 && remote_ha_value(1, 3) == 500);
+    s_sent_count = 0;
+    uint64_t t0 = get_monotonic_ms();
+    remote_ha_tick(t0 + 1000);
+    assert(count_of(RF_MSG_HA_VALUE) == 1 && last_of(RF_MSG_HA_VALUE)->payload[4] == 3); /* only the colour again */
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    hub_light(154, NONE, 2000, 6535); /* left before the light changed: the colour stays */
+    assert(remote_ha_value(1, 2) == -1 && remote_ha_value(1, 3) == 500);
+    hub_light(NONE, 485, 2000, 6535); /* a little off: it came back */
+    assert(remote_ha_value(1, 2) == -1 && remote_ha_value(1, 3) == 485);
+    hub_light(300, NONE, 2000, 6535); /* and the states count again */
+    assert(remote_ha_value(1, 2) == 300 && remote_ha_value(1, 3) == -1);
+    /* also when the white came back but its ACK was lost: it is not sent again after the colour */
+    render_page();
+    assert(drag(WHITE, 100, 140) == 1);
+    f = *last_of(RF_MSG_HA_VALUE);
+    hub_light(value_of(&f), NONE, 2000, 6535);
+    /* and the colour has another sequence number, in the 4 bits an ACK carries: one for the white may still come */
+    g_tx_seq = (uint8_t)(f.seq + 15);
+    assert(drag(COLOR, 100, TRACK_X + TRACK_W / 2) == 1 && ((last_of(RF_MSG_HA_VALUE)->seq ^ f.seq) & 0x0F) != 0);
+    s_sent_count = 0;
+    remote_ha_tick(get_monotonic_ms() + 1000);
+    assert(count_of(RF_MSG_HA_VALUE) == 1 && last_of(RF_MSG_HA_VALUE)->payload[4] == 3);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    hub_light(NONE, 500, 2000, 6535);
+    /* a white that came back stays the last one; one that was not known to arrive does not */
+    int white = (int)value_of(&f);
+    assert(remote_ha_value(1, 2) == -1 && remote_ha_key_base(1, 2) == white);
+    render_page();
+    assert(drag(WHITE, 100, TRACK_X + TRACK_W * 3 / 4) == 1);
+    assert(value_of(last_of(RF_MSG_HA_VALUE)) > 700 && remote_ha_key_base(1, 2) == (int)value_of(last_of(RF_MSG_HA_VALUE)));
+    assert(drag(COLOR, 100, TRACK_X + TRACK_W / 2) == 1 && remote_ha_key_base(1, 2) == white);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    /* red is at both ends of the band: the knob stays at the one it was dragged to */
+    render_page();
+    assert(drag(COLOR, 100, TRACK_X + TRACK_W + 5) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 1000);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    hub_light(NONE, 0, 2000, 6535);
+    assert(remote_ha_value(1, 3) == 1000);
+    hub_light(NONE, 30, 2000, 6535); /* another colour is where it is */
+    assert(remote_ha_value(1, 3) == 30);
+    /* zeros for both, from a Hub that does not know them: neither */
+    hub_light(0, 0, 0, 0);
+    assert(remote_ha_value(1, 2) == -1 && remote_ha_value(1, 3) == -1);
+    hub_light(300, NONE, 2000, 6535);
+    /* one refused: the state's again */
+    render_page();
+    assert(drag(COLOR, 160, TRACK_X + TRACK_W / 4) == 1 && remote_ha_value(1, 2) == -1);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_OUT_OF_RANGE);
+    assert(remote_ha_value(1, 2) == 300 && remote_ha_value(1, 3) == -1);
+    /* the brightness is neither: it stays, and leaves the white alone */
+    render_page();
+    assert(drag(0, 100, 140) == 1 && remote_ha_value(1, 2) == 300);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    /* a brightness without an ACK is sent again also after the white or a key, not after a command of the
+     * light: one after its Off would switch it on */
+    for (int what = 0; what < 3; what++) {
+        render_page();
+        assert(drag(0, 140, 100) == 1);
+        rf_frame_t level = *last_of(RF_MSG_HA_VALUE);
+        if (what == 0) assert(drag(WHITE, 100, 140) == 1);
+        else if (what == 1) rf_send_button_event(0x0FF0, 1);
+        else remote_ha_command_follows(1);
+        if (what == 0) hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+        s_sent_count = 0;
+        remote_ha_tick(get_monotonic_ms() + 400);
+        assert(count_of(RF_MSG_HA_VALUE) == (what < 2) && remote_ha_value(1, 1) == (int)value_of(&level));
+        hub_ack(&level, RF_HA_VALUE_SENT);
+        remote_ha_tick(get_monotonic_ms() + 1500);
+        assert(count_of(RF_MSG_HA_VALUE) == (what < 2) && remote_ha_value(1, 1) == (int)value_of(&level));
+    }
+    remote_ha_tick(get_monotonic_ms() + 7000);
+    puts("PASS: white and colour: the last one sent wins");
+
+    /* keys: a quarter more for the white, twelve colours round the circle; from the first with none known */
+    hub_frame(RF_MSG_HA_BRIDGE, (uint8_t[25]){1});
+    remote_ha_load(NULL, 1); /* nothing sent before */
+    memset(p, 0, sizeof(p));
+    p[0] = 1; p[2] = 4;
+    p[3] = (RF_HA_KIND_SLIDER << 4) | RF_HA_KIND_SWITCH;
+    p[4] = (RF_HA_KIND_SLIDER << 4) | RF_HA_KIND_SLIDER;
+    put_fields(p, (const uint8_t[]){ RF_HA_FIELD_POWER, RF_HA_FIELD_LEVEL, RF_HA_FIELD_COLOR_TEMP, RF_HA_FIELD_HUE }, 4);
+    hub_frame(RF_MSG_HA_DEVICE, p);
+    hub_light(NONE, NONE, 2000, 6535);
+    render_page();
+    assert(key_sends(WHITE) == 0 && key_sends(WHITE) == 250 && key_sends(WHITE) == 500);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    hub_light(500, NONE, 2000, 6535);
+    assert(key_sends(WHITE) == 750);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    hub_light(740, NONE, 2000, 6535);
+    assert(key_sends(WHITE) == 990);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    hub_light(983, NONE, 2000, 6535); /* the coldest, a little off: round to the warmest */
+    assert(key_sends(WHITE) == 0);
+    assert(key_sends(COLOR) == 0);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    for (int i = 1; i <= 12; i++) {
+        unsigned v = key_sends(COLOR);
+        assert(v == (unsigned)(i % 12 * 1000 + 6) / 12);
+        hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+        hub_light(NONE, i == 12 ? 990 : v - 15, 2000, 6535); /* it comes back a little off, also over the red */
+        assert(remote_ha_value(1, 3) == (int)(i == 12 ? 0 : v - 15)); /* the red at the end it was sent to */
+    }
+    /* a light that cannot show every colour (the answers of an older Hue bulb, by Home Assistant's
+     * own arithmetic) goes round too, one slow press at a time */
+    static const unsigned ANSWER[12] = { 46, 74, 168, 184, 184, 190, 663, 697, 721, 750, 833, 947 };
+    assert(key_sends(COLOR) == 83);
+    for (int i = 1; i <= 26; i++) {
+        hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+        hub_light(NONE, ANSWER[i % 12], 2000, 6535);
+        remote_ha_tick(get_monotonic_ms() + 7000); /* nothing is held any more: the light's own colour is shown */
+        assert(remote_ha_value(1, 3) == (int)ANSWER[i % 12]);
+        assert(key_sends(COLOR) == (unsigned)((i + 1) % 12 * 1000 + 6) / 12);
+    }
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT); /* 250, which it answers with 184 */
+    hub_light(NONE, 184, 2000, 6535);
+    remote_ha_tick(get_monotonic_ms() + 7000);
+    hub_light(NONE, 667, 2000, 6535); /* another colour, from elsewhere: on from that one */
+    assert(key_sends(COLOR) == 750);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    hub_light(NONE, 750, 2000, 6535);
+    puts("PASS: white and colour: the steps of a key");
+
+    /* away: the bands are grey and take nothing */
+    hub_light(154, NONE, 2000, 6535);
+    hub_frame(RF_MSG_HA_BRIDGE, (uint8_t[25]){0});
+    render_page();
+    uint16_t grey = band_at(COLOR, 333);
+    assert(abs(red(grey) - green(grey)) < 4 && abs(red(grey) - blue(grey)) < 4 && drag(COLOR, 100, 140) == -1);
+    hub_frame(RF_MSG_HA_BRIDGE, (uint8_t[25]){1});
+    /* Confirm asks over the band, which shows the value asked for */
+    hub_light(154, NONE, 2000, 6535);
+    cmd_flags(2, 0, RF_BTN_FLAG_CONFIRM);
+    render_page();
+    assert(drag(WHITE, 100, 140) == 0);
+    render_page();
+    int asked = remote_ha_kelvin(1, 154 + (int)MOVED(40));
+    char k[8], ks[12];
+    snprintf(k, sizeof(k), "%d", asked);
+    snprintf(ks, sizeof(ks), "%d K", asked);
+    assert(drawn(tr(STR_CONFIRM_QUESTION)) >= 0 && (drawn(k) >= 0 || drawn(ks) >= 0));
+    cmd_flags(2, 0, 0);
+    /* the fields are kept with the config; what the light shows is not */
+    save_rf_config();
+    remote_ha_clear();
+    load_rf_config();
+    assert(remote_ha_field(1, 2) == RF_HA_FIELD_COLOR_TEMP && remote_ha_field(1, 3) == RF_HA_FIELD_HUE &&
+           remote_ha_value(1, 2) == -1 && remote_ha_value(1, 3) == -1 && remote_ha_kelvin(1, 500) == -1);
+    puts("PASS: white and colour: away, Confirm, kept over a restart");
+}
+
+/* A page with an order chosen on the Hub: Toggle, Brightness, Source, the scene, Volume, Mute, Gone */
+static void test_own_order(void) {
+    static const int ROWS[] = { 0, 1, -1, 2, 3, 4, -1, 5, 6 }; /* the command of each row, -1 a slider's lower half */
+    s_page_flags = RF_HA_DEV_OWN_ORDER;
+    push();
+    for (int reload = 0; reload < 2; reload++) {
+        render_page();
+        assert(remote_ha_own_order(1) && !remote_ha_own_order(0) && browser_item_count() == 9 && !browser_cmd(9));
+        for (int i = 0; i < 9; i++) {
+            const rf_dev_cmd_t *c = browser_cmd(i);
+            assert((c ? c->cmd_idx : -1) == ROWS[i] && browser_row_span(i) == (i == 1 || i == 5 ? 2 : 1));
+        }
+        assert(browser_list_y() == SETTINGS_LIST_Y); /* the room under Back is for a slider in the first row */
+        save_rf_config();
+        remote_ha_clear();
+        load_rf_config();
+    }
+    puts("PASS: an order chosen on the Hub is kept, with the sliders in their places, also over a restart");
+
+    static const int STEPS[] = { 1, 3, 4, 5, 7, 8, 0 };
+    render_page();
+    for (int i = 0; i < 7; i++) {
+        device_browser_move(1);
+        assert(g_browse_sel == STEPS[i]);
+    }
+    for (int i = 5; i >= 0; i--) {
+        device_browser_move(-1);
+        assert(g_browse_sel == STEPS[i]);
+    }
+    /* each row sends its own command: a slider from both halves of its card, a switch above it, a
+     * select below it, whose Back ends on its row */
+    g_rf_fd = 42;
+    g_ha_bridge = 1;
+    for (int row = 1; row <= 2; row++) {
+        render_page();
+        assert(drag(row, 100, 140) == 1 && last_of(RF_MSG_HA_VALUE)->payload[4] == 1);
+        hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    }
+    render_page();
+    assert(drag(0, 100, 140) == -1);
+    s_sent_count = 0;
+    device_browser_activate_at(0, 100);
+    assert(count_of(RF_MSG_DEVICE_CMD_INDEX) == 1 && last_of(RF_MSG_DEVICE_CMD_INDEX)->payload[4] == 0);
+    device_browser_activate_at(3, 100);
+    assert(browser_options_cmd() == 2);
+    device_browser_back();
+    assert(browser_options_cmd() == -1 && g_browse_sel == 3);
+    puts("PASS: an order chosen on the Hub: the keys, a drag, a tap and a list's Back go by its rows");
+
+    s_page_flags = 0;
+    push(); /* the list was removed: the sliders come first again */
+    render_page();
+    assert(!remote_ha_own_order(1) && browser_cmd(0)->cmd_idx == 1 && browser_cmd(4)->cmd_idx == 0 &&
+           browser_list_y() > SETTINGS_LIST_Y);
+    puts("PASS: without an order of its own the page shows its sliders first");
+
+    /* a push that reorders the page shown: the selection stays on its command, not on its row */
+    device_browser_move(4 - g_browse_sel); /* Toggle */
+    cmd_flags(0, 0, RF_BTN_FLAG_CONFIRM);
+    render_device_browser_view();
+    s_sent_count = 0;
+    device_browser_activate(g_browse_sel);
+    assert(browser_cmd(g_browse_sel)->cmd_idx == 0 && s_sent_count == 0 && g_confirm_pending_btn_ctype == 0xFE);
+    s_page_flags = RF_HA_DEV_OWN_ORDER;
+    push(); /* row 4 is the scene now */
+    g_rf_fd = 42;
+    render_device_browser_view();
+    assert(g_browse_sel == 0 && browser_cmd(0)->cmd_idx == 0 && g_confirm_pending_btn_ctype == 0);
+    device_browser_move(1); /* Brightness, on row 1: the lower half of its card with the sliders first */
+    render_device_browser_view();
+    s_page_flags = 0;
+    push();
+    render_device_browser_view();
+    assert(g_browse_sel == 0 && browser_cmd(0)->cmd_idx == 1);
+    /* its command is gone: the first row */
+    device_browser_move(4);
+    render_device_browser_view();
+    for (int i = 0; i < g_rf_dev_cmd_count; i++)
+        if (&g_rf_dev_cmds[i] == browser_cmd(g_browse_sel)) snprintf(g_rf_dev_cmds[i].name, sizeof(g_rf_dev_cmds[i].name), "Other");
+    render_device_browser_view();
+    assert(g_browse_sel == 0);
+    /* a page opened after the push starts on its first row, whatever was there before */
+    g_current_view = VIEW_ACTIVITIES;
+    device_browser_settle();
+    s_page_flags = RF_HA_DEV_OWN_ORDER;
+    push();
+    render_page();
+    assert(g_browse_sel == 0 && browser_cmd(0)->cmd_idx == 0);
+    s_page_flags = 0;
+    push();
+    puts("PASS: a push that reorders the page keeps the selection on its command and ends a question");
+}
+
+/* RF_MSG_HA_STATE of device "2", a thermostat; target in thousandths of its range, room in tenths */
+static void hub_climate(int power, unsigned target, int mode, int fan, int room) {
+    uint8_t p[25] = {'2', 0, 0, 0, 1, (uint8_t)power, (uint8_t)target, (uint8_t)(target >> 8), 0xFF, 0xFF, 2, 0xFF,
+                     0xFF, 0xFF, 0xFF, 0xFF};
+    p[20] = (uint8_t)mode;
+    p[21] = (uint8_t)fan;
+    p[22] = (uint8_t)room;
+    p[23] = (uint8_t)((unsigned)room >> 8);
+    hub_frame(RF_MSG_HA_STATE, p);
+    assert(count_of(RF_MSG_ACK) == 1);
+}
+
+/* The range's steps, from one end to the other and back: each press shows the next one */
+static void walk_range(double low, double high, double step, int decimals, const char *unit) {
+    remote_ha_range_t r = { .low = low, .high = high, .step = step };
+    snprintf(r.unit, sizeof(r.unit), "%s", unit);
+    char got[48], want[48];
+    int n = (int)((high - low) / step + 0.001), v = 0;
+    for (int way = 1; way >= -1; way -= 2) {
+        for (int i = way > 0 ? 0 : n; way > 0 ? i <= n : i >= 0; i += way) {
+            snprintf(want, sizeof(want), "%.*f %s", decimals, low + i * step, unit);
+            remote_ha_range_text(&r, v, got, sizeof(got));
+            if (strcmp(got, want) != 0) printf("    %g to %g by %g: step %d is \"%s\", not \"%s\"\n", low, high, step, i, got, want);
+            assert(strcmp(got, want) == 0);
+            int next = remote_ha_range_step(&r, v, way);
+            assert((next == v) == (i == (way > 0 ? n : 0)) && next >= 0 && next <= 1000);
+            v = next;
+        }
+    }
+}
+
+/* A tap on row n's card, at x */
+static void tap(int n, int x) {
+    int y = row_y(n) + 60;
+    s_sent_count = 0;
+    touch(x, y, x, y);
+    render_page();
+}
+
+/* The values sent, without those that went again for want of an ACK: a tick ahead of the clock does both */
+static int values_sent(void) {
+    int n = 0, seq = -1;
+    for (int i = 0; i < s_sent_count; i++) {
+        if (s_sent[i].msg_type != RF_MSG_HA_VALUE || s_sent[i].seq == seq) continue;
+        seq = s_sent[i].seq;
+        n++;
+    }
+    return n;
+}
+
+/* A thermostat: a target with a range, and the state fields 6 and 7 of its two selects */
+static void test_climate(void) {
+    walk_range(15, 32, 0.5, 1, "°C");
+    walk_range(17, 30, 1, 0, "°C");
+    walk_range(5, 40, 0.5, 1, "°C");
+    walk_range(-23, -15, 1, 0, "°C");
+    walk_range(45, 95, 1, 0, "°F");
+    walk_range(7, 35, 0.1, 1, "°C");
+    walk_range(7.5, 35.2, 0.5, 1, "°C"); /* ends between two steps: 35.0 is the last */
+    walk_range(3, 60, 0.25, 2, "°C");
+    /* so wide that its last step has the end's thousandths: "-" still goes down from there */
+    const remote_ha_range_t wide = { .low = -30, .high = 260.1, .step = 1 };
+    assert(remote_ha_range_step(&wide, 1000, 1) == 1000 && remote_ha_range_step(&wide, 1000, -1) == 996);
+    /* just below zero, between two steps: no "-0.0" */
+    const remote_ha_range_t cold = { .low = -20, .high = 10, .step = 0.5, .unit = "°C" };
+    const remote_ha_range_t fine = { .low = -2, .high = 1, .step = 0.25, .unit = "°C" };
+    char text[32];
+    remote_ha_range_text(&cold, 666, text, sizeof(text));
+    assert(strcmp(text, "0.0 °C") == 0);
+    remote_ha_range_text(&cold, 660, text, sizeof(text));
+    assert(strcmp(text, "-0.2 °C") == 0);
+    remote_ha_range_text(&fine, 666, text, sizeof(text));
+    assert(strcmp(text, "0.00 °C") == 0);
+    puts("PASS: a range: each press is one step, from end to end");
+
+    uint8_t p[25] = {0, 9, 40};
+    hub_frame(RF_MSG_CONFIG_END, p);
+    memset(p, 0, sizeof(p));
+    p[1] = 2; p[2] = 1; p[3] = '1'; memcpy(&p[7], "TV", 2);
+    hub_frame(RF_MSG_DEVICE_LIST_CHUNK, p);
+    p[0] = 1; p[3] = '2'; memcpy(&p[7], "Heating", 7);
+    hub_frame(RF_MSG_DEVICE_LIST_CHUNK, p);
+    static const char *const names[] = { "Temperature", "Mode", "Fan", "Toggle", "Floor" };
+    for (int i = 0; i < 5; i++) cmd_chunk(1, (uint8_t)i, 5, names[i]);
+    memset(p, 0, sizeof(p));
+    p[0] = 1; p[2] = 5;
+    p[3] = (RF_HA_KIND_SELECT << 4) | RF_HA_KIND_SLIDER;
+    p[4] = (RF_HA_KIND_SWITCH << 4) | RF_HA_KIND_SELECT;
+    p[5] = RF_HA_KIND_SLIDER;
+    put_fields(p, (const uint8_t[]){ RF_HA_FIELD_LEVEL, RF_HA_FIELD_MODE, RF_HA_FIELD_FAN_MODE, RF_HA_FIELD_POWER, RF_HA_FIELD_LEVEL }, 5);
+    hub_frame(RF_MSG_HA_DEVICE, p);
+    hub_text(RF_HA_TEXT_GROUP, 1, 0, 0, "climate");
+    hub_text(RF_HA_TEXT_RANGE, 1, 0, 0, "15 32 0.5 °C");
+    hub_text(RF_HA_TEXT_RANGE, 1, 0, 0, "15 32 0.5 °C"); /* sent again after a lost ACK */
+    hub_text(RF_HA_TEXT_RANGE, 1, 4, 0, "-999.25 9999 100 a long unit"); /* two frames */
+    static const char *const modes[] = { "Off", "Heat", "Auto" };
+    for (int i = 0; i < 3; i++) hub_text(RF_HA_TEXT_OPTION, 1, 1, (uint8_t)i, modes[i]);
+    hub_text(RF_HA_TEXT_OPTION, 1, 2, 0, "Low");
+    hub_text(RF_HA_TEXT_OPTION, 1, 2, 1, "High");
+    memset(p, 0, sizeof(p));
+    p[0] = 1; p[1] = 9;
+    hub_frame(RF_MSG_CONFIG_END, p);
+    g_is_syncing_config = false;
+    hub_frame(RF_MSG_HA_BRIDGE, (uint8_t[25]){1});
+    const int TARGET = 0, MODE = 4, TOGGLE = 6; /* the rows: the two sliders first, two each */
+    const int MINUS = 40, MIDDLE = FB_WIDTH / 2, PLUS = FB_WIDTH - 40;
+
+    remote_ha_range_t r;
+    assert(remote_ha_range(1, 0, &r) && r.low == 15 && r.high == 32 && r.step == 0.5 && strcmp(r.unit, "°C") == 0);
+    assert(remote_ha_range(1, 4, &r) && r.low == -999.25 && r.high == 9999 && r.step == 100 && strcmp(r.unit, "a long unit") == 0);
+    assert(!remote_ha_range(1, 1, &r) && !remote_ha_range(1, 3, &r) && !remote_ha_range(0, 0, &r));
+
+    /* nothing known: no number, and the buttons send nothing */
+    render_page();
+    assert(drawn("--") >= 0 && drawn("Room") < 0);
+    tap(TARGET, PLUS);
+    remote_ha_tick(get_monotonic_ms() + 5000);
+    assert(values_sent() == 0 && remote_ha_value(1, 0) == -1);
+
+    /* the target, the room, the mode and the fan speed; off keeps the target */
+    hub_climate(1, 441, 1, 0, 213);
+    render_page();
+    assert(drawn("22.5 °C") >= 0 && drawn("Room") >= 0 && drawn("21.3°") >= 0 && drawn("Mode: Heat") >= 0 && drawn("Fan: Low") >= 0);
+    hub_climate(0, 441, 0, 0xFF, -5);
+    render_page();
+    assert(drawn("22.5 °C") >= 0 && drawn("-0.5°") >= 0 && drawn("Mode: Off") >= 0 && drawn("Fan") >= 0);
+    hub_climate(1, 441, 1, 0, RF_HA_TEMP_NONE);
+    render_page();
+    assert(drawn("22.5 °C") >= 0 && drawn("Room") < 0);
+    puts("PASS: a thermostat: its target, its room, its mode and fan speed");
+
+    /* a press shows the next step at once; the last one of a run is sent, once, a second later */
+    hub_climate(1, 441, 1, 0, 213);
+    render_page();
+    uint64_t t0 = get_monotonic_ms();
+    tap(TARGET, PLUS);
+    assert(values_sent() == 0 && drawn("23.0 °C") >= 0);
+    tap(TARGET, PLUS);
+    tap(TARGET, PLUS);
+    tap(TARGET, MINUS);
+    assert(values_sent() == 0 && drawn("23.5 °C") >= 0);
+    hub_climate(1, 441, 1, 0, 213); /* a state meanwhile does not take it back */
+    render_page();
+    assert(drawn("23.5 °C") >= 0);
+    s_sent_count = 0;
+    remote_ha_tick(t0 + 900);
+    assert(values_sent() == 0);
+    remote_ha_tick(get_monotonic_ms() + REMOTE_HA_LATER_MS);
+    assert(values_sent() == 1);
+    rf_frame_t f = *last_of(RF_MSG_HA_VALUE);
+    assert(value_of(&f) == 500 && f.payload[4] == 0 && f.payload[5] == RF_HA_KIND_SLIDER && memcmp(&f.payload[8], "Temperature", 12) == 0);
+    hub_ack(&f, RF_HA_VALUE_SENT);
+    remote_ha_tick(get_monotonic_ms() + 2000);
+    assert(values_sent() == 1); /* once */
+    hub_climate(1, 471, 1, 0, 213); /* 23.0, a step before: not the one sent */
+    assert(remote_ha_value(1, 0) == 500);
+    hub_climate(1, 500, 1, 0, 213);
+    hub_climate(1, 529, 1, 0, 213); /* it came back: the states count again */
+    assert(remote_ha_value(1, 0) == 529);
+    puts("PASS: a thermostat's buttons: one value, a second after the last press");
+
+    /* between the buttons nothing happens, and no drag: a swipe there is the page's */
+    render_page();
+    tap(TARGET, MIDDLE);
+    assert(drawn("24.0 °C") >= 0 && drag(TARGET, 100, 160) == -1);
+    remote_ha_tick(get_monotonic_ms() + 5000);
+    assert(values_sent() == 0);
+    /* a key goes a step up */
+    s_sent_count = 0;
+    device_browser_activate(TARGET);
+    render_page();
+    assert(values_sent() == 0 && drawn("24.5 °C") >= 0);
+    /* another target pressed meanwhile: the first one goes at once */
+    remote_ha_send_later(1, 4, "Floor", 300);
+    assert(values_sent() == 1 && last_of(RF_MSG_HA_VALUE)->payload[4] == 0 && value_of(last_of(RF_MSG_HA_VALUE)) == 559);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    s_sent_count = 0;
+    remote_ha_tick(get_monotonic_ms() + REMOTE_HA_LATER_MS);
+    assert(values_sent() == 1 && last_of(RF_MSG_HA_VALUE)->payload[4] == 4 && value_of(last_of(RF_MSG_HA_VALUE)) == 300);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    /* the ends */
+    remote_ha_tick(get_monotonic_ms() + 7000);
+    hub_climate(1, 1000, 1, 0, 213);
+    render_page();
+    tap(TARGET, PLUS);
+    assert(drawn("32.0 °C") >= 0);
+    hub_climate(1, 0, 1, 0, 213);
+    render_page();
+    tap(TARGET, MINUS);
+    remote_ha_tick(get_monotonic_ms() + 5000);
+    assert(drawn("15.0 °C") >= 0 && values_sent() == 0);
+    /* one between two steps goes to the next one */
+    hub_climate(1, 450, 1, 0, 213);
+    render_page();
+    assert(drawn("22.7 °C") >= 0 || drawn("22.6 °C") >= 0);
+    tap(TARGET, MINUS);
+    assert(drawn("22.5 °C") >= 0);
+    puts("PASS: a thermostat's buttons: nothing between them, a key, the ends");
+
+    /* the bridge goes away before the value does: it is not sent, and said */
+    hub_frame(RF_MSG_HA_BRIDGE, (uint8_t[25]){0});
+    remote_ha_tick(get_monotonic_ms() + REMOTE_HA_LATER_MS);
+    assert(values_sent() == 0 && remote_ha_value(1, 0) == 450);
+    render_page();
+    tap(TARGET, PLUS);
+    remote_ha_tick(get_monotonic_ms() + REMOTE_HA_LATER_MS);
+    assert(values_sent() == 0 && remote_ha_value(1, 0) == 450);
+    hub_frame(RF_MSG_HA_BRIDGE, (uint8_t[25]){1});
+
+    /* whatever else is sent comes after a target that waits: the mode, a button, a key, an activity,
+     * one of its buttons. One that came after an Off would switch the heating on again, so it is not
+     * sent again either when its ACK is missing. */
+    for (int what = 0; what < 6; what++) {
+        remote_ha_tick(get_monotonic_ms() + 7000);
+        hub_climate(1, 441, 1, 0, 213);
+        render_page();
+        tap(TARGET, PLUS);
+        assert(values_sent() == 0);
+        s_sent_count = 0;
+        if (what == 0) device_browser_activate(MODE);
+        else if (what == 1) device_browser_activate(TOGGLE);
+        else if (what == 2) rf_send_button_event(0x0FF0, 1);
+        else if (what == 3) rf_send_activity_start("-1");
+        else if (what == 4) rf_send_screen_button_press("1", 0, "Off");
+        else rf_send_screen_button_action("1", 0, "Off", true, RF_CMD_FLAG_PRESS);
+        assert(s_sent_count == (what < 2 ? 2 : 1)); /* remote_rf.c's own frames do not pass __wrap_rf_send_frame() */
+        assert(s_sent[0].msg_type == RF_MSG_HA_VALUE && s_sent[0].payload[4] == 0 && value_of(&s_sent[0]) == 471);
+        if (what == 0) assert(s_sent[1].msg_type == RF_MSG_HA_VALUE && s_sent[1].payload[4] == 1);
+        if (what == 1) assert(s_sent[1].msg_type == RF_MSG_DEVICE_CMD_INDEX && s_sent[1].payload[4] == 3);
+        rf_frame_t mode = s_sent[1];
+        if (what == 0) hub_ack(&mode, RF_HA_VALUE_SENT);
+        s_sent_count = 0;
+        if (what % 2) hub_ack(&s_sent[0], RF_HA_VALUE_SENT);
+        remote_ha_tick(get_monotonic_ms() + 400);
+        assert(remote_ha_value(1, 0) == 471); /* its ACK may still come */
+        remote_ha_tick(get_monotonic_ms() + 1000);
+        assert(count_of(RF_MSG_HA_VALUE) == 0 && remote_ha_value(1, 0) == (what % 2 ? 471 : 441)); /* not sent, as far as is known */
+    }
+    /* a hold or a release is of a press that went before */
+    remote_ha_tick(get_monotonic_ms() + 7000);
+    hub_climate(1, 441, 1, 0, 213);
+    render_page();
+    tap(TARGET, PLUS);
+    s_sent_count = 0;
+    rf_send_screen_button_action("1", 0, "Off", false, RF_CMD_FLAG_HOLD);
+    rf_send_screen_button_action("1", 0, "Off", false, RF_CMD_FLAG_RELEASE);
+    assert(count_of(RF_MSG_HA_VALUE) == 0);
+    /* a fan speed leaves the target its two more tries */
+    device_browser_activate(MODE + 1);
+    assert(s_sent_count == 2 && value_of(&s_sent[0]) == 471 && s_sent[1].payload[4] == 2);
+    s_sent_count = 0;
+    remote_ha_tick(get_monotonic_ms() + 400);
+    assert(count_of(RF_MSG_HA_VALUE) == 2);
+    rf_frame_t both[2] = { s_sent[0], s_sent[1] };
+    for (int i = 0; i < 2; i++) hub_ack(&both[i], RF_HA_VALUE_SENT);
+    /* a mode or a fan speed without an ACK: not again after a key or an activity, which may be an Off */
+    for (int what = 0; what < 4; what++) {
+        remote_ha_tick(get_monotonic_ms() + 7000);
+        hub_climate(1, 441, 1, 0, 213);
+        render_page();
+        s_sent_count = 0;
+        device_browser_activate(MODE + what / 2);
+        assert(values_sent() == 1 && last_of(RF_MSG_HA_VALUE)->payload[4] == 1 + what / 2);
+        if (what % 2) rf_send_activity_start("-1");
+        else rf_send_button_event(0x0FF0, 1);
+        s_sent_count = 0;
+        remote_ha_tick(get_monotonic_ms() + 400);
+        assert(count_of(RF_MSG_HA_VALUE) == 0);
+    }
+    puts("PASS: a thermostat's target goes before whatever is sent next");
+
+    /* a Hub that does not know thermostats sends zeros: no mode, no fan speed, no 0 degrees */
+    remote_ha_tick(get_monotonic_ms() + 7000);
+    hub_climate(1, 441, 0, 0, 0);
+    render_page();
+    assert(drawn("Mode") >= 0 && drawn("Fan") >= 0 && drawn("Room") < 0 && drawn("0°") < 0);
+    hub_climate(1, 450, 1, 0, 0);
+    render_page();
+    assert(drawn("Mode: Heat") >= 0 && drawn("0°") >= 0);
+
+    /* Confirm: the buttons change the value asked for, a press between them or OK sends it */
+    hub_climate(1, 441, 1, 0, 213);
+    cmd_flags(0, 0, RF_BTN_FLAG_CONFIRM);
+    render_page();
+    tap(TARGET, PLUS);
+    assert(drawn(tr(STR_CONFIRM_QUESTION)) >= 0 && drawn("23.0 °C") >= 0);
+    tap(TARGET, PLUS);
+    assert(drawn(tr(STR_CONFIRM_QUESTION)) >= 0 && drawn("23.5 °C") >= 0);
+    remote_ha_tick(get_monotonic_ms() + 2000);
+    assert(values_sent() == 0);
+    tap(TARGET, MIDDLE);
+    assert(values_sent() == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 500 && drawn(tr(STR_CONFIRM_QUESTION)) < 0);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    hub_climate(1, 500, 1, 0, 213);
+    render_page();
+    device_browser_activate(TARGET);
+    render_page();
+    assert(drawn(tr(STR_CONFIRM_QUESTION)) >= 0 && drawn("24.0 °C") >= 0);
+    s_sent_count = 0;
+    device_browser_activate(TARGET);
+    assert(values_sent() == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 529);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    /* a push may change the range: the question ends with it */
+    hub_climate(1, 529, 1, 0, 213);
+    render_page();
+    tap(TARGET, PLUS);
+    assert(drawn(tr(STR_CONFIRM_QUESTION)) >= 0);
+    g_sync_start_ms += 1000;
+    render_page();
+    assert(drawn(tr(STR_CONFIRM_QUESTION)) < 0 && drawn("24.0 °C") >= 0 && !device_browser_ok_confirm());
+    tap(TARGET, MIDDLE);
+    assert(values_sent() == 0);
+    /* no answer: the target as it was */
+    hub_climate(1, 529, 1, 0, 213);
+    render_page();
+    tap(TARGET, MINUS);
+    assert(drawn("23.5 °C") >= 0);
+    g_confirm_pending_btn_deadline_ms = 1;
+    render_page();
+    assert(drawn("24.0 °C") >= 0 && drawn(tr(STR_CONFIRM_QUESTION)) < 0);
+    tap(TARGET, MIDDLE);
+    assert(values_sent() == 0);
+    cmd_flags(0, 0, 0);
+    puts("PASS: a thermostat's buttons: the bridge away, Confirm");
+
+    /* the mode: the next option from a key, and the state shows it */
+    render_page();
+    s_sent_count = 0;
+    device_browser_activate(MODE);
+    assert(values_sent() == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 2 && last_of(RF_MSG_HA_VALUE)->payload[4] == 1 &&
+           last_of(RF_MSG_HA_VALUE)->payload[5] == RF_HA_KIND_SELECT);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    hub_climate(1, 529, 2, 1, 213);
+    render_page();
+    assert(drawn("Mode: Auto") >= 0 && drawn("Fan: High") >= 0);
+    /* a mode sent does not take the fan speed away, as a light's white does its colour */
+    s_sent_count = 0;
+    device_browser_activate(MODE);
+    assert(value_of(last_of(RF_MSG_HA_VALUE)) == 0 && remote_ha_value(1, 1) == 0 && remote_ha_value(1, 2) == 1);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+
+    /* the range is kept with the config; a push drops a value that waits */
+    save_rf_config();
+    remote_ha_clear();
+    assert(!remote_ha_range(1, 0, &r));
+    load_rf_config();
+    assert(remote_ha_range(1, 0, &r) && r.low == 15 && r.high == 32 && r.step == 0.5 && strcmp(r.unit, "°C") == 0);
+    assert(remote_ha_range(1, 4, &r) && r.step == 100 && remote_ha_value(1, 0) == -1);
+    hub_climate(1, 441, 1, 0, 213);
+    render_page();
+    tap(TARGET, PLUS);
+    assert(remote_ha_value(1, 0) == 471);
+    s_sent_count = 0;
+    remote_ha_clear();
+    remote_ha_tick(get_monotonic_ms() + 5000);
+    assert(values_sent() == 0);
+    /* ... also when the same device is there again at once */
+    load_rf_config();
+    hub_climate(1, 441, 1, 0, 213);
+    render_page();
+    tap(TARGET, PLUS);
+    assert(remote_ha_value(1, 0) == 471);
+    s_sent_count = 0;
+    load_rf_config();
+    assert(remote_ha_range(1, 0, &r));
+    remote_ha_tick(get_monotonic_ms() + 5000);
+    assert(values_sent() == 0);
+    puts("PASS: a thermostat: its mode from a key, kept over a restart, a push");
+}
+
 int main(void) {
     g_tx_seq = 0x20; /* past the 4 bits a frame carries */
     g_key_hint_pending = false; /* the first start's key hint covers every page */
@@ -315,8 +1033,9 @@ int main(void) {
     close(fds[0]);
     close(fds[1]);
     assert(out[5] == RF_MSG_VERSION_REPORT && (out[7 + 7] & (RF_CAP_HA_DEVICES >> 16)) &&
-           (out[7 + 9] & RF_CAP9_DEVICE_ICONS)); /* the other bits are not this test's */
-    puts("PASS: VERSION_REPORT carries RF_CAP_HA_DEVICES in payload[7], RF_CAP9_DEVICE_ICONS in payload[9]");
+           (out[7 + 9] & RF_CAP9_DEVICE_ICONS) && (out[7 + 9] & RF_CAP9_HA_LIGHT_COLOR) &&
+           (out[7 + 9] & RF_CAP9_HA_OWN_ORDER) && (out[7 + 9] & RF_CAP9_HA_CLIMATE)); /* the other bits are not this test's */
+    puts("PASS: VERSION_REPORT carries RF_CAP_HA_DEVICES in payload[7], RF_CAP9_DEVICE_ICONS, _HA_LIGHT_COLOR, _HA_OWN_ORDER and _HA_CLIMATE in payload[9]");
 
     g_rf_fd = -1;
     push();
@@ -831,10 +1550,10 @@ int main(void) {
         uint8_t q[25] = {0};
         q[0] = 1; q[2] = 2; q[15] = 24;
         q[3] = (RF_HA_KIND_SLIDER << 4) | RF_HA_KIND_BUTTON;
-        put_fields(q, (const uint8_t[]){ 7, RF_HA_FIELD_VOLUME }, 2); /* 7: not a field this remote knows */
+        put_fields(q, (const uint8_t[]){ RF_HA_FIELD_HUE, RF_HA_FIELD_VOLUME }, 2); /* a colour is a slider's field */
         hub_frame(RF_MSG_HA_DEVICE, q);
         assert(remote_ha_kind(1, 25) == RF_HA_KIND_SLIDER && remote_ha_field(1, 25) == RF_HA_FIELD_VOLUME &&
-               remote_ha_field(1, 24) == RF_HA_FIELD_NONE && remote_ha_kind(1, 1) == RF_HA_KIND_SLIDER);
+               remote_ha_value(1, 24) == -1 && remote_ha_kind(1, 1) == RF_HA_KIND_SLIDER);
         assert(!remote_ha_sendable(1, 26));
         assert(remote_ha_value(1, 25) == 200);
         puts("PASS: RF_MSG_HA_DEVICE goes on from its first index");
@@ -1378,6 +2097,10 @@ int main(void) {
     assert(!remote_ha_is_device(1) && remote_ha_label(1, 3) == NULL && remote_ha_option_count(1, 2) == 0);
     assert(remote_ha_power(1) == -1);
     puts("PASS: CONFIG_END clear empties the Home Assistant tables");
+
+    test_light_color();
+    test_climate();
+    test_own_order();
 
     free(g_fb_mem);
     puts("PASS: test_remote_ha");

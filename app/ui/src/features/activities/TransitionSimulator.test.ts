@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { useCatalogForTests } from '../../lib/i18n/index.svelte';
 import { pseudoCatalog } from '../../lib/i18n/pseudo';
-import type { Activity, Device } from '../../lib/services/types';
+import type { Activity, ActivityStep, Device } from '../../lib/services/types';
 import {
   movie,
   powerOffEntry,
@@ -81,6 +81,51 @@ describe('TransitionSimulator', () => {
     ]);
   });
 
+  it('shows the rules of a step on a Hub that has them, and that a wait takes longer', async () => {
+    const start = (watchTv.startSequence as ActivityStep[]).slice(0, 3);
+    const enter = { type: 'Command', deviceId: '2002', command: 'KEY_ENTER' };
+    const ruled: Activity = {
+      ...watchTv,
+      startSequence: [
+        { ...start[0]!, on_fail: 'retry' },
+        { ...enter, complete: 'acked', on_fail: 'abort' },
+        { type: 'Switched' },
+        { ...enter, complete: 'acked' },
+      ],
+    };
+    const { pick, rerender } = open([ruled, movie]);
+    await pick('Movie', 'Watch TV');
+    expect(screen.queryByText(/if it fails/)).toBeNull();
+    expect(screen.queryByText(/can take longer than shown/)).toBeNull();
+
+    await rerender({ rules: true });
+    const [main, background] = lists();
+    expect(rowsOf(main!)).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/PowerOn to TV .* Sent again if it fails Command$/),
+        expect.stringMatching(/KEY_ENTER .* Waits for confirmation · Stops if it fails Command$/),
+      ]),
+    );
+    expect(rowsOf(background!).at(-1)).toMatch(/ Waits for confirmation Deferred$/);
+    expect(
+      screen.getByText('Steps that wait for confirmation can take longer than shown.'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the state a step waits for, and that it takes longer', async () => {
+    const step = { type: 'Command', deviceId: '2002', command: 'KEY_ENTER' };
+    const verified = { ...step, complete: 'verified', verify: { condition: 'on' } };
+    const devices = transitionDevices.map((device) =>
+      device.id === '2002' ? { ...device, stateSource: 'probe' as const } : device,
+    );
+    const ruled = { ...watchTv, startSequence: [verified, { type: 'Switched' }, verified] };
+    const { pick, rerender } = open([ruled, movie], devices);
+    await rerender({ rules: true });
+    await pick('Movie', 'Watch TV');
+    expect(screen.getAllByText('Waits for the state “On”')).toHaveLength(2);
+    expect(screen.getByText(/can take longer than shown/)).toBeInTheDocument();
+  });
+
   it('announces the summary only', async () => {
     const { pick } = open();
     await pick('Watch TV', 'Game');
@@ -113,6 +158,23 @@ describe('TransitionSimulator', () => {
       '1. Enter Watch TV Send Up to Beam-2 (250 ms, at 0.0 s) Command',
       '2. Enter Watch TV Send Down to Device 8 (250 ms, at 0.3 s) Command',
       '3. Enter Watch TV Send HID:KEY_HOME (250 ms, at 0.5 s) Command',
+    ]);
+  });
+
+  it('says that the Hub picks the steps of an If step', async () => {
+    const condition = { type: 'If', then: [], else: [] };
+    const steps = {
+      ...watchTv,
+      deviceIds: [],
+      startSequence: [condition, { type: 'Switched' }, condition],
+    };
+    const { pick } = open([steps], []);
+    await pick('Power Off', 'Watch TV');
+    const text = 'The Hub checks a device and runs one of two lists of steps';
+    expect(lists().flatMap(rowsOf)).toEqual([
+      `1. Enter Watch TV ${text} Condition`,
+      'The remote and the app switch to Watch TV at 0.0 s (0 ms) Switched',
+      `2. Start tail of Watch TV ${text} Deferred`,
     ]);
   });
 

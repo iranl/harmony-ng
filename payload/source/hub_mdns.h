@@ -80,7 +80,8 @@ int mdns_build_response(const mdns_info_t *info, unsigned answers, unsigned addi
 int mdns_build_probe(const mdns_info_t *info, uint8_t *out, size_t cap);
 
 /* Parses the header, questions and answers of a packet (answers: name, type, class, TTL and
- * PTR rdata only). Returns 0 or -1. */
+ * PTR rdata only). Records of other services are left out: Home Assistant asks for the service
+ * types of all its integrations in one packet. Returns 0 or -1. */
 int mdns_parse_query(const uint8_t *pkt, size_t len, mdns_query_t *q);
 
 /* Case-insensitive DNS name compare */

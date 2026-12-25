@@ -26,11 +26,15 @@
     withCommand,
     type StepKind,
   } from '../sequence';
+  import { powersDevice, stepPowers, withoutLostWait } from '../step-rules';
+  import ConditionStep from './ConditionStep.svelte';
+  import StepRules from './StepRules.svelte';
 
   /**
    * One step of a sequence (docs/UI_INVENTORY.md 6.10): a device command tapped or held, with the
-   * wait after it; a delay; or the Switched point. Every change goes out through `onchange` as a
-   * new step that keeps the fields this row does not show.
+   * wait after it; a delay; the Switched point; or an If step with its condition and the steps of its
+   * branches (ConditionStep). Every change goes out through `onchange` as a new step that keeps the
+   * fields this row does not show.
    */
   interface Props {
     step: ActivityStep;
@@ -46,6 +50,18 @@
     inventory?: readonly Device[];
     /** Offers the Switched point, which only activity sequences have. */
     switched?: boolean;
+    /** The step comes after the Switched point, so it runs in the background. */
+    background?: boolean;
+    /** The step's sequence turns devices off. */
+    turnsOff?: boolean;
+    /** Offers when the step is done and what its failure does (capability `fsm`). */
+    rules?: boolean;
+    /** Lets an If step be edited (capability `step_conditions`); without it, it is only shown. */
+    conditions?: boolean;
+    /** The number of the If step whose branch the step is in (SequenceList). */
+    branchOf?: string;
+    /** Whether the line with those choices is unfolded. */
+    unfolded?: boolean;
     onchange: (step: ActivityStep) => void;
     onmove: (delta: -1 | 1) => void;
     ondelete: () => void;
@@ -58,6 +74,12 @@
     devices,
     inventory,
     switched = true,
+    background = false,
+    turnsOff = false,
+    rules = false,
+    conditions = false,
+    branchOf,
+    unfolded = $bindable(false),
     onchange,
     onmove,
     ondelete,
@@ -69,6 +91,8 @@
     trash: phosphorPaths(trashIcon),
   };
 
+  /** "2", or "2.1" in a branch of step 2: what the row's fields and buttons are named by. */
+  const name = $derived(branchOf === undefined ? String(position) : `${branchOf}.${position}`);
   const kind = $derived(stepKind(step));
   const device = $derived(devices.find((candidate) => candidate.id === step.deviceId));
   // A raw Bluetooth code (`HID:...`) is always tapped (docs/API.md 4.6).
@@ -99,7 +123,7 @@
   const kindOptions = $derived<SelectOption[]>([
     { value: 'command', label: t('activity_editor.step_command') },
     { value: 'delay', label: t('activity_editor.step_delay') },
-    ...(switched || kind === 'switched'
+    ...((switched && branchOf === undefined) || kind === 'switched'
       ? [{ value: 'switched', label: t('activity_editor.step_switched') }]
       : []),
   ]);
@@ -125,8 +149,22 @@
     const current = step.command ?? '';
     const kept = current !== '' && picked < 0 ? [{ value: KEPT, label: current }] : [];
     const empty = current === '' ? [{ value: '', label: t('activity_editor.pick_command') }] : [];
-    return [...empty, ...kept, ...commandChoices(commands)];
+    // The Hub powers the devices itself whichever branch runs, and takes no command there that does.
+    const offered = commandChoices(commands).filter(
+      (_, index) =>
+        branchOf === undefined ||
+        index === picked ||
+        !device ||
+        !powersDevice(device, commands[index]!),
+    );
+    return [...empty, ...kept, ...offered];
   });
+  const powers = $derived(
+    branchOf !== undefined &&
+      kind === 'command' &&
+      device !== undefined &&
+      stepPowers(step, device),
+  );
   const commandShown = $derived(picked >= 0 ? String(picked) : step.command ? KEPT : '');
 
   /**
@@ -138,23 +176,23 @@
     if (choice === '' || choice === KEPT) return;
     const index = Number(choice);
     const command = commands[index];
-    if (!command) return;
+    if (!device || !command) return;
     const next = withCommand(step, step.deviceId ?? '', command.name);
     if (index !== picked) delete next.value;
     if (typeof command.transport === 'string' && command.transport !== '')
       Object.assign(next, commandSlot(command));
-    onchange(next);
+    onchange(withoutLostWait(next, device));
   }
 
   function setKind(next: string): void {
     if (next === kind) return;
     const first = devices[0];
-    const fresh: Record<StepKind, () => ActivityStep> = {
+    const fresh: Record<Exclude<StepKind, 'if'>, () => ActivityStep> = {
       command: () => commandStep(first?.id ?? '', ''),
       delay: () => delayStep(),
       switched: () => switchedStep(),
     };
-    onchange(fresh[next as StepKind]());
+    onchange(fresh[next as keyof typeof fresh]());
   }
 
   function setDevice(id: string): void {
@@ -170,14 +208,35 @@
   const seconds = (ms: number): number => Math.round(ms / 100) / 10;
 </script>
 
-<li class="step">
+<li class="step" class:nested={branchOf !== undefined} class:branches={kind === 'if'}>
   <div class="fields">
-    <SelectField
-      label={t('activity_editor.step_kind', { position })}
-      options={kindOptions}
-      value={kind}
-      onchange={setKind}
-    />
+    {#if kind === 'if'}
+      <div class="condition">
+        <p class="note">
+          <strong>{t('activity_editor.step_if', { position: name })}</strong>
+          {t(conditions ? 'activity_editor.if_help' : 'activity_editor.if_note')}
+        </p>
+        {#if conditions}
+          <ConditionStep
+            {step}
+            {name}
+            {devices}
+            {inventory}
+            {background}
+            {turnsOff}
+            {rules}
+            {onchange}
+          />
+        {/if}
+      </div>
+    {:else}
+      <SelectField
+        label={t('activity_editor.step_kind', { position: name })}
+        options={kindOptions}
+        value={kind}
+        onchange={setKind}
+      />
+    {/if}
     {#if kind === 'command'}
       <!-- `data-missing`: where the editor takes the user when Save finds the step incomplete. -->
       <div class="wide" data-missing={!device}>
@@ -188,11 +247,12 @@
           onchange={setDevice}
         />
       </div>
-      <div class="wide" data-missing={commandMissing(step)}>
+      <div class="wide" data-missing={commandMissing(step) || powers}>
         <SelectField
           label={t('terms.command')}
           options={commandOptions}
           value={commandShown}
+          error={powers ? t('activity_editor.condition_power') : undefined}
           onchange={setCommand}
         />
       </div>
@@ -230,6 +290,19 @@
         step={50}
         onchange={(delay) => onchange({ ...step, delay })}
       />
+      {#if rules && !commandMissing(step)}
+        <div class="rules">
+          <StepRules
+            {step}
+            {device}
+            {background}
+            powerSteps={!switched}
+            {turnsOff}
+            bind:unfolded
+            {onchange}
+          />
+        </div>
+      {/if}
     {:else if kind === 'delay'}
       <Stepper
         label={t('activity_editor.delay_ms')}
@@ -239,14 +312,14 @@
         step={50}
         onchange={(delay) => onchange({ ...step, delay })}
       />
-    {:else}
+    {:else if kind === 'switched'}
       <p class="note">{t('activity_editor.switched_note')}</p>
     {/if}
   </div>
   <div class="actions">
     <IconButton
       variant="ghost"
-      aria-label={t('activity_editor.step_up', { position })}
+      aria-label={t('activity_editor.step_up', { position: name })}
       disabled={position === 1}
       onclick={() => onmove(-1)}
     >
@@ -254,7 +327,7 @@
     </IconButton>
     <IconButton
       variant="ghost"
-      aria-label={t('activity_editor.step_down', { position })}
+      aria-label={t('activity_editor.step_down', { position: name })}
       disabled={position === count}
       onclick={() => onmove(1)}
     >
@@ -262,7 +335,7 @@
     </IconButton>
     <IconButton
       variant="ghost"
-      aria-label={t('activity_editor.step_delete', { position })}
+      aria-label={t('activity_editor.step_delete', { position: name })}
       onclick={ondelete}
     >
       {#snippet icon()}<Icon paths={paths.trash} size={20} />{/snippet}
@@ -272,6 +345,7 @@
 
 <style>
   .step {
+    container-type: inline-size;
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
@@ -297,6 +371,13 @@
     min-width: 0;
   }
 
+  /* The fold has a row's padding of its own: its text lines up with the fields. */
+  .rules {
+    grid-column: 1 / -1;
+    min-width: 0;
+    margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4));
+  }
+
   .note {
     grid-column: span 2;
     margin: 0;
@@ -304,8 +385,50 @@
     color: var(--text-variant);
   }
 
+  .condition {
+    display: flex;
+    flex-direction: column;
+    grid-column: 1 / -1;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+
+  /* A step in a branch: a line under it instead of a card in the card. */
+  .nested {
+    padding: 0 0 var(--space-3);
+    border-bottom: 1px solid var(--outline);
+    border-radius: 0;
+  }
+
+  /* Under the lists of an If step, a line keeps its own buttons apart from theirs. */
+  .branches > .fields,
+  .branches > .actions {
+    flex-basis: 100%;
+  }
+
+  .branches > .actions {
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--outline);
+  }
+
+  .nested .rules {
+    margin-inline: calc(-1 * var(--space-3));
+  }
+
   .actions {
     display: flex;
     gap: var(--space-1);
+  }
+
+  /* A small phone, or a branch on a larger one: one field a line, as a stepper needs more than half. */
+  @container (max-width: 290px) {
+    .fields {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .wide,
+    .note {
+      grid-column: auto;
+    }
   }
 </style>

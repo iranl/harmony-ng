@@ -3,7 +3,7 @@ import { activityState, fakeHub } from './fake-hub.ts';
 import { a11yHub } from './support/a11y-hub.ts';
 import { companion, elite, empty, fakeHub as rfHub, rfStatus } from './support/rf-hub.ts';
 
-/** What a desktop window shows at once (docs/UI_DESIGN.md 6.1): every activity, the key map. */
+/** What each window shows at once (docs/UI_DESIGN.md 6.1 and 6.2): the activities, the key map. */
 const more = ['Play Xbox', 'Watch a Movie', 'Radio', 'PlayStation 5', 'Apple TV'];
 const switcher = (page: Page) => page.getByRole('region', { name: 'Activities' }).getByRole('list');
 /** 1440 × 900, then a MacBook Pro 14" and 16" at their default sizes, in both themes. */
@@ -24,18 +24,6 @@ async function box(locator: Locator) {
   return (await locator.boundingBox())!;
 }
 
-/** Whether the element is drawn whole inside the container and the window, to a pixel. */
-async function shownWhole(page: Page, element: Locator, container: Locator): Promise<boolean> {
-  const [inner, outer] = [await box(element), await box(container)];
-  const { width, height } = page.viewportSize()!;
-  return (
-    inner.x + 1 >= Math.max(outer.x, 0) &&
-    inner.y + 1 >= Math.max(outer.y, 0) &&
-    inner.x + inner.width <= Math.min(outer.x + outer.width, width) + 1 &&
-    inner.y + inner.height <= Math.min(outer.y + outer.height, height) + 1
-  );
-}
-
 async function runningWithTimer(page: Page) {
   const hub = await fakeHub(page, activityState('1001', 2), { more });
   await page.goto('/#/remote');
@@ -43,26 +31,95 @@ async function runningWithTimer(page: Page) {
   await expect(page.getByRole('button', { name: 'Off in 25 minutes' })).toBeVisible();
 }
 
-for (const size of desktops) {
-  test(`shows every activity at once at ${named(size)}, the sleep timer included`, async ({
+/** The text drawn under the icon of a round sleep timer. */
+const minutesUnder = (timer: Locator) =>
+  timer.evaluate((button) => getComputedStyle(button, '::after').content);
+
+/** What the strip scrolls: its window, how far it is, and whether each end fades. */
+const strip = (page: Page) =>
+  switcher(page).evaluate((list) => {
+    const scroller = list.closest('.strip')!;
+    const { left, right } = scroller.getBoundingClientRect();
+    const { maskImage } = getComputedStyle(scroller);
+    const fades = ['before', 'more'].map((side) => scroller.classList.contains(side));
+    return {
+      left,
+      right,
+      at: Math.round(scroller.scrollLeft),
+      fades,
+      masked: maskImage !== 'none',
+    };
+  });
+
+/**
+ * Whether the element stands clear of both ends of the strip, or of its faded part. One too wide to
+ * clear both fades is in the middle, whatever the width of the system's font.
+ */
+async function clear(page: Page, element: Locator, fade = 0): Promise<boolean> {
+  const [{ x, width }, { left, right, fades }] = [await box(element), await strip(page)];
+  const margin = Math.min(fade, (right - left - width) / 2);
+  return (
+    x + 1 >= left + (fades[0] ? margin : 0) && x + width <= right - (fades[1] ? margin : 0) + 1
+  );
+}
+
+for (const [width, height] of [
+  [600, 960],
+  [768, 1024],
+  [844, 600],
+  [1180, 820],
+  [1440, 900],
+] as const) {
+  test(`keeps nine activities on one row that scrolls at ${width}×${height}, the running one in view`, async ({
     page,
   }) => {
-    await desktop(page, size);
-    await runningWithTimer(page);
-
+    await page.setViewportSize({ width, height });
+    const hub = await fakeHub(page, activityState('1006', 2), {
+      more: [...more, 'Play a game in the bedroom', 'Watch a film with the projector'],
+    });
+    await page.goto('/#/remote');
     const chips = switcher(page).getByRole('button');
-    await expect(chips).toHaveCount(7);
-    const lines = new Set<number>();
+    await expect(chips).toHaveCount(9);
+    const running = chips.and(page.locator('[aria-pressed="true"]'));
+    await expect.poll(() => clear(page, running, 48)).toBe(true);
+    expect((await strip(page)).masked).toBe(true);
+
+    // One row, and the actions after it, whatever it scrolls.
+    const { y } = await box(chips.first());
+    const powerOff = await box(page.getByRole('button', { name: 'Power Off' }));
+    expect(Math.abs(powerOff.y - y)).toBeLessThanOrEqual(1);
+    for (const chip of await chips.all()) expect((await box(chip)).y).toBe(y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+
+    // By keyboard: each activity stops clear of the fade.
+    await chips.first().focus();
     for (const chip of await chips.all()) {
-      expect(await shownWhole(page, chip, switcher(page))).toBe(true);
-      lines.add((await box(chip)).y);
+      await expect(chip).toBeFocused();
+      await expect.poll(() => clear(page, chip, 48)).toBe(true);
+      await page.keyboard.press('Tab');
     }
-    // The time left takes the room of the last activity.
-    expect(lines.size).toBe(2);
+    await expect(page.getByRole('button', { name: 'Sleep timer' })).toBeFocused();
+    await expect.poll(async () => (await strip(page)).fades).toEqual([true, false]);
+
+    // By mouse: the arrow at the faded end, until there is no more that way.
+    const back = page.locator('.arrow.start');
+    while ((await strip(page)).at > 0) {
+      const { at } = await strip(page);
+      await back.click();
+      await expect.poll(async () => (await strip(page)).at).toBeLessThan(at);
+      await page.waitForTimeout(400);
+    }
+    await expect(back).toHaveCount(0);
+    expect((await strip(page)).fades).toEqual([false, true]);
+
+    // Another activity starts: it comes in view.
+    hub.send(activityState('1009', 2));
+    await expect(running).toHaveText('Watch a film with the projector');
+    await expect.poll(() => clear(page, running, 48)).toBe(true);
   });
 }
 
-for (const width of [840, 1440]) {
+for (const width of [768, 840, 1440]) {
   test(`has the sleep timer and Power Off as icons beside the activities at ${width} px`, async ({
     page,
   }) => {
@@ -80,18 +137,14 @@ for (const width of [840, 1440]) {
       await expect(button).toHaveAttribute('title', name);
     }
 
-    // On the first line of the activities, at least 32 px clear of every one of them.
+    // On the first line of the activities, at least 32 px clear of the row.
     const chips = await switcher(page).getByRole('button').all();
     const [first, sleep, power] = [await box(chips[0]!), await box(timer), await box(powerOff)];
     const middle = ({ y, height }: { y: number; height: number }) => y + height / 2;
     expect(Math.abs(middle(sleep) - middle(first))).toBeLessThanOrEqual(1);
     expect(Math.abs(middle(power) - middle(first))).toBeLessThanOrEqual(1);
-    // The seven activities fit on one line of a page 1200 px wide.
-    expect((await box(chips.at(-1)!)).y === first.y).toBe(width === 1440);
-    for (const chip of chips) {
-      const { x, width: chipWidth } = await box(chip);
-      expect(sleep.x - (x + chipWidth)).toBeGreaterThanOrEqual(32);
-    }
+    const { right } = await strip(page);
+    expect(sleep.x - right).toBeGreaterThanOrEqual(32);
     expect(power.x - (sleep.x + sleep.width)).toBeGreaterThanOrEqual(16);
 
     // Round 40 px buttons, whose hit area is 48 px: 3 px past every edge is still the button.
@@ -125,59 +178,43 @@ for (const width of [840, 1440]) {
   });
 }
 
-for (const textSize of ['100%', '200%']) {
-  test(`wraps a long activity name 32 px clear of the actions with text at ${textSize}`, async ({
+for (const [width, height] of [
+  [390, 844],
+  [844, 390],
+] as const) {
+  test(`has the sleep timer and one power button in the header, and no bar, at ${width}×${height}`, async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 840, height: 900 });
-    const hub = await fakeHub(page, activityState('1001', 2));
-    const name = 'Watch a film with the projector, the big speakers and the lights turned down';
-    const activity = { id: '1001', name, type: 'WatchTV', order: 1, deviceIds: [] };
-    await page.route('**/api/activities', (route) =>
-      route.fulfill({ json: { activities: [activity], currentId: '1001', state: 2 } }),
-    );
-    await page.goto('/#/remote');
-    await page.addStyleTag({ content: `html { font-size: ${textSize}; }` });
-    hub.send({
-      type: 'sleep_timer',
-      active: true,
-      activity: '1001',
-      minutes: 240,
-      remainingS: 14340,
-    });
-    const timer = page.getByRole('button', { name: 'Off in 239 minutes' });
-    await expect(timer).toBeVisible();
+    await page.setViewportSize({ width, height });
+    await runningWithTimer(page);
+    await expect(page.getByRole('region', { name: 'Activities' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^(Turn off|Power Off)$/ })).toHaveCount(1);
 
-    // The name takes all the room there is, so the distance is the bar's gap itself.
-    const chip = await box(switcher(page).getByRole('button', { name }));
-    expect((await box(timer)).x - (chip.x + chip.width)).toBeCloseTo(32, 0);
+    // The round button has the minutes under its icon, and keeps its size.
+    const timer = page.getByRole('button', { name: 'Off in 25 minutes' });
+    expect(await minutesUnder(timer)).toBe('"25′"');
+    expect(await box(timer)).toMatchObject({ width: 48, height: 48 });
+    await timer.click();
+    await expect(page.getByRole('menuitem', { name: 'Cancel the timer' })).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }
 
-test('keeps the text of the sleep timer and Power Off on phones and tablets', async ({ page }) => {
-  await fakeHub(page, activityState('1001', 2), { more });
-  await page.goto('/#/remote');
-  const bar = page.getByRole('region', { name: 'Activities' });
-  for (const width of [390, 700]) {
-    await page.setViewportSize({ width, height: 844 });
-    await expect(bar.getByRole('button', { name: 'Sleep timer' })).toHaveText('Sleep timer');
-    await expect(bar.getByRole('button', { name: 'Power Off' })).toHaveText('Power Off');
-  }
-});
-
-test('keeps the activities on one line that scrolls on a phone, each one within reach', async ({
+test('leaves the activities their room beside a running timer on a tablet held upright', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 360, height: 780 });
+  await page.setViewportSize({ width: 600, height: 960 });
   await runningWithTimer(page);
+  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
 
-  const chips = await switcher(page).getByRole('button').all();
-  const top = (await box(chips[0]!)).y;
-  for (const chip of chips) {
-    expect((await box(chip)).y).toBe(top);
-    await chip.scrollIntoViewIfNeeded();
-    expect(await shownWhole(page, chip, switcher(page))).toBe(true);
-  }
+  const bar = page.getByRole('region', { name: 'Activities' });
+  const timer = bar.getByRole('button', { name: 'Off in 25 minutes' });
+  await expect(timer).toHaveText('');
+  expect(await minutesUnder(timer)).toBe('"25′"');
+  expect(await box(timer)).toMatchObject({ width: 48, height: 48 });
+  const { left, right } = await strip(page);
+  expect(right - left).toBeGreaterThan(200);
+  await expect(bar.getByRole('button', { name: 'Power Off' })).toBeInViewport({ ratio: 1 });
 });
 
 for (const size of desktops) {
@@ -254,12 +291,15 @@ const column = (page: Page) =>
     return { x, width, overflow: scrollWidth - clientWidth };
   });
 
-// Beside the 88 px rail and the two 24 px gutters; the page is in the middle of what is left.
+// Beside the 88 px rail and the two 24 px gutters; the page is at most 48 px from them.
 for (const [width, x, wide] of [
+  [600, 112, 464],
+  [768, 112, 632],
   [840, 112, 704],
   [1024, 112, 888],
-  [1440, 164, 1200],
-  [1920, 404, 1200],
+  [1440, 160, 1200],
+  [1920, 160, 1200],
+  [2560, 160, 1200],
 ] as const) {
   test(`gives lists and grids up to 1200 px at ${width} px, forms 720 px from the same edge`, async ({
     page,
@@ -295,7 +335,6 @@ for (const [width, x, wide] of [
 for (const [width, height, list, keys] of [
   [390, 844, 358, 358],
   [844, 390, 720, 812],
-  [768, 1024, 720, 720],
 ] as const) {
   test(`leaves the pages as they were at ${width}×${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });

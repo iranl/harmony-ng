@@ -303,6 +303,14 @@ void rf_devices_cache_unlock(void) {
     pthread_mutex_unlock(&g_rf_devices_lock);
 }
 
+void rf_activities_cache_lock(void) {
+    pthread_mutex_lock(&g_rf_activities_lock);
+}
+
+void rf_activities_cache_unlock(void) {
+    pthread_mutex_unlock(&g_rf_activities_lock);
+}
+
 void rf_keymap_invalidate_activities_cache(void) {
     pthread_mutex_lock(&g_rf_activities_lock);
     if (g_rf_activities_cache) {
@@ -338,7 +346,8 @@ cJSON *rf_get_devices_cache(void) {
     static struct stat s_devs_st;
     struct stat st;
     if (g_rf_devices_cache && stat("/data/harmony/config/devices.json", &st) == 0 &&
-        (st.st_ino != s_devs_st.st_ino || st.st_mtime != s_devs_st.st_mtime || st.st_size != s_devs_st.st_size)) {
+        (st.st_ino != s_devs_st.st_ino || st.st_mtime != s_devs_st.st_mtime ||
+         st.st_mtim.tv_nsec != s_devs_st.st_mtim.tv_nsec || st.st_size != s_devs_st.st_size)) {
         cJSON_Delete(g_rf_devices_cache);
         g_rf_devices_cache = NULL;
     }
@@ -362,6 +371,7 @@ cJSON *rf_get_devices_cache(void) {
     return g_rf_devices_cache;
 }
 
+/* The caller holds rf_activities_cache_lock() */
 cJSON *rf_get_activities_cache(void) {
     if (!g_rf_activities_cache) {
         FILE *f = fopen("/data/harmony/config/activities.json", "r");
@@ -1081,8 +1091,8 @@ static cJSON *resolve_hard_btn_cfg_at_unlocked(uint8_t slot, const char *button_
 
     if (!btn_cfg && is_numpad_key_name(button_name)) {
         /* the activity's number pad, or the fallback's when the activity has no entry, or one that
-         * holds only its navigation keys (rf_map_entry_nav_only()): such an entry binds nothing of
-         * its own, so a map keeps the number pad it had before the keys were added */
+         * holds only its navigation keys or device order (rf_map_entry_nav_only()): such an entry
+         * binds nothing of its own, so a map keeps the number pad it had before they were added */
         cJSON *nd_src = (act_obj && !rf_map_entry_nav_only(act_obj)) ? act_obj : fallback_activity_obj(acts, map);
         cJSON *jnd_dis = nd_src ? cJSON_GetObjectItemCaseSensitive(nd_src, "numpadDisabled") : NULL;
         cJSON *jnd_dev = nd_src ? cJSON_GetObjectItemCaseSensitive(nd_src, "numpadDevice") : NULL;
@@ -2161,7 +2171,7 @@ void enqueue_remote_device_cmd(const char *dev_id, const char *cmd) {
     enqueue_remote_device_cmd_id(dev_id, cmd, NULL);
 }
 
-void enqueue_remote_activity(const char *act_id) {
+static void enqueue_activity_kind(const char *act_id, const char *how) {
     if (!act_id) return;
     pthread_mutex_lock(&g_rf_q_mutex);
     int next = (g_rf_q_head + 1) % RF_QUEUE_SIZE;
@@ -2170,7 +2180,9 @@ void enqueue_remote_activity(const char *act_id) {
         g_rf_queue[g_rf_q_head].slot = 1;
         strncpy(g_rf_queue[g_rf_q_head].param1, act_id, sizeof(g_rf_queue[0].param1) - 1);
         g_rf_queue[g_rf_q_head].param1[sizeof(g_rf_queue[0].param1) - 1] = '\0';
-        g_rf_queue[g_rf_q_head].param2[0] = '\0';
+        /* "" a switch or a stop, "restart" a restart of the running activity, "resend_off" a stop
+         * that sends the power offs again while off */
+        snprintf(g_rf_queue[g_rf_q_head].param2, sizeof(g_rf_queue[0].param2), "%s", how);
         g_rf_q_head = next;
         pthread_cond_signal(&g_rf_q_cond);
         rf_queue_wake();
@@ -2178,6 +2190,18 @@ void enqueue_remote_activity(const char *act_id) {
         printf("[-] Warning: RF dispatch queue overflow on activity!\n");
     }
     pthread_mutex_unlock(&g_rf_q_mutex);
+}
+
+void enqueue_remote_activity(const char *act_id) {
+    enqueue_activity_kind(act_id, "");
+}
+
+void enqueue_remote_activity_restart(const char *act_id) {
+    enqueue_activity_kind(act_id, "restart");
+}
+
+void enqueue_remote_power_off_resend(void) {
+    enqueue_activity_kind("-1", "resend_off");
 }
 
 static struct {
@@ -2410,6 +2434,20 @@ void handle_companion_packet(const uint8_t *pkt, size_t len) {
     pthread_mutex_unlock(&s_companion_lock);
 }
 
+/* How long the worker may sleep with an empty queue: 20 ms while check_companion_timeouts() or
+ * the tick has a repeat, a long press or the end of a double press to time; else until a key is
+ * queued. The 1 s is for g_running and for the 35 s a key without its release is kept. */
+static int dispatch_wait_ms(void) {
+    bool timing = false;
+    pthread_mutex_lock(&s_companion_lock);
+    for (int s = 0; s < MAX_PAIRED_REMOTES; s++) timing |= s_companion_state[s].current_key != 0;
+    pthread_mutex_unlock(&s_companion_lock);
+    pthread_mutex_lock(&s_kd_lock);
+    timing |= kd_has_pending(&s_kd_table) != 0;
+    pthread_mutex_unlock(&s_kd_lock);
+    return timing ? 20 : 1000;
+}
+
 void *dispatch_worker(void *arg) {
     (void)arg;
     rf_queue_wake_init();
@@ -2430,12 +2468,12 @@ void *dispatch_worker(void *arg) {
         pthread_mutex_unlock(&g_rf_q_mutex);
 
         if (!has_event) {
-            /* Sleep until something is queued, 20 ms at most for the companion timeouts. It
-             * was a flat 20 ms sleep, so a key waited up to 20 ms here. */
+            /* Sleep until something is queued (a companion key too: its press is queued after
+             * its state is set), or a key's time has to be looked at */
             struct pollfd pfd = { .fd = s_wake_pipe[0], .events = POLLIN };
             if (s_wake_pipe[0] < 0) {
                 usleep(20000);
-            } else if (poll(&pfd, 1, 20) > 0) {
+            } else if (poll(&pfd, 1, dispatch_wait_ms()) > 0) {
                 char drain[32];
                 while (read(s_wake_pipe[0], drain, sizeof(drain)) > 0) {}
             }
@@ -2464,7 +2502,9 @@ void *dispatch_worker(void *arg) {
                      ev.value[0] ? ",\"value\":" : "", ev.value, ev.slot, e_cmd);
             http_post_local(WEBUI_PORT, "/api/ir-send", body);
         } else if (ev.kind == RF_EV_ACTIVITY) {
-            dispatch_activity_to_daemon(ev.param1);
+            if (strcmp(ev.param2, "restart") == 0) dispatch_activity_restart_to_daemon(ev.param1);
+            else if (strcmp(ev.param2, "resend_off") == 0) dispatch_power_off_resend_to_daemon();
+            else dispatch_activity_to_daemon(ev.param1);
         } else if (ev.kind == RF_EV_SCREEN_BTN) {
             if (strcmp(ev.param2, "tap") == 0) {
                 dispatch_screen_stage(ev.slot, ev.param1, ev.btn_idx, ev.is_fav, KD_STAGE_SHORT, "tap", ev.ts_ms, NULL);
@@ -2513,6 +2553,18 @@ void dispatch_activity_to_daemon(const char *act_id) {
         snprintf(body, sizeof(body), "{\"activity\":\"%s\"}", json_esc(e_act, sizeof(e_act), act_id));
         http_post_local(DAEMON_PORT, "/api/activity", body);
     }
+}
+
+void dispatch_power_off_resend_to_daemon(void) {
+    printf("[*] RF Dispatching Power Off again (while off) to Hub\n");
+    http_post_local(DAEMON_PORT, "/api/poweroff", "{\"resendOff\":true}");
+}
+
+void dispatch_activity_restart_to_daemon(const char *act_id) {
+    printf("[*] RF Dispatching Activity Restart: %s to Hub\n", act_id);
+    char body[160], e_act[128];
+    snprintf(body, sizeof(body), "{\"activity\":\"%s\"}", json_esc(e_act, sizeof(e_act), act_id));
+    http_post_local(DAEMON_PORT, "/api/activity-restart", body);
 }
 
 void dispatch_device_command_to_webui(const char *payload) {

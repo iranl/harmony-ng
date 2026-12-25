@@ -4,6 +4,7 @@
 #include "config_store.h"
 #include "sha256.h"
 #include "json_number.h"
+#include "step_condition.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -202,22 +203,36 @@ static const cJSON *find_device(const cJSON *devs, const char *id) {
     return NULL;
 }
 
-/* Device ids an activity uses: its sequences' steps plus an optional deviceIds list */
-int hbus_activity_devices(const cJSON *act, char ids[16][32]) {
-    int n = 0;
-    const char *seqs[2] = { "startSequence", "stopSequence" };
-    for (int s = 0; s < 2; s++) {
-        const cJSON *st = NULL;
-        cJSON_ArrayForEach(st, cJSON_GetObjectItemCaseSensitive(act, seqs[s])) {
-            char did[32];
-            const cJSON *j = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
-            if (j && cJSON_IsString(j) && j->valuestring) snprintf(did, sizeof(did), "%s", j->valuestring);
-            else if (!json_number_text(j, did, sizeof(did))) continue;
-            int dup = 0;
-            for (int i = 0; i < n; i++) if (strcmp(ids[i], did) == 0) dup = 1;
-            if (!dup && n < 16) snprintf(ids[n++], 32, "%s", did);
-        }
+typedef struct {
+    char (*ids)[32];
+    int n;
+} act_ids_t;
+
+/* step_list_fn: the devices of its steps */
+static int ids_of_list(cJSON *steps, const char *name, void *user) {
+    act_ids_t *a = (act_ids_t *)user;
+    const cJSON *st = NULL;
+    (void)name;
+    cJSON_ArrayForEach(st, steps) {
+        char did[32];
+        const cJSON *j = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
+        if (j && cJSON_IsString(j) && j->valuestring) snprintf(did, sizeof(did), "%s", j->valuestring);
+        else if (!json_number_text(j, did, sizeof(did))) continue;
+        int dup = 0;
+        for (int i = 0; i < a->n; i++) if (strcmp(a->ids[i], did) == 0) dup = 1;
+        if (!dup && a->n < 16) snprintf(a->ids[a->n++], 32, "%s", did);
     }
+    return 0;
+}
+
+/* Device ids an activity uses: its sequences' steps, those in the branches of an If step included (a device
+ * that only a condition names is not switched on with it), plus an optional deviceIds list */
+int hbus_activity_devices(const cJSON *act, char ids[16][32]) {
+    act_ids_t of_steps = {.ids = ids};
+    const char *seqs[2] = { "startSequence", "stopSequence" };
+    for (int s = 0; s < 2; s++)
+        step_lists_each(cJSON_GetObjectItemCaseSensitive(act, seqs[s]), seqs[s], ids_of_list, &of_steps);
+    int n = of_steps.n;
     const cJSON *extra = NULL;
     cJSON_ArrayForEach(extra, cJSON_GetObjectItemCaseSensitive(act, "deviceIds")) {
         if (!cJSON_IsString(extra) || !extra->valuestring) continue;

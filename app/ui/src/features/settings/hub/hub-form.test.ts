@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { hubSettingsFixture } from '../../../test/fixtures/settings';
-import { formChanges, formErrors, hubForm, ledMode } from './hub-form';
+import { formChanges, formErrors, hubForm, ledMode, nightTimes } from './hub-form';
 import { detectTimeZone, HUB_TIME_ZONES, timeZoneLabel } from './timezones';
 
 const saved = hubSettingsFixture;
@@ -36,6 +36,43 @@ describe('hub form', () => {
       led_mode: 'off',
       led_ack: true,
     });
+  });
+
+  it('reads the night window, with the Hub defaults when an older Hub has none', () => {
+    const form = hubForm(saved);
+    expect([form.led_night_enabled, form.led_night_start, form.led_night_end]).toEqual([
+      false,
+      '22:00',
+      '07:00',
+    ]);
+    const night = {
+      ...saved,
+      led_night_enabled: true,
+      led_night_start: '23:15',
+      led_night_end: '06:30',
+    };
+    expect(formChanges(hubForm(night), night)).toEqual({});
+    expect(formChanges({ ...hubForm(night), led_night_end: '07:00' }, night)).toEqual({
+      led_night_end: '07:00',
+    });
+  });
+
+  it('offers the night times every half hour, and a time stored otherwise', () => {
+    const times = nightTimes('22:00');
+    expect(times).toHaveLength(48);
+    expect([times[0], times[1], times[47]]).toEqual(['00:00', '00:30', '23:30']);
+    const odd = nightTimes('23:15');
+    expect(odd).toHaveLength(49);
+    expect(odd.indexOf('23:15')).toBe(odd.indexOf('23:00') + 1);
+    expect(nightTimes('25:00')).toHaveLength(48);
+  });
+
+  it('refuses a night window that starts and ends at the same time', () => {
+    const form = { ...hubForm(saved), led_night_start: '06:00', led_night_end: '06:00' };
+    expect(formErrors(form).led_night_end).toBeUndefined();
+    expect(formErrors({ ...form, led_night_enabled: true }).led_night_end).toBe(
+      'hub_page.led_night_same',
+    );
   });
 
   it('keeps a stored legacy front light value unchanged until it is picked', () => {

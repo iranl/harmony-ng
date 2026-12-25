@@ -62,7 +62,7 @@ function setup(
     updates as ConstructorParameters<typeof SettingsStatus>[2],
     http,
     { active: null },
-    { preference: 'dark' },
+    { preference: 'dark', appThemes: [] },
   );
   return { status, http };
 }

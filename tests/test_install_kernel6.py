@@ -86,6 +86,10 @@ class FakeHub:
     def push(self, local, remote):
         self.pushed.append(remote)
 
+    def led(self, value):
+        """The front light the tool sets (Hub.led), kept in order"""
+        self.__dict__.setdefault("leds", []).append(value)
+
     def close(self):
         self.cmds.append("(session closed)")
 
@@ -205,6 +209,10 @@ class LocalHub:
         (self.bin / "ls").write_text(LS_WITHOUT_R)
         (self.bin / "ls").chmod(0o755)
 
+    def led(self, value):
+        """The front light the tool sets (Hub.led), kept in order"""
+        self.__dict__.setdefault("leds", []).append(value)
+
     def run(self, remote, check=True, timeout=600):
         import os
         import subprocess
@@ -213,10 +221,11 @@ class LocalHub:
             return self.free() if callable(self.free) else self.free + "\n"
         if remote.startswith("walk()"):
             env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}")
-            cmd = remote
+            cmd = remote.replace("'/data'", f"'{self.root}/data'")
             for prefix in ("/data/", "/mnt/", "/usr/", "/opt/"):
                 cmd = cmd.replace(f"'{prefix}", f"'{self.root}{prefix}")
-            return subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, env=env, check=False).stdout
+            out = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, env=env, check=False).stdout
+            return out.replace(str(self.root), "")   # the paths as on the Hub
         return ""
 
     def push(self, local, remote):
@@ -262,9 +271,19 @@ class RoomCheck(unittest.TestCase):
             (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * (3000 * 1024))
             inst = ik.Installer(LocalHub(root, free="2400"), root, root, None, root / "bk")
             inst.rescue_bb = None
+            plugin = root / "data/harmony/plugins/my plugin"
+            plugin.mkdir(parents=True)
+            (plugin / "tool").write_bytes(b"p" * 300 * 1024)
+            (root / "data/harmony/devices.json").write_text("{}")
             with self.assertRaises(SystemExit) as ctx:   # 2400 + 600 < 3256
                 inst.from_stock_room()
-            self.assertIn("Nothing was changed", str(ctx.exception))
+            # what was counted, what is short of it, and what else is big (without what is counted)
+            said = str(ctx.exception)
+            for words in ("needs 3256 KB", "2400 KB are free", "can remove (1200 KB) free about 600 KB",
+                          "256 KB are missing", "Nothing was changed",
+                          "in /data:\n    300 KB  /data/harmony/plugins/my plugin/tool\n      1 KB  /data/harmony/devices.json\n"):
+                self.assertIn(words, said)
+            self.assertNotIn("USB stick", said)
             inst = ik.Installer(LocalHub(root, free="2700"), root, root, None, root / "bk")
             self.assertEqual(inst.from_stock_room(), 3256)   # 2700 + 600 >= 3256
 
@@ -536,6 +555,32 @@ class RunAgain(unittest.TestCase):
         self.assertEqual(wrote, [""], "reached the kernel write")
         self.assertNotIn("/cache-import/kernel6/rootfs.sqfs.new", hub.pushed, "the staged image is kept")
         self.assertFalse([c for c in hub.cmds if c.startswith("pull ")], "no second backup")
+
+    def test_a_failed_copy_shows_the_failed_light(self):
+        hub = self.hub("", free="5000")
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        inst.rescue_bb = None
+        for s in ik.RESCUE_SCRIPTS:
+            (self.root / s).write_text("#!/bin/sh\n")
+
+        def push(local, remote):
+            raise SystemExit("Error: copy failed")
+        hub.push = push
+        with self.assertRaises(SystemExit), inst.failed_light():
+            inst.from_stock()
+        self.assertEqual(hub.leds[-1], ik.LED_FAILED)
+        # with the services started again the light is theirs
+        inst.start_services()
+        hub.leds.clear()
+        with self.assertRaises(SystemExit), inst.failed_light():
+            raise SystemExit("later")
+        self.assertEqual(hub.leds, [])
+        # nor after the restart (an update of the root file system only writes no kernel)
+        inst.services_down = True
+        with self.assertRaises(SystemExit), inst.failed_light():
+            inst.restart()
+            raise SystemExit("the Hub did not come back")
+        self.assertEqual(hub.leds, [])
 
     def test_stock_run_without_a_complete_backup_backs_up(self):
         # a mark whose backup is not on this PC (deleted, another PC) is no reason to skip it
@@ -1378,6 +1423,9 @@ class UncutPart(unittest.TestCase):
 
             def run(self, remote, check=True, timeout=600):
                 return {"uname -r": "6.18.65-harmony", "cat /proc/mtd": NEW_MTD}.get(remote, "")
+
+            def led(self, value):
+                pass
 
         with tempfile.TemporaryDirectory() as d:
             files = pathlib.Path(d)

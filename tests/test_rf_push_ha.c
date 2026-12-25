@@ -17,6 +17,8 @@
  *   option; the ACK statuses for a wrong kind, a value out of range, an unknown device and the
  *   bridge away; an entry of the device's screen_buttons, one with a fixed value. enqueue_remote_device_cmd_slot() is
  *   wrapped (-Wl,--wrap) to see what goes to hub_daemon.
+ * - A thermostat: its target only to a remote with RF_CAP9_HA_CLIMATE, with its range as text; the
+ *   fields of its mode and fan speed, and their indexes and the room's temperature in the state.
  * - RF_MSG_HA_STATE: which devices, to whom and when; a newer state in place of one not ACKed yet;
  *   nothing before all is read, during a remote update or while a push must follow. */
 #undef main
@@ -459,6 +461,7 @@ int main(void) {
           "HA value: the page changed since the push: refused");
     run_push();
     h = nth_type(1, RF_MSG_HA_DEVICE, 0);
+    CHECK(h && h->p[1] == RF_HA_DEV_OWN_ORDER, "screen_buttons: the page keeps the order chosen on the Hub");
     CHECK(h && h->p[2] == 3 && h->p[3] == RF_HA_KIND_SLIDER && h->p[4] == RF_HA_KIND_BUTTON &&
           fields_of(h) == RF_HA_FIELD_LEVEL,
           "screen_buttons: Dim is a slider with its level, another device's entry and one with a fixed value 0");
@@ -515,6 +518,9 @@ int main(void) {
             const char *more = i == 1 ? ", \"ha\": {\"exported\": false}, \"kind\": \"slider\"" :
                                i == 2 ? ", \"kind\": \"button\", \"stateField\": \"muted\"" :
                                i == 25 ? ", \"kind\": \"slider\", \"stateField\": \"volume\"" :
+                               i == 27 ? ", \"kind\": \"slider\", \"stateField\": \"color_temp\"" :
+                               i == 28 ? ", \"kind\": \"slider\", \"stateField\": \"hue\"" :
+                               i == 29 ? ", \"kind\": \"button\", \"stateField\": \"hue\"" :
                                i == 26 ? ", \"kind\": \"select\", \"stateField\": \"level\", \"options\": [\"a\"]" : "";
             sprintf(d + strlen(d), "%s{\"name\": \"C%d\", \"label\": \"C%d\"%s}", i ? "," : "", i, i, more);
         }
@@ -532,15 +538,34 @@ int main(void) {
         CHECK(count_type(1, RF_MSG_HA_DEVICE) == 3 && e && e->p[0] == 0 && e->p[2] == 0 &&
               ha_text(1, RF_HA_TEXT_GROUP, 0, 0, 0, txt, sizeof(txt)) == 1,
               "an empty page: one RF_MSG_HA_DEVICE with no kinds, the group still follows");
+        CHECK(e && f1 && f2 && e->p[1] == RF_HA_DEV_OWN_ORDER && f1->p[1] == 0 && f2->p[1] == 0,
+              "the order flag is the device's own: set on the empty list, not on the page without one");
         CHECK(f1 && f2 && f1->p[0] == 2 && f1->p[2] == 24 && f1->p[15] == 0 && f2->p[0] == 2 && f2->p[2] == 6 &&
               f2->p[15] == 24, "30 commands: two RF_MSG_HA_DEVICE, 24 from 0 and 6 from 24");
         CHECK(f1 && kind_at(f1, 1) == RF_HA_KIND_NOT_SENDABLE && kind_at(f1, 2) == RF_HA_KIND_BUTTON &&
               fields_of(f1) == RF_HA_FIELD_MUTED << 6, "a command that is not exported is 0xF with no field; a mute button's field");
         CHECK(f2 && kind_at(f2, 1) == RF_HA_KIND_SLIDER && kind_at(f2, 2) == RF_HA_KIND_SELECT &&
-              fields_of(f2) == RF_HA_FIELD_VOLUME << 3, "a volume slider's field; a select that is not the input has none");
+              fields_of(f2) == (RF_HA_FIELD_VOLUME << 3 | RF_HA_FIELD_COLOR_TEMP << 9 | RF_HA_FIELD_HUE << 12),
+              "the fields of a volume, a white and a colour slider; a select that is not the input and a hue button have none");
         CHECK(value_frame("5", 25, RF_HA_KIND_SLIDER, 300, "C25") == RF_HA_VALUE_SENT && strcmp(s_value, "0.3") == 0 &&
               value_frame("5", 1, RF_HA_KIND_SLIDER, 300, "C1") == RF_HA_VALUE_NO_COMMAND,
               "HA value: command 25 is sent, the one not exported refused");
+
+        /* a list of 30: the order flag is in both frames */
+        char *m = malloc(8192);
+        strcpy(m, "{\"activities\": {}, \"devices\": {\"5\": {\"screen_buttons\": [");
+        for (int i = 0; i < 30; i++)
+            sprintf(m + strlen(m), "%s{\"label\": \"C%d\", \"command\": \"C%d\"}", i ? "," : "", 29 - i, 29 - i);
+        strcat(m, "]}}}");
+        write_file("/data/harmony/remote_slot1_map.json", m);
+        free(m);
+        run_push();
+        int own_order = 0;
+        for (int i = 0; i < count_type(1, RF_MSG_HA_DEVICE); i++) {
+            const frame_t *fr = nth_type(1, RF_MSG_HA_DEVICE, i);
+            if (fr->p[1] == RF_HA_DEV_OWN_ORDER && (fr->p[15] == 0 ? fr->p[2] == 24 : fr->p[15] == 24 && fr->p[2] == 6)) own_order++;
+        }
+        CHECK(count_type(1, RF_MSG_HA_DEVICE) == 3 && own_order == 2, "a list of 30: the order flag in both of its frames");
     }
 
     /* the 255 frame budget: 24 HomeAssistant devices, 4 commands with a 61-byte label (4 frames
@@ -1020,6 +1045,48 @@ int main(void) {
             cJSON_Delete(none);
             cJSON_Delete(list);
         }
+
+        /* a light's white and colour: payload[12..15], and the white's range in kelvin [16..19] */
+        {
+#define COLOUR_LIGHT(range) "{\"devices\": [{\"id\": \"2\", \"name\": \"Strip\", \"type\": \"HomeAssistant\", \"group\": \"light\"," \
+            " \"ha\": {\"key\": \"k2\"}, \"commands\": [{\"name\": \"White\", \"label\": \"White\", \"kind\": \"slider\"," \
+            " \"stateField\": \"color_temp\"" range "}, {\"name\": \"Hue\", \"label\": \"Color\", \"kind\": \"slider\"," \
+            " \"stateField\": \"hue\"}]}]}"
+#define ST_COLOUR(fields) "[{\"device\":\"2\",\"available\":true,\"power\":\"on\"," fields "}]"
+            write_file("/data/harmony/config/devices.json", COLOUR_LIGHT(", \"range\": [2000, 6535]"));
+            rf_ha_tick();
+            usleep(100000); /* the sender may still have one of the 64 on its way: it is not to be counted below */
+            int at0 = count_type(1, RF_MSG_HA_STATE);
+            post_states(ST_COLOUR("\"color_temp\":0.25,\"hue\":null"));
+            wait_frames(RF_MSG_HA_STATE, at0 + 1);
+            const frame_t *w = nth_type(1, RF_MSG_HA_STATE, at0);
+            CHECK(w && u16(&w->p[12]) == 250 && u16(&w->p[14]) == RF_HA_LEVEL_NONE && u16(&w->p[16]) == 2000 &&
+                  u16(&w->p[18]) == 6535 && u16(&w->p[6]) == RF_HA_LEVEL_NONE, "HA state: a light in white, its range in kelvin");
+            post_states(ST_COLOUR("\"color_temp\":null,\"hue\":0.5"));
+            wait_frames(RF_MSG_HA_STATE, at0 + 2);
+            w = nth_type(1, RF_MSG_HA_STATE, at0 + 1);
+            CHECK(w && u16(&w->p[12]) == RF_HA_LEVEL_NONE && u16(&w->p[14]) == 500 && u16(&w->p[16]) == 2000,
+                  "HA state: ... in colour, the range as well");
+            usleep(100000);
+            write_file("/data/harmony/config/devices.json", COLOUR_LIGHT(", \"range\": [2700, 10000]"));
+            rf_ha_tick();
+            wait_frames(RF_MSG_HA_STATE, at0 + 3);
+            w = nth_type(1, RF_MSG_HA_STATE, at0 + 2);
+            CHECK(w && u16(&w->p[14]) == 500 && u16(&w->p[16]) == 2700 && u16(&w->p[18]) == 10000,
+                  "HA state: another range alone goes out too");
+            usleep(100000);
+            write_file("/data/harmony/config/devices.json", COLOUR_LIGHT(""));
+            rf_ha_tick();
+            wait_frames(RF_MSG_HA_STATE, at0 + 4);
+            w = nth_type(1, RF_MSG_HA_STATE, at0 + 3);
+            CHECK(w && u16(&w->p[16]) == 0 && u16(&w->p[18]) == 0, "HA state: a white without a range: 0");
+            usleep(100000);
+            write_file("/data/harmony/config/devices.json", COLOUR_LIGHT("") " ");
+            rf_ha_tick();
+            usleep(300000);
+            CHECK(count_type(1, RF_MSG_HA_STATE) == at0 + 4, "HA state: the device list saved with nothing new for it: no frame");
+            write_file("/data/harmony/config/devices.json", devs);
+        }
         post_states("[" ST2("0.9", "HDMI 1") "]");
         CHECK(post_states("[{\"device\":\"2\",\"removed\":true}]") == 1 && post_states("[{\"device\":\"2\",\"removed\":true}]") == 0,
               "HA state: a removed device leaves the table");
@@ -1055,6 +1122,126 @@ int main(void) {
         run_push();
         CHECK(s_icon_syncs == 2, "HA icons: an image that did not arrive with the push is tried again");
         g_paired_remotes[1].active = true;
+    }
+
+    /* a thermostat (docs/API.md 12.2, capability ha_climate) */
+    {
+#define TARGET(limits, step) "{\"name\": \"Temperature\", \"label\": \"Temperature\", \"kind\": \"slider\"," \
+            " \"stateField\": \"level\", \"range\": " limits ", \"step\": " step ", \"unit\": \"°C\"}"
+#define THERMOSTAT(limits, step) "{\"devices\": [{\"id\": \"2\", \"name\": \"Heating\", \"type\": \"HomeAssistant\"," \
+            " \"group\": \"climate\", \"ha\": {\"key\": \"k2\"}, \"commands\": [" TARGET(limits, step) "," \
+            "{\"name\": \"Mode\", \"label\": \"Mode\", \"kind\": \"select\", \"stateField\": \"mode\", \"options\": [\"Off\", \"Heat\"]}," \
+            "{\"name\": \"Fan\", \"label\": \"Fan\", \"kind\": \"select\", \"stateField\": \"fan_mode\", \"options\": [\"Auto\", \"Low\", \"High\"]}," \
+            "{\"name\": \"PowerToggle\", \"label\": \"Toggle\", \"kind\": \"switch\"}]}]}"
+        write_file("/data/harmony/config/devices.json", THERMOSTAT("[15, 32]", "0.5"));
+        write_file("/data/harmony/config/ha_icons.json", "{\"ha_climate\": \"bulb_on.png\"}");
+        write_file("/data/harmony/remote_slot1_map.json", "{\"activities\": {}}");
+        rf_ha_icons_changed();
+        uint8_t was = g_remote_versions[0].caps9;
+        g_remote_versions[0].caps9 = RF_CAP9_DEVICE_ICONS;
+        run_push();
+        h = nth_type(1, RF_MSG_HA_DEVICE, 0);
+        CHECK(h && h->p[2] == 4 && kind_at(h, 0) == RF_HA_KIND_NOT_SENDABLE && kind_at(h, 1) == RF_HA_KIND_SELECT &&
+              kind_at(h, 2) == RF_HA_KIND_SELECT && fields_of(h) == RF_HA_FIELD_POWER << 9 && count_text(1, RF_HA_TEXT_RANGE) == 0 &&
+              count_text(1, RF_HA_TEXT_OPTION) == 5, "thermostat: a remote that does not know it gets no target, its modes without a state");
+        CHECK(value_frame("2", 0, RF_HA_KIND_SLIDER, 500, "Temperature") == RF_HA_VALUE_NO_COMMAND && s_cmds == 0 &&
+              value_frame("2", 1, RF_HA_KIND_SELECT, 1, "Mode") == RF_HA_VALUE_SENT && strcmp(s_value, "\"Heat\"") == 0,
+              "thermostat: ... and may set the mode, not the target");
+        g_remote_versions[0].caps9 |= RF_CAP9_HA_CLIMATE;
+        CHECK(value_frame("2", 1, RF_HA_KIND_SELECT, 1, "Mode") == RF_HA_VALUE_NO_COMMAND,
+              "thermostat: the remote knows it after its update: another page, until the push");
+        run_push();
+        h = nth_type(1, RF_MSG_HA_DEVICE, 0);
+        CHECK(h && kind_at(h, 0) == RF_HA_KIND_SLIDER &&
+              fields_of(h) == (RF_HA_FIELD_LEVEL | RF_HA_FIELD_MODE << 3 | RF_HA_FIELD_FAN_MODE << 6 | RF_HA_FIELD_POWER << 9),
+              "thermostat: the fields of the target, the mode, the fan speed and the switch");
+        CHECK(ha_text(1, RF_HA_TEXT_RANGE, 0, 0, 0, txt, sizeof(txt)) == 1 && strcmp(txt, "15 32 0.5 °C") == 0 &&
+              count_text(1, RF_HA_TEXT_RANGE) == 1, "RF_MSG_HA_TEXT: the target's range, step and unit");
+        CHECK(value_frame("2", 0, RF_HA_KIND_SLIDER, 441, "Temperature") == RF_HA_VALUE_SENT && strcmp(s_value, "0.441") == 0,
+              "thermostat: the target is sent as a slider's value");
+
+        int sv[2];
+        if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) != 0) { perror("socketpair"); exit(1); }
+        memset(s_frame_count, 0, sizeof(s_frame_count));
+        s_stop = 0;
+        g_rf_fd = sv[0];
+        s_radio_fd = sv[1];
+        pthread_t th;
+        pthread_create(&th, NULL, radio_worker, NULL);
+#define ST_CLIMATE(power, fields) "[{\"device\":\"2\",\"available\":true,\"power\":\"" power "\"," fields "}]"
+        rf_ha_slot_started(1, 1);
+        CHECK(wait_frames(RF_MSG_HA_BRIDGE, 1) && u16(&nth_type(1, RF_MSG_HA_BRIDGE, 0)->p[17]) == 467,
+              "RF_MSG_HA_BRIDGE: the icon chosen for the thermostats, the last one");
+        usleep(100000);
+        int at0 = count_type(1, RF_MSG_HA_STATE);
+        post_states(ST_CLIMATE("on", "\"level\":0.441,\"mode\":\"Heat\",\"fan_mode\":\"High\",\"temperature\":21.34"));
+        wait_frames(RF_MSG_HA_STATE, at0 + 1);
+        const frame_t *w = nth_type(1, RF_MSG_HA_STATE, at0);
+        CHECK(w && w->p[5] == 1 && u16(&w->p[6]) == 441 && w->p[11] == RF_HA_INPUT_NONE && w->p[20] == 1 && w->p[21] == 2 &&
+              u16(&w->p[22]) == 213 && w->p[24] == 0, "HA state: a thermostat's target, mode, fan speed and room");
+        usleep(100000);
+        post_states(ST_CLIMATE("off", "\"level\":0.441,\"mode\":\"Off\",\"fan_mode\":\"Turbo\",\"temperature\":-0.5"));
+        wait_frames(RF_MSG_HA_STATE, at0 + 2);
+        w = nth_type(1, RF_MSG_HA_STATE, at0 + 1);
+        CHECK(w && w->p[5] == 0 && u16(&w->p[6]) == 441 && w->p[20] == 0 && w->p[21] == RF_HA_INPUT_NONE &&
+              (int16_t)u16(&w->p[22]) == -5, "HA state: ... off keeps the target; a fan speed not among its options is none; below zero");
+        usleep(100000);
+        post_states(ST_CLIMATE("off", "\"level\":null,\"mode\":\"Off\",\"fan_mode\":null,\"temperature\":null"));
+        wait_frames(RF_MSG_HA_STATE, at0 + 3);
+        w = nth_type(1, RF_MSG_HA_STATE, at0 + 2);
+        CHECK(w && u16(&w->p[6]) == RF_HA_LEVEL_NONE && w->p[20] == 0 && w->p[21] == RF_HA_INPUT_NONE && u16(&w->p[22]) == RF_HA_TEMP_NONE,
+              "HA state: ... nothing known but the mode");
+        usleep(100000);
+        post_states(ST_CLIMATE("on", "\"level\":0.5,\"mode\":\"Heat\",\"fan_mode\":\"Low\",\"temperature\":21"));
+        wait_frames(RF_MSG_HA_STATE, at0 + 4);
+        usleep(100000);
+        /* the room alone */
+        post_states(ST_CLIMATE("on", "\"level\":0.5,\"mode\":\"Heat\",\"fan_mode\":\"Low\",\"temperature\":21.5"));
+        CHECK(wait_frames(RF_MSG_HA_STATE, at0 + 5) && u16(&nth_type(1, RF_MSG_HA_STATE, at0 + 4)->p[22]) == 215,
+              "HA state: ... only the room's temperature is new: sent");
+        usleep(100000);
+        post_states(ST_CLIMATE("on", "\"level\":0.5,\"mode\":\"Heat\",\"fan_mode\":\"Low\",\"temperature\":7000"));
+        CHECK(wait_frames(RF_MSG_HA_STATE, at0 + 6) && u16(&nth_type(1, RF_MSG_HA_STATE, at0 + 5)->p[22]) == RF_HA_TEMP_NONE,
+              "HA state: ... a room's temperature that does not fit the frame is none");
+        usleep(100000);
+        post_states(ST_CLIMATE("on", "\"level\":0.5,\"mode\":\"Heat\",\"fan_mode\":\"Low\",\"temperature\":21"));
+        wait_frames(RF_MSG_HA_STATE, at0 + 7);
+        usleep(100000);
+        /* other limits: 0.5 is another temperature than the remote would show */
+        write_file("/data/harmony/config/devices.json", THERMOSTAT("[5, 30]", "0.5"));
+        rf_keymap_invalidate_devices_cache();
+        rf_ha_tick();
+        wait_frames(RF_MSG_HA_STATE, at0 + 8);
+        w = nth_type(1, RF_MSG_HA_STATE, at0 + 7);
+        CHECK(w && u16(&w->p[6]) == RF_HA_LEVEL_NONE && w->p[20] == RF_HA_INPUT_NONE && w->p[21] == RF_HA_INPUT_NONE &&
+              u16(&w->p[22]) == 210, "HA state: another range since the push: no target, no mode, until the next one");
+        CHECK(value_frame("2", 0, RF_HA_KIND_SLIDER, 441, "Temperature") == RF_HA_VALUE_NO_COMMAND && s_cmds == 0,
+              "thermostat: ... and a target from the old range is refused");
+        s_stop = 1;
+        shutdown(sv[0], SHUT_RDWR);
+        pthread_join(th, NULL);
+        close(sv[0]);
+        close(sv[1]);
+        g_rf_fd = -1;
+
+        /* 24 devices of 10 targets: their ranges do not fit beside the groups, so none goes */
+        char *big = malloc(262144);
+        strcpy(big, "{\"devices\": [");
+        for (int d = 0; d < 24; d++) {
+            sprintf(big + strlen(big), "%s{\"id\": \"%d\", \"name\": \"HA %d\", \"type\": \"HomeAssistant\", \"group\": \"climate\","
+                    " \"ha\": {\"key\": \"h%d\"}, \"commands\": [", d ? "," : "", 10 + d, d, d);
+            for (int k = 0; k < 10; k++) sprintf(big + strlen(big), "%s" TARGET("[%d, 32]", "1"), k ? "," : "", k);
+            strcat(big, "]}");
+        }
+        strcat(big, "]}");
+        write_file("/data/harmony/config/devices.json", big);
+        free(big);
+        run_push();
+        int greyed = 0;
+        for (int i = 0; i < 240; i++) greyed += kind_at(nth_type(1, RF_MSG_HA_DEVICE, i / 10), i % 10) == RF_HA_KIND_NOT_SENDABLE;
+        CHECK(count_type(1, RF_MSG_HA_DEVICE) == 24 && greyed == 240 && count_text(1, RF_HA_TEXT_RANGE) == 0 &&
+              count_text(1, RF_HA_TEXT_GROUP) == 24, "budget: too many ranges: none, and the targets are 0xF");
+        g_remote_versions[0].caps9 = was;
     }
 
     if (s_fail)

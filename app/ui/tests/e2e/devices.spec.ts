@@ -587,6 +587,32 @@ test('adds a Bluetooth key and an MQTT command from the creators', async ({ page
   ]);
 });
 
+for (const locale of ['en-US', 'fr-FR', 'de-DE']) {
+  test.describe(`${locale} infrared creators on a 360 px phone`, () => {
+    test.use({ locale, viewport: { width: 360, height: 800 } });
+
+    test('cut no word of their tabs', async ({ page }) => {
+      await fakeHub(page, () => inventory);
+      await page.goto('/#/devices/2001/commands/add/ir');
+      const tabs = page.getByRole('main').getByRole('tab');
+      await expect(tabs).toHaveCount(4);
+
+      const cut = await tabs.evaluateAll((all) =>
+        all.flatMap((tab) => {
+          const text = document.createTreeWalker(tab, NodeFilter.SHOW_TEXT).nextNode() as Text;
+          return [...text.data.matchAll(/[^\s-]+/g)].flatMap(({ 0: word, index }) => {
+            const range = document.createRange();
+            range.setStart(text, index);
+            range.setEnd(text, index + word.length);
+            return range.getClientRects().length > 1 ? [word] : [];
+          });
+        }),
+      );
+      expect(cut).toEqual([]);
+    });
+  });
+}
+
 test('previews a pasted list of codes, then imports the ones picked', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const hub = await fakeHub(page, () => inventory);

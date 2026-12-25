@@ -225,6 +225,31 @@ class Fetch(unittest.TestCase):
         self.assertEqual(subprocess.run([self.hub_fetch], capture_output=True).returncode, 2)
         self.assertEqual(subprocess.run([self.hub_fetch, "--probe"], capture_output=True).returncode, 0)
 
+    def test_seal_and_open(self):
+        """--seal / --open (backup_seal.c): the file opens with its passphrase, mode 600; a wrong
+        passphrase exits 3, a plain file 1, a short passphrase is refused"""
+        pw, wrong, short = (os.path.join(self.d, n) for n in ("pw", "wrong", "short"))
+        for path, text in ((pw, "a long passphrase\n"), (wrong, "another passphrase\n"), (short, "short\n")):
+            with open(path, "w") as f:
+                f.write(text)
+        plain, sealed, back = (os.path.join(self.d, n) for n in ("plain", "sealed", "back"))
+        with open(plain, "wb") as f:
+            f.write(b'{"version": 1, "devices": []}')
+        run = lambda *a: subprocess.run([self.hub_fetch, *a], capture_output=True, timeout=60)
+        self.assertEqual(run("--seal", pw, "--iterations", "1000", plain, sealed).returncode, 0)
+        self.assertEqual(os.stat(sealed).st_mode & 0o777, 0o600)
+        with open(sealed, "rb") as f:
+            self.assertEqual(f.read(12), b"HNGBAK1\0\0\0\x03\xe8")
+        self.assertEqual(run("--open", pw, sealed, back).returncode, 0)
+        with open(back, "rb") as f:
+            self.assertEqual(f.read(), b'{"version": 1, "devices": []}')
+        r = run("--open", wrong, sealed, os.path.join(self.d, "nope"))
+        self.assertEqual(r.returncode, 3)
+        self.assertFalse(os.path.exists(os.path.join(self.d, "nope")))
+        self.assertEqual(run("--open", pw, plain, os.path.join(self.d, "nope")).returncode, 1)
+        self.assertEqual(run("--seal", short, plain, os.path.join(self.d, "nope")).returncode, 1)
+        self.assertEqual(run("--seal", pw, plain).returncode, 2)
+
     def test_tcp_tls_and_status_file(self):
         """--tcp --tls with --pin-any reports the key; --pin with another key is refused"""
         status = os.path.join(self.d, "status")

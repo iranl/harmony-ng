@@ -22,6 +22,7 @@ describe('stepKind', () => {
     [switchedStep(), 'switched'],
     [{ type: 'ActivitySwitched' }, 'switched'],
     [{ type: 'Command', deviceId: '0', command: 'switched' }, 'switched'],
+    [{ type: 'If', then: [], else: [] }, 'if'],
   ])('reads %j as a %s step', (step, kind) => {
     expect(stepKind(step)).toBe(kind);
   });
@@ -177,5 +178,24 @@ describe('activityDeviceIds', () => {
       stopSequence: [commandStep('4', 'PowerOff')],
     };
     expect(activityDeviceIds(activity, ['startSequence'])).toEqual(['2', '3']);
+  });
+});
+
+describe('activityDeviceIds', () => {
+  it('has the devices the branches of an If step send to, not those of its condition', () => {
+    const inner = { type: 'if', then: [commandStep('6', 'Play')], else: [delayStep()] };
+    const activity = {
+      deviceIds: ['1'],
+      startSequence: [
+        {
+          type: 'If',
+          when: { deviceId: '9', is: 'on' },
+          then: [commandStep('5', 'Play')],
+          else: [inner],
+        },
+      ],
+      stopSequence: [],
+    };
+    expect(activityDeviceIds(activity)).toEqual(['1', '5', '6']);
   });
 });

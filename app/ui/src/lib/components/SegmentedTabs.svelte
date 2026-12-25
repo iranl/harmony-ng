@@ -11,6 +11,8 @@
     /** Accessible name of the tab list. */
     label: string;
     segments: SegmentItem[];
+    /** Allow a long list of tabs to break into rows on narrow screens. */
+    wrap?: boolean;
     /** Id of the selected segment. */
     selected: string;
     onselect: (id: string) => void;
@@ -23,7 +25,7 @@
     panelId?: (segmentId: string) => string;
   }
 
-  let { label, segments, selected, onselect, id, panelId }: Props = $props();
+  let { label, segments, selected, onselect, id, panelId, wrap = false }: Props = $props();
 
   const generatedId = $props.id();
   const uid = $derived(id ?? generatedId);
@@ -77,7 +79,14 @@
 
 <!-- The tab buttons are the focus targets; the tablist itself needs no tab stop. -->
 <!-- svelte-ignore a11y_interactive_supports_focus -->
-<div class="segmented-tabs" role="tablist" aria-label={label} bind:this={root} {onkeydown}>
+<div
+  class="segmented-tabs"
+  class:wrap
+  role="tablist"
+  aria-label={label}
+  bind:this={root}
+  {onkeydown}
+>
   {#each segments as segment (segment.id)}
     <button
       type="button"
@@ -123,6 +132,17 @@
     font-weight: 500;
     line-height: 1.2;
     cursor: pointer;
+  }
+
+  /* Give long lists (e.g. IR sources) a second row before breaking words. */
+  .wrap {
+    flex-wrap: wrap;
+    border-radius: var(--radius-card);
+  }
+
+  .wrap .segment {
+    flex: 1 1 auto;
+    max-width: 100%;
   }
 
   .segment[aria-selected='true'] {

@@ -38,6 +38,12 @@
 /* Remote -> Hub */
 #define RF_MSG_BUTTON_PRESS        0x14  /* Physical button event */
 #define RF_MSG_ACTIVITY_REQUEST    0x15  /* Start/stop activity */
+/* RF_MSG_ACTIVITY_REQUEST payload[0..11]: the activity id ("-1" a stop); payload[12]: flags, 0 from
+ * older remotes (a switch or a stop; a stop while off does nothing). An older Hub reads only the
+ * id: a restart, or a re-send of the power offs, does nothing there (#534). */
+#define RF_ACT_REQ_FLAGS_OFF       12
+#define RF_ACT_REQ_RESTART         0x01  /* run the running activity's start sequence again: no stop, no switch */
+#define RF_ACT_REQ_RESEND_OFF      0x02  /* with "-1" while the Hub is off: send the discrete power offs again (confirmed) */
 #define RF_MSG_DEVICE_CMD_REQUEST  0x16  /* Send device command */
 #define RF_MSG_SYNC_REQUEST        0x17  /* Ask Hub for current state */
 #define RF_MSG_BATTERY_STATUS      0x18  /* Battery percent, charging state, voltage */
@@ -171,18 +177,19 @@
 #define RF_MSG_HA_BRIDGE           0x3C  /* Hub -> Remote: payload[0] 1 the bridge is connected, 0 not (ACK'd) */
 #define RF_MSG_HA_VALUE            0x3D  /* Remote -> Hub: a slider or select value from a device page (ACK'd) */
 #define RF_MSG_HA_STATE            0x3E  /* Hub -> Remote: a HomeAssistant device's state (ACK'd) */
-#define RF_HA_LEVEL_NONE           0xFFFF /* RF_MSG_HA_STATE payload[6..7] level, [8..9] volume: none known */
+#define RF_HA_LEVEL_NONE           0xFFFF /* RF_MSG_HA_STATE payload[6..7] level, [8..9] volume, [12..13] white, [14..15] hue: none known */
 #define RF_HA_STATE_UNKNOWN        2      /* RF_MSG_HA_STATE payload[5] power, [10] muted: not known (0 no, 1 yes) */
-#define RF_HA_INPUT_NONE           0xFF   /* RF_MSG_HA_STATE payload[11]: no option of the input select */
+#define RF_HA_INPUT_NONE           0xFF   /* RF_MSG_HA_STATE payload[11] input, [20] mode, [21] fan mode: no option of its select */
+#define RF_HA_TEMP_NONE            0x7FFF /* RF_MSG_HA_STATE payload[22..23], the room in tenths of a degree, signed: none known */
 
 /* The icons the user chose on the Hub for the Home Assistant levels (docs/API.md 12.6,
  * `/api/ha-bridge/icons`), one RF_MSG_HA_BRIDGE icon id each, in this order: the "Home Assistant"
  * row ("homeassistant"), then each kind ("ha_<group>"). */
-#define RF_HA_ICON_COUNT 8
+#define RF_HA_ICON_COUNT 9
 static inline const char *rf_ha_icon_id(int idx) {
     static const char *const ids[RF_HA_ICON_COUNT] = {
         "homeassistant", "ha_light", "ha_switch", "ha_input_boolean", "ha_cover", "ha_fan",
-        "ha_media_player", "ha_scene"
+        "ha_media_player", "ha_scene", "ha_climate"
     };
     return idx >= 0 && idx < RF_HA_ICON_COUNT ? ids[idx] : NULL;
 }
@@ -193,22 +200,30 @@ static inline int rf_ha_icon_index(const char *group) {
         if (strcmp(rf_ha_icon_id(i) + 3, group) == 0) return i;
     return -1;
 }
+/* RF_MSG_HA_DEVICE payload[1] */
+#define RF_HA_DEV_OWN_ORDER        0x01  /* the page has screen_buttons: drawn in that order */
 #define RF_HA_KIND_BUTTON          0
 #define RF_HA_KIND_SWITCH          1
 #define RF_HA_KIND_SLIDER          2
 #define RF_HA_KIND_SELECT          3
 #define RF_HA_KIND_NOT_SENDABLE    0xF   /* shown greyed, sends nothing; so is any other value */
-/* The field of RF_MSG_HA_STATE a command shows, 3 bits each in RF_MSG_HA_DEVICE payload[16..24] */
+/* The field of RF_MSG_HA_STATE a command shows, 3 bits each in RF_MSG_HA_DEVICE payload[16..24].
+ * 6 and 7 say something else for a slider than for a select. */
 #define RF_HA_FIELD_NONE           0
 #define RF_HA_FIELD_POWER          1
 #define RF_HA_FIELD_MUTED          2
 #define RF_HA_FIELD_LEVEL          3
 #define RF_HA_FIELD_VOLUME         4
 #define RF_HA_FIELD_INPUT          5
+#define RF_HA_FIELD_COLOR_TEMP     6     /* a light's white, warmest to coldest */
+#define RF_HA_FIELD_HUE            7     /* a light's colour, 0 to 360 degrees */
+#define RF_HA_FIELD_MODE           6     /* of a select: a thermostat's mode */
+#define RF_HA_FIELD_FAN_MODE       7     /* of a select: its fan speed */
 #define RF_HA_TEXT_GROUP           0
 #define RF_HA_TEXT_AREA            1
 #define RF_HA_TEXT_LABEL           2
 #define RF_HA_TEXT_OPTION          3
+#define RF_HA_TEXT_RANGE           4     /* a slider's lowest and highest value, step and unit: "60 90 0.5 F" */
 #define RF_HA_TEXT_PART            20    /* text bytes per RF_MSG_HA_TEXT, payload[5..24] */
 #define RF_HA_TEXT_FRAMES_MAX      255   /* RF_MSG_HA_TEXT frames in one push */
 #define RF_HA_FRAME_CMDS           24    /* commands in one RF_MSG_HA_DEVICE; the next frame goes on from there */
@@ -218,6 +233,60 @@ static inline int rf_ha_icon_index(const char *group) {
 #define RF_HA_VALUE_NO_COMMAND     0x01
 #define RF_HA_VALUE_OUT_OF_RANGE   0x02
 #define RF_HA_VALUE_NO_BRIDGE      0x03
+
+/* The step a running switch is at, Hub -> Remote, not ACK'd: only to remotes that report
+ * RF_CAP9_STEP_STATE. It never opens, holds or closes the switch screen: RF_MSG_ACTIVITY_SYNC does.
+ * payload[0] = RF_STEP_*, [1] = the target activity (rf_step_tag()), [2] = the step's number,
+ * [3] = the number of steps, [4] = RF_STEP_WHY_*, [5..12] = device id, [13..24] = command name
+ * (cut on a character; NUL-padded). The step by name, not by its number in the step list of
+ * RF_MSG_STEP_LIST_CHUNK: that list has the start steps alone, the switch also stops devices,
+ * powers them and waits for them. */
+#define RF_MSG_STEP_STATE          0x4A
+#define RF_STEP_PAUSE              0x00  /* a wait between commands, or no step yet */
+#define RF_STEP_WAITING            0x01  /* sent, its result is waited for; or it is sent again */
+#define RF_STEP_SENT               0x02  /* sent; also what a remote shows for a value it does not know */
+#define RF_STEP_ACKED              0x03
+#define RF_STEP_VERIFIED           0x04
+#define RF_STEP_SKIPPED            0x05
+#define RF_STEP_FAILED             0x06
+#define RF_STEP_ASK                0x07  /* failed, and the Hub waits for the user's answer in an app */
+#define RF_STEP_WHY_NONE           0x00
+#define RF_STEP_WHY_ALREADY_ON     0x01
+#define RF_STEP_WHY_ALREADY_OFF    0x02
+#define RF_STEP_WHY_ALREADY_SET    0x03
+#define RF_STEP_WHY_NO_ANSWER      0x04
+#define RF_STEP_WHY_NOT_CONNECTED  0x05
+#define RF_STEP_WHY_REFUSED        0x06
+#define RF_STEP_WHY_NOT_CONFIRMED  0x07  /* the device's state says otherwise */
+#define RF_STEP_DEV_LEN            8
+#define RF_STEP_CMD_LEN            12
+
+/* The single fixes of Help (GET /api/activity/help, POST /api/activity/help/fix).
+ * RF_MSG_FIX_REQUEST, Remote -> Hub: payload[0] = RF_FIX_*, [1..12] = the running activity's id,
+ * [13..20] = device id (0 for a list), [21] = the request's number. A request sent again (no answer
+ * came) keeps its number: the Hub runs it once, so a power toggle is never sent twice.
+ * RF_MSG_FIX_STATUS, Hub -> Remote: payload[0] = RF_FIXST_*, [1] = the number of the request it
+ * answers. Every request gets RF_FIXST_HEARD at once (not ACK'd), then its result, each frame ACK'd.
+ * A Hub without the fixes drops the request like any unknown type: the remote asks again, then
+ * starts the Help it knows (RF_MSG_HELP_REQUEST). */
+#define RF_MSG_FIX_REQUEST         0x4B
+#define RF_FIX_LIST                0x00
+#define RF_FIX_POWER               0x01
+#define RF_FIX_INPUT               0x02
+#define RF_MSG_FIX_STATUS          0x4C
+#define RF_FIXST_HEARD             0x01
+#define RF_FIXST_BUSY              0x02  /* the Hub is sending something else */
+#define RF_FIXST_FAILED            0x03  /* not sent, or no list */
+#define RF_FIXST_SENT              0x04  /* the fix's commands have gone out */
+#define RF_FIXST_NO_ANSWER         0x05  /* the Hub's daemon did not answer: the fix may have gone out */
+#define RF_FIXST_ENTRY             0x10  /* [2] index, [3] count (0: no fixes), [4] RF_FIXF_*, [5..12] device id,
+                                            [13..24] device name (power) or the input wanted (input) */
+#define RF_FIXST_INPUT             0x11  /* [2] index, [3..24] the input that entry's device is on:
+                                            before the entry, and only when it is known and not the one wanted */
+#define RF_FIXF_INPUT              0x01  /* an input fix, else a power fix */
+#define RF_FIXF_NEEDED             0x02  /* the device's state says it is needed */
+#define RF_FIXF_NOT_NEEDED         0x04  /* the device's state says it is not; neither bit: not known */
+#define RF_FIX_MAX                 32    /* entries of a list */
 
 /* Remote plugins and themes (docs/REMOTE_PLUGINS.md, docs/HARMONY_RF_PROTOCOL.md 5.1). Types
  * 0x37-0x3F are taken or reserved by others (the table in HARMONY_RF_PROTOCOL.md 5.1); 0x43 is
@@ -543,6 +612,16 @@ static inline const char *rf_nav_legacy_key_name(int role) {
 /* VERSION_REPORT payload[9]: a second capability byte (payload[7] bits 0x01-0x08 are promised to
  * #351, #875 and #959). 0 from older remotes. */
 #define RF_CAP9_DEVICE_ICONS       0x01  /* stores RF_MSG_DEVICE_CMD_ICONS (0x46): device-page icons and flags */
+#define RF_CAP9_STEP_STATE         0x02  /* shows RF_MSG_STEP_STATE (0x4A) on its switch screen; asks for the
+                                            single fixes of Help (RF_MSG_FIX_*) */
+/* 0x04 is asked for by #1089 */
+#define RF_CAP9_HA_LIGHT_COLOR     0x08  /* knows the state fields color_temp and hue (5.3): an update to it
+                                            brings a push, an older remote kept them as 0 */
+#define RF_CAP9_HA_OWN_ORDER       0x10  /* keeps RF_HA_DEV_OWN_ORDER (5.3): an update to it brings a push,
+                                            an older remote did not store the flag */
+#define RF_CAP9_HA_CLIMATE         0x20  /* knows a thermostat (5.3): a slider with a range and a step
+                                            (RF_HA_TEXT_RANGE), the state fields mode and fan mode and the
+                                            room's temperature; an update to it brings a push */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */
@@ -611,7 +690,7 @@ static inline uint8_t rf_key_counter_next(uint8_t c) {
 #define RF_IS_HUB_SUBID(b) ((b) == RF_SUBID_HUB || (b) == RF_SUBID_HUB_ALT)
 
 /* Helper: validate received frame. A new message type must be added here (the last ones are
-   RF_MSG_UI_STATE, RF_MSG_IR_PLAY and RF_MSG_PLUGIN_DATA), or the remote drops it before any handler sees it. */
+   RF_MSG_UI_STATE, RF_MSG_STEP_STATE, RF_MSG_FIX_REQUEST and RF_MSG_FIX_STATUS), or the remote drops it before any handler sees it. */
 static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
     if (len >= 32 && raw[0] == RF_REPORT_ID && RF_IS_HUB_SUBID(raw[2])) {
         if ((raw[4] & 0xE0) == 0x40 || (raw[4] & 0xE0) == 0x60) {
@@ -621,6 +700,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_UI_STATE) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_PLUGIN_DATA) || /* blobs, IR_PLAY (0x43), plugins */
                    (t == RF_MSG_DEVICE_CMD_ICONS) || (t == RF_MSG_KEY_FEEDBACK) ||
+                   (t >= RF_MSG_STEP_STATE && t <= RF_MSG_FIX_STATUS) ||
                    (t >= RF_MSG_HA_DEVICE && t <= RF_MSG_HA_STATE) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
@@ -634,6 +714,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_UI_STATE) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_PLUGIN_DATA) || /* blobs, IR_PLAY (0x43), plugins */
                    (t == RF_MSG_DEVICE_CMD_ICONS) || (t == RF_MSG_KEY_FEEDBACK) ||
+                   (t >= RF_MSG_STEP_STATE && t <= RF_MSG_FIX_STATUS) ||
                    (t >= RF_MSG_HA_DEVICE && t <= RF_MSG_HA_STATE) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
@@ -653,6 +734,15 @@ static inline uint16_t rf_crc16(const uint8_t *data, size_t len) {
         }
     }
     return crc;
+}
+
+/* Which switch an RF_MSG_STEP_STATE belongs to, in one byte: of the activity id as
+ * RF_MSG_ACTIVITY_SYNC carries it (at most 10 characters). A remote that shows another switch (a
+ * newer request, a start notice that was lost) leaves the frame out. */
+static inline uint8_t rf_step_tag(const char *activity_id) {
+    size_t n = 0;
+    while (activity_id && n < 10 && activity_id[n]) n++;
+    return (uint8_t)(rf_crc16((const uint8_t *)activity_id, n) & 0xFF);
 }
 
 /* Helper: standard CRC32 for OTA binary verification / resume */

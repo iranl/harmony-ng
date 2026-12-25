@@ -3,6 +3,7 @@ import {
   deviceStateOnFixture,
   deviceStateUnknownFixture,
 } from '../../src/test/fixtures/deviceState.ts';
+import { rfStatusFixture } from '../../src/test/fixtures/rfStatus.ts';
 import { activityState, completed, fakeHub, step } from './fake-hub.ts';
 
 const banner = (page: Page) => page.getByRole('region', { name: 'Activities' });
@@ -15,9 +16,8 @@ test('starts an activity from a card, shows its steps and the next request, then
   await page.goto('/#/remote');
 
   await expect(page.getByRole('heading', { name: 'Everything’s off' })).toBeVisible();
-  await expect(cards(page).getByRole('button', { name: /Watch TV/ })).toContainText(
-    'Living Room TV',
-  );
+  // The name alone: the devices are in the list below.
+  await expect(cards(page).getByRole('button', { name: /Watch TV/ })).toHaveText('Watch TV');
   await cards(page)
     .getByRole('button', { name: /Watch TV/ })
     .click();
@@ -238,8 +238,9 @@ test('switches activity from its name and turns it off with Power on a phone', a
 for (const [width, height] of [
   [1440, 900],
   [1024, 768],
+  [768, 1024],
 ] as const)
-  test(`leaves the header to the activity bar at ${width}x${height}, with Edit next to More keys`, async ({
+  test(`leaves the header to the activity bar at ${width}x${height}, with the buttons beside the name`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height });
@@ -247,33 +248,50 @@ for (const [width, height] of [
     await page.goto('/#/remote');
     const box = async (target: Locator) => (await target.boundingBox())!;
 
-    // The bar names the running activity and turns it off; the heading is for screen readers.
+    // The bar names the running activity and turns it off; its name alone is over the keys.
     await expect(banner(page).getByRole('button', { name: 'Watch TV' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
     await expect(banner(page).getByRole('button', { name: 'Power Off' })).toBeEnabled();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Watch TV');
+    const name = page.getByRole('heading', { level: 1, name: 'Watch TV' });
+    await expect(name).toHaveCSS('font-size', '20px');
+    await expect(name.getByRole('button')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Turn off' })).toHaveCount(0);
 
-    // The keys start right under the bar, and the whole keypad is in view.
-    const [bar, keys] = [await box(banner(page)), await box(keypad(page))];
-    expect(keys.y - (bar.y + bar.height)).toBeLessThanOrEqual(16);
-    expect(keys.y + keys.height).toBeLessThanOrEqual(height);
-
-    // Edit is level with More keys, on its right.
+    // The name and the buttons of the remote are one row, the keys right under it, from the same
+    // left edge to the bar's right one.
+    const more = page.getByRole('button', { name: 'More keys' });
     const edit = page.getByRole('link', { name: 'Edit web remote' });
-    const more = keypad(page).getByRole('button', { name: 'More keys' });
-    const [editBox, moreBox] = [await box(edit), await box(more)];
-    expect(editBox.x).toBeGreaterThanOrEqual(moreBox.x + moreBox.width);
-    expect(
-      Math.abs(editBox.y + editBox.height / 2 - (moreBox.y + moreBox.height / 2)),
-    ).toBeLessThanOrEqual(1);
+    const [bar, title, keys] = [await box(banner(page)), await box(name), await box(keypad(page))];
+    const [first, last] = [await box(more), await box(edit)];
+    expect(first.y - (bar.y + bar.height)).toBeLessThanOrEqual(16);
+    expect(keys.y - (first.y + first.height)).toBeLessThanOrEqual(16);
+    expect(Math.abs(title.y + title.height / 2 - (first.y + first.height / 2))).toBeLessThan(1);
+    expect(last.y).toBe(first.y);
+    expect([title.x, keys.x]).toEqual([bar.x, bar.x]);
+    expect(last.x + last.width).toBeCloseTo(bar.x + bar.width, 0);
+    if (width >= 840) expect(keys.y + keys.height).toBeLessThanOrEqual(height);
+    for (const [button, text] of [
+      [more, 'More keys'],
+      [edit, 'Edit web remote'],
+    ] as const) {
+      await expect(button).toHaveCount(1);
+      await expect(button).toHaveText('');
+      await expect(button).toHaveAttribute('title', text);
+      expect(await box(button)).toMatchObject({ width: 48, height: 48 });
+    }
 
-    // Tab goes from the last button of the keypad to Edit.
+    // Tab goes along the row, then to the keypad; More keys gives the focus back.
     await more.focus();
     await page.keyboard.press('Tab');
     await expect(edit).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(keypad(page)).toBeFocused();
+    await more.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'More keys' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(more).toBeFocused();
   });
 
 for (const width of [360, 768, 1024, 1440]) {
@@ -283,8 +301,7 @@ for (const width of [360, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const hub = await fakeHub(page, activityState('1001', 2));
     await page.goto('/#/remote');
-    const moreKeys = page.getByText('More keys').first();
-    await expect(moreKeys).toBeVisible();
+    await expect(page.getByRole('button', { name: 'More keys' })).toBeVisible();
     const strips = page.getByRole('list', { name: /^Device state/ });
     await expect(strips).toHaveCount(0);
 
@@ -302,7 +319,7 @@ for (const width of [360, 768, 1024, 1440]) {
       'Example App',
     ]);
     await expect(strips.nth(1).getByRole('listitem')).toHaveText(['Amplifier · State unknown']);
-    const keypadTop = (await moreKeys.boundingBox())!.y;
+    const keypadTop = (await keypad(page).boundingBox())!.y;
     for (const strip of await strips.all()) {
       const { y, height } = (await strip.boundingBox())!;
       expect(y + height).toBeLessThan(keypadTop);
@@ -367,7 +384,9 @@ test('keeps the state of four devices on one row on a phone, with the whole keyp
   for (let press = 0; press < 40; press += 1) await page.keyboard.press('ArrowRight');
   await expect(last).toBeInViewport();
   await states.blur();
-  await expect(states).toHaveCSS('mask-image', 'none');
+  // At the end of the row, only its start fades.
+  await expect(states).toHaveClass(/before/);
+  await expect(states).not.toHaveClass(/more/);
 
   // A strip that comes back starts at its beginning, so it fades again.
   hub.send({
@@ -382,20 +401,95 @@ test('keeps the state of four devices on one row on a phone, with the whole keyp
   await expect(states).toHaveCSS('mask-image', /linear-gradient/);
 });
 
-test('keeps Edit level with the split layout’s More keys', async ({ page }) => {
-  await page.setViewportSize({ width: 1024, height: 768 });
-  await page.addInitScript(() => localStorage.setItem('harmony-ng.remote-layout', 'split'));
-  await fakeHub(page, activityState('1001', 2));
-  await page.goto('/#/remote');
+for (const [width, height] of [
+  [360, 740],
+  [768, 1024],
+  [1440, 900],
+] as const)
+  test(`restarts the running activity at ${width}x${height}, once confirmed`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const hub = await fakeHub(page, activityState('1001', 2), {
+      capabilities: ['activity_help_fix', 'activity_restart'],
+    });
+    await page.goto('/#/remote');
+    const restart = page.getByRole('button', { name: 'Restart' });
+    const box = async (target: Locator) => (await target.boundingBox())!;
+    const [button, fix] = [
+      await box(restart),
+      await box(page.getByRole('button', { name: 'Fix it' })),
+    ];
+    if (width < 600) {
+      // After the keys with its text, on the row of More keys.
+      const more = await box(page.getByRole('button', { name: 'More keys' }));
+      await expect(restart).toHaveText('Restart');
+      expect(button.y).toBe(more.y);
+      expect(button.x).toBeGreaterThan(more.x + more.width);
+    } else {
+      expect(button).toMatchObject({ y: fix.y, width: 48, height: 48 });
+      expect(fix.x - (button.x + button.width)).toBe(4);
+    }
 
-  const middle = async (target: Locator) => {
-    const box = (await target.boundingBox())!;
-    return box.y + box.height / 2;
-  };
-  const more = await middle(keypad(page).getByRole('button', { name: 'More keys' }));
-  const edit = await middle(page.getByRole('link', { name: 'Edit web remote' }));
-  expect(Math.abs(edit - more)).toBeLessThanOrEqual(1);
+    await restart.click();
+    const dialog = page.getByRole('dialog', { name: 'Restart Watch TV?' });
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(restart).toBeFocused();
+    expect(hub.posts).toEqual([]);
+    await restart.click();
+    await dialog.getByRole('button', { name: 'Restart' }).click();
+    await expect
+      .poll(() => hub.posts)
+      .toEqual([{ path: 'activity-restart', body: { activity: '1001' } }]);
+  });
+
+test('gives a long name a line of its own over the buttons with large text', async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 960 });
+  await fakeHub(page, activityState('1003', 2), { more: ['Watch a film with the projector'] });
+  await page.goto('/#/remote');
+  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  const title = page.getByRole('heading', { level: 1, name: 'Watch a film with the projector' });
+  await expect(title).toBeVisible();
+  const name = (await title.boundingBox())!;
+  const edit = (await page.getByRole('link', { name: 'Edit web remote' }).boundingBox())!;
+  expect(edit.y).toBeGreaterThanOrEqual(name.y + name.height);
+  expect(edit.x + edit.width).toBeCloseTo(600 - 24, 0);
 });
+
+for (const [width, height, textSize] of [
+  [600, 960, '200%'],
+  [768, 1024, '100%'],
+  [1440, 900, '100%'],
+] as const)
+  test(`has Edit remotes beside “Everything’s off” at ${width}x${height}, text at ${textSize}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    const hub = await fakeHub(page, activityState('-1', 0));
+    await page.goto('/#/remote');
+    await page.addStyleTag({ content: `html { font-size: ${textSize}; }` });
+    const title = page.getByRole('heading', { level: 1, name: 'Everything’s off' });
+    await expect(title).toBeVisible();
+    hub.send(rfStatusFixture);
+
+    const edit = page.getByRole('link', { name: 'Edit remotes' });
+    await expect(edit).toHaveCount(1);
+    await expect(edit).toHaveAttribute('title', 'Edit remotes');
+    const [bar, name, button] = [
+      (await banner(page).boundingBox())!,
+      (await title.boundingBox())!,
+      (await edit.boundingBox())!,
+    ];
+    expect(button).toMatchObject({ y: name.y, width: 48, height: 48 });
+    expect(button.x).toBeGreaterThanOrEqual(name.x + name.width);
+    expect(button.x + 48).toBeCloseTo(bar.x + bar.width, 0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+
+    // Before the activities, as on a running one it is before the keys.
+    await edit.focus();
+    await page.keyboard.press('Tab');
+    await expect(cards(page).last().getByRole('button').first()).toBeFocused();
+    await edit.press('Enter');
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  });
 
 for (const home of ['standard', 'classic'])
   test(`always shows the running activity’s name and a way to turn it off, ${home} home`, async ({
@@ -409,7 +503,7 @@ for (const home of ['standard', 'classic'])
     await page.goto('/#/remote');
     await expect(keypad(page)).toBeVisible();
 
-    // A phone, a tablet, a phone on its side, then both layouts of an Expanded window.
+    // A phone, a tablet, a phone on its side, then two Expanded windows.
     for (const [width, height] of [
       [390, 844],
       [839, 1000],
@@ -418,10 +512,10 @@ for (const home of ['standard', 'classic'])
       [1440, 900],
     ] as const) {
       await page.setViewportSize({ width, height });
-      const compact = width >= 840 && height >= 480;
+      const barred = width >= 600 && height >= 480;
       const name = page.getByRole('heading', { name: 'Watch TV' }).getByRole('button');
-      await expect(name).toHaveCount(compact ? 0 : 1);
-      const [shown, off] = compact
+      await expect(name).toHaveCount(barred ? 0 : 1);
+      const [shown, off] = barred
         ? [
             banner(page).getByRole('button', { name: 'Watch TV' }),
             banner(page).getByRole('button', { name: 'Power Off' }),

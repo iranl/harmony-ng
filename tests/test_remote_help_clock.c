@@ -25,6 +25,10 @@ int main(void) {
         return 1;
     }
 
+    /* A Hub without the single fixes answers none of the requests for them: Help goes on to
+       re-sending everything */
+    for (uint64_t t = get_monotonic_ms(), i = 1; i <= 3; i++) ui_help_tick(t + i * 700);
+
     /* The main loop reads now_ms ... */
     uint64_t now_ms = get_monotonic_ms();
     usleep(5000);

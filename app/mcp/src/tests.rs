@@ -1058,6 +1058,27 @@ fn a_silent_hub_times_out() {
 }
 
 #[test]
+fn a_route_with_a_long_job_is_waited_for() {
+    let hub = FakeHub::start(Box::new(|_, _| {
+        std::thread::sleep(Duration::from_millis(900));
+        http(200, &json!({"ok":true}))
+    }));
+    let lan = hub.lan(None);
+    for (path, body) in [
+        ("/api/plugins/install", json!({"url":"x","sha256":"0"})),
+        ("/api/plugins/pull", json!({"id":"avr"})),
+        (
+            "/api/activity-test-sequence",
+            json!({"steps":[{"type":"Delay","delay":900}]}),
+        ),
+    ] {
+        assert_eq!(lan.post(path, body).unwrap()["ok"], true, "{path}");
+    }
+    let short = lan.post("/api/activity-save", json!({}));
+    assert_eq!(short.unwrap_err().code, Code::Uncertain);
+}
+
+#[test]
 fn an_unreported_battery_is_null() {
     let cfg = config(false);
     let hub = cfg.hub("lab").unwrap();
@@ -1971,4 +1992,155 @@ async fn in_memory_resources_and_events_bypass_shared_gate() {
         live_json["structuredContent"]["error"]["code"],
         "token_missing"
     );
+}
+
+/// A Hub with one stored file: what a read gives and what a save sent.
+struct Stored {
+    path: &'static str,
+    file: Value,
+    sent: RefCell<Option<Value>>,
+}
+
+impl Stored {
+    fn new(path: &'static str, file: &Value) -> Self {
+        Stored {
+            path,
+            file: file.clone(),
+            sent: RefCell::new(None),
+        }
+    }
+}
+
+impl Api for Stored {
+    fn get(&self, path: &str) -> Reply {
+        if path == self.path {
+            return Ok(self.file.clone());
+        }
+        Fake::new().get(path)
+    }
+    fn post(&self, _: &str, body: Value) -> Reply {
+        *self.sent.borrow_mut() = Some(body);
+        Ok(json!({"ok":true}))
+    }
+    fn delete(&self, _: &str) -> Reply {
+        unreachable!()
+    }
+}
+
+#[test]
+fn a_slot_map_read_and_saved_back_keeps_every_field() {
+    let cfg = daily_config(true, true);
+    let hub = cfg.hub("lab").unwrap();
+    let file = json!({
+        "deviceOrder": ["3","8"],
+        "activities": {
+            "-1": {"VolumeUp": {"action":"device_cmd","deviceId":"8","command":"VolumeUp","commandId":"c_1","transport":"ir"}},
+            "12": {
+                "navKeys": {"up":"RockerUp","down":"RockerDown","select":"Ha1"},
+                "deviceOrder": ["8"],
+                "startPage": "numpad", "numpadDevice": "8", "favoritesEnabled": true,
+                "VolumeUp": {"action":"device_cmd","deviceId":"8","command":"VolumeUp","longPressMs":700,"doublePressMs":300,
+                    "longPress": {"action":"start_activity","targetActivity":"13"},
+                    "doublePress": {"action":"sleep_timer","minutes":30}},
+                "Red": {"action":"device_cmd","deviceId":"23","command":"Input","value":"HDMI 2"},
+                "Guide": {"action":"layer_toggle","layer":"amp",
+                    "on": {"deviceId":"23","command":"Level","value":40}, "off": {"deviceId":"3","command":"Blue"}},
+                "Dvr": null,
+                "screen_buttons": [{"label":"Dim","deviceId":"23","command":"Level","value":0.5,"iconOnly":true,
+                    "icon":"lamp","width":50,"confirm":true}]
+            }
+        },
+        "layers": {"amp": {"Dvr": {}}},
+        "devices": {"8": {"Number1": {"action":"device_cmd","deviceId":"8","command":"1","plugin":"avr"}}}
+    });
+    let api = Stored::new("/api/rf-mapping?slot=1", &file);
+    let read = api::execute(
+        hub,
+        &api,
+        Operation::RemoteMapping {
+            slot: 1,
+            activity_id: None,
+        },
+    )
+    .unwrap();
+    let mapping: serde_json::Map<_, _> = ["deviceOrder", "activities", "layers", "devices"]
+        .map(|k| (k.to_string(), read[k].clone()))
+        .into_iter()
+        .collect();
+    api::execute(
+        hub,
+        &api,
+        Operation::SaveRemoteMapping {
+            slot: 1,
+            mapping: Some(Value::Object(mapping)),
+            copy_from_slot: None,
+            copy_settings: false,
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(api.sent.take().unwrap(), file);
+}
+
+#[test]
+fn a_bluetooth_map_save_keeps_the_address_the_read_leaves_out() {
+    let cfg = daily_config(true, true);
+    let hub = cfg.hub("lab").unwrap();
+    let file = json!({
+        "remote": {"name":"B25","bdaddr":"AA:BB:CC:DD:EE:FF","btAdapter":"usb"},
+        "keyboard": {"source":"AA:BB:CC:DD:EE:01","targets":{"12":"8"}},
+        "longPressMs": 600,
+        "layerSlot": 2,
+        "activities": {"12": {"up": {"action":"device_cmd","deviceId":"8","command":"DirectionUp"}}},
+        "layers": {"12": {"red": {}}}
+    });
+    let api = Stored::new("/api/remote-mapping", &file);
+    let read = api::execute(hub, &api, Operation::BtRemoteMapping).unwrap();
+    assert!(!read.to_string().contains("AA:BB"), "{read}");
+    let save = |mapping: Value| {
+        api::execute(
+            hub,
+            &api,
+            Operation::SaveBtRemoteMapping {
+                mapping,
+                dry_run: false,
+            },
+        )
+        .unwrap();
+        api.sent.take().unwrap()
+    };
+    let mapping = json!({
+        "activities": read["activities"], "layers": read["layers"], "layerSlot": read["layerSlot"]
+    });
+    assert_eq!(save(mapping), file);
+    // What the client sends wins, and a part it could read and left out is gone.
+    let sent = save(json!({"remote": {"name":"Sofa"}, "activities": {}}));
+    assert_eq!(
+        sent["remote"],
+        json!({"name":"Sofa","bdaddr":"AA:BB:CC:DD:EE:FF","btAdapter":"usb"})
+    );
+    assert_eq!(sent["activities"], json!({}));
+    assert!(sent.get("layers").is_none(), "{sent}");
+}
+
+#[test]
+fn virtual_layouts_are_saved_as_the_file_the_apps_read() {
+    let cfg = daily_config(true, true);
+    let hub = cfg.hub("lab").unwrap();
+    let file = json!({"layouts": {"activity_12": {"grid":[null]}, "device_8": {"grid":[]}}});
+    let api = Stored::new("/api/ui-remote-layout", &file);
+    let read = api::execute(hub, &api, Operation::VirtualRemoteLayout).unwrap();
+    // the layouts alone, or the whole file
+    for layouts in [read["layouts"].clone(), file.clone()] {
+        api::execute(
+            hub,
+            &api,
+            Operation::SaveVirtualRemoteLayout {
+                layouts,
+                dry_run: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(api.sent.take().unwrap(), file);
+    }
 }

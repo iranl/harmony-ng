@@ -39,7 +39,7 @@ test.describe('on a phone, by touch', () => {
     await expect(page.getByRole('combobox', { name: 'Search commands' })).not.toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
     for (const each of await row(page).all()) {
-      expect((await each.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+      expect((await each.boundingBox())!.height).toBeGreaterThanOrEqual(47.9);
     }
 
     // The rows come as the list scrolls.

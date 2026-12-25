@@ -1,3 +1,4 @@
+import { pluginThemeId } from '../../lib/design/app-theme';
 import { initTheme, type ThemeStore } from '../../lib/design/theme.svelte';
 import { getLocale, LOCALES, type MessageKey, t } from '../../lib/i18n/index.svelte';
 import { appHubHttp, appHubs } from '../../lib/services/app-hub';
@@ -44,7 +45,7 @@ export class SettingsStatus {
     private readonly updates: Pick<Updates, 'count' | 'run' | 'plugins'>,
     private readonly http: Pick<HubHttpClient, 'get'> = appHubHttp,
     private readonly hubs: Pick<HubsStore, 'active'> = appHubs(),
-    private readonly theme: Pick<ThemeStore, 'preference'> = initTheme(),
+    private readonly theme: Pick<ThemeStore, 'preference' | 'appThemes'> = initTheme(),
   ) {}
 
   /** The Hub answers: the reads of {@link load} would fail before. */
@@ -88,11 +89,15 @@ export class SettingsStatus {
         )
       : undefined,
     hubs: this.hubs.active?.name ?? t('status.this_hub'),
-    app: line(
-      t(`status.theme_${this.theme.preference.replaceAll('-', '_')}` as ThemeLabel),
-      LOCALES.find((locale) => locale.code === getLocale())?.name,
-    ),
+    app: line(this.themeLabel(), LOCALES.find((locale) => locale.code === getLocale())?.name),
   }));
+
+  /** A built-in theme's name, or an app theme plugin's own (its id until the Hub's list is in). */
+  private themeLabel(): string {
+    const id = pluginThemeId(this.theme.preference);
+    if (id !== null) return this.theme.appThemes.find((theme) => theme.id === id)?.name ?? id;
+    return t(`status.theme_${this.theme.preference.replaceAll('-', '_')}` as ThemeLabel);
+  }
 
   private ram(): string | undefined {
     const kb = this.status?.mem_total_kb;

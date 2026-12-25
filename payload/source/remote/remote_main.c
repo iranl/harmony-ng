@@ -297,8 +297,9 @@ static int touch_scale(int v, int max, int out) {
     return scaled;
 }
 
-/* A touch that began while the screen faded to sleep only keeps it on: the whole touch, down to
- * the lift, goes to nothing else (no button, swipe, scroll or tap) */
+/* A touch that began while the screen faded to sleep only keeps it on, and one on the dark screen
+ * only wakes it: the whole touch, down to the lift, goes to nothing else (no button, swipe, scroll
+ * or tap) */
 static bool s_touch_swallowed = false;
 static bool s_page_drag;
 
@@ -915,6 +916,7 @@ int main(int argc, char **argv) {
 
         if (g_confirm_pending_idx >= 0 && now_ms >= g_confirm_pending_deadline_ms) {
             g_confirm_pending_idx = -1;
+            g_confirm_restart = false;
             g_screen_dirty = true;
         }
         if (g_confirm_pending_rf_code != 0 && now_ms >= g_confirm_pending_rf_deadline_ms) {
@@ -1153,13 +1155,18 @@ int main(int argc, char **argv) {
                      * with Select on Play, Play is OK in the open menu, not a key for the page behind */
                     int nav_role = nav_role_of_key(rf_code);
                     int ov_code = nav_role >= 0 ? nav_role_overlay_code(nav_role) : ev.code;
+                    bool ok_key = ov_code == 148 || ov_code == 352 || ov_code == 28;
                     /* The open menu takes the D-pad, OK and Back; releases pass through. Left and
                      * Right as navigation keys do nothing there, not a step of the page behind */
                     if (g_menu_open && ev.value != 0 &&
                         (ui_menu_handle_key(ov_code) || nav_role == RF_NAV_ROLE_LEFT || nav_role == RF_NAV_ROLE_RIGHT))
                         continue;
                     /* Help takes the D-pad, OK and Back; other keys, such as volume, still act */
-                    if (!g_menu_open && ui_help_active() && ev.value != 0 && ui_help_handle_key(ov_code)) continue;
+                    if (!g_menu_open && ui_help_active() && ev.value != 0) {
+                        /* held or not, one press of OK sends one fix or answer */
+                        if (ev.value == 2 && ok_key) continue;
+                        if (ui_help_handle_key(ov_code)) continue;
+                    }
                     /* The Sleep Timer screen too */
                     if (!g_menu_open && ui_sleep_active() && ev.value != 0 && ui_sleep_handle_key(ov_code)) continue;
                     /* The Apps picker too; an app in front takes the keys its manifest lists (its
@@ -1174,8 +1181,7 @@ int main(int argc, char **argv) {
                        sends a device-page entry waiting for its confirm before the key can reach
                        the Hub, whatever the navigation keys and touch; the rest of that press
                        (repeat, release) goes nowhere. A key with another role does that role. */
-                    if ((ov_code == 148 || ov_code == 352 || ov_code == 28) && ev.value == 1 &&
-                        device_browser_ok_confirm()) {
+                    if (ok_key && ev.value == 1 && device_browser_ok_confirm()) {
                         key_set_swallowed(ev.code, true);
                         render_screen();
                         continue;
@@ -1234,8 +1240,20 @@ int main(int argc, char **argv) {
                     if (should_wake) {
                         log_power_debug("[*] Touch / Cap button wake event: type=%d, code=%d, val=%d\n",
                                         ev.type, ev.code, ev.value);
-                        if (!(ev.type == EV_KEY && (ev.code == 102 || ev.code == 364))) gestures_touch_woke();
                         reset_idle_timer();
+                        if (g_screen_on && !(ev.type == EV_KEY && (ev.code == 102 || ev.code == 364))) {
+                            /* The touch only wakes: what it held since before the blank goes up, and
+                             * the rest of it, to its lift, goes to nothing */
+                            ui_press_cancel();
+                            ha_slider_touch_cancel();
+                            home_scroll_cancel();
+                            list_scroll_cancel();
+                            screen_btn_touch_up();
+                            gestures_screen_off_lift();
+                            g_touch_is_down = true;
+                            g_touch_need_down_latch = false;
+                            s_touch_swallowed = true;
+                        }
                     }
                     /* A lift with the screen off still ends the touch: a swipe's key it held goes
                      * up (the gesture screen), whatever blanked the screen under the finger */

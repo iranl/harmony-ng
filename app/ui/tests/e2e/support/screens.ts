@@ -14,6 +14,7 @@ export const screens: Record<string, string> = {
   '/devices/2001/commands': 'PowerOff',
   '/devices/2001/settings': 'Convert to combined device',
   '/devices/new': 'How does the Hub control it?',
+  '/devices/new/type/commands/2006': 'Learn from its remote',
   '/devices/tools/ir-lab': 'PowerOff',
   '/settings': '3 installed',
   '/settings/app': 'Licences',
@@ -39,6 +40,11 @@ export const overlays: { screen: string; button: string; name: string; role?: 'a
   { screen: '/activities/1001/edit', button: 'More icons', name: 'Icon' },
   { screen: '/settings/remotes/1', button: 'Lights Kodi', name: 'Lights' },
   { screen: '/settings/users', button: 'Add an account', name: 'Add an account' },
+  {
+    screen: '/settings/remotes/1/buttons/1001',
+    button: 'Import channels',
+    name: 'Import channels',
+  },
   {
     screen: '/settings/remotes',
     button: 'Unpair all',

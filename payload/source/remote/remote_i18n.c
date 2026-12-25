@@ -579,6 +579,62 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "The app stopped", "Die App wurde beendet", "L'app s'est arretee", "De app is gestopt", "La app se detuvo", "L'app si e fermata", "האפליקציה נעצרה" },
     /* STR_CAT_APPS_DESC: the Apps row of Settings, shown while apps are installed */
     { "Games and tools", "Spiele und Werkzeuge", "Jeux et outils", "Spellen en hulpmiddelen", "Juegos y herramientas", "Giochi e strumenti", "משחקים וכלים" },
+    /* STR_PRESS_AGAIN_TO_RESEND_OFF: Off while no activity runs (#534): a second press sends the power offs again */
+    { "Press again to resend Off", "Erneut druecken: Aus senden", "Appuyer encore: renvoyer Off", "Druk nogmaals: Uit opnieuw", "Pulsa de nuevo: reenviar Off", "Premi ancora: reinvia Off", "לחץ שוב לשליחת כיבוי חוזרת" },
+    /* STR_SENDING_POWER_OFF_AGAIN */
+    { "Sending power off again", "Sende Ausschalten erneut", "Renvoi de l'extinction", "Uitschakelen opnieuw", "Reenviando apagado", "Reinvio spegnimento", "שולח כיבוי שוב" },
+    /* STR_TAP_AGAIN_TO_RESTART: the running activity's tile, long pressed: a tap then restarts it (#534) */
+    { "Tap again to restart", "Erneut tippen: Neustart", "Touchez encore: redemarrer", "Tik nogmaals: herstarten", "Toca de nuevo: reiniciar", "Tocca ancora: riavvia", "הקש שוב להפעלה מחדש" },
+    /* STR_PRESS_AGAIN_TO_RESTART */
+    { "Press again to restart", "Erneut druecken: Neustart", "Appuyer encore: redemarrer", "Druk nogmaals: herstarten", "Pulsa de nuevo: reiniciar", "Premi ancora: riavvia", "לחץ שוב להפעלה מחדש" },
+    /* STR_RESTARTING_ACTIVITY */
+    { "Restarting activity", "Aktivitaet neu starten", "Redemarrage activite", "Activiteit herstarten", "Reiniciando actividad", "Riavvio attivita", "מפעיל את הפעילות מחדש" },
+    /* STR_STEP_WAITING: the step of a running switch: sent, its result is waited for */
+    { "Waiting for an answer", "Warte auf Antwort", "Attend une reponse", "Wacht op antwoord", "Espera respuesta", "Attende risposta", "ממתין לתשובה" },
+    /* STR_STEP_SENT */
+    { "Sent", "Gesendet", "Envoye", "Verzonden", "Enviado", "Inviato", "נשלח" },
+    /* STR_STEP_ACKED: the device, or its transport, said it took the command */
+    { "Received", "Empfangen", "Recu", "Ontvangen", "Recibido", "Ricevuto", "התקבל" },
+    /* STR_STEP_VERIFIED: the device's state shows the result */
+    { "Confirmed", "Bestaetigt", "Confirme", "Bevestigd", "Confirmado", "Confermato", "אושר" },
+    /* STR_STEP_SKIPPED */
+    { "Skipped", "Uebersprungen", "Ignore", "Overgeslagen", "Omitido", "Saltato", "דולג" },
+    /* STR_STEP_FAILED */
+    { "Failed", "Fehlgeschlagen", "Echec", "Mislukt", "Fallo", "Non riuscito", "נכשל" },
+    /* STR_STEP_ASK: the step failed and the Hub asks what to do; the question is answered in an app */
+    { "Failed: answer in the app", "Fehler: Antwort in der App", "Echec : repondez dans l'app", "Mislukt: antwoord in de app", "Fallo: responda en la app", "Errore: rispondi nell'app", "נכשל: ענה באפליקציה" },
+    /* STR_WHY_ALREADY_ON */
+    { "already on", "schon an", "deja allume", "al aan", "ya encendido", "gia acceso", "כבר פועל" },
+    /* STR_WHY_ALREADY_OFF */
+    { "already off", "schon aus", "deja eteint", "al uit", "ya apagado", "gia spento", "כבר כבוי" },
+    /* STR_WHY_ALREADY_SET */
+    { "already set", "schon gewaehlt", "deja choisie", "al gekozen", "ya elegida", "gia scelto", "כבר נבחר" },
+    /* STR_WHY_NO_ANSWER */
+    { "no answer", "keine Antwort", "pas de reponse", "geen antwoord", "sin respuesta", "nessuna risposta", "אין תשובה" },
+    /* STR_WHY_NOT_CONNECTED */
+    { "not connected", "nicht verbunden", "non connecte", "niet verbonden", "sin conexion", "non connesso", "לא מחובר" },
+    /* STR_WHY_REFUSED */
+    { "refused", "abgelehnt", "refuse", "geweigerd", "rechazado", "rifiutato", "נדחה" },
+    /* STR_WHY_NOT_CONFIRMED: the device's state says otherwise */
+    { "not confirmed", "nicht bestaetigt", "non confirme", "niet bevestigd", "no confirmado", "non confermato", "לא אושר" },
+    /* STR_FIX_LOADING: the list of single fixes of Help */
+    { "Checking the devices...", "Pruefe die Geraete...", "Controle des appareils...", "Apparaten controleren...", "Comprobando dispositivos...", "Controllo i dispositivi...", "בודק את המכשירים..." },
+    /* STR_FIX_ALL: the first row: the whole Help */
+    { "Everything", "Alles", "Tout", "Alles", "Todo", "Tutto", "הכול" },
+    /* STR_FIX_ALL_HINT */
+    { "Send all commands again", "Alle Befehle erneut senden", "Renvoyer les commandes", "Alle opdrachten opnieuw", "Reenviar los comandos", "Reinvia tutti i comandi", "שליחת כל הפקודות שוב" },
+    /* STR_FIX_POWER: a fix that switches the device on, before its hint */
+    { "Switch on", "Einschalten", "Allumer", "Aanzetten", "Encender", "Accendi", "הפעלה" },
+    /* STR_FIX_IS_OFF */
+    { "it is off", "ist aus", "il est eteint", "staat uit", "esta apagado", "e spento", "כבוי" },
+    /* STR_FIX_ON_INPUT: %s is the input the device is on */
+    { "on %s", "auf %s", "sur %s", "op %s", "en %s", "su %s", "על %s" },
+    /* STR_FIX_UNKNOWN */
+    { "state unknown", "Zustand unbekannt", "etat inconnu", "status onbekend", "estado desconocido", "stato sconosciuto", "מצב לא ידוע" },
+    /* STR_FIX_SENDING */
+    { "Sending...", "Sende...", "Envoi...", "Verzenden...", "Enviando...", "Invio...", "שולח..." },
+    /* STR_FIX_NO_LIST: the Hub answered, but its list of single fixes did not come */
+    { "The list of fixes could not be loaded", "Die Liste konnte nicht geladen werden", "La liste n'a pas pu etre chargee", "De lijst kon niet worden geladen", "No se pudo cargar la lista", "Impossibile caricare l'elenco", "לא ניתן היה לטעון את הרשימה" },
     /* STR_HA_AWAY: the Hub's Home Assistant bridge is not connected */
     { "Home Assistant not connected", "Home Assistant nicht verbunden", "Home Assistant non connecte",
       "Home Assistant niet verbonden", "Home Assistant no conectado", "Home Assistant non connesso",
@@ -594,6 +650,8 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Group by type", "Nach Typ", "Par type", "Per type", "Por tipo", "Per tipo", "קיבוץ לפי סוג" },
     /* STR_HA_NO_AREA: the group of the devices without an area */
     { "No area", "Kein Bereich", "Sans piece", "Geen ruimte", "Sin zona", "Nessuna area", "ללא אזור" },
+    /* STR_HA_ROOM: before the temperature of a thermostat's room, "Room 21.5°"; short */
+    { "Room", "Raum", "Piece", "Kamer", "Ambiente", "Ambiente", "חדר" },
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */

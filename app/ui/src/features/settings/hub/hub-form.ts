@@ -15,6 +15,9 @@ export interface HubForm {
   ntp_server: string;
   led_mode: LedMode;
   led_ack: boolean;
+  led_night_enabled: boolean;
+  led_night_start: string;
+  led_night_end: string;
 }
 
 export type HubFormField = keyof HubForm;
@@ -40,7 +43,27 @@ export function hubForm(settings: HubSettings): HubForm {
     ntp_server: settings.ntp_server,
     led_mode: ledMode(settings.led_mode),
     led_ack: Boolean(settings.led_ack),
+    led_night_enabled: Boolean(settings.led_night_enabled),
+    led_night_start: settings.led_night_start ?? NIGHT_START,
+    led_night_end: settings.led_night_end ?? NIGHT_END,
   };
+}
+
+/** The Hub's defaults for the night window (config_store.c). */
+export const NIGHT_START = '22:00';
+export const NIGHT_END = '07:00';
+
+/** The night window's times: every half hour, and a time stored otherwise (over the API). */
+export function nightTimes(current: string): string[] {
+  const times: string[] = [];
+  for (let m = 0; m < 24 * 60; m += 30) {
+    times.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+  }
+  if (/^([01]\d|2[0-3]):[0-5]\d$/.test(current) && !times.includes(current)) {
+    times.push(current);
+    times.sort();
+  }
+  return times;
 }
 
 /** What a save sends: the fields that differ from what the Hub stored, as it stores them. */
@@ -73,6 +96,9 @@ export function formErrors(form: HubForm): Partial<Record<HubFormField, MessageK
   const ntp = form.ntp_server.trim();
   if (!NTP_SERVER.test(ntp) || byteLength(ntp) > MAX_NTP_BYTES) {
     errors.ntp_server = 'hub_page.ntp_invalid';
+  }
+  if (form.led_night_enabled && form.led_night_start === form.led_night_end) {
+    errors.led_night_end = 'hub_page.led_night_same';
   }
   return errors;
 }

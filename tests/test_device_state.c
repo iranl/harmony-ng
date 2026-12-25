@@ -385,9 +385,11 @@ static void test_bt_link(void) {
     bt(A, 1, NULL, 160000, 1, 160000);
     bt(A, 0, "timeout", 161000, 1, 161000);
     CHECK(ent("2")->power == DS_P_OFF && ent("2")->available, "the Hub's attempt timed out: off at once");
+    CHECK(device_state_link(A) == 0, "its link is down (the link_up of a condition, 4.6c)");
     bt(A, 1, NULL, 162000, 1, 162000);
     bt(A, 0, "hub", 163000, 1, 163000);
     CHECK(ent("2")->power == DS_P_UNKNOWN && !ent("2")->available, "closed by the Hub itself: unknown, not available");
+    CHECK(device_state_link(A) == 0, "but the link is known to be down");
     bt(A, 1, NULL, 164000, 1, 164000);
     bt(A, 0, "host", 165000, 1, 165000);
     bt(A, 0, "failed", 166000, 1, 166000);
@@ -396,7 +398,11 @@ static void test_bt_link(void) {
     ds_tick_locked(175000);
     pthread_mutex_unlock(&g_lock);
     CHECK(ent("2")->power == DS_P_OFF, "and the host close before it still ends in off after 10 s");
+    bt(A, 1, NULL, 175500, 1, 175500);
+    CHECK(device_state_link(A) == 1 && device_state_link("00:1a:2b:3c:4d:5e") == 1 && device_state_link("00:11:22:33:44:55") == 0,
+          "up, in any spelling of the address, for a host of no state source too");
     bt(A, 1, NULL, 176000, 0, 176000);
+    CHECK(device_state_link(A) == -1, "hub_btstack not running: the link is unknown");
     CHECK(ent("2")->power == DS_P_UNKNOWN && !ent("2")->available, "hub_btstack not running: unknown");
     bt("00:11:22:33:44:55", 1, NULL, 177000, 1, 177000);
     CHECK(ent("2")->power == DS_P_UNKNOWN, "a host hub_btstack does not know: unknown");
@@ -468,7 +474,7 @@ static void test_probe(void) {
     ds_probe_result_locked(g, 1, 301500);
     CHECK((device_state_view("3", &v), v.power) == 1 && v.read_ms == 299500, "on since the start of its round");
     g_round_ms = 0;
-    CHECK((device_state_view("99", &v), v.power) == -1 && v.shown_power == -1 && !v.known_source, "a device without a state source: not known");
+    CHECK((device_state_view("99", &v), v.power) == -1 && v.shown_power == -1 && !v.known_source && !v.available, "a device without a state source: not known");
     ds_resolve_result_locked(g, -1, 0, 280000, 580000);
     CHECK(e->addr_ok && e->addr == htonl(0xC000020A), "a failed lookup keeps the last address");
     clear_log();
@@ -547,11 +553,13 @@ static void test_entries_and_events(void) {
     o = one("5", 300000, WALL);
     CHECK(cJSON_IsNull(cJSON_GetObjectItem(o, "volume")) && cJSON_IsNull(cJSON_GetObjectItem(o, "muted")) &&
           cJSON_IsNull(cJSON_GetObjectItem(o, "playing")) && cJSON_IsNull(cJSON_GetObjectItem(o, "app")) &&
-          cJSON_IsNull(cJSON_GetObjectItem(o, "level")) && cJSON_IsNull(cJSON_GetObjectItem(o, "title")) &&
+          cJSON_IsNull(cJSON_GetObjectItem(o, "level")) && cJSON_IsNull(cJSON_GetObjectItem(o, "color_temp")) &&
+          cJSON_IsNull(cJSON_GetObjectItem(o, "hue")) && cJSON_IsNull(cJSON_GetObjectItem(o, "mode")) &&
+          cJSON_IsNull(cJSON_GetObjectItem(o, "fan_mode")) && cJSON_IsNull(cJSON_GetObjectItem(o, "temperature")) && cJSON_IsNull(cJSON_GetObjectItem(o, "title")) &&
           cJSON_IsNull(cJSON_GetObjectItem(o, "artist")) && cJSON_IsNull(cJSON_GetObjectItem(o, "album")) &&
           cJSON_IsNull(cJSON_GetObjectItem(o, "elapsed")) && cJSON_IsNull(cJSON_GetObjectItem(o, "duration")) &&
           cJSON_GetNumberValue(cJSON_GetObjectItem(o, "since")) == WALL,
-          "ha entry: the ten display fields as null; since in Hub clock seconds");
+          "ha entry: the display fields as null; since in Hub clock seconds");
     cJSON_Delete(o);
     unsigned g = ent("3")->gen;
     ds_probe_result_locked(g, 1, 300500);
@@ -954,6 +962,55 @@ static void test_report_rules(void) {
     CHECK(ent("1")->rep.set == 0 && ent("1")->power == DS_P_UNKNOWN, "a device that leaves the ha source drops what was reported");
 }
 
+static void test_report_light_colour(void) {
+    printf("[-] 13.4 a light's white and colour\n");
+    reset_reporter();
+    load(DEVS4, 5990000);
+    take(5990000, WALL);
+#define LIGHT(fields) "[{\"device\": \"2\", \"available\": true, \"power\": \"on\", \"level\": 0.5" fields "}]"
+    CHECK(rep(300, 1, LIGHT(", \"color_temp\": 0.25"), 6000000) == 200 && strcmp(field_str("2", "color_temp"), "0.25") == 0 &&
+          strcmp(field_str("2", "hue"), "null") == 0, "a light in white: its hue is null");
+    const char *ev = take(6000000, WALL);
+    CHECK(strstr(ev, "\"color_temp\":0.25") && strstr(ev, "\"hue\":null"), "both are in the event (%s)", ev);
+    long long since = ent("2")->since_ms;
+    CHECK(rep(300, 2, LIGHT(", \"color_temp\": 0.25"), 6002000) == 200 && !ent("2")->dirty, "the same white: no event");
+    CHECK(rep(300, 3, LIGHT(", \"color_temp\": 0.5"), 6004000) == 200 && ent("2")->dirty, "another white: an event");
+    take(6004000, WALL);
+    CHECK(rep(300, 4, LIGHT(", \"color_temp\": null, \"hue\": 1"), 6006000) == 200 && ent("2")->dirty &&
+          strcmp(field_str("2", "color_temp"), "null") == 0 && strcmp(field_str("2", "hue"), "1") == 0, "in colour: its white is null");
+    take(6006000, WALL);
+    CHECK(rep(300, 5, LIGHT(", \"hue\": 0.3"), 6008000) == 200 && ent("2")->dirty && ent("2")->since_ms == since,
+          "another colour: an event, since stays");
+}
+
+static void test_report_climate(void) {
+    printf("[-] 13.4 a thermostat's mode, fan speed and room\n");
+    reset_reporter();
+    load(DEVS4, 6010000);
+    take(6010000, WALL);
+#define THERMOSTAT(fields) "[{\"device\": \"2\", \"available\": true, \"power\": \"on\", \"level\": 0.5" fields "}]"
+    CHECK(rep(300, 1, THERMOSTAT(", \"mode\": \"Heat/Cool\", \"fan_mode\": \"1234567890123456789012345678901\", \"temperature\": 21.3"), 6020000) == 200 &&
+          strcmp(field_str("2", "mode"), "Heat/Cool") == 0 && strcmp(field_str("2", "temperature"), "21.3") == 0 &&
+          strcmp(field_str("2", "fan_mode"), "1234567890123456789012345678901") == 0, "all three are kept (%s)", s_ans);
+    const char *ev = take(6020000, WALL);
+    CHECK(strstr(ev, "\"mode\":\"Heat/Cool\"") && strstr(ev, "\"temperature\":21.3"), "and in the event (%s)", ev);
+    long long since = ent("2")->since_ms;
+    CHECK(rep(300, 2, THERMOSTAT(", \"mode\": \"Cool\", \"fan_mode\": \"Low\", \"temperature\": 21.3"), 6022000) == 200 && ent("2")->dirty,
+          "another mode: an event");
+    take(6022000, WALL);
+    CHECK(rep(300, 3, THERMOSTAT(", \"mode\": \"Cool\", \"fan_mode\": \"Low\", \"temperature\": 21.3"), 6024000) == 200 && !ent("2")->dirty,
+          "the same again: none");
+    CHECK(rep(300, 4, THERMOSTAT(", \"mode\": \"Cool\", \"fan_mode\": \"High\", \"temperature\": 21.3"), 6026000) == 200 && ent("2")->dirty,
+          "another fan speed: an event");
+    take(6026000, WALL);
+    CHECK(rep(300, 5, THERMOSTAT(", \"mode\": \"Cool\", \"fan_mode\": \"High\", \"temperature\": -999"), 6028000) == 200 && ent("2")->dirty &&
+          ent("2")->since_ms == since, "another room temperature: an event, since stays");
+    take(6028000, WALL);
+    CHECK(rep(300, 6, THERMOSTAT(", \"mode\": null"), 6030000) == 200 && ent("2")->dirty && strcmp(field_str("2", "mode"), "null") == 0 &&
+          strcmp(field_str("2", "fan_mode"), "null") == 0 && strcmp(field_str("2", "temperature"), "null") == 0, "null or left out: not known");
+    take(6030000, WALL);
+}
+
 static void test_report_stale_before_tick(void) {
     printf("[-] 13.4 rule 3 also holds for a report that comes before the next tick\n");
     reset_reporter();
@@ -1159,6 +1216,15 @@ static void test_report_rejections(void) {
         { "\"available\": true, \"power\": \"on\", \"volume\": -0.01", "volume must be from 0 to 1, or null" },
         { "\"available\": true, \"power\": \"on\", \"volume\": \"0.5\"", "volume must be from 0 to 1, or null" },
         { "\"available\": true, \"power\": \"on\", \"level\": 1.5", "level must be from 0 to 1, or null" },
+        { "\"available\": true, \"power\": \"on\", \"color_temp\": 2700", "color_temp must be from 0 to 1, or null" },
+        { "\"available\": true, \"power\": \"on\", \"hue\": -0.1", "hue must be from 0 to 1, or null" },
+        { "\"available\": true, \"power\": \"on\", \"mode\": \"\"", "mode must be a string of 1 to 31 bytes, or null" },
+        { "\"available\": true, \"power\": \"on\", \"mode\": 1", "mode must be a string of 1 to 31 bytes, or null" },
+        { "\"available\": true, \"power\": \"on\", \"fan_mode\": \"12345678901234567890123456789012\"", "fan_mode must be a string of 1 to 31 bytes, or null" },
+        { "\"available\": true, \"power\": \"on\", \"fan_mode\": \"a\\nb\"", "fan_mode must be UTF-8 text without control characters" },
+        { "\"available\": true, \"power\": \"on\", \"temperature\": \"21\"", "temperature must be from -999 to 9999, or null" },
+        { "\"available\": true, \"power\": \"on\", \"temperature\": -999.1", "temperature must be from -999 to 9999, or null" },
+        { "\"available\": true, \"power\": \"on\", \"temperature\": 9999.1", "temperature must be from -999 to 9999, or null" },
         { "\"available\": true, \"power\": \"on\", \"muted\": \"yes\"", "muted must be true, false or null" },
         { "\"available\": true, \"power\": \"on\", \"playing\": \"stopped\"", "playing must be playing, paused, idle or null" },
         { "\"available\": true, \"power\": \"on\", \"app\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"", "app must be a string of at most 32 bytes, or null" },
@@ -1824,6 +1890,7 @@ static void test_view(void) {
     rep(9100, 2, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 1\"},"
                  "{\"device\": \"23\", \"available\": true, \"power\": \"off\"}]", cmd + 2000);
     device_state_view("20", &v);
+    CHECK(v.available, "the source sees the device, whatever counts of its state");
     CHECK(v.power == -1 && !v.input[0] && v.shown_power == 1 && v.until_ms == cmd + STATE_RULE_ASIDE_MS,
           "a report after it that contradicts it is set aside for its time");
     CHECK(view_is("23", 0, ""), "one that agrees counts");
@@ -1962,6 +2029,8 @@ int main(void) {
     test_report_rejections();
     test_report_reload_race();
     test_reader_during_rebuild();
+    test_report_light_colour();
+    test_report_climate();
     test_report_stale_before_tick();
     test_report_long_ids();
     test_report_text();

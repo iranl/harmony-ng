@@ -1339,6 +1339,17 @@ class HubDeployer:
         new_files = " ".join(f"{dst}.new" for dst in [*self.pending, SWITCH_LIST])
         self.run_ssh(f"[ -e {SWITCH_LIST} ] || rm -f {new_files} 2>/dev/null")
 
+    def update_running(self) -> bool:
+        """An update (update.sh apply) or the restart after it runs on the Hub, as
+        tools/install_kernel6.py looks for it. The deploy would delete the files the update has staged
+        and start hub_rf again while it writes the kernel."""
+        n = (self.run_ssh("ps | grep -c -e '[u]pdate.sh apply' -e '[s]afe_reboot.sh'; true").stdout or "").strip()
+        if not n.isdigit() or int(n) == 0:
+            return False
+        print("[-] An update or a restart runs on the Hub: nothing was deployed. Run the deploy again when it "
+              "has ended.", file=sys.stderr)
+        return True
+
     def finish_last_switch(self) -> bool:
         """An update or a deploy cut during its switch, and no restart since: finished before the
         clean-up below removes its new files. False when the Hub cannot finish it."""
@@ -1656,6 +1667,9 @@ class HubDeployer:
                           file=sys.stderr)
                     return False
 
+        if not self.dry_run and self.update_running():
+            return False
+
         # If stock BusyBox lacks df, stage local BusyBox in RAM (/tmp)
         # so free space checks and tools work before /cache/bin/busybox is deployed.
         has_df = self.run_ssh("test -x /cache/bin/busybox && /cache/bin/busybox df -k / >/dev/null 2>&1 || type df >/dev/null 2>&1")
@@ -1694,6 +1708,9 @@ class HubDeployer:
                         print("[-] No backup of the Hub was made, so nothing was deployed. Fix the cause above, or "
                               "deploy without a backup with --no-backup.", file=sys.stderr)
                         return False
+                    # the backup takes minutes
+                    if self.update_running():
+                        return False
             else:
                 print("[!] --no-backup: deploying without a backup of the Hub.")
 
@@ -1722,7 +1739,10 @@ class HubDeployer:
                 "killall -9 hub_rf hub_daemon hub_btstack hal luaworks luadraws lua 2>/dev/null || true; fi; "
                 "for _p in $(ps | grep '/data/codex/' | sed 's/^[ ]*//' | cut -d' ' -f1 2>/dev/null); do [ -n \"$_p\" ] && [ \"$_p\" != \"$$\" ] && kill -9 \"$_p\" 2>/dev/null || true; done; "
                 "for _p in $(ps | grep 'init\\.sh' | sed 's/^[ ]*//' | cut -d' ' -f1 2>/dev/null); do [ -n \"$_p\" ] && [ \"$_p\" != \"$$\" ] && kill -9 \"$_p\" 2>/dev/null || true; done; "
-                "/cache/bin/sync 2>/dev/null || sync 2>/dev/null || true"
+                "/cache/bin/sync 2>/dev/null || sync 2>/dev/null || true; "
+                # the light (docs/HUB_LED.md): red and green alternating fast while files are
+                # written; the restarted hub_daemon shows the led_mode colour again
+                "echo 10 > /sys/class/input/input0/led 2>/dev/null || true"
             )
             if not self.dry_skip("stop hub services (init.sh stop)"):
                 self.services_stopped = True

@@ -15,6 +15,7 @@
   import StatusDot from '../../lib/components/StatusDot.svelte';
   import TopBar from '../../lib/components/TopBar.svelte';
   import { homeLayout } from '../../lib/design/home-layout.svelte';
+  import { initTheme } from '../../lib/design/theme.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import { tabIcons } from '../../lib/icons/tab-icons';
@@ -26,12 +27,14 @@
     type ActivityHub,
   } from '../../lib/services/activity-control.svelte';
   import { redirects } from '../../lib/router/routes';
+  import { refreshAppThemes } from '../../lib/services/app-themes';
   import { pendingPushTarget } from '../../lib/services/rf-status';
   import { appHubHttp, appHubs, appSession, selectAppHub } from '../../lib/services/app-hub';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
   import { canChooseHub, type HubsStore } from '../../lib/services/hubs.svelte';
   import { servedByHub } from '../../lib/services/platform';
   import type { SessionStore } from '../../lib/services/session.svelte';
+  import { activityBarWindow } from '../remote/wide-window.svelte';
   import SignInCard from '../session/SignInCard.svelte';
   import { appHubUpdate, type HubUpdate } from '../update/hub-update.svelte';
   import UpdateBanner from '../update/UpdateBanner.svelte';
@@ -78,6 +81,7 @@
     wrapped = !servedByHub(),
     canChoose = canChooseHub(),
     update = appHubUpdate(),
+    loadAppThemes = () => refreshAppThemes(appHubHttp, initTheme()),
   }: {
     hub?: ShellHub;
     session?: ShellSession;
@@ -90,6 +94,8 @@
     /** Whether this app can talk to another Hub: the Hubs page then needs no sign-in. */
     canChoose?: boolean;
     update?: HubUpdate;
+    /** Reads the Hub's app themes into the theme store (a chosen one takes its current colours). */
+    loadAppThemes?: () => Promise<void>;
   } = $props();
 
   const windowSize = createWindowSize();
@@ -134,7 +140,7 @@
   // The first run of a wrapped app, or after its Hub was removed: the connect screen, alone.
   const needsHub = $derived(wrapped && hubs.active === null);
   // The Hub and its connection under the top-level screen titles, a link to the Hubs page.
-  // With several Hubs, a menu to switch: in the rail on a wide window, else on this line.
+  // With several Hubs, a menu to switch: in the rail, or on this line on a phone.
   const hubName = $derived(hub.snapshot?.hub.hub_name || hubs.active?.name || t('terms.hub'));
   const choices = $derived(
     canChoose && !needsHub ? hubChoices(hubs, wrapped ? null : t('status.this_hub')) : [],
@@ -144,7 +150,7 @@
     if (needsHub) return null;
     const status = {
       ...hubLine,
-      ...(choices.length > 0 && !expanded && { menu: hubLineMenu }),
+      ...(choices.length > 0 && compact && { menu: hubLineMenu }),
     };
     if (homeLayout.classic && compact && managing === router.navigation.id) {
       return {
@@ -176,16 +182,17 @@
   );
   const lockPaths = phosphorPaths(lockIcon);
 
+  const compact = $derived(windowSize.current === 'compact');
   const expanded = $derived(windowSize.current === 'expanded');
   const wide = $derived(
     !needsHub && (router.route?.wide === true || (expanded && !!router.route?.wide)),
   );
   // The connect screen and the sign-in card stay in the middle of the window.
-  const startAligned = $derived(expanded && !needsHub && !signInShown);
-  const compact = $derived(windowSize.current === 'compact');
+  const startAligned = $derived(!compact && !needsHub && !signInShown);
   const activeTab = $derived(router.route?.tab ?? '');
   /** The remote itself: its editor has a bar of its own there. */
   const onRemote = $derived(router.route?.name === 'remote');
+  const activityBar = activityBarWindow();
   const subPage = $derived(router.route?.subPage === true);
   const title = $derived(
     topBar.content?.title ?? (router.route === null ? '' : t(router.route.titleKey)),
@@ -216,7 +223,7 @@
       (router.route?.name === 'activities' || router.route?.name === 'devices') &&
       managing !== router.navigation.id,
   );
-  const showBottomBar = $derived(!needsHub && !classicHome && !(compact && subPage));
+  const showBottomBar = $derived(compact && !needsHub && !classicHome && !subPage);
   const backTarget = $derived(
     router.route?.parent === undefined
       ? undefined
@@ -261,6 +268,14 @@
     if (hub.connection === 'connected' && session.status === 'unknown') {
       untrack(() => void session.refresh());
     }
+  });
+
+  // The Hub's app themes: on every connection, after a resync and once signed in, so a chosen
+  // plugin theme follows its update, and one the Hub does not list shows System (the choice stays).
+  $effect(() => {
+    void hub.resyncCount;
+    void session.status;
+    if (hub.connection === 'connected') untrack(() => void loadAppThemes());
   });
 
   function focusHeading(): void {
@@ -324,14 +339,14 @@
 
 <div
   class="shell"
-  class:shell--expanded={expanded}
-  class:shell--stacked={!expanded}
+  class:shell--rail={!compact}
+  class:shell--stacked={compact}
   bind:this={shellElement}
   onfocusin={(event) => (lastFocused = event.target as Element)}
   bind:offsetWidth={shellWidth}
   bind:offsetHeight={shellHeight}
 >
-  {#if expanded && !needsHub}
+  {#if !compact && !needsHub}
     <NavRail
       items={navigationItems}
       selectedId={activeTab}
@@ -352,7 +367,11 @@
       />
     {/if}
     <!-- The bottom bar sticks to the bottom too: what sticks in a screen (a Save bar) stays above it. -->
-    <main class="shell__content" style:--shell-bottom-inset="{shellHeight - mainHeight}px">
+    <main
+      class="shell__content"
+      class:shell__content--start={startAligned}
+      style:--shell-bottom-inset="{shellHeight - mainHeight}px"
+    >
       {#if !needsHub}
         <ConnectionBanner {hub} status={hubLine.label} />
         <ActivityAnnouncer control={activities} />
@@ -377,11 +396,12 @@
         {#if !signInNeeded}
           <!-- Only on Remote: where the user configures, a tap would change what someone watches. -->
           <ActivityBanner
-            hideSwitcher={!onRemote}
+            hideSwitcher={!onRemote || !activityBar.current}
             control={activities}
             canRepair={session.role === 'admin'}
             details={!onRemote}
-            wide={expanded}
+            wide={expanded || wide}
+            shortTimer={!expanded}
           />
         {/if}
       {/if}
@@ -395,7 +415,7 @@
     </main>
   </div>
 
-  {#if !expanded && showBottomBar}
+  {#if showBottomBar}
     <BottomBar items={navigationItems} selectedId={activeTab} ariaLabel={t('nav.primary')} />
   {/if}
 </div>
@@ -499,7 +519,7 @@
     background: var(--shell-background, var(--canvas));
   }
 
-  .shell--expanded {
+  .shell--rail {
     display: flex;
     align-items: stretch;
   }
@@ -526,6 +546,12 @@
     padding: var(--space-5) var(--gutter);
   }
 
+  /* The room a very wide window has left goes to the end: the page stays near the rail. */
+  .shell__content--start {
+    max-width: calc(var(--page-wide) + 2 * var(--gutter));
+    margin-inline-start: clamp(0px, (100% - var(--page-wide)) / 2 - var(--gutter), var(--space-7));
+  }
+
   .shell__frame {
     width: 100%;
     max-width: var(--page);
@@ -538,7 +564,7 @@
 
   /* A narrow page starts where a wide one does: titles keep their place from page to page. */
   .shell__frame--start {
-    margin-inline-start: max(0px, calc((100% - var(--page-wide)) / 2));
+    margin-inline-start: 0;
   }
 
   .shell__status,

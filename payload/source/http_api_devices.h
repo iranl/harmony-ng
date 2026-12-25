@@ -22,6 +22,13 @@ int remote_maps_drop_section(const char *section, const char *id);
  * stored password or token must not follow a device to another address */
 int net_address_changes(const cJSON *p, const cJSON *dev);
 
+/* The DEV_TR_* of a device that is not combined, as the sender picks it */
+int device_single_transport(const cJSON *dev);
+
+/* One rewrite of the remote maps at a time: 0 once held (waits up to 5 s), -1 when busy */
+int remote_maps_lock(void);
+void remote_maps_unlock(void);
+
 #ifdef __cplusplus
 }
 #endif

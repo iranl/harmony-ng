@@ -19,7 +19,7 @@
     trailing?: Snippet<[titleId: string]>;
     /**
      * A navigation chevron, inside the row's action. With a `trailing` control it follows that
-     * control instead and is decoration only: a click on it does nothing.
+     * control instead: a click on it then opens the row's `href`, which the row itself names.
      */
     chevron?: boolean;
     href?: string;
@@ -130,7 +130,9 @@
   {#if trailing}
     <span class="trailing">
       {@render trailing(titleId)}
-      {#if chevron}
+      {#if chevron && href && !disabled}
+        <a class="open" {href} aria-hidden="true" tabindex="-1"><span class="chevron"></span></a>
+      {:else if chevron}
         <span class="chevron" aria-hidden="true"></span>
       {/if}
     </span>
@@ -281,6 +283,16 @@
     padding-right: var(--space-4);
     color: var(--text-variant);
     font-size: var(--size-label);
+  }
+
+  /* Room around the chevron, as wide as a finger needs and as high as the row. */
+  .open {
+    display: inline-grid;
+    place-items: center end;
+    width: var(--touch-min);
+    height: var(--touch-min);
+    margin: 0 calc(-1 * var(--space-4)) 0 0;
+    padding-right: var(--space-4);
   }
 
   .chevron {

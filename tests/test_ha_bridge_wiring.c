@@ -47,6 +47,7 @@ const char *device_inputs_find(const cJSON *dev, const char *name) { (void)dev; 
 int sanitize_devices_json_changed(cJSON *root) { (void)root; return 0; }
 void sanitize_activities_json(cJSON *root) { (void)root; }
 int sanitize_activities_json_changed(cJSON *root) { (void)root; return 0; }
+int config_sequence_problem(const cJSON *s, const char *q, char *why, size_t n) { (void)s; (void)q; (void)why; (void)n; return 0; }
 void state_watch_notify_config_changed(const char *name) { (void)name; }
 char *read_file_text_alloc(const char *path, size_t max_sz, size_t *out_len) {
     (void)path; (void)max_sz;
@@ -257,6 +258,14 @@ static void test_rf_states(void) {
     CHECK(posts_are(1) && strcmp(g_rf_states, "{\"devices\":[{\"device\":\"11\",\"removed\":true},"
                                               "{\"device\":\"10\",\"available\":true,\"power\":\"off\",\"muted\":true}]}") == 0,
           "an event: its Home Assistant devices, the removed one first");
+    rf_forget();
+    cJSON *light = cJSON_Parse("{\"devices\":[{\"device\":\"10\",\"source\":\"ha\",\"available\":true,\"power\":\"on\",\"level\":0.5,"
+                               "\"color_temp\":null,\"hue\":0.25,\"mode\":\"Heat\",\"fan_mode\":null,\"temperature\":21.5,\"title\":null}]}");
+    g_state_listener(light);
+    CHECK(posts_are(1) && strcmp(g_rf_states, "{\"devices\":[{\"device\":\"10\",\"available\":true,\"power\":\"on\",\"level\":0.5,"
+                                              "\"color_temp\":null,\"hue\":0.25,\"mode\":\"Heat\",\"fan_mode\":null,\"temperature\":21.5}]}") == 0,
+          "an event: a light's white and colour go to hub_rf");
+    cJSON_Delete(light);
 
     /* hub_rf answers slowly: the main loop goes on, and the latest state replaces the ones that wait */
     rf_forget();

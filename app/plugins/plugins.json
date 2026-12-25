@@ -1,0 +1,45 @@
+[
+  {
+    "id": "harmony-matter",
+    "name": "Matter bridge",
+    "version": "0.3.1",
+    "description": "Shows Harmony activities as switches and supported remote keys as buttons in Matter home apps.",
+    "homepage": "https://github.com/avias8/harmony-matter",
+    "download_url": "https://github.com/avias8/harmony-matter/releases/download/v0.3.1/harmony-matter.tar.gz",
+    "time64": {
+      "download_url": "https://github.com/avias8/harmony-matter/releases/download/v0.3.1/harmony-matter-v4-time64.tar.gz",
+      "sha256": "1c8a1871022d888fed7ea51d067c7986079c44c5c42369d5cfd1273e67a39716",
+      "download_bytes": 943560,
+      "unpacked_bytes": 2168993
+    },
+    "sha256": "e7d99a938537f8f4fb61ca4b8f3adf66d35e93ca1c0c06fbc035d161c4971e9d",
+    "download_bytes": 943561,
+    "unpacked_bytes": 2169005,
+    "pairing": "matter",
+    "needs": ["ipv6"],
+    "platform": "v4",
+    "min_harmony_version": "4.0.0"
+  },
+  {
+    "id": "apple-tv",
+    "kind": "device",
+    "require_known_source": true,
+    "name": "Apple TV (Companion Link)",
+    "version": "1.1.2",
+    "homepage": "https://github.com/avias8/harmony-ng-plugins/tree/main/apple-tv",
+    "author": "Harmony-NG Community",
+    "min_harmony_version": "4.0.0",
+    "description": "Pair with a four-digit PIN to control Apple TV over Wi-Fi. Includes App Switcher, separate Play and Pause, and 10-second skips.",
+    "download_url": "https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v1.1.2/apple-tv-plugin.tar.gz",
+    "time64": {
+      "download_url": "https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v1.1.2/apple-tv-plugin-v4-time64.tar.gz",
+      "sha256": "8cb906a96f601ad45caea3320cbeebd175ed87a0b7b6ba75d69d7ca7a3b4030f",
+      "download_bytes": 33873,
+      "unpacked_bytes": 74549
+    },
+    "sha256": "4d3cd6939b7a16c2b95b0f541f97e6e00eda4350aa02042cd658be1d833ca9bf",
+    "download_bytes": 30491,
+    "unpacked_bytes": 59734,
+    "platform": "v4"
+  }
+]

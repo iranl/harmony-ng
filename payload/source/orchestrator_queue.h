@@ -37,6 +37,8 @@ typedef struct {
     uint8_t by_state; /* on or off because the device state says so (the builder sets it): its power
                        * steps stay in the plan and are looked at when their turn comes (the skip table,
                        * 5.3; a discrete power off is always sent, for a state that lags) */
+    uint8_t again;    /* off by a device-power job that has ended, without a toggle: hours can have passed,
+                       * so its discrete power off is sent again (does no harm) */
     uint8_t used;     /* set by the builder: the activity the Hub is in uses the device */
 } orch_warm_t;
 void orch_build_set_warm(orch_warm_t *warm, size_t n);
@@ -46,6 +48,8 @@ void orch_build_set_warm(orch_warm_t *warm, size_t n);
 void orch_build_set_early(const orch_warm_t *early, size_t n);
 /* How many devices the array lists now, with those the builder added */
 size_t orch_build_warm_count(void);
+/* 1 when the last orch_build_steps() had steps that did not fit: they are not in the plan */
+int orch_build_cut(void);
 
 /* The next orch_build_steps() builds a plan that takes over (docs/ACTIVITY_FSM_DESIGN.md 3): from a
  * transition that runs, or from the tail of the last one, which is not sent. It goes from the
@@ -56,9 +60,21 @@ typedef struct {
     const char *interrupted; /* the target of the transition taken over, NULL: none, only a tail */
     int stop_done;           /* this many steps of the current activity's stop sequence are done: not
                               * sent again (ORCH_STOP_ALL: none of it is) */
+    const uint8_t *stop_branch; /* the branches its If steps took, by their place in it from 0 (STEP_BRANCH_*):
+                              * what is left of one goes on, and nothing of the other */
 } orch_takeover_t;
 #define ORCH_STOP_ALL 0x7fff
 void orch_build_set_takeover(const orch_takeover_t *t);
+
+/* What a save refuses in an activity's sequence with If steps because of the devices it names (docs/API.md
+ * 4.6c): a power command in a branch, a condition no device can meet, more steps than a plan holds with every
+ * macro's. The sequence has passed config_sequence_problem(). 0, or -1 with the step and the reason in why. */
+int orch_sequence_check(const cJSON *steps, const char *seq, char *why, size_t why_len);
+
+/* When a plan switches the activity and when its last step is over, both from its begin, without the steps
+ * of branches that are not decided or not taken */
+void orch_plan_times(const orch_step_t *steps, size_t count, const orch_bg_step_t *bg, size_t bg_count,
+                     uint32_t *switched_at_ms, uint32_t *true_end_ms);
 
 int orch_build_steps(const char *current_id, const char *target_id,
                      orch_step_t *main_steps, size_t max_main, size_t *main_count_out,
@@ -75,8 +91,8 @@ int orch_build_input(const char *device_id, uint32_t key, const char *from, orch
  * (for a HomeAssistant device chosen by class, as an activity chooses it);
  * on: the device's warm-up (powerOnDelay) after them, unless the device state shows it on
  * already; off: the close of its Bluetooth host's link. When the measured device state already
- * shows the result, a toggle (and on a power on a PowerOn) is left out, with the delays right
- * after it; a PowerOff is always sent. A power command is one by name, and for a HomeAssistant
+ * shows the result, a toggle (or a PowerOn that is a macro with a toggle in it) is left out, with the
+ * delays right after it; any other PowerOn, and a PowerOff, is always sent. A power command is one by name, and for a HomeAssistant
  * device by class (a scene named "Power" is not one); each step that is one for that direction
  * has power_cmd set. use_state 0: the state leaves nothing out (it is still
  * reported in info). Returns 0 (count_out
@@ -84,10 +100,19 @@ int orch_build_input(const char *device_id, uint32_t key, const char *from, orch
 int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
                             size_t *count_out, orch_device_power_info_t *info, int use_state);
 
+/* A stop while the Hub is already off that asks for it (orch_power_off_ex, #534): the power-off steps sent again, as
+ * orch_build_device_power builds them for each device an activity uses (each once, in the order
+ * the activities list them), only for a device whose power off is made of discrete power-off
+ * commands and waits: PowerOff by name, a Home Assistant power_off by class. Left out: a device
+ * with isPowerAlwaysOn, a Bluetooth device (it has a Bluetooth host), and one whose power off
+ * holds a toggle (it would switch an off device on) or any other command. The device state
+ * leaves nothing out. Returns 0 (count_out may be 0: nothing to send), -1 on error. */
+int orch_build_off_resend(orch_step_t *steps, size_t max, size_t *count_out);
+
 /* How a step powers its device on (Help, docs/ACTIVITY_FSM_DESIGN.md 10): not at all, with a
  * discrete power on, or with a toggle (ORCH_POWER_*, orchestrator.h). A Home Assistant command by
  * its class; else PowerOn is discrete, PowerToggle, Power and a command that both power sequences
- * of the device name are toggles. */
+ * of the device name are toggles, unless both sequences are discrete (cmd_is_power()). */
 int orch_step_power_on_kind(const struct ir_inventory *inv, const orch_step_t *s);
 
 /* The device's power as its state source sees it (docs/API.md 13.5): "on" or "off" when the

@@ -66,6 +66,7 @@ def jload(payload):
 def main():
     import tempfile
     broker = MockBroker()
+    broker.retained[BASE + "/led/set"] = b"red"  # replayed at the Hub's connect: ignored
     with tempfile.NamedTemporaryFile(prefix="mfg_", suffix=".bin", delete=False) as f:
         f.write(mfg_blob(UNIT_ID))
         mfg_path = f.name
@@ -157,6 +158,13 @@ def main():
             check(po is not None and po.get("command_topic") == BASE + "/activity/set" and po.get("payload_press") == "PowerOff", "button Power Off", str(po)[:200])
             sy = retained_json(broker, "homeassistant/button/harmony-test_sync/config")
             check(sy is not None and sy.get("command_topic") == BASE + "/sync", "button Sync", str(sy)[:200])
+            fl = retained_json(broker, "homeassistant/select/harmony-test_led/config")
+            check(fl is not None and fl.get("command_topic") == BASE + "/led/set" and fl.get("state_topic") == BASE + "/led"
+                  and fl.get("options") == ["green", "amber", "red", "off"] and fl.get("value_template") == "{{ value_json.mode }}"
+                  and fl.get("entity_category") == "config", "select Front light: <base>/led/set, state on <base>/led", str(fl)[:300])
+            led = retained_json(broker, BASE + "/led")
+            check(led is not None and led.get("type") == "led" and led.get("mode") == "green" and led.get("night") is False
+                  and led.get("value") == 4, "<base>/led retained: mode green, value 4, not night", str(led))
             sl = retained_json(broker, "homeassistant/button/harmony-test_remote_2_sleep/config")
             check(sl is not None and sl.get("command_topic") == BASE + "/remote/2/sleep", "button Remote 2 Sleep", str(sl)[:200])
             # the birth message republishes the configs
@@ -340,6 +348,45 @@ def main():
             check(m is not None, "activity/set with an id starts the activity")
             cmd.publish(BASE + "/activity/set", "-1", qos=1)
             sub.wait_for(BASE + "/activity_state", 10, lambda p: (jload(p) or {}).get("state") == 0)
+            sub.drain()
+            st, cfg = hub.http_get("/api/settings")
+            check((cfg or {}).get("led_mode") not in (None, "red"), "a retained led/set is ignored", str(cfg)[:200])
+            cmd.publish(BASE + "/led/set", "Amber", qos=1)
+            m = sub.wait_for(BASE + "/led", 5, lambda p: (jload(p) or {}).get("mode") == "amber")
+            st, cfg = hub.http_get("/api/settings")
+            check(m is not None and (jload(m[1]) or {}).get("value") == 5 and (cfg or {}).get("led_mode") == "amber",
+                  "led/set Amber: saved as led_mode amber, <base>/led value 5", str((m, cfg))[:300])
+            settings_file = os.path.join(hub.data_dir, "config", "settings.json")
+            before = os.stat(settings_file)
+            sub.drain()
+            cmd.publish(BASE + "/led/set", "amber", qos=1)
+            m = sub.wait_for(BASE + "/led", 5, lambda p: (jload(p) or {}).get("mode") == "amber")
+            after = os.stat(settings_file)
+            check(m is not None and (before.st_ino, before.st_mtime_ns) == (after.st_ino, after.st_mtime_ns),
+                  "led/set with the colour it has: published, settings.json not written again", str(m))
+            lost = []
+            for i in range(10):
+                want = ("red", "green")[i % 2]
+                cmd.publish(BASE + "/led/set", want, qos=1)
+                hub.http_post("/api/settings", {"ntp_server": "ntp%d.example" % i})
+                deadline = time.time() + 3
+                while time.time() < deadline:
+                    st, cfg = hub.http_get("/api/settings")
+                    if (cfg.get("led_mode"), cfg.get("ntp_server")) == (want, "ntp%d.example" % i):
+                        break
+                    time.sleep(0.05)
+                else:
+                    lost.append((i, cfg.get("led_mode"), cfg.get("ntp_server")))
+            check(not lost, "led/set and POST /api/settings at once: neither change is lost", str(lost))
+            cmd.publish(BASE + "/led/set", "amber", qos=1)
+            sub.wait_for(BASE + "/led", 5, lambda p: (jload(p) or {}).get("mode") == "amber")
+            cmd.publish(BASE + "/led/set", "blue", qos=1)
+            time.sleep(0.5)
+            st, cfg = hub.http_get("/api/settings")
+            check((cfg or {}).get("led_mode") == "amber", "led/set blue: refused, led_mode stays", str(cfg)[:200])
+            cmd.publish(BASE + "/led/set", "green", qos=1)
+            m = sub.wait_for(BASE + "/led", 5, lambda p: (jload(p) or {}).get("mode") == "green")
+            check(m is not None, "led/set green: back")
             st, a = hub.http_get("/api/test/ir-raw-last")
             sub.drain()
             cmd.publish(BASE + "/send_command", json.dumps({"device": "Living Room TV", "command": "VolumeUp"}), qos=1)
@@ -507,6 +554,35 @@ def main():
             fast.close()
         finally:
             broker2.close()
+
+        # The broker drops the last will on a clean disconnect: the Hub has to say "offline" itself,
+        # or Home Assistant shows its entities as available while no command arrives.
+        print("[-] 5.3 status offline when the Hub ends the connection itself")
+        broker_end = MockBroker()
+        try:
+            def wait_status(base, want, timeout=10):
+                deadline = time.time() + timeout
+                while time.time() < deadline and broker_end.retained.get(base + "/status") != want:
+                    time.sleep(0.05)
+                return broker_end.retained.get(base + "/status") == want
+
+            cfg_end = dict(mqtt_cfg, port=broker_end.port, haDiscovery=False)
+            with HubHarness(port=PORT, args=["--mfg-file", mfg_path], env={"HARMONY_MQTT_LIVE": "1"},
+                            extra_data_files={"mqtt.json": cfg_end}) as hub_end:
+                check(wait_status(BASE, b"online"), "end: online first")
+                hub_end.http_post("/api/mqtt-save", {"baseTopic": "other/hub"})
+                check(wait_status("other/hub", b"online"), "end: online on the new base topic")
+                check(wait_status(BASE, b"offline", 2), "end: the old base topic says offline", str(broker_end.retained.get(BASE + "/status")))
+                hub_end.http_post("/api/mqtt-save", {"enabled": False})
+                check(wait_status("other/hub", b"offline"), "end: MQTT turned off says offline", str(broker_end.retained.get("other/hub/status")))
+                hub_end.http_post("/api/mqtt-save", {"enabled": True})
+                check(wait_status("other/hub", b"online"), "end: MQTT turned on again says online")
+                time.sleep(1)  # the Hub has read the broker's answers: with some unread, its close is a reset and the will goes out
+                hub_end.proc.terminate()
+                hub_end.proc.wait(10)
+                check(wait_status("other/hub", b"offline", 2), "end: a stopped hub_daemon says offline", str(broker_end.retained.get("other/hub/status")))
+        finally:
+            broker_end.close()
 
         # Two clients with one client id take the broker connection from each other (two Hubs
         # with the same settings did that every 3-4 s). The Hub must not reconnect at once each

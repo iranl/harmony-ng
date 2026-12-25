@@ -16,6 +16,8 @@
  *   and OK sends it
  * - the reported state of commands (RF_MSG_UI_STATE): on the button or row it names, only for the
  *   config held, never during a push, nothing past the lists, cleared by a new config
+ * - the Hub's ACK carries the low 4 bits of a frame's number, all that is on the air: a key or an
+ *   upload chunk with a number above 15 was taken as not acknowledged and sent again
  * /tmp paths are redirected to the test's own folder and system() is replaced (-Wl,--wrap), so
  * no install command runs on the host. */
 #define _GNU_SOURCE
@@ -26,6 +28,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
+#include <pthread.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -37,6 +40,7 @@
 #include "remote/remote_ui.h"
 #include "remote/remote_ui_scroll.h"
 #include "remote/remote_input.h"
+#include "remote/remote_blob.h"
 #include "rf_proto.h"
 #include "sha256.h"
 
@@ -155,6 +159,22 @@ static void send_image(const uint8_t *img) {
         memcpy(&ch[3], img + i * 22, ch[2]);
         hub(RF_MSG_OTA_CHUNK, i == 4 ? RF_FLAG_ACK_REQ : 0, ch, sizeof(ch));
     }
+}
+
+/* A Hub that acknowledges each frame that asks for it, by the number in its header byte (rf_spi.c).
+ * Counts the frames per type; a frame of type 0 ends it. */
+static int s_acked[256];
+static void *acking_hub(void *arg) {
+    (void)arg;
+    uint8_t r[64];
+    ssize_t n;
+    while ((n = recv(s_hub, r, sizeof(r), 0)) >= 32 && r[5] != 0) {
+        if (r[0] != 0x20 || !(r[6] & RF_FLAG_ACK_REQ)) continue;
+        s_acked[r[5]]++;
+        uint8_t ack[2] = { (uint8_t)(r[4] & 0x0F), 0x00 };
+        hub(RF_MSG_ACK, 0, ack, sizeof(ack));
+    }
+    return NULL;
 }
 
 int main(void) {
@@ -309,6 +329,26 @@ int main(void) {
     bi[3] = 0;
     hub(RF_MSG_BUTTON_ICON, RF_FLAG_ACK_REQ, bi, sizeof(bi));
     CHECK(!g_rf_buttons[2].confirm && !g_rf_buttons[2].icon_only, "BUTTON_ICON byte 3 of 0 clears them");
+    /* A tap on a button with a double or long press goes out as press and release, else as a plain
+       command: the marks are kept over a restart, and a file without them (saved before they were
+       kept) loads as a button without them, at the same config version */
+    bi[3] = (uint8_t)(RF_BTN_FLAG_HAS_LONG | RF_BTN_FLAG_HAS_DOUBLE);
+    hub(RF_MSG_BUTTON_ICON, RF_FLAG_ACK_REQ, bi, sizeof(bi));
+    uint8_t version_was = g_config_version;
+    save_rf_config();
+    g_rf_buttons[2].has_long = g_rf_buttons[2].has_double = 0;
+    load_rf_config();
+    CHECK(g_rf_buttons[2].has_long && g_rf_buttons[2].has_double && g_config_version == version_was,
+          "after a reload the button has long %d, double %d, config version %d (was %d)", g_rf_buttons[2].has_long,
+          g_rf_buttons[2].has_double, g_config_version, version_was);
+    bi[3] = 0;
+    hub(RF_MSG_BUTTON_ICON, RF_FLAG_ACK_REQ, bi, sizeof(bi));
+    save_rf_config();
+    g_rf_buttons[2].has_long = g_rf_buttons[2].has_double = 1;
+    load_rf_config();
+    CHECK(!g_rf_buttons[2].has_long && !g_rf_buttons[2].has_double && g_config_version == version_was,
+          "a file without the marks loads with long %d, double %d, config version %d (was %d)", g_rf_buttons[2].has_long,
+          g_rf_buttons[2].has_double, g_config_version, version_was);
     last_ack(NULL);
     save_rf_config();
     g_rf_buttons[2].icon_id = 0;
@@ -707,7 +747,7 @@ int main(void) {
     const uint8_t p7_always = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_UI_STATE | RF_CAP_HA_DEVICES | RF_CAP_KEY_FEEDBACK) >> 16);
     CHECK((s_sent_p7 & p7_always) == p7_always && !(s_sent_p7 & (uint8_t)~(p7_always | ((RF_CAP_IR_TX | RF_CAP_IR_RX) >> 16))),
           "version report payload[7] 0x%02X: RF_CAP_NAV_KEYS, RF_CAP_UI_STATE, RF_CAP_HA_DEVICES, RF_CAP_KEY_FEEDBACK (and the IR bits the remote has)", s_sent_p7);
-    /* payload[9]: RF_CAP9_DEVICE_ICONS (#741) */
+    /* payload[9]: RF_CAP9_DEVICE_ICONS (#741), RF_CAP9_STEP_STATE */
     send_version_report_rf();
     {
         uint8_t r[64];
@@ -716,6 +756,7 @@ int main(void) {
         while ((n = recv(s_hub, r, sizeof(r), MSG_DONTWAIT)) > 0)
             if (n >= 32 && r[0] == 0x20 && r[5] == RF_MSG_VERSION_REPORT) { caps9 = r[16]; p7 = r[14]; }
         CHECK(caps9 >= 0 && (caps9 & RF_CAP9_DEVICE_ICONS), "version report payload[9] 0x%02X lacks RF_CAP9_DEVICE_ICONS", caps9);
+        CHECK(caps9 >= 0 && (caps9 & RF_CAP9_STEP_STATE), "version report payload[9] 0x%02X lacks RF_CAP9_STEP_STATE", caps9);
         CHECK(p7 >= 0 && (p7 & p7_always) == p7_always, "the same report keeps payload[7] 0x%02X", p7);
     }
 
@@ -759,6 +800,29 @@ int main(void) {
         "pairing status 0 did not complete pairing (state %d, connected %d)",
         g_pairing_state, g_rf_link_connected);
     while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
+
+    /* Frames with numbers above 15 are acknowledged by their low 4 bits: each is sent once */
+    {
+        bool key_ack = g_key_ack_enabled;
+        pthread_t hub_thread;
+        g_key_ack_enabled = true;
+        g_tx_seq = 14;
+        pthread_create(&hub_thread, NULL, acking_hub, NULL);
+        for (int i = 0; i < 10; i++) {
+            rf_send_button_event(0x00E9, 1); /* Volume Up */
+            rf_send_button_event(0x00E9, 0);
+        }
+        uint8_t data[60] = {0}, status = 0xFF;
+        int rc = remote_blob_send(0, 0, data, sizeof(data), &status);
+        const uint8_t end[32] = {0};
+        if (write(g_rf_fd, end, sizeof(end)) != (ssize_t)sizeof(end)) perror("write");
+        pthread_join(hub_thread, NULL);
+        g_key_ack_enabled = key_ack;
+        CHECK(s_acked[RF_MSG_BUTTON_PRESS] == 20, "10 acknowledged presses and releases took %d frames, not 20",
+              s_acked[RF_MSG_BUTTON_PRESS]);
+        CHECK(rc == 0 && status == RF_BLOB_OK && s_acked[RF_MSG_BLOB_START] == 1,
+              "an acknowledged upload ended with %d (status 0x%02X, %d starts)", rc, status, s_acked[RF_MSG_BLOB_START]);
+    }
 
     g_running = false;
     if (s_failures) {
