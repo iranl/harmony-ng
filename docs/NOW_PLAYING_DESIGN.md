@@ -1,11 +1,11 @@
 # Now Playing and Media Sources
 
-Design document, version 0.4 (2026-12-24). Status: proposed
+Design document, version 0.5 (2026-12-25). Status: proposed
 ([discussion #359](https://github.com/Harmony-NG/harmony-ng/discussions/359); it has no roadmap
 task yet, the tasks are added to `docs/ROADMAP.md` once this is agreed). It merges the design of
 `#359`, the core contract already landed in `#944` (`device_state_media`), the remote's Now Playing
 screens in draft `#946`, and the band and folding ideas from closed `#787`. Versions 0.2
-to 0.4 take in the three reviews of `#959`.
+to 0.5 take in the four reviews of `#959`.
 
 `docs/API.md` 13.4 and 13.5 define the implemented `#944` fields. This document specifies the rest
 of the contract and the remote protocol, so the Hub firmware, the remotes, the web UI,
@@ -191,7 +191,7 @@ say `Next`. A catalog command therefore gets an optional field `control`:
 - **`POST /api/media/control`** (`user` role): `{"device": "<id>", "control": "<Control>",
   "value": <int?>, "action": "<action?>", "live": <bool?>}`. Without `device` it goes to the running activity's
   selected media device (section 4), or, when none is selected, to the device its `mediaDevice`
-  names (`404` when it names none).
+  names (`404` when `mediaDevice` is left out or is `"none"`).
 
   | Status | When |
   |---|---|
@@ -260,12 +260,18 @@ which knows the media device, decides the rest:
 - **A key pressed on a device's page stays with that device**, as today: it runs that device's
   command, or nothing when it has none, and never goes to the media device. On the page of the TV
   `Play` must not start the speaker.
-- `GET /api/activity-keys` lists these keys while they would reach the media device, since their
-  press runs something then. With `detail=1` their binding is `{"kind": "media_control",
-  "deviceId": "7", "command": "Pause"}`.
+- `GET /api/activity-keys` lists these keys for the running activity only (not when `activity=`
+  names another activity), while they would reach the media device, since their press runs
+  something then. While a session is held (section 5) it uses the held `controls`, as the card
+  does, though a press still waits for the report. With `detail=1` their binding is `{"kind":
+  "media_control", "deviceId": "7", "command": "Pause"}`.
 - `POST /api/activity-key` answers such a key with `kind` `media_control`, the `deviceId` and the
   control in `command`, instead of `unbound`. It answers after the decision, also when the key had to
-  wait for a report (at most 3 s, section 5): a client tries another key after `unbound`.
+  wait for a report (at most 3 s, section 5): a client tries another key after `unbound`. A waiting
+  key dropped without a decision because a newer key took its place, or because the activity changed
+  or ended, answers `200` with `kind` `none`, as a layer key does during an activity switch.
+  `unbound` is answered only once the decision was made and found no control, including when no
+  report arrived in the 3 s.
 
 **A key that opens the screen.** `{"action": "now_playing"}` on a hard key, a screen button or a
 favourite opens the remote's Now Playing screen, as `{"action": "sleep_timer"}` opens the Sleep
@@ -322,6 +328,11 @@ switch the card back and forth. The comparison is with the last value that was n
 source that polls does not become the newest only because somebody looked (section 5). The selection
 is computed again only when an input of this rule changes.
 
+While a session is held for a device (section 5), this rule uses the held `playing` and `title` for
+that device in place of the stored `null`s and leaves its `media_ms` alone (since a `null` report
+does not move it). The held device therefore stays a candidate when another device's report runs the
+selection again, and loses only to a device that would also beat it with its real state.
+
 A `mediaDevice` that reports no state (an IR device, `stateSource` `assumed`) is never selected: no
 card, no hard keys. `POST /api/media/control` without `device` still reaches its own commands
 (section 3).
@@ -364,9 +375,9 @@ To a plugin, on its socket with `MSG_DONTWAIT`:
 - **Repeated**: every 60 s while `active`, and once when the plugin starts. A plugin that has heard
   nothing for 150 s takes it as `false`. So a datagram lost to a full queue costs at most a minute
   of a stale card, or 150 s of polling.
-- The bridge gets `{"type": "media_watch", "active": true, "devices": ["12"]}` for the devices whose
-  `stateSource` is `ha`, with the same rules and once at each connect. Like `ha_command` it goes to
-  the bridge's connection only and is no bus event.
+- The Home Assistant bridge gets no `media_watch`: Home Assistant already tracks its entities, so
+  `ha-harmony-ng` reports the media fields all the time (section 9). The hold below therefore
+  applies only to plugins that declare `media_source`.
 
 ### How `hub_daemon` learns that a remote is looking
 
@@ -390,12 +401,13 @@ remote would clear the card first, and the first `Pause` would do nothing. The H
 not watching such a device, so for one whose plugin declares `media_source`:
 
 - **A `null` while the device is not watched** is stored, and `GET /api/device-state`, the event, the
-  snapshot and MQTT give it out as any report. The selection stays as it was, and `hub_daemon` **holds
-  the session**: a copy, in RAM, of the selected device's last `playing`, `title`, `artist`, `album`,
-  `app`, `elapsed` (with its time), `duration`, `shuffle`, `repeat`, `controls` and `coverHash`. There
-  is one copy, for the selected device. `GET /api/media/now-playing` and the post to `hub_rf`
-  (section 7) give it with `"held": true`, so a remote that slept through the last track and a
-  `hub_rf` that starts again get the texts too.
+  snapshot and MQTT give it out as any report. `hub_daemon` **holds the session**: a copy, in RAM, of
+  the selected device's last `playing`, `title`, `artist`, `album`, `app`, `elapsed` (with its time),
+  `duration`, `shuffle`, `repeat`, `controls` and `coverHash`. There is one copy, for the selected
+  device. Section 4 uses the held `playing` and `title` for that device (leaving its `media_ms` alone),
+  so the selection stays as it was unless another device beats it. `GET /api/media/now-playing` and
+  the post to `hub_rf` (section 7) give it with `"held": true`, so a remote that slept through the
+  last track and a `hub_rf` that starts again get the texts too.
 - **The held session ends** with a report of `"idle"` or `available: false`, with the 90 s rule,
   when the activity ends or changes, and when another device is selected: yesterday's track does not
   come back with the next activity. A report with a `playing` that is not `null` replaces it.
@@ -405,7 +417,10 @@ not watching such a device, so for one whose plugin declares `media_source`:
 - **An unbound media key in that time** waits for that first report, at most 3 s, and is then sent or
   dropped by section 3. The held `controls` are for display and do not decide it: they may be old. Only
   the last such key waits, a held volume key as one `tap`. It is kept aside and not on the thread of
-  the key channel, which goes on with the next keys, and it is dropped when the activity changes.
+  the key channel, which goes on with the next keys, and it is dropped when the activity changes or
+  ends. For `POST /api/activity-key`, a key dropped by a newer key or by an activity change or end
+  answers `200` with `kind` `none`, while a key left without a control after the report or after the
+  3 s answers `unbound` (section 3).
 
 ### What a plugin declares and does
 
@@ -681,7 +696,8 @@ artist line is left out. A larger font is a separate topic.
 - **Home Assistant (`ha-harmony-ng`)**: `control` in the catalog, `SeekTo`, `Shuffle` and `Repeat`
   as new commands, and in the reports `title`, `artist`, `album`, `elapsed`, `duration`, `shuffle`,
   `repeat`, `controls` (from `supported_features`) and `cover`: `entity_picture` with the server's
-  address in front, one the Hub can reach.
+  address in front, one the Hub can reach. Home Assistant already keeps those states current, so the
+  integration reports the media fields all the time and the bridge gets no `media_watch` (section 5).
 - **Plugins (`harmony-ng-plugins`)**: `"capabilities": ["media_source"]`. First `sonos-upnp`
   (`#66`), then `apple-tv`, `music-assistant`, `spotify` and a demo source for tests.
 
@@ -711,7 +727,7 @@ Documents that change with PR 1:
   WebSocket actions `media_control` and `media_watch`), 14 (`control` in `device_command`);
 - 11.5: `/api/media/now-playing` and `/api/media/cover/...` in the `user` role's `GET` row,
   `/api/media/control` in the `POST` row, `media_control` and `media_watch` in the WebSocket list;
-- 12.2 (`control`), 12.4, and `media_watch` to the bridge in 12;
+- 12.2 (`control`) and 12.4;
 - 13.4: the new fields and `covers_dropped`; rule 8 ("Display fields do not drive anything") no
   longer holds, since `playing` and `controls` choose the media device and route its keys, though
   still not the activity engine; the size budget: an entry with all 13
