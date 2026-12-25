@@ -71,6 +71,9 @@ run_monitor() {
             if ifconfig ath0 2>/dev/null | grep -q 'inet addr'; then
               flush_iface_routes "ath0"
               ifconfig ath0 0.0.0.0 2>/dev/null || true
+              # its DHCP client too: the next renewal would bring the address back
+              kill -9 $(cat /var/run/udhcpc.ath0.pid 2>/dev/null) 2>/dev/null || true
+              rm -f /var/run/udhcpc.ath0.pid
             fi
             # Verify default gateway route is present
             if ! route -n 2>/dev/null | grep -q '^0\.0\.0\.0'; then
@@ -83,7 +86,13 @@ run_monitor() {
             fi
             ;;
           *)
-            target_ip="${ETH_IP:-$canonical_ip}"
+            # DHCP mode: Ethernet asks for a lease of its own, and Wi-Fi goes on until it has one. The
+            # lease of Wi-Fi is for another MAC address, and no client would renew it here. Only the
+            # address that moved to Wi-Fi when the link was lost comes back: its client still runs.
+            target_ip="$ETH_IP"
+            if [ -z "$target_ip" ] && kill -0 $(cat "/var/run/udhcpc.$cur_eth.pid" 2>/dev/null) 2>/dev/null; then
+              case "$cur_state" in ath0:wifi-fallback:*) target_ip="${cur_state##*:}" ;; esac
+            fi
             if [ -n "$target_ip" ]; then
               migrate_to_ethernet "$cur_eth" "$target_ip" "$(effective_netmask "$cur_eth")" "$ETH_GATEWAY"
             else
@@ -105,6 +114,8 @@ run_monitor() {
                 echo 1 > /tmp/eth_conn_pipe 2>/dev/null || true
                 echo "$cur_eth:ethernet:$e_ip" > "$STATE_FILE"
                 log "Ethernet connected via DHCP: $cur_eth has IP $e_ip"
+              else
+                case "$cur_state" in ath0:*) monitor_wifi ;; esac
               fi
             fi
             ;;
