@@ -7,6 +7,7 @@
 #include "remote_ui_scroll.h"
 #include "remote_command_text.h"
 #include "remote_ha.h"
+#include "remote_plugin_app.h"
 #include "remote_theme.h"
 
 #include <ctype.h>
@@ -189,14 +190,20 @@ void ui_draw_hold_feedback(int x, int y, int w, int h, unsigned pulse) {
     }
 }
 
+/* Another screen lies over the page with the buttons, or its tables are being replaced */
+static bool page_covered(void) {
+    return g_menu_open || ui_help_active() || ui_sleep_active() || g_link_panel_open || g_key_hint_pending ||
+           g_charging_page_until_ms || g_is_syncing_config || g_is_switching_activity || g_is_ota_updating ||
+           ui_apps_active() || remote_plugin_app_foreground();
+}
+
 void screen_btn_touch_down(int x, int y, uint64_t now_ms) {
     s_touch_btn.pending = false;
     s_touch_btn.hold_sent = false;
     s_touch_btn.is_browser = false;
     s_touch_btn.ui_idx = -1;
     s_touch_btn.pulse = 0;
-    if (g_menu_open || ui_help_active() || ui_sleep_active() || g_link_panel_open ||
-        g_key_hint_pending || g_charging_page_until_ms || y < UI_CONTENT_Y || y >= FB_HEIGHT) return;
+    if (page_covered() || y < UI_CONTENT_Y || y >= FB_HEIGHT) return;
     if (g_current_view == VIEW_DEVICE_BROWSER) {
         if (g_browse_dev < 0) return;
         int idx = list_item_at(x, y);
@@ -917,12 +924,6 @@ static long ha_drag_value(int x) {
     return v < 0 ? 0 : (v > RF_HA_SLIDER_SCALE ? RF_HA_SLIDER_SCALE : v);
 }
 
-/* Another screen lies over the device page, or its tables are being replaced */
-static bool ha_page_covered(void) {
-    return g_menu_open || ui_help_active() || ui_sleep_active() || g_link_panel_open || g_key_hint_pending ||
-           g_charging_page_until_ms || g_is_syncing_config || g_is_switching_activity || g_is_ota_updating;
-}
-
 /* Row idx still is the slider the finger took */
 static bool ha_drag_same(void) {
     if (g_current_view != VIEW_DEVICE_BROWSER || g_browse_dev < 0 || g_browse_dev >= g_rf_device_count) return false;
@@ -940,7 +941,7 @@ static int ha_slider_shown(int idx, const rf_dev_cmd_t *c) {
 
 void ha_slider_touch_down(int x, int y) {
     memset(&s_ha_drag, 0, sizeof(s_ha_drag));
-    if (ha_page_covered() || g_browse_dev >= g_rf_device_count) return;
+    if (page_covered() || g_browse_dev >= g_rf_device_count) return;
     if (g_current_view != VIEW_DEVICE_BROWSER || g_browse_dev < 0 || !remote_ha_is_device(g_browse_dev) ||
         browser_options_cmd() >= 0 || remote_ha_away() || x < HA_BACK_EDGE) return;
     int idx = list_item_at(x, y);
@@ -958,7 +959,7 @@ void ha_slider_touch_down(int x, int y) {
 
 bool ha_slider_touch_move(int x, int y) {
     if (!s_ha_drag.armed) return false;
-    if (ha_page_covered()) {
+    if (page_covered()) {
         if (!s_ha_drag.active) s_ha_drag.armed = false;
         s_ha_drag.dead = true;
     }
@@ -982,7 +983,7 @@ bool ha_slider_touch_move(int x, int y) {
 
 bool ha_slider_touch_up(int x) {
     bool active = s_ha_drag.active;
-    bool send = active && !s_ha_drag.dead && !ha_page_covered() && ha_drag_same();
+    bool send = active && !s_ha_drag.dead && !page_covered() && ha_drag_same();
     int idx = s_ha_drag.idx;
     long value = active ? ha_drag_value(x) : -1;
     memset(&s_ha_drag, 0, sizeof(s_ha_drag));

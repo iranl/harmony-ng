@@ -183,6 +183,11 @@ ssize_t __wrap_write(int fd, const void *buf, size_t n) {
                 s_fix_nr = b[7 + 21];
                 note(b[7] == RF_FIX_LIST ? "fix-list" : "fix");
             }
+            else if (b[5] == RF_MSG_DEVICE_CMD_REQUEST) {
+                uint8_t flags = b[7 + 23];
+                note((flags & RF_CMD_FLAG_PRESS) ? "btn-press" : (flags & RF_CMD_FLAG_HOLD) ? "btn-hold" :
+                     (flags & RF_CMD_FLAG_RELEASE) ? "btn-rel" : "btn-tap");
+            }
             else note("frame");
         }
     }
@@ -314,6 +319,48 @@ static void touch_event(uint16_t type, uint16_t code, int32_t value) {
     struct input_event ev;
     fill_event(&ev, type, code, value);
     if (__real_write(s_touch_w, &ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write touch event");
+}
+
+/* A finger down and up as the kernel's touch driver reports them: the whole packet in one write */
+static void finger(bool down, int x, int y) {
+    struct input_event ev[5];
+    int n = 0;
+    fill_event(&ev[n++], EV_KEY, 330, down);
+    if (down) {
+        fill_event(&ev[n++], EV_ABS, ABS_X, x);
+        fill_event(&ev[n++], EV_ABS, ABS_Y, y);
+    }
+    fill_event(&ev[n++], EV_ABS, ABS_PRESSURE, down ? 40 : 0);
+    fill_event(&ev[n++], EV_SYN, 0, 0);
+    if (__real_write(s_touch_w, ev, n * sizeof(ev[0])) != (ssize_t)(n * sizeof(ev[0]))) perror("write finger");
+}
+
+/* The commands of a running activity with one full-width button under (BTN_X, BTN_Y) */
+#define BTN_X 60
+#define BTN_Y 60
+static void open_button_page(void) {
+    memset(&g_rf_buttons[0], 0, sizeof(g_rf_buttons[0]));
+    snprintf(g_rf_buttons[0].context_id, sizeof(g_rf_buttons[0].context_id), "%s", "40001");
+    snprintf(g_rf_buttons[0].label, sizeof(g_rf_buttons[0].label), "%s", "Mute");
+    g_rf_buttons[0].context_type = RF_CTYPE_SCREEN_BTN;
+    g_rf_buttons[0].action_type = 1;
+    g_rf_button_count = 1;
+    g_has_hub_config = true;
+    g_charging_page_until_ms = 0;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    g_current_view = VIEW_DEVICES;
+    g_screen_dirty = true;
+    usleep(250000);
+}
+
+/* As it was at the start, for the cases that follow */
+static void close_button_page(void) {
+    g_rf_button_count = 0;
+    g_has_hub_config = false;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "-1");
+    g_current_view = VIEW_ACTIVITIES;
+    g_screen_dirty = true;
+    usleep(100000);
 }
 
 static bool wait_for(const char *what, int from, int ms) {
@@ -666,6 +713,43 @@ int main(void) {
     CHECK(first("swipe-rel", lift) >= 0 && count("swipe-press", m) == 1 && count("swipe-rel", m) == 1,
           "one press, and the release when the finger lifts");
     CHECK(g_current_view == VIEW_GESTURES && count("other-key", m) == 0, "the screen stays up, no other key");
+
+    /* 8b. A finger resting on a screen that covers the running activity's buttons: no button under it
+     *      is sent. A tap there never was. */
+    printf("[-] a finger on a screen that covers the buttons\n");
+    usleep(250000);
+    ui_view_t view_covered = g_current_view;
+    char act_covered[sizeof(g_active_activity_id)];
+    snprintf(act_covered, sizeof(act_covered), "%s", g_active_activity_id);
+    open_button_page();
+    for (int cover = 0; cover < 5; cover++) {
+        static const char *const names[] = { "no", "the switch", "the sync", "the update", "a plugin app's" };
+        uint64_t since = get_monotonic_ms();
+        if (cover == 1) {
+            g_switching_total_ms = 20000;
+            g_switching_start_ms = since;
+        }
+        g_sync_last_packet_ms = g_ota_last_packet_ms = since;
+        g_is_switching_activity = cover == 1;
+        g_is_syncing_config = cover == 2;
+        g_is_ota_updating = cover == 3;
+        s_app_front = cover == 4;
+        usleep(100000);
+        m = mark();
+        finger(true, BTN_X, BTN_Y);
+        usleep(400000); /* 150 ms make a press a hold */
+        bool still = cover == 1 ? g_is_switching_activity : cover == 2 ? g_is_syncing_config :
+                     cover == 3 ? g_is_ota_updating : true;
+        s_app_front = false;
+        g_is_switching_activity = g_is_syncing_config = g_is_ota_updating = false;
+        int presses = count("btn-press", m);
+        CHECK(still && presses == (cover == 0), "under %s screen: %d press(es) of the button", names[cover], presses);
+        finger(false, 0, 0);
+        usleep(200000);
+    }
+    close_button_page();
+    g_current_view = view_covered;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", act_covered);
 
     /* 9. A swipe still held: it keeps the screen on and the remote awake as a held hard key does,
      *    and if the screen goes off under the finger anyway, the lift still releases the key
