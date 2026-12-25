@@ -21,6 +21,7 @@
 #include <arpa/inet.h>
 
 #define SSDP_ALIVE_INTERVAL_S 900
+#define SSDP_IP_CHECK_S 10
 #define SSDP_MAX_AGE 1800
 
 static int g_fd = -1;
@@ -60,7 +61,8 @@ static int take_settings_next(struct hub_settings *out) {
 static int g_have_settings;
 static char g_uuid[40] = "";
 static char g_ip[32] = "127.0.0.1";
-static time_t g_last_alive;
+static time_t g_last_alive;    /* mono_s() */
+static time_t g_last_ip_check; /* mono_s() */
 
 /* UUID v5 (SHA-1) of hub_id in a fixed namespace, so it never changes for a unit */
 static void make_uuid(void) {
@@ -82,6 +84,13 @@ static void make_uuid(void) {
 const char *hub_ssdp_uuid(void) {
     if (!g_uuid[0]) make_uuid();
     return g_uuid;
+}
+
+/* A clock that NTP does not move */
+static time_t mono_s(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec;
 }
 
 static void active_ip(char *out, size_t cap) {
@@ -225,7 +234,7 @@ static void start(void) {
     g_fd = open_socket();
     if (g_fd < 0) return;
     send_notify(1);
-    g_last_alive = time(NULL);
+    g_last_alive = mono_s();
     printf("[+] SSDP: announcing uuid:%s at http://%s:%d/description\n", hub_ssdp_uuid(), g_ip, g_shim_port);
 }
 
@@ -323,11 +332,21 @@ void hub_ssdp_tick(void) {
     struct hub_settings next;
     if (take_settings_next(&next)) apply_settings_now(&next);
     if (g_fd < 0) return;
-    time_t now = time(NULL);
-    if (now - g_last_alive >= SSDP_ALIVE_INTERVAL_S) {
+    time_t now = mono_s();
+    if (now - g_last_ip_check >= SSDP_IP_CHECK_S) {
+        g_last_ip_check = now;
         char ip[32];
         active_ip(ip, sizeof(ip));
-        snprintf(g_ip, sizeof(g_ip), "%s", ip);
+        if (strcmp(ip, g_ip) != 0) {
+            /* At a boot hub_daemon starts before the network has an address. The group membership
+             * and IP_MULTICAST_IF are bound to the old address (127.0.0.1 then): start over. */
+            close(g_fd);
+            g_fd = -1;
+            start();
+            return;
+        }
+    }
+    if (now - g_last_alive >= SSDP_ALIVE_INTERVAL_S) {
         send_notify(1);
         g_last_alive = now;
     }

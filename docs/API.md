@@ -746,10 +746,11 @@ integration is needed.
 - SSDP: `M-SEARCH` for `ssdp:all`, `upnp:rootdevice` or `urn:myharmony-com:device:harmony:1` on
   239.255.255.250:1900 is answered with `LOCATION: http://<ip>:8088/description`, `ST`, `USN:
   uuid:<uuid>::urn:myharmony-com:device:harmony:1`, `CACHE-CONTROL: max-age=1800`; `NOTIFY
-  ssdp:alive` on enable and every 900 s, `ssdp:byebye` on disable and at shutdown. A search for
-  `upnp:rootdevice` gets `USN: uuid:<uuid>::upnp:rootdevice`; one for `ssdp:all` is answered with
-  the `urn:myharmony-com:device:harmony:1` `ST`. Only searches from a private address are
-  answered; one from a public address gets no reply.
+  ssdp:alive` on enable, on an IP change (polled every 10 s) and every 900 s, `ssdp:byebye` on
+  disable and at shutdown. A search for `upnp:rootdevice` gets `USN:
+  uuid:<uuid>::upnp:rootdevice`; one for `ssdp:all` is answered with the
+  `urn:myharmony-com:device:harmony:1` `ST`. Only searches from a private address are answered;
+  one from a public address gets no reply.
 
 ### 1.13 Key Latency
 #### `GET /api/latency`
