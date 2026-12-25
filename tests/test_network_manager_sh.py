@@ -27,6 +27,7 @@ network commands replaced by shell functions. Checks:
 - trial of a fixed address (FixedAddressTrial): on a simulated network, a wrong address goes back
   to the previous settings by itself, on Ethernet and on Wi-Fi, and one the network answers from
   is kept; two power cuts, at any two steps, always leave whole settings;
+- a fixed address of before stays out of use with DHCP;
 - Wi-Fi monitor: a fixed address without a gateway stays (no DHCP client is started for it); when
   the gateway stops answering, a new DHCP client only starts once a DHCP server answers.
 """
@@ -865,6 +866,17 @@ case "$*" in *" -D "*) [ $found -ne 0 ] ;; *" -f "*) [ $found -eq 0 ] ;; esac
         self.go("kill() { return 0; }\ndo_apply\nwait")
         self.assertEqual(self.address("ath0"), "192.168.1.50")
         self.assertFalse((self.root / "dhcp").exists(), "no new lease asked for")
+
+    def test_change_to_dhcp_keeps_the_fixed_address_out_of_use(self):
+        # the web app leaves the old address in the file: at the next start it took the lease's place
+        self.link("eth1")
+        self.link("ath0")   # a Pro on Wi-Fi: its Ethernet port has no cable
+        (self.root / "sys/class/net/eth1/carrier").write_text("0\n")
+        (self.root / "gw").write_text("192.168.1.1 0.0.0.0 UG 0 0 0 ath0\n")
+        self.conf.write_text(self.WRONG.replace("static", "dhcp"))
+        self.go("do_boot\nPOLLS=10\nrun_monitor")
+        self.assertEqual(self.address("ath0"), "192.168.1.50")
+        self.assertIn('ETH_IP="192.168.77.50"', self.conf.read_text(), "kept for the form of the web app")
 
     def test_fixed_address_without_a_gateway_stays_on_wifi(self):
         # no default route there: the monitor must not ask a DHCP server for another address

@@ -249,6 +249,13 @@ load_config() {
       esac
     done < "$_conf"
   fi
+  # "Automatic" keeps the fixed address of before in the file, for the form of the web app. It is not
+  # in use: the monitor would put it on an interface in place of the lease.
+  if [ "$ETH_MODE" != "static" ]; then
+    ETH_IP=""
+    ETH_NETMASK=""
+    ETH_GATEWAY=""
+  fi
   if [ ! -s "$CONF" ] || [ "$_seen_any" = 0 ]; then
     log "ethernet.conf missing, empty, or invalid; writing default (ETH_ENABLED=1, dhcp)."
     write_default_conf
