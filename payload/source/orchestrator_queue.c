@@ -234,6 +234,8 @@ static void append_device_power(orch_step_t *main_steps, size_t *count, size_t m
                          "%s %s: Delay %dms", pfx, dev->name, st->delay_ms);
             } else if (strcasecmp(st->type, "BTCommand") == 0) {
                 main_steps[main_count].type = STEP_ACT_BTHID;
+                /* the device picks the Bluetooth host the key goes to, as in append_orch_step() */
+                strncpy(main_steps[main_count].device_id, st->device_id, sizeof(main_steps[main_count].device_id) - 1);
                 strncpy(main_steps[main_count].command_name, st->command, sizeof(main_steps[main_count].command_name) - 1);
                 main_steps[main_count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
                 snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
