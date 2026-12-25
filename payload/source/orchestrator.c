@@ -521,16 +521,12 @@ static char s_last_persisted_act[64] = "";
 
 static void save_current_activity(const char *act_id) {
     if (!act_id || !act_id[0]) return;
-    /* Mirror to /tmp in RAM for atomic zero-contention reads */
-    FILE *ft = fopen("/tmp/current_activity", "w");
-    if (ft) {
-        fprintf(ft, "%s\n", act_id);
-        fclose(ft);
-    }
-    if (strcmp(s_last_persisted_act, act_id) == 0) return;
-
     char line[72];
     snprintf(line, sizeof(line), "%s\n", act_id);
+    /* Mirror to /tmp in RAM for atomic zero-contention reads, whole as in write_activity_mirror() */
+    (void)atomic_file_write_str("/tmp/current_activity", line);
+    if (strcmp(s_last_persisted_act, act_id) == 0) return;
+
     if (atomic_file_write_str(PRIMARY_CURRENT_ACT_FILE, line) != 0) return; /* retried at the next save */
     strncpy(s_last_persisted_act, act_id, sizeof(s_last_persisted_act) - 1);
 }
