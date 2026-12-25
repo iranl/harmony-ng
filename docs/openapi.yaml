@@ -6552,7 +6552,8 @@ paths:
         needs an admin account that can sign in. Every section is checked first; when
         one is not valid nothing is changed. The body may be up to 2 MB. A file with
         secrets_left_out keeps the Hub's own passwords and keys, except those of a device or broker
-        whose address changed (docs/API.md 9.2).
+        whose address changed (docs/API.md 9.2). Restored settings and mqtt sections apply at once,
+        without a restart.
       requestBody:
         required: true
         content:
