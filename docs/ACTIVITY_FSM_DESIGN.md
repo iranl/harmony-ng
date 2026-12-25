@@ -11,8 +11,8 @@ and 3.5, #420, #424, #436), Help that follows the device state and single fixes 
 command event for every command the Hub sends, with its source (9, `docs/API.md` 14, 3.7,
 #996), the machine with its step contract (3, 4, 3.2, below), the skip table in activity
 sequences and verified steps (5.3, 3.6, below), step state and single fixes on the remote (9, 10,
-3.9, #993), and conditions and branches (4.1, 3.15, below). Open: the editors (3.10, 3.11) and the
-co-simulation (3.12).
+3.9, #993), and conditions and branches (4.1, 3.15, below) with their editor in the app (3.10). Open: the rest
+of the editors (3.10, 3.11) and the co-simulation (3.12).
 
 Implemented in 3.2 part 1, with no change in behaviour: the states of section 3 in today's
 orchestrator (`orchestrator.c`), still driven by the main loop: the activity's state (Idle,
@@ -33,7 +33,10 @@ Implemented in 3.6: `WaitState` and `verified` steps (3, 4), the skip table of 5
 of an activity, and the rules of 5.3 on old states, in one place (`state_rule.h`) that the machine
 reads every state through. The format is in `docs/API.md` 4.6 and 4.6b.
 
-Implemented in 3.15: `If` steps on the Hub (4.1), everything but the editor, which is 3.10. The
+Implemented in 3.15: `If` steps on the Hub (4.1). Their editor is part of 3.10, in the app's activity
+editor (`UI_DESIGN.md` 7.4): one state, or several of which all or one must be true, each possibly
+negated, and the steps of both branches. A condition with groups in groups, and `assumed`, are shown and
+kept but not made there, nor is an `If` in a branch. The
 format is in `docs/API.md` 4.6c, the dry run in 4.3, the frames in 10.9. The plan holds the `If`
 and the steps of both branches in their order, each with its depth and its branch. A decision moves
 the branch that runs up one level, to where the `If` was, and marks the other as not taken. So

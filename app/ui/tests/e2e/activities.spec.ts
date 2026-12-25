@@ -432,6 +432,47 @@ test('tests the turn-on steps live, as edited and unsaved', async ({ page }) => 
   ]);
 });
 
+test('makes a condition with a step in a branch, also on a small phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  const hub = await fakeHub(page);
+  await page.routeWebSocket('**/ws', (socket) =>
+    socket.send(JSON.stringify(snapshotWith('fsm', 'step_conditions'))),
+  );
+  await page.goto('/#/activities/2/edit');
+  await page.getByRole('button', { name: 'Steps', exact: true }).click();
+  await page.getByRole('button', { name: 'Add a condition' }).click();
+  await page.getByRole('combobox', { name: 'Comparison' }).selectOption('Is not');
+  await page
+    .getByRole('combobox', { name: 'If the state is not known' })
+    .selectOption('Run “Otherwise”');
+  const then = page.getByRole('region', { name: 'Step 3: Then' });
+  await then.getByRole('button', { name: 'Add a command' }).click();
+  await then.getByRole('combobox', { name: 'Command' }).selectOption('Mute');
+  await then.getByRole('button', { name: 'Add a delay' }).click();
+  await then.getByRole('button', { name: 'Move step 3.2 up' }).click();
+  // Nothing sticks out to the side, which would scroll the whole page.
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0);
+
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  // The receiver has no state source, which Review says first.
+  await expect(page.getByText(/^Turn on, step 3: the Hub does not know the state/)).toBeVisible();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Music saved')).toBeVisible();
+  const saved = hub.posts.find(({ path }) => path === 'activity-save')!.body;
+  expect((saved.startSequence as unknown[])[2]).toEqual({
+    type: 'If',
+    when: { not: { deviceId: '1', is: 'on', at: 'start' } },
+    on_unknown: 'else',
+    then: [
+      { type: 'Delay', deviceId: '0', command: '', delay: 1000 },
+      { type: 'Command', deviceId: '1', command: 'Mute' },
+    ],
+    else: [],
+  });
+});
+
 test('edits and saves both Power Off sequences', async ({ page }) => {
   const hub = await fakeHub(page);
   await page.goto('/#/activities/-1/edit');

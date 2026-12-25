@@ -13,7 +13,15 @@ import {
   stepUsesCommand,
   withCommand,
 } from './sequence';
-import { hasLostState, hasLostWait, withoutLostWait } from './step-rules';
+import {
+  branchesEmpty,
+  conditionLeaves,
+  leafDevice,
+  neverKnown,
+  stateRefused,
+  unknownChosen,
+} from './conditions';
+import { hasLostState, hasLostWait, stepPowers, withoutLostWait } from './step-rules';
 
 /**
  * An activity being edited: what the editor changes, and the stored activity's other fields,
@@ -112,7 +120,7 @@ export function inputCommands(device: Device): string[] {
   return device.commands.filter(isInputCommand).map((command) => commandOf(command).name);
 }
 
-/** Of the activity's devices that have inputs, how many switch to one. */
+/** Of the activity's devices that have inputs, how many switch to one, under a condition or not. */
 export function inputCount(
   draft: ActivityDraft,
   devices: readonly Device[],
@@ -120,7 +128,7 @@ export function inputCount(
   const withInputs = draftDevices(draft, devices).filter(
     (device) => inputCommands(device).length > 0,
   );
-  const set = withInputs.filter((device) => deviceInput(draft, device) !== null).length;
+  const set = withInputs.filter((device) => sendsInput(draft.startSequence, device)).length;
   return { set, total: withInputs.length };
 }
 
@@ -130,7 +138,17 @@ function inputStepIndex(steps: readonly ActivityStep[], device: Device): number 
   return steps.findIndex((step) => stepUsesCommand(step, device.id, inputs));
 }
 
-/** The input the activity switches the device to, `null` when none. */
+/** Whether a step switches the device to an input, those in the branches of an If step included. */
+function sendsInput(steps: readonly ActivityStep[], device: Device): boolean {
+  return inputStepIndex(allSteps(steps), device) >= 0;
+}
+
+/** Whether only a step under a condition switches the device to an input. */
+export function inputInCondition(draft: ActivityDraft, device: Device): boolean {
+  return deviceInput(draft, device) === null && sendsInput(draft.startSequence, device);
+}
+
+/** The input the activity switches the device to whatever a condition says, `null` when none. */
 export function deviceInput(draft: ActivityDraft, device: Device): string | null {
   const index = inputStepIndex(draft.startSequence, device);
   return index < 0 ? null : (draft.startSequence[index].command ?? null);
@@ -275,7 +293,8 @@ export function proposeInputs(
   let startSequence = draft.startSequence;
   const proposed = new Map<string, string>();
   for (const device of chosen) {
-    if (inputStepIndex(startSequence, device) >= 0) continue;
+    // One under a condition is the user's answer too: a second one would defeat the condition.
+    if (sendsInput(startSequence, device)) continue;
     const input = proposedInput(
       device,
       chosen.filter((other) => other !== device),
@@ -311,6 +330,12 @@ export type ProblemCode =
   | 'step_device_outside'
   | 'step_unconfirmed'
   | 'step_unverified'
+  | 'condition_device_missing'
+  | 'condition_state_missing'
+  | 'condition_never_known'
+  | 'condition_unknown_missing'
+  | 'condition_empty'
+  | 'condition_power'
   | 'input_twice'
   | 'switched_twice';
 
@@ -365,6 +390,51 @@ function checkCommand(
   return device;
 }
 
+/**
+ * The checks of an If step and of every step in its branches, all reported at it, each problem
+ * once. What stops the save is what the Hub refuses (docs/API.md 4.6c).
+ */
+function checkCondition(
+  draft: ActivityDraft,
+  step: ActivityStep,
+  devices: readonly Device[] | null,
+  rules: boolean,
+  at: Pick<DraftProblem, 'sequence' | 'step'>,
+): DraftProblem[] {
+  const problems: DraftProblem[] = [];
+  const add = (
+    level: DraftProblem['level'],
+    code: ProblemCode,
+    named: Pick<DraftProblem, 'device' | 'command'> = {},
+  ) => problems.push({ level, code, ...named, ...at });
+  const checkIf = (condition: ActivityStep) => {
+    for (const leaf of conditionLeaves(condition.when)) {
+      if (devices === null) break;
+      const device = devices.find(({ id }) => id === leafDevice(leaf));
+      if (!device) add('error', 'condition_device_missing');
+      else if (stateRefused(leaf, device)) {
+        add('error', 'condition_state_missing', { device: device.name });
+      } else if (neverKnown(leaf, device)) {
+        add('warning', 'condition_never_known', { device: device.name });
+      }
+    }
+    if (!unknownChosen(condition)) add('error', 'condition_unknown_missing');
+    if (branchesEmpty(condition)) add('error', 'condition_empty');
+  };
+  for (const inner of allSteps([step])) {
+    if (stepKind(inner) === 'if') checkIf(inner);
+    else if (commandMissing(inner)) add('error', 'step_command_missing');
+    else {
+      const device = checkCommand(draft, inner, devices, rules, at, problems);
+      if (device && stepPowers(inner, device)) {
+        add('error', 'condition_power', { device: device.name, command: inner.command });
+      }
+    }
+  }
+  const texts = problems.map((problem) => JSON.stringify(problem));
+  return problems.filter((_, index) => texts.indexOf(texts[index]!) === index);
+}
+
 function checkSequence(
   draft: ActivityDraft,
   sequence: 'start' | 'stop',
@@ -386,8 +456,7 @@ function checkSequence(
       return;
     }
     if (kind === 'if') {
-      for (const inner of allSteps([step]))
-        checkCommand(draft, inner, devices, rules, at, problems);
+      problems.push(...checkCondition(draft, step, devices, rules, at));
       return;
     }
     const command = step.command ?? '';

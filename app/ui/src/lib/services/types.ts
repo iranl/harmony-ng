@@ -994,11 +994,34 @@ export interface ActivityStep {
   verify?: StepVerify;
   /** What a failure does; left out, it is reported and the sequence goes on. */
   on_fail?: 'retry' | 'ask' | 'abort' | (string & {});
-  /** The branches of an `If` step (docs/API.md 4.6c); its other fields stay as they came. */
+  /** The condition of an `If` step (docs/API.md 4.6c), and the branch that runs when it is unknown. */
+  when?: StepCondition;
+  on_unknown?: 'then' | 'else' | (string & {});
+  /** The branches of an `If` step. */
   then?: ActivityStep[];
   else?: ActivityStep[];
   order?: number;
   [key: string]: unknown;
+}
+
+/**
+ * The condition of an `If` step (docs/API.md 4.6c): one state of a device, or a group (`all`, `any`,
+ * `not`) with no field beside it.
+ */
+export interface StepCondition {
+  deviceId?: string;
+  is?: 'on' | 'off' | 'input' | 'available' | 'link_up' | (string & {});
+  /** With `input` only: the name of one of the device's `inputs`. */
+  value?: string;
+  /** `start`: the state when the switch began; left out, the state now. */
+  at?: 'start' | (string & {});
+  /** How long to wait for a state that is not known yet, 0 to 30000; not with `at`. */
+  wait_ms?: number;
+  /** Take what the Hub believes from the commands it sent when the state is not known. */
+  assumed?: boolean;
+  all?: StepCondition[];
+  any?: StepCondition[];
+  not?: StepCondition;
 }
 
 /** What the device state has to show for a `verified` step (docs/API.md 4.6). */

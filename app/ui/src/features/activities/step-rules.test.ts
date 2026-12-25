@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { commandOf } from '../../lib/services/devices';
 import type { ActivityStep, Device } from '../../lib/services/types';
 import { withDeviceInput } from './draft';
 import { commandStep, delayStep } from './sequence';
@@ -9,6 +10,7 @@ import {
   resend,
   rulesText,
   stateConditions,
+  stepPowers,
   stepRules,
   withCondition,
   withoutLostWait,
@@ -303,5 +305,55 @@ describe('stepRules', () => {
     expect(rules({ ...commandStep('3', 'Mute'), complete: 'acked', on_fail: 'retry' }, tv)).toEqual(
       [],
     );
+  });
+});
+
+describe('stepPowers', () => {
+  const macro = (name: string, ...sent: string[]) => ({
+    name,
+    transport: 'macro',
+    macroSteps: sent.map((command) => ({ type: 'command' as const, command })),
+  });
+  const device: Device = {
+    id: '8',
+    name: 'Box',
+    type: 'IR',
+    commands: [
+      'PowerToggle',
+      { name: 'Start', class: 'power_on' },
+      { name: 'Nudge', class: 'wake' },
+      { name: 'PowerOff', class: 'action' },
+      'Home',
+      'Menu',
+      macro('Night', 'Menu', 'powertoggle'),
+      macro('Guide', 'Home', 'Menu'),
+    ],
+  };
+  const powers = (command: string, of = device) => stepPowers(commandStep('8', command), of);
+
+  it('tells by the class, else by the name, also inside a sequence', () => {
+    const all = device.commands.map((command) => commandOf(command).name);
+    expect(all.filter((name) => powers(name))).toEqual(['PowerToggle', 'Start', 'Nudge', 'Night']);
+    // One the device no longer has: by its name alone.
+    expect(powers('PowerOn')).toBe(true);
+    expect(powers('Gone')).toBe(false);
+    expect(powers('PowerOn', { ...device, type: 'HomeAssistant' })).toBe(false);
+    expect(powers('')).toBe(false);
+    expect(stepPowers({ type: 'BTCommand', deviceId: '8', command: 'HID:KEY_POWER' }, device)).toBe(
+      false,
+    );
+  });
+
+  it('counts the key that wakes the device, unless its turn-on steps have a power command', () => {
+    const wakes = { ...device, powerOnSequence: [commandStep('8', 'Home')] };
+    expect(powers('Home', wakes)).toBe(true);
+    expect(powers('Guide', wakes)).toBe(true);
+    expect(powers('Menu', wakes)).toBe(false);
+    const both = [commandStep('8', 'PowerToggle'), commandStep('8', 'Home')];
+    expect(powers('Home', { ...device, powerOnSequence: both })).toBe(false);
+    // One the device no longer has counts by its name, as on the Hub.
+    const gone = [commandStep('8', 'PowerOn'), commandStep('8', 'Home')];
+    expect(powers('Home', { ...device, powerOnSequence: gone })).toBe(false);
+    expect(powers('Home', { ...device, type: 'HomeAssistant', powerOnSequence: gone })).toBe(true);
   });
 });
