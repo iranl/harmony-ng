@@ -15,6 +15,9 @@
  *   - host table: no gap_disconnect(0) for a host that never had a link, a host that cannot be
  *     tried now waits for its turn, the pinned BLE remote is found in bt_remote_map.json, the
  *     default-host scan stays inside its buffer, the status file is replaced whole
+ *   - the seconds of connect_host end the attempts to connect the host: the loop, a page that fails
+ *     after it and the host's turn in the queue; a new key starts them again. Without them there is
+ *     no limit
  *   - BLE: forget cancels a connection being set up; the key store gets a record only on change
  *   - link ends for hub_daemon's device state (docs/API.md 13.2): a connection attempt that gets
  *     no answer is "timeout", one the Hub cancelled or a link it closed itself (disconnect_host,
@@ -380,6 +383,44 @@ static void host_json(const char *st, const char *addr, char *out, size_t cap) {
     out[n] = '\0';
 }
 
+static void test_try_limit(void) {
+    printf("[-] the seconds of connect_host\n");
+    setup_hosts();
+    execute_btstack_cmd("connect_host 00:11:22:33:44:02 1");
+    CHECK(g_host_reconnect_active, "connect_host with 1 s: the loop runs");
+    g_host_connecting = false; /* the attempt had its 5 s */
+    fire(&g_host_reconnect_timer);
+    CHECK(g_host_reconnect_active && count_calls("hid_device_connect 02") == 2, "and tries again within the time");
+    usleep(1100 * 1000);
+    fire(&g_host_reconnect_timer);
+    CHECK(!g_host_reconnect_active, "after the time it ends (it went on for 25 attempts)");
+    host_open_failed(ADDR_B, 0, 0x04);
+    CHECK(!g_host_reconnect_active, "the page that fails afterwards does not start it again");
+    rq_push(ADDR_B);
+    host_reconnect_next();
+    CHECK(!g_host_reconnect_active && rq_count() == 0, "nor does its turn in the queue");
+    fifo_lines("TARGET 00:11:22:33:44:02\nCONSUMER 0223\n");
+    fire(&g_host_reconnect_timer);
+    CHECK(g_host_reconnect_active && g_pending_wake_btn[0], "a new key connects it again and is kept");
+
+    setup_hosts();
+    execute_btstack_cmd("connect_host 00:11:22:33:44:02 1");
+    execute_btstack_cmd("connect_host 00:11:22:33:44:02 0"); /* a device without the setting */
+    usleep(1100 * 1000);
+    fire(&g_host_reconnect_timer);
+    CHECK(g_host_reconnect_active, "0 seconds, or none: no limit");
+    stop_host_reconnect();
+    host_open_failed(ADDR_B, 0, 0x04);
+    CHECK(g_host_reconnect_active, "and a failed page starts the loop again while the activity runs");
+
+    setup_hosts();
+    execute_btstack_cmd("connect_host 00:11:22:33:44:02 1");
+    host_link_up(&g_hosts[1]);
+    usleep(1100 * 1000);
+    host_open_failed(ADDR_B, 0, 0x04);
+    CHECK(g_host_reconnect_active, "once the host has connected, the limit is gone");
+}
+
 static void test_link_ends(void) {
     printf("[-] link ends for the device state\n");
     char st[4096], hj[512];
@@ -530,6 +571,7 @@ int main(void) {
     test_text();
     test_files();
     test_hosts();
+    test_try_limit();
     test_link_ends();
     test_live_keyboard();
     if (g_bthid_fifo_fd >= 0) close(g_bthid_fifo_fd);

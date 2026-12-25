@@ -229,6 +229,29 @@ void host_note_link(host_conn_t *h, uint8_t end) {
 /* The link events of bt_main.c's packet handler, here so they are tested (test_bt_hub_btstack.c) */
 void host_link_up(host_conn_t *h) {
     host_note_link(h, BT_LINK_END_NONE); /* the device state's "on" */
+    if (h) h->try_until_ms = 0;
+}
+
+static host_conn_t *host_by_addr(const bd_addr_t addr) {
+    for (int i = 0; i < MAX_HOST_CONNS; i++) {
+        if (!is_null_bd_addr(addr) && memcmp(g_hosts[i].addr, addr, 6) == 0) return &g_hosts[i];
+    }
+    return NULL;
+}
+
+void host_try_limit(const bd_addr_t addr, unsigned long secs) {
+    host_conn_t *h = register_host_target(addr, NULL);
+    if (h) h->try_until_ms = secs ? link_now_ms() + (uint64_t)secs * 1000u : 0;
+}
+
+/* Whether the time to connect this host is over */
+static bool host_try_over(const bd_addr_t addr) {
+    const host_conn_t *h = host_by_addr(addr);
+    return h && h->try_until_ms && link_now_ms() >= h->try_until_ms;
+}
+
+void host_try_renew(const bd_addr_t addr) {
+    if (host_try_over(addr)) host_try_limit(addr, 0);
 }
 
 void host_link_hid_closed(host_conn_t *h) {
@@ -922,7 +945,7 @@ void host_open_failed(const bd_addr_t conn_addr_in, uint16_t cid, uint8_t status
     char cur_act[64] = "-1";
     read_current_activity(cur_act, sizeof(cur_act));
     if (!g_host_pairing && cur_act[0] && strcmp(cur_act, "-1") != 0 && strcasecmp(cur_act, "poweroff") != 0) {
-        if (known && !g_host_reconnect_active && !host_manual_disconnect(conn_addr)) {
+        if (known && !g_host_reconnect_active && !host_manual_disconnect(conn_addr) && !host_try_over(conn_addr)) {
             start_host_reconnect(conn_addr, MAX_HOST_RECONNECT_ATTEMPTS);
         }
     } else {
@@ -1268,7 +1291,7 @@ void try_connect_host(void) {
 }
 
 static bool rq_skip_host(const uint8_t addr[6]) {
-    return is_host_connected(addr) || host_manual_disconnect(addr);
+    return is_host_connected(addr) || host_manual_disconnect(addr) || host_try_over(addr);
 }
 
 /* A loop ended (its host connected, or it gave up): the next waiting host gets its turn */
@@ -1320,8 +1343,9 @@ static void host_reconnect_timer_handler(btstack_timer_source_t *ts) {
         return;
     }
 
-    if (g_host_reconnect_attempts >= MAX_HOST_RECONNECT_ATTEMPTS) {
-        log_msg("Host reconnect: Maximum retry attempts reached");
+    bool over = host_try_over(g_host_reconnect_target);
+    if (over || g_host_reconnect_attempts >= MAX_HOST_RECONNECT_ATTEMPTS) {
+        log_msg(over ? "Host reconnect: Time to connect the host is over" : "Host reconnect: Maximum retry attempts reached");
         /* a key kept for this host would otherwise wait for any later connection */
         wake_key_drop(is_null_bd_addr(g_host_reconnect_target) ? NULL : g_host_reconnect_target);
         g_host_reconnect_active = false;
@@ -1431,10 +1455,12 @@ static void start_host_reconnect_impl(const bd_addr_t target, int max_attempts, 
 }
 
 void start_host_reconnect(const bd_addr_t target, int max_attempts) {
+    host_try_renew(target);
     start_host_reconnect_impl(target, max_attempts, false);
 }
 
 void start_host_reconnect_forced(const bd_addr_t target, int max_attempts) {
+    host_try_renew(target);
     start_host_reconnect_impl(target, max_attempts, true);
 }
 

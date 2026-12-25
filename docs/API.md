@@ -600,7 +600,7 @@ Updates global hub settings.
 - **Response `500`**: the settings could not be stored (flash full).
 
 #### `POST /api/bt/reconnect` or `POST /bt/reconnect`
-Triggers on-demand Bluetooth host reconnection supervision. `target` (also accepted as `bdaddr` or `deviceId`) must be a Bluetooth address `XX:XX:XX:XX:XX:XX` or be left out (the default host); anything else answers `400`. `duration` (default 30 s) and `delay` (default 0) are capped at 3600 s.
+Triggers on-demand Bluetooth host reconnection supervision. `target` (also accepted as `bdaddr` or `deviceId`) must be a Bluetooth address `XX:XX:XX:XX:XX:XX` or be left out (the default host); anything else answers `400`. `duration` (default 30 s) and `delay` (default 0) are capped at 3600 s. The Hub stops trying `duration` seconds after the start, or earlier after its 25 attempts (about two minutes) when no activity runs.
 - **Request Body (optional)**:
   ```json
   {
@@ -1374,7 +1374,8 @@ activity cards at the next config push; its commands still work from activity sc
 and keys), `hideInDevicesTab` (true leaves the device out of the Devices tab of both web UIs
 and of the device list on the Remote tab of `app/ui`; the physical remote and the device editor
 still list it), `powerOnSequence`, `powerOffSequence`, and for a Bluetooth device `bdaddr`
-(older name `btHost`), `btAutoReconnect` (default on), `btReconnectDurationSec`,
+(older name `btHost`), `btAutoReconnect` (default on), `btReconnectDurationSec` (how long the Hub
+tries to connect the host after a command, in seconds; 0 or not set: as long as the activity runs),
 `btReconnectDelaySec`, `btTriggerDeviceId` and `btTriggerCommandName`. The MQTT pulse length is
 `mqttPulseMs` (milliseconds, default 1000); only `POST /api/device-mqtt-test` also takes `mqttPulse`.
 A Bluetooth host can also carry its own advertised identity (6.2, `hub_btstack` reads it by
