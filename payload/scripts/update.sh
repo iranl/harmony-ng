@@ -2547,7 +2547,7 @@ do_fetch_remote_ota() {
   # manifest lists no shared-library image (none downloaded; hub_rf takes the static one at once).
   local image="${REMOTE_OTA_IMAGE:-remote_ui.ota.gz}"
   case "$image" in
-    remote_ui.ota.gz|remote_ui-shared.ota.gz) ;;
+    remote_ui.ota.gz|remote_ui-shared.ota.gz|remote_system.tar) ;;
     *) echo "[-] Unknown remote image ${image}."; return 1 ;;
   esac
   local target="/tmp/${image}"

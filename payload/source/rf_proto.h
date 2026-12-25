@@ -405,6 +405,15 @@ static inline int rf_plugin_id_valid(const char *id) {
 #define RF_BLOB_BAD_DIGEST         0x06  /* the same value as the OTA's SHA-256 failure */
 #define RF_BLOB_INSTALL_FAILED     0x07  /* payload[2] says why (RF_PLUGIN_ERR_*) */
 #define RF_BLOB_HAVE               0x08  /* START: the receiver holds this blob (size and CRC32) already: nothing follows */
+#define RF_BLOB_NO_POWER           0x09  /* RF_BLOB_KIND_SYSTEM: only on the cradle or a charger */
+/* RF_BLOB_KIND_SYSTEM, payload[2] of RF_BLOB_INSTALL_FAILED: the exit status of the bundle's
+ * install.sh (build/kernel6_remote/system_install.sh) */
+#define RF_SYS_ERR_BUNDLE          0x01  /* a file is missing or damaged */
+#define RF_SYS_ERR_SYSTEM          0x02  /* no Linux 6.18 system to update */
+#define RF_SYS_ERR_UBOOTNG         0x03  /* the remote has U-Boot-NG, the bundle does not support it */
+#define RF_SYS_ERR_UNCONFIRMED     0x04  /* the last update is not confirmed yet */
+#define RF_SYS_ERR_VOLUME          0x05  /* the kernel does not fit its volume */
+#define RF_SYS_ERR_SPACE           0x06
 /* Hub -> Remote: send a code of the IR config from the remote's own emitter (ACK'd).
  *   [0] the IR config's version, [1..2] the code's index (little endian), [3] RF_IR_ACT_*,
  *   [4] the toggle bit to send (0/1, 0xFF: the remote's own)

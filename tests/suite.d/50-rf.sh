@@ -9,6 +9,8 @@ RF50_MOCK=$(mktemp -d /tmp/hng_rf50.XXXXXX)
 build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_ack_match" "$SCRIPT_DIR/test_rf_ack_match.c" \
     $RF50_SRCS "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_ack_match"
 
+# A remote system update (kernel + root file system) cut at any step, unconfirmed, refused
+python3 "$SCRIPT_DIR/test_remote_system_update.py"
 # The windowed sender: paced by the radio's delivery reports, a lost frame, more than 65535 chunks
 build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_window" "$SCRIPT_DIR/test_rf_window.c" \
     $RF50_SRCS "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_window"

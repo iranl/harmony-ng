@@ -15,6 +15,11 @@
 # that finds it still unconfirmed goes back to rootfs.sqfs.old, after the first switch (no old
 # image) to the stock kernel. So an image that mounts but gives no SSH ends at the next restart.
 #
+# An update over RF (system_install.sh) brings kernel and root file system together. The image waits
+# as rootfs.sqfs.staged until its kernel is written; a boot in between takes it when the kernel
+# volume has that kernel, else drops it. Its previous kernel is kernel.old: an unconfirmed system
+# goes back with both.
+#
 # Stock kernel back (/kernel6/stock.uImage and .md5, which the installer saved from the running
 # stock system): for the case above, and for the Menu + Off reset, which U-Boot passes as
 # "factoryreset" (patches/0005: /chosen/u-boot,bootargs). There the stock kernel goes back to
@@ -80,6 +85,29 @@ kernel_is_running() {
     [ "$name" = "Linux-$(uname -r)" ]
 }
 
+# The device of the volume this 6.18 kernel booted from: "linux" where "kernel" holds U-Boot-NG
+linux_dev() {
+    want=kernel
+    dev=$(kernel_dev)
+    case "$(dd if="$dev" bs=64 count=1 2>/dev/null | dd bs=1 skip=32 count=9 2>/dev/null)" in U-Boot-NG) want=linux ;; esac
+    for v in /sys/class/ubi/ubi0_*; do
+        [ "$(cat $v/name 2>/dev/null)" = $want ] && echo /dev/${v##*/}
+    done
+}
+
+# The previous 6.18 kernel (kernel.old, kept by an update over RF) is in its volume again
+write_old_kernel() {
+    sum=$(cat $K/kernel.old.md5 2>/dev/null)
+    dev=$(linux_dev)
+    [ -n "$sum" ] && [ -c "$dev" ] && [ "$(md5sum < $K/kernel.old | cut -d' ' -f1)" = "$sum" ] || return 1
+    size=$(wc -c < $K/kernel.old)
+    for i in 1 2 3; do
+        ubiupdatevol "$dev" $K/kernel.old &&
+            [ "$(head -c $size "$dev" | md5sum | cut -d' ' -f1)" = "$sum" ] && return 0
+    done
+    return 1
+}
+
 case " $(cat /sys/firmware/devicetree/base/chosen/u-boot,bootargs 2>/dev/null) " in
 *" factoryreset "*)
     say "factory reset (Menu + Off): stock kernel back, then the stock reset"
@@ -104,13 +132,35 @@ case " $(cat /sys/firmware/devicetree/base/chosen/u-boot,bootargs 2>/dev/null) "
     fi ;;
 esac
 
+if [ -f $K/rootfs.sqfs.staged ]; then
+    # an update over RF was cut: the kernel volume says whether its kernel got there
+    read sum size < $K/rootfs.staged.kernel
+    if [ -n "$size" ] && [ "$(head -c $size "$(linux_dev)" | md5sum | cut -d' ' -f1)" = "$sum" ]; then
+        say "finishing the system update"
+        touch $K/system.rf
+        mv -f $K/rootfs.sqfs.staged $K/rootfs.sqfs.new
+    else
+        say "the system update was cut before its kernel was written: dropped"
+        rm -f $K/rootfs.sqfs.staged $K/kernel.old $K/kernel.old.md5
+    fi
+    rm -f $K/rootfs.staged.kernel
+    sync
+fi
+
 if [ -f $K/rootfs.unconfirmed ] && [ ! -f $K/rootfs.sqfs.new ]; then
     if [ -f $K/rootfs.sqfs.old ]; then
         say "the new root file system was never confirmed: back to the previous one"
+        # its kernel first: a cut in between finds the mark again and repeats this
+        old_kernel=0
+        if [ -f $K/kernel.old ]; then
+            if write_old_kernel; then old_kernel=1; else say "the previous kernel was not written back"; fi
+        fi
         rm -f $K/rootfs.unconfirmed
         mv -f $K/rootfs.sqfs $K/rootfs.sqfs.failed
         mv -f $K/rootfs.sqfs.old $K/rootfs.sqfs
+        rm -f $K/kernel.old $K/kernel.old.md5 $K/system.rf
         sync
+        [ $old_kernel = 0 ] || reboot -f
     elif have_stock_copy; then
         # keep the mark until the stock kernel is actually written back
         if write_stock_kernel; then
@@ -144,6 +194,12 @@ if [ -f $K/rootfs.sqfs.new ]; then
     fi
     mv -f $K/rootfs.sqfs.new $K/rootfs.sqfs
     touch $K/rootfs.unconfirmed
+    if [ -f $K/system.rf ]; then
+        # modules left in the upper layer were built for another kernel build
+        rm -rf $K/upper/lib/modules
+    else
+        rm -f $K/kernel.old $K/kernel.old.md5  # not the kernel of the image that is .old now
+    fi
     sync
 fi
 rom=0

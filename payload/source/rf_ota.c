@@ -165,6 +165,13 @@ static bool ota_send_windowed(FILE *f, uint8_t target_slot, uint32_t start, uint
 __attribute__((weak)) bool rf_blob_busy(void) {
     return false;
 }
+__attribute__((weak)) rf_blob_result_t rf_blob_send(FILE *f, uint32_t size, uint8_t slot, uint8_t kind, uint8_t fmt,
+                                                    void (*progress)(uint32_t sent, uint32_t total), const char *label,
+                                                    uint8_t *status, uint8_t *detail, char *err, size_t err_sz) {
+    (void)f; (void)size; (void)slot; (void)kind; (void)fmt; (void)progress; (void)label; (void)status; (void)detail;
+    snprintf(err, err_sz, "no blob sender");
+    return RF_BLOB_LOCAL;
+}
 
 bool is_ota_busy(void) {
     pthread_mutex_lock(&g_ota_lock);
@@ -949,5 +956,81 @@ void *rf_ota_sender_worker(void *arg) {
         rf_state_note_shared_refused(target_slot, false);
     }
     ota_set_status(2, false, NULL);
+    return NULL;
+}
+
+static const char *system_error_text(uint8_t detail) {
+    switch (detail) {
+        case RF_SYS_ERR_BUNDLE: return "the system bundle is damaged or incomplete";
+        case RF_SYS_ERR_SYSTEM: return "the remote has no Linux 6.18 system to update";
+        case RF_SYS_ERR_UBOOTNG: return "the remote has U-Boot-NG, this bundle does not support it";
+        case RF_SYS_ERR_UNCONFIRMED: return "the remote has not confirmed its last system update yet";
+        case RF_SYS_ERR_VOLUME: return "the kernel does not fit the remote";
+        case RF_SYS_ERR_SPACE: return "not enough free space on the remote";
+        default: return "the remote could not install the system";
+    }
+}
+
+static void system_progress(uint32_t sent, uint32_t total) {
+    (void)total;
+    ota_set_progress(sent, 0);
+}
+
+void *rf_system_ota_worker(void *arg) {
+    static const rf_ota_image_t k_system = { RF_OTA_SYSTEM_IMAGE, "/tmp/" RF_OTA_SYSTEM_IMAGE, RF_OTA_SYSTEM_IMAGE_RECORD };
+    uint8_t slot = (uint8_t)(uintptr_t)arg;
+    char err[128];
+
+    pthread_mutex_lock(&g_ota_lock);
+    g_rf_ota.sent_bytes = g_rf_ota.total_bytes = 0;
+    g_rf_ota.sent_chunks = g_rf_ota.total_chunks = 0;
+    snprintf(g_rf_ota.image, sizeof(g_rf_ota.image), "system");
+    pthread_mutex_unlock(&g_ota_lock);
+
+    rf_ota_age_out(&k_system);
+    FILE *f = rf_ota_open_staged(&k_system);
+    bool was_staged = f != NULL;
+    if (!f) f = rf_ota_download(&k_system);
+    if (!f) {
+        ota_set_status(-1, false, "Failed to download the remote system to /tmp");
+        return NULL;
+    }
+    sha256_ctx_t sha;
+    uint8_t digest[32], buf[4096];
+    size_t n, size = 0;
+    sha256_init(&sha);
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
+        sha256_update(&sha, buf, n);
+        size += n;
+    }
+    sha256_final(digest, &sha);
+    rewind(f);
+    /* signed as the other images; only one staged by hand has no manifest next to it */
+    if (!was_staged || access("/tmp/remote_manifest.json", R_OK) == 0) {
+        if (!rf_ota_verify_manifest_for(k_system.name, digest, err, sizeof(err))) {
+            fclose(f);
+            rf_ota_drop_image(&k_system);
+            ota_set_status(-1, false, err);
+            return NULL;
+        }
+        rf_ota_record_image_channel(k_system.record, digest);
+    }
+    pthread_mutex_lock(&g_ota_lock);
+    g_rf_ota.total_bytes = (uint32_t)size;
+    pthread_mutex_unlock(&g_ota_lock);
+    ota_set_status(1, true, NULL);
+    for (int w = 0; w < 600 && (g_config_push_running || rf_blob_busy() || rf_plugin_busy()) && g_running; w++) usleep(100000);
+    rf_wake_remote(slot, 4);
+
+    uint8_t status = 0, detail = 0;
+    rf_blob_result_t r = rf_blob_send(f, (uint32_t)size, slot, RF_BLOB_KIND_SYSTEM, RF_BLOB_FMT_TAR, system_progress,
+                                      "system", &status, &detail, err, sizeof(err));
+    fclose(f);
+    if (r == RF_BLOB_SENT) {
+        rf_ota_drop_image(&k_system);
+        ota_set_status(2, false, NULL);
+    } else { /* the image stays for the next try, which goes on where this one stopped */
+        ota_set_status(-1, false, status == RF_BLOB_INSTALL_FAILED ? system_error_text(detail) : err);
+    }
     return NULL;
 }
