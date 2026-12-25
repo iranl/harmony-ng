@@ -96,6 +96,7 @@ void orch_device_power_state(const char *device_id, char *out, size_t len) {
 void orch_build_set_early(const orch_warm_t *early, size_t n) { (void)early; (void)n; }
 void orch_build_set_warm(orch_warm_t *warm, size_t n) { (void)warm; (void)n; }
 size_t orch_build_warm_count(void) { return 0; }
+int orch_build_cut(void) { return 0; }
 int orch_build_input(const char *device_id, uint32_t key, const char *from, orch_step_t *steps, size_t max, size_t *count) {
     (void)device_id; (void)key; (void)from; (void)steps; (void)max;
     *count = 0;
@@ -113,6 +114,12 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
                             orch_device_power_info_t *info, int use_state) {
     (void)device_id; (void)on; (void)steps; (void)max; (void)count_out; (void)info; (void)use_state;
     return -1;
+}
+/* a stop while off (#534): nothing to send again here */
+int orch_build_off_resend(orch_step_t *steps, size_t max, size_t *count_out) {
+    (void)steps; (void)max;
+    *count_out = 0;
+    return 0;
 }
 
 /* the sends ("Missing" cannot be sent), the last progress frame */

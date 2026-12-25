@@ -67,6 +67,9 @@ void rf_keymap_invalidate_devices_cache(void) {}
 void rf_keymap_invalidate_activities_cache(void) {}
 void rf_keymap_invalidate_map(uint8_t slot) { (void)slot; }
 void rf_config_version_bump(void) {}
+void rf_pending_settings_sent(uint8_t slot) { (void)slot; }
+void rf_pending_settle(void) {}
+int rf_pending_changes_json(char *out, size_t len, int *omitted) { (void)out; (void)len; (void)omitted; return 0; }
 int is_activity_transitioning(void) { return 0; }
 /* the key layer API (GET/POST /api/rf/layer): no layer here */
 int rf_keymap_layer_active(uint8_t slot, char *act_out, size_t act_len, char *name_out, size_t name_len) {

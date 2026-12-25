@@ -7,20 +7,20 @@ on:
     branches: [ '**' ]
 
 # A new push to a pull request cancels the run of its older head, which nobody reads any more.
-# Runs on main are never cancelled: each push to main keeps its own group (its commit).
+# On main one run goes at a time and is never cancelled; only the newest merge waits behind it, and
+# replaces the one that waited. The next run also covers the replaced merges: see job "changes".
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
     # A change that only touches Markdown files no test reads (the roadmap, guides) skips the
     # builds and the firmware tests; every other change runs them. A pull request is compared with
-    # main, a push to main with the commit main was on before it (all the commits it brought);
-    # a push skips only when CI passed on that commit (.github/scripts/previous_run.sh). The
-    # kernels build when a commit of the change touched them (.github/scripts/kernel_changed.sh),
-    # whatever that run did: a failed kernel build shows on its own commit only, as before.
-    # The lists are .github/scripts/changed_files.sh, the rule .github/scripts/code_changed.sh
+    # main, a push to main with the last commit of main whose CI run passed
+    # (.github/scripts/last_green.sh): merges whose run failed, or was replaced while it waited,
+    # count too. The kernels build when that change touched them (.github/scripts/kernel_changed.sh).
+    # The list is .github/scripts/changed_files.sh, the rule .github/scripts/code_changed.sh
     # (tests/test_ci_changed_files.sh, test_ci_code_changed.sh).
     name: Changed Files
     runs-on: ubuntu-latest
@@ -37,22 +37,17 @@ jobs:
       - name: Changed files
         env:
           EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          # Two lists, each empty when there is none (the check then runs everything): changed.txt,
-          # every file of the change, for the kernel check; docs.txt, the same but on a push only
-          # when the CI run of the commit before it succeeded, for the docs-only skip
-          # (.github/scripts/changed_files.sh).
-          previous=$(sh .github/scripts/previous_run.sh "$EVENT" "$REPO" "$BEFORE")
-          sh .github/scripts/changed_files.sh "$EVENT" "$BEFORE" > "$RUNNER_TEMP/changed.txt"
-          sh .github/scripts/changed_files.sh --docs "$EVENT" "$BEFORE" "$previous" > "$RUNNER_TEMP/docs.txt"
+          # empty when there is nothing to compare with: both checks then run everything
+          base=$(sh .github/scripts/last_green.sh "$EVENT" "$REPO")
+          sh .github/scripts/changed_files.sh "$EVENT" "$base" > "$RUNNER_TEMP/changed.txt"
           cat "$RUNNER_TEMP/changed.txt"
       - name: Docs-only change?
         id: check
         run: |
-          code=$(sh .github/scripts/code_changed.sh < "$RUNNER_TEMP/docs.txt")
+          code=$(sh .github/scripts/code_changed.sh < "$RUNNER_TEMP/changed.txt")
           echo "code=$code" >> "$GITHUB_OUTPUT"
       - name: Kernel sources changed?
         id: kernel

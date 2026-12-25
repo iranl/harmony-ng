@@ -63,7 +63,9 @@ static const char *const k_capabilities[] = {
     "device_command",      /* the event of every command sent to a device (API.md 14) */
     "backup_secrets",      /* an export leaves the secrets out, an import keeps the Hub's (API.md 9) */
     "fsm",                 /* complete, on_fail, class, the frames' result, step-answer (API.md 4.3a, 4.6, 10.9) */
+    "step_conditions",     /* If steps in the sequences of an activity (API.md 4.6c) */
     "device_state_media",  /* title, artist, album, elapsed, duration on device_state (API.md 13.4, 13.5) */
+    "activity_restart",    /* POST /api/activity-restart, restart_activity; a stop while off re-sends (API.md 4.3b, 4.4) */
     "ha_light_color",      /* a light's white temperature and colour: stateField color_temp and hue (API.md 12.2, 13.4) */
     NULL
 };

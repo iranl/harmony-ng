@@ -532,10 +532,7 @@ void rf_slot_release(uint8_t slot) {
     __atomic_store_n(&s_slot_released[slot], true, __ATOMIC_SEQ_CST);
     rf_slot_forget(slot);
     /* a push waiting for this remote has no remote left to go to */
-    if (rf_sync_pending_slot(NULL, 0) == slot) {
-        unlink("/data/harmony/rf_sync_pending.flag");
-        unlink("/data/harmony/rf_sync_pending_details.json");
-    }
+    if (rf_sync_pending_slot(NULL, 0) == slot) g_rf_pending_settle();
     if (slot == 1) memset(g_paired_addr, 0, sizeof(g_paired_addr)); /* slot 1's address */
     if (!rf_any_slot_active()) g_has_paired_device = false;
 }
@@ -901,6 +898,11 @@ void rf_slot_move_state(uint8_t from, uint8_t to) {
 }
 
 void (*g_rf_push_starter)(void) = NULL;
+static void pending_notice_drop(void) {
+    unlink("/data/harmony/rf_sync_pending.flag");
+    unlink("/data/harmony/rf_sync_pending_details.json");
+}
+void (*g_rf_pending_settle)(void) = pending_notice_drop;
 volatile bool g_rf_push_deferred = false;
 
 bool rf_any_slot_active(void) {

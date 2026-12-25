@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "cJSON.h"
+#include "step_condition.h"
 
 /* The activity engine's device table (struct ir_inventory). 96 since the Home Assistant bridge
  * (docs/API.md 12.3: up to 64 HomeAssistant devices after the real ones). A host build may raise
@@ -51,6 +52,12 @@ struct activity_step {
     unsigned char verify;   /* STEP_VERIFY_*, of a verified step */
     unsigned verify_input;  /* sr_input_key() of the input it asks for */
     unsigned verify_ms;     /* its time limit */
+    /* An If step and those in its branches are in one list, depth first: the If, its then steps, its else
+     * steps (docs/API.md 4.6c) */
+    unsigned char level;    /* in how many If steps it is */
+    unsigned char branch;   /* STEP_BRANCH_* (step_condition.h): in which branch of the innermost one */
+    unsigned char parent;   /* and the place of that one in the list, from 1 */
+    unsigned short cond;    /* an If step: its condition in activity_inventory.conds, from 1 */
 };
 
 struct ir_command {
@@ -126,6 +133,8 @@ struct activity_inventory {
     long max_id;
     char current_id[32];
     char current_name[128];
+    step_cond_t *conds; /* the conditions of all If steps */
+    int cond_count;
 };
 
 struct hub_settings {
@@ -135,6 +144,9 @@ struct hub_settings {
     char timezone[64];              /* Timezone string e.g. "CET-1CEST,M3.5.0,M10.5.0/3" (default: empty) */
     char led_mode[32];              /* "green", "amber", "red", "off" (default: "green"); see hub_led.h */
     int led_ack;                    /* Brief dark LED blink on accepted commands (default: 0) */
+    int led_night_enabled;          /* The light is off from led_night_start to led_night_end (default: 0) */
+    char led_night_start[6];        /* "HH:MM", local time (default: "22:00") */
+    char led_night_end[6];          /* "HH:MM" (default: "07:00") */
     int mdns_enabled;               /* mDNS responder for _harmony-ng._tcp (default: 1) */
     int legacy_enabled;             /* Logitech protocol shim on port 8088 + SSDP (default: 0) */
     char update_repo[256];          /* Update source URL (default: empty = HARMONY_OTA_DEFAULT_URL) */
@@ -156,6 +168,8 @@ int load_ir_inventory(struct ir_inventory *inv);
 void free_ir_inventory(struct ir_inventory *inv);
 
 int load_activity_inventory(struct activity_inventory *inv);
+/* Frees what load_activity_inventory() allocated, not inv itself */
+void free_activity_inventory(struct activity_inventory *inv);
 
 /* The verified steps ("verify", step_contract.h) of a sequence about to be saved: 0, or -1 with why
  * ("seq[2]: ...") for one whose device's state source cannot show the condition: no source, link_up
@@ -170,6 +184,13 @@ int config_steps_verify_check(const cJSON *steps, const char *own_device, const 
 const cJSON *config_input_profile(const char *id, unsigned *revision, int *position, const cJSON **inputs_out);
 int config_input_position(const char *id, unsigned revision, int position);
 int config_sync_input(const char *id, const char *set, char current[64]);
+int config_input_exists(const char *id, const char *name);
+/* A command step of a sequence selected the input with that key (sr_input_key()), 0: nobody knows which */
+void config_input_note(const char *id, uint32_t key);
+/* That command failed after it went out: the input is unknown, unless another one was selected since. 1: it is now */
+int config_input_lost(const char *id, uint32_t key);
+/* The input the device is on by the Hub's own commands, "" unknown: also of a device without inputSwitching */
+void config_input_estimate(const char *id, char name[64]);
 
 int run_bt_saved_script(const char *type, const char *bdaddr, const char *script,
                         int gap_ms, char *out, size_t outlen);
@@ -248,6 +269,10 @@ size_t config_store_devices_bytes(void);
 const char *config_store_save_error(int rc, const char *what);
 int config_store_get_settings(struct hub_settings *settings);
 int config_store_save_settings(const struct hub_settings *settings);
+/* Around reading, changing, saving and applying the settings (POST /api/settings, MQTT led/set):
+ * two changes at once cannot lose one. Not recursive. */
+void config_store_settings_lock(void);
+void config_store_settings_unlock(void);
 cJSON *config_store_get_mqtt_json(void);
 int config_store_save_mqtt_json(cJSON *mqtt_json);
 void config_store_invalidate_cache(void);

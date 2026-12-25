@@ -95,6 +95,12 @@ void orch_device_power_state(const char *device_id, char *out, size_t len) {
     (void)device_id;
     if (len) out[0] = '\0';
 }
+/* a power off while off has nothing to send again (#534) */
+int orch_build_off_resend(orch_step_t *steps, size_t max, size_t *count_out) {
+    (void)steps; (void)max;
+    *count_out = 0;
+    return 0;
+}
 #endif
 
 #include "orch_state_stub.h"
@@ -227,6 +233,7 @@ void orch_build_set_warm(orch_warm_t *warm, size_t n) {
 }
 void orch_build_set_early(const orch_warm_t *early, size_t n) { (void)early; (void)n; }
 size_t orch_build_warm_count(void) { return s_built_warm; }
+int orch_build_cut(void) { return 0; }
 void orch_build_set_takeover(const orch_takeover_t *t) {
     if (!t) return;
     char devices[sizeof(s_built_from)];

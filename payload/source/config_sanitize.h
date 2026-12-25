@@ -47,7 +47,20 @@ int sanitize_devices_json_changed(cJSON *root);
 int command_id_ok(const char *id);
 void command_id_generate(const cJSON *cmds, char *out, size_t out_sz);
 int command_same_slot(const cJSON *dev, const cJSON *a, const cJSON *b);
+/* The steps of an activity's sequence, with those in the branches of its If steps; an If step the Hub cannot
+ * run and a step of a type it does not know are kept (config_sequence_problem()) */
 void sanitize_activity_steps(cJSON *steps);
+/* The steps of a device's power sequence: no If steps there */
+void sanitize_power_steps(cJSON *steps);
+/* What the Hub cannot run in an activity's sequence: a step type it does not know, an If step that breaks the
+ * rules of docs/API.md 4.6c. 0, or -1 with the step and the reason in why ("startSequence[3]: unknown step type
+ * \"Loop\""). Nothing here depends on the devices. A save and an import refuse it, a load keeps the activity
+ * and its start is refused. */
+int config_sequence_problem(const cJSON *steps, const char *seq, char *why, size_t why_len);
+/* The same for both sequences of an activity of activities.json */
+int config_activity_problem(const cJSON *activity, char *why, size_t why_len);
+/* A list that can hold no If step: a device's power sequence, POST /api/activity-test-sequence. As above. */
+int no_if_steps(const cJSON *steps, const char *seq, char *why, size_t why_len);
 void sanitize_activities_json(cJSON *root);
 /* The same; returns 1 when the list was put in Display Order or an activity got an order */
 int sanitize_activities_json_changed(cJSON *root);
@@ -120,6 +133,9 @@ cJSON *device_inputs_view(const cJSON *dev);
  * options. The pointer lives in the device's tree (valid while the caller holds it). The check of
  * a reported "input" (13.4) uses it. */
 const char *device_inputs_find(const cJSON *dev, const char *name);
+/* A save of the device (was: as stored, now: as it will be) drops or renames an input that a condition of an
+ * activity names (docs/API.md 4.6c): 1 with why, else 0. activities: activities.json. */
+int config_input_dropped(const cJSON *activities, const char *dev_id, const cJSON *was, const cJSON *now, char *why, size_t why_len);
 /* The device has an input list (its own, or a HomeAssistant device's view with at least one name):
  * a reported "input" must then be one of its names (13.4) */
 int device_inputs_present(const cJSON *dev);

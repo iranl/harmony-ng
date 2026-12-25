@@ -465,6 +465,86 @@ static void test_output_plugin(void) {
     printf("[+] Output plugin: data only, on without a process, stop/start/disable, refusals.\n");
 }
 
+/* The app themes plugin_mgr_app_themes_json() lists: id, base and tokens of the enabled ones */
+static int app_theme_listed(const char *id, const char *base) {
+    int found = 0;
+    cJSON *l = plugin_mgr_app_themes_json(), *i;
+    cJSON_ArrayForEach(i, l) {
+        if (strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(i, "id")), id) != 0) continue;
+        const cJSON *tokens = cJSON_GetObjectItem(i, "tokens");
+        found = !strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(i, "base")), base) &&
+                !strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(tokens, "--canvas")), "#101820");
+    }
+    cJSON_Delete(l);
+    return found;
+}
+
+/* A data-only app theme: colours of the web and mobile app, never a process */
+static void test_app_theme(void) {
+    char err[256];
+    cJSON *m = cJSON_Parse("{\"id\":\"ocean\",\"name\":\"Ocean\",\"version\":\"1.0.0\",\"platform\":\"any\","
+        "\"app_theme\":{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"#101820\",\"--primary\":\"rgb(64 160 255)\","
+        "\"--scrim\":\"rgb(10 14 23 / 72%)\",\"--radius-card\":\"12px\"}}}");
+    assert(m && install_manifest(m, err, sizeof(err)) == 0);
+    assert(plugin_mgr_is_running("ocean") && installed_field("ocean", "pid") == -2);
+    cJSON *l = plugin_mgr_get_installed_json(), *i;
+    cJSON_ArrayForEach(i, l) {
+        if (!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(i, "id")), "ocean"))
+            assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(i, "kind")), "app-theme"));
+    }
+    cJSON_Delete(l);
+    assert(app_theme_listed("ocean", "dark"));
+    /* stopped or disabled: not offered to the app; the watchdog starts nothing */
+    assert(plugin_mgr_stop("ocean") == 0 && !plugin_mgr_is_running("ocean") && !app_theme_listed("ocean", "dark"));
+    plugin_mgr_watchdog_tick();
+    assert(!plugin_mgr_is_running("ocean"));
+    assert(plugin_mgr_start("ocean") == 0 && app_theme_listed("ocean", "dark"));
+    assert(plugin_mgr_set_enabled("ocean", 0) == 0 && !app_theme_listed("ocean", "dark"));
+    assert(plugin_mgr_set_enabled("ocean", 1) == 0 && app_theme_listed("ocean", "dark"));
+    /* refused: no CSS beyond a colour or a length, no program, no other definition */
+    const char *bad[][2] = {
+        { "app_theme", "{\"base\":\"blue\",\"tokens\":{\"--canvas\":\"#000\"}}" },
+        { "app_theme", "{\"base\":\"dark\",\"tokens\":{}}" },
+        { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"canvas\":\"#000\"}}" },
+        { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--Canvas\":\"#000\"}}" },
+        { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"url(https://x.example/a.png)\"}}" },
+        { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"#000; background: red\"}}" },
+        { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"image-set(x)\"}}" },
+        { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"xrgb(0 0 0)\"}}" },
+        { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"-rgb(0 0 0)\"}}" },
+        { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"var(--x)\"}}" },
+        { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"#12345\"}}" },
+        { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"rgb(0 0 0) #000\"}}" },
+        { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"\\\"a\\\"\"}}" },
+        { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":5}}" },
+        { "entrypoint", "\"bin/x\"" },
+        { "output_definition", "{\"transport\":\"bluetooth-bd-v1\"}" },
+    };
+    for (size_t k = 0; k < sizeof(bad) / sizeof(bad[0]); k++) {
+        cJSON *b = cJSON_Duplicate(m, 1);
+        cJSON_DeleteItemFromObject(b, bad[k][0]);
+        cJSON_AddItemToObject(b, bad[k][0], cJSON_Parse(bad[k][1]));
+        assert(install_manifest(b, err, sizeof(err)) != 0 && strstr(err, "pp theme"));
+        cJSON_Delete(b);
+    }
+    char *text = cJSON_PrintUnformatted(m);
+    sh("rm -rf " SRC " && mkdir -p " SRC);
+    write_file(SRC "/manifest.json", text, 0);
+    write_file(SRC "/style.css", "body{}", 0);
+    free(text);
+    sh("tar -czf /tmp/remote.tar.gz -C " SRC " manifest.json style.css");
+    assert(plugin_mgr_install_archive("/tmp/remote.tar.gz", NULL, err, sizeof(err)) != 0 &&
+           strstr(err, "only manifest.json"));
+    /* a manifest changed by hand after the install is not offered */
+    write_file(ROOT "/plugins/ocean/manifest.json",
+               "{\"id\":\"ocean\",\"version\":\"1.0.0\",\"platform\":\"any\",\"app_theme\":{\"base\":\"dark\","
+               "\"tokens\":{\"--canvas\":\"url(x)\"}}}", 0);
+    assert(!app_theme_listed("ocean", "dark"));
+    assert(plugin_mgr_uninstall("ocean") == 0 && !plugin_mgr_is_running("ocean"));
+    cJSON_Delete(m);
+    printf("[+] App theme: data only, listed while on, stop/start/disable, refusals.\n");
+}
+
 #ifdef PLUGIN_UPDATE_TESTS
 #include "plugin_update_cases.h"
 #endif
@@ -1640,6 +1720,7 @@ int main(void) {
     assert(last_pid > 1);
     test_remote_input();
     test_output_plugin();
+    test_app_theme();
     plugin_mgr_shutdown();
     assert(!plugin_mgr_is_running(PS3_ID));
     assert(plugin_mgr_uninstall(PS3_ID) == 0);

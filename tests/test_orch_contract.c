@@ -170,6 +170,29 @@ static void check_rest(void) {
     if (waited || next) check(0, "at rest nothing is waited for");
 }
 
+/* How long this process stood still since the scenario began: a machine that runs the tests may pause
+ * it for half a second. Only that is added to a limit, not a step that is late by itself. */
+static _Atomic long s_still_ms;
+static void *still_watch(void *arg) {
+    (void)arg;
+    for (;;) {
+        struct timespec a, b;
+        __real_clock_gettime(CLOCK_MONOTONIC, &a);
+        usleep(2000);
+        __real_clock_gettime(CLOCK_MONOTONIC, &b);
+        long ms = (long)(b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000;
+        if (ms > 30) s_still_ms += ms;
+    }
+    return NULL;
+}
+/* text came, less than ms after the scenario began */
+static int soon(const char *text, long ms) {
+    long t = at(text);
+    if (t < 0 || t < ms) return t >= 0;
+    usleep(10000); /* the watch may not have counted the last one yet */
+    return t < ms + s_still_ms;
+}
+
 /* the script and the plans may change: nothing runs */
 static void begin(const char *title, const char *act) {
     check_rest();
@@ -187,6 +210,7 @@ static void begin(const char *title, const char *act) {
     set_state(strcmp(act, ORCH_POWEROFF_ID) == 0 ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING);
     pthread_mutex_unlock(&g_act_lock);
     queue_unlock();
+    s_still_ms = 0;
     rec_clear();
 }
 static orch_step_t *cmd(plan_t *p, const char *dev, const char *name, int complete, int on_fail, int retry) {
@@ -232,7 +256,7 @@ static void test_wait_ack(void) {
     go("A");
     wait_for(NULL, 5000);
     check(at("send tv/Next") >= 500, "the delay still runs, from the end of the send");
-    check(at("frame 1 acked") >= 0 && at("frame 1 acked") < 500, "the frame does not wait for it");
+    check(soon("frame 1 acked", 500), "the frame does not wait for it");
 
     begin("no answer", "-1");
     two_steps(ACKED, STEP_ON_FAIL_RETRY, ORCH_RETRY_YES);
@@ -629,7 +653,7 @@ static void test_tail(void) {
     wait_for(NULL, 5000);
     check(at("send amp/After") >= 600 && at("send amp/After") < ORCH_ACK_MAX_MS, "the next step of the same tail waits for the acknowledgement");
     check(at("send amp/Last") - at("send amp/After") >= 150 && at("send amp/Last") >= 600 + 300 - 2, "the later ones move by the same amount");
-    check(at("send tv/Main") < 600 && at("send tv/Other") < 600, "the main steps and the other tail do not wait");
+    check(soon("send tv/Main", 600) && soon("send tv/Other", 600), "the main steps and the other tail do not wait");
 
     begin("a tail step is sent again", "-1");
     p = plan("-1", "A");
@@ -751,7 +775,7 @@ static void test_verified(void) {
     on("PowerOn", 0, 0, 900, "acked", NULL);
     says("PowerOn", 0, 20, 1, "");
     run_verified();
-    check(at("send tv/Next") < 700 && count("frame 1 verified") == 1, "nobody waits for the acknowledgement");
+    check(soon("send tv/Next", 700) && count("frame 1 verified") == 1, "nobody waits for the acknowledgement");
 
     begin("the old state goes on after the command", "-1");
     verified(STEP_VERIFY_ON, 300, NONE, 0);
@@ -953,7 +977,7 @@ static void test_verified(void) {
     dev_says("tv", 0, "");
     says("PowerOn", 0, 20, 1, "");
     run_verified();
-    check(at("frame 1 verified") < 350 && at("send tv/Next") >= 400, "still runs, from the end of the send");
+    check(soon("frame 1 verified", 350) && at("send tv/Next") >= 400, "still runs, from the end of the send");
 
     /* a request ends the wait */
     for (int cancel = 0; cancel < 2; cancel++) {
@@ -1094,7 +1118,7 @@ static void test_state_leaves_out(void) {
     dev_says("tv", 1, "");
     go("A");
     wait_for(NULL, 5000);
-    check(at("send tv/Next") < 500, "and its own: the next command goes out at once");
+    check(soon("send tv/Next", 500), "and its own: the next command goes out at once");
     check(at("end Transition completed failed=0") >= 500, "a delay after a step that was sent stays");
     check_frames("frame 1 skipped (already on) | frame 4 sent | frame 5 - | end Transition completed failed=0",
                  "one frame, the delays have none, the numbers stay");
@@ -1128,14 +1152,14 @@ static void test_state_leaves_out(void) {
     dev_says("tv", 1, "");
     go("A");
     wait_for(NULL, 5000);
-    check(at("send tv/Next") >= 300 && at("send tv/Next") < 850, "is that of the devices that were off");
+    check(at("send tv/Next") >= 300 && soon("send tv/Next", 850), "is that of the devices that were off");
     begin("nobody warms up", "-1");
     *plan("-1", "A") = two;
     dev_says("tv", 1, "");
     dev_says("amp", 1, "");
     go("A");
     wait_for(NULL, 5000);
-    check(at("send tv/Next") < 250, "no wait when every device was on");
+    check(soon("send tv/Next", 250), "no wait when every device was on");
 
     begin("the state is read at the send", "-1");
     p = plan("-1", "A");
@@ -1186,7 +1210,7 @@ static void test_state_leaves_out(void) {
     go("B");
     wait_for(NULL, 5000);
     check_sends("send tv/After | send tv/Last", "the step is left out");
-    check(at("send tv/After") < 500 && at("send tv/Last") - at("send tv/After") >= 195, "the next one is due, the gaps after it stay");
+    check(soon("send tv/After", 500) && at("send tv/Last") - at("send tv/After") >= 195, "the next one is due, the gaps after it stay");
     check(count("frame 3/tail skipped (already off)") == 1, "its frame");
 
     begin("a request that waits", "-1");
@@ -1206,6 +1230,8 @@ static void test_state_leaves_out(void) {
 }
 
 int main(void) {
+    pthread_t watch;
+    if (pthread_create(&watch, NULL, still_watch, NULL) == 0) pthread_detach(watch);
     s_real_clock = 1;
     sandbox_make();
     if (!s_acts) s_acts = cJSON_Parse("[{\"id\":\"A\"},{\"id\":\"B\"}]");

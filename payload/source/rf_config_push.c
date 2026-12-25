@@ -7,6 +7,7 @@
 #include "rf_keymap.h"
 #include "rf_ota.h"
 #include "rf_sync.h"
+#include "rf_pending.h"
 #include "rf_push_queue.h"
 #include "rf_button_list.h"
 #include "rf_ha.h"
@@ -14,6 +15,7 @@
 #include "remote_stock_icons.h"
 #include "custom_icon_registry.h"
 #include "atomic_file.h"
+#include "step_condition.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -132,7 +134,7 @@ static void queue_ha_device(push_queue_t *q, uint8_t slot, int dev, const cJSON 
         uint8_t payload[25] = {0};
         int n = total - first < RF_HA_FRAME_CMDS ? total - first : RF_HA_FRAME_CMDS;
         payload[0] = (uint8_t)dev;
-        payload[1] = 0; /* flags: none yet */
+        payload[1] = it.from_sbtns ? RF_HA_DEV_OWN_ORDER : 0;
         payload[2] = (uint8_t)n;
         payload[15] = (uint8_t)first;
         for (int i = 0; i < n && rf_ha_page_next(&it, &e); i++) {
@@ -286,6 +288,32 @@ static void queue_button_label(push_queue_t *q, uint8_t slot, int idx, const cha
     char bounded[RF_BUTTON_LABEL_SIZE];
     rf_label_copy(bounded, sizeof(bounded), label);
     if (strlen(bounded) > 12) queue_name_tail(q, slot, 2, idx, bounded, 0);
+}
+
+#define RF_STEP_NAME_LEN 11 /* RF_MSG_STEP_LIST_CHUNK payload[14..24] */
+
+/* cond_leaf_fn: the device of the condition's first part */
+static int leaf_device(const cJSON *leaf, void *user) {
+    cond_device_id(cJSON_GetObjectItemCaseSensitive(leaf, "deviceId"), (char *)user, 32);
+    return 1;
+}
+
+/* The remote's step list has one entry for an If step, with the name of its condition's device, and none for
+ * the steps of its branches: which one runs is not known here. The If steps of a sequence (our copy of the
+ * file) become entries like a command's. The entry "Switched" is the marker, for the remote too: a device of
+ * that name keeps the name "If". */
+static void if_steps_named(cJSON *seq, char ids[][32], const char *names, size_t name_size, int count) {
+    cJSON *st;
+    cJSON_ArrayForEach(st, seq) {
+        char id[32] = "", name[RF_STEP_NAME_LEN + 1] = "If";
+        if (!step_is_if(st)) continue;
+        cond_leaves_each(cJSON_GetObjectItemCaseSensitive(st, "when"), 1, leaf_device, id);
+        for (int i = 0; i < count; i++)
+            if (strcmp(ids[i], id) == 0 && names[(size_t)i * name_size]) rf_label_copy(name, sizeof(name), &names[(size_t)i * name_size]);
+        if (strcasecmp(name, "Switched") == 0) snprintf(name, sizeof(name), "If");
+        cJSON_DeleteItemFromObject(st, "command");
+        cJSON_AddStringToObject(st, "command", name);
+    }
 }
 
 /* A custom icon an on-screen button uses: sent after the push (8b), as the activity and device
@@ -502,6 +530,7 @@ static void *config_push_once(void *arg) {
         return NULL;
     }
     g_config_push_running = true;
+    rf_pending_push_begin();
     rf_keymap_invalidate_map(0);
     rf_keymap_invalidate_devices_cache();
     rf_keymap_invalidate_activities_cache();
@@ -1215,6 +1244,9 @@ static void *config_push_once(void *arg) {
 
                             /* startSequence -> Modern Harmony format */
                             cJSON *start_seq = cJSON_GetObjectItem(act_obj, "startSequence");
+                            if_steps_named(start_seq, dev_full_ids, devs[0].name, sizeof(devs[0]), dev_count);
+                            if_steps_named(cJSON_GetObjectItem(act_obj, "stopSequence"), dev_full_ids, devs[0].name,
+                                           sizeof(devs[0]), dev_count);
                             if (start_seq && cJSON_IsArray(start_seq)) {
                                 cJSON *sitem = NULL;
                                 cJSON_ArrayForEach(sitem, start_seq) {
@@ -1492,7 +1524,7 @@ static void *config_push_once(void *arg) {
             strncpy((char *)&payload[3], out[i].act_id, 9);
             payload[12] = (uint8_t)(out[i].delay_ms & 0xFF);
             payload[13] = (uint8_t)((out[i].delay_ms >> 8) & 0xFF);
-            strncpy((char *)&payload[14], out[i].name, 11);
+            strncpy((char *)&payload[14], out[i].name, RF_STEP_NAME_LEN);
             if (out[i].warm_dev) payload[21] = out[i].warm_dev; /* after "Warmup" and its NUL */
 
             rf_build_frame(&f, target_slot, RF_MSG_STEP_LIST_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 26);
@@ -1610,6 +1642,7 @@ static void *config_push_once(void *arg) {
 
     /* 8. Send each remote its queued config */
     int failed_count = 0;
+    uint32_t reached = 0; /* bit <slot>: the remotes that have this push */
     for (int t = 0; t < num_targets; t++) {
         uint8_t target_slot = target_slots[t];
         int sent = push_queue_send(target_slot, config_ver, &queue[t]);
@@ -1688,12 +1721,15 @@ static void *config_push_once(void *arg) {
             g_rf_ha_pages[target_slot - 1] = s_push_pages[target_slot - 1];
             pthread_mutex_unlock(&g_rf_ha_pages_lock);
             rf_state_note_config_pushed(target_slot, config_ver);
+            reached |= 1u << target_slot;
             /* the custom icons chosen for the Home Assistant levels, RF_MSG_HA_BRIDGE and the
                devices' states (5.3) */
             rf_ha_after_push(target_slot, had_ids, had_count);
         }
     }
 
+    /* a change saved while this push ran keeps the notice */
+    rf_pending_push_end(reached, failed_count == 0 && !waiting);
     if (failed_count == 0 && waiting) {
         /* the pending flag stays for the remote that has not spoken yet */
         printf("[+] Config v%d pushed to the heard remotes; one not heard yet gets it with its first frame\n",
@@ -1701,8 +1737,6 @@ static void *config_push_once(void *arg) {
     } else if (failed_count == 0) {
         printf("[+] Config push complete (acts=%d devs=%d btns=%d steps=%d ver=%d)\n",
                act_count, dev_count, btn_count, total_step_count, config_ver);
-        unlink("/data/harmony/rf_sync_pending.flag");
-        unlink("/data/harmony/rf_sync_pending_details.json");
     } else {
         /* Update pending details to specify which slot(s) remain unsynced */
         for (int t = 0; t < num_targets; t++) {

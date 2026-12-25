@@ -13,6 +13,12 @@ extern "C" {
 int activity_help_start(const cJSON *req, cJSON **out);
 int activity_help_answer(const cJSON *req, cJSON **out);
 
+/* Restart the running activity (#534, POST /api/activity-restart and the restart_activity action,
+ * docs/API.md 4.3b): req is the body (activity, optional: the running one; dry_run) or NULL; *out
+ * is the reply (the plan for a dry run), on failure {"success":false,"error":...}; returns the
+ * HTTP code (200, 409, 500). */
+int activity_restart_request(const cJSON *req, cJSON **out);
+
 /* Power one device (POST /api/device-power and the device_power action, docs/API.md 4.4b): req is
  * the body (device, power "on" or "off", dry_run); *out is the reply, on failure
  * {"ok":false,"error":...} (409 adds busy and busyId); returns the HTTP code (200, 400, 404,

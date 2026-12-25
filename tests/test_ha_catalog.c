@@ -285,7 +285,20 @@ static void test_leave_export_and_prune(void) {
     ha_merge_result_free(&res);
     cJSON_Delete(refs);
 
-    /* the activity drops it: the next prune removes the device */
+    /* the activity drops it: the next prune removes the device. An If step names a device and a
+     * command in its condition and in its branches (docs/ACTIVITY_FSM_DESIGN.md 4.1, References) */
+    cJSON_Delete(acts);
+    acts = J("[{\"id\":\"100\",\"deviceIds\":[],\"startSequence\":[{\"type\":\"If\",\"on_unknown\":\"else\",\"when\":"
+             "{\"not\":{\"all\":[{\"deviceId\":\"8\",\"is\":\"on\"}]}},\"then\":[{\"type\":\"If\",\"on_unknown\":\"else\","
+             "\"when\":{\"deviceId\":\"1\",\"is\":\"on\"},\"then\":[],\"else\":[{\"type\":\"Command\","
+             "\"deviceId\":\"1\",\"command\":\"Mute\"}]}],\"else\":[]}]}]");
+    refs = ha_refs_new();
+    ha_refs_add_tree(refs, acts);
+    CHECK(ha_refs_device(refs, "8"));
+    CHECK(ha_refs_command(refs, "1", "Mute", "mute"));
+    ha_prune(root, refs, &ids);
+    CHECK(ha_find_device(root, "8"));
+    cJSON_Delete(refs);
     cJSON_Delete(acts);
     refs = ha_refs_new();
     ha_refs_add_devices(refs, root);

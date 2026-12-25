@@ -6,6 +6,7 @@
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
   import SelectField from '../../../lib/components/SelectField.svelte';
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
+  import TextField from '../../../lib/components/TextField.svelte';
   import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
   import {
     backupTarget,
@@ -17,7 +18,13 @@
     type BackupSection,
     type BackupTarget,
   } from '../../../lib/services/backup';
-  import type { HubHttpClient } from '../../../lib/services/http';
+  import {
+    decryptBackup,
+    encryptedBackupOf,
+    GIST_PASSPHRASE_MIN,
+  } from '../../../lib/services/backup-gist';
+  import { HubError, type HubHttpClient } from '../../../lib/services/http';
+  import { errorMessage } from '../../../lib/util/errors';
   import { partLabel, secretOwners } from './parts';
   import type { RestoreJob } from './restore-job.svelte';
   import RestoreReport from './RestoreReport.svelte';
@@ -32,9 +39,11 @@
     job: RestoreJob;
     /** False on older firmware, which clears the passwords a file was downloaded without. */
     hubKeepsSecrets: boolean;
+    /** A backup opened elsewhere (a gist backup, GistBackupSection): put in as the file. */
+    opened?: { name: string; text: string } | null;
   }
 
-  let { http, job, hubKeepsSecrets }: Props = $props();
+  let { http, job, hubKeepsSecrets, opened = null }: Props = $props();
 
   const problems: Record<BackupProblem['reason'], MessageKey> = {
     empty: 'backup.problem_empty',
@@ -53,9 +62,43 @@
   let confirming = $state(false);
   let fileInput = $state<HTMLInputElement>();
 
+  let passphrase = $state('');
+  let decrypting = $state(false);
+  let decryptError = $state<string | null>(null);
+
   const info = $derived(backupTarget(target));
   const text = $derived(file?.text ?? pasted);
-  const check = $derived(text.trim() ? checkBackup(target, text) : null);
+  // An encrypted backup (docs/API.md 9.3) is opened by the Hub with its passphrase first.
+  const encrypted = $derived(encryptedBackupOf(text));
+  const check = $derived(text.trim() && !encrypted ? checkBackup(target, text) : null);
+
+  $effect(() => {
+    if (!opened) return;
+    file = { name: opened.name, text: opened.text };
+    target = 'bundle';
+  });
+
+  async function decrypt(): Promise<void> {
+    if (!encrypted) return;
+    decrypting = true;
+    decryptError = null;
+    try {
+      const bundle = await decryptBackup(http, encrypted, passphrase);
+      file = {
+        name: file?.name ?? 'harmony_backup_bundle.json',
+        text: JSON.stringify(bundle, null, 2),
+      };
+      target = 'bundle';
+      passphrase = '';
+    } catch (error) {
+      decryptError =
+        error instanceof HubError && error.status === 422
+          ? t('backup_gist.wrong_passphrase')
+          : errorMessage(error);
+    } finally {
+      decrypting = false;
+    }
+  }
   // A single Wi-Fi or Ethernet file is a network restore by its type; a full backup by the option.
   const touchesNetwork = $derived(info.network === true || (target === 'bundle' && restoreNetwork));
   const leftOut = $derived(check?.ok && check.leftOut?.length ? secretOwners(check.leftOut) : '');
@@ -149,6 +192,30 @@
   {/if}
   {#if info.endsSessions}
     <p class="note">{t('backup.sessions_end')}</p>
+  {/if}
+
+  {#if encrypted}
+    <p class="note">{t('backup_gist.encrypted_file')}</p>
+    <TextField
+      label={t('backup_gist.passphrase')}
+      type="password"
+      autocomplete="off"
+      showPasswordLabel={t('actions.show_password')}
+      hidePasswordLabel={t('actions.hide_password')}
+      error={decryptError ?? undefined}
+      disabled={decrypting || job.busy}
+      bind:value={passphrase}
+    />
+    <div>
+      <Button
+        variant="tonal"
+        loading={decrypting}
+        disabled={passphrase.length < GIST_PASSPHRASE_MIN || job.busy}
+        onclick={() => void decrypt()}
+      >
+        {t('backup_gist.decrypt')}
+      </Button>
+    </div>
   {/if}
 
   {#if check && !check.ok}

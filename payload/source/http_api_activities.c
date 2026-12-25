@@ -8,6 +8,7 @@
 #include "step_value.h"
 #include "net_device.h"
 #include "orchestrator.h"
+#include "orchestrator_queue.h"
 #include "hw_action.h"
 #include "ha_command.h"
 #include "ws_server.h"
@@ -26,6 +27,42 @@
 
 /* The longest a Test Live request runs (POST /api/activity-test-sequence) */
 #define TEST_LIVE_MAX_MS 300000
+
+#define STEP_WHY_SIZE 256
+
+/* step_list_fn, on a sequence that is saved: a fixed value must be one the command takes (12.4), and what
+ * completes each step and what its failure does must fit it (4.6) */
+static int list_check(cJSON *steps, const char *name, void *user) {
+    char *why = (char *)user;
+    int rc = hw_steps_value_check(steps, NULL, name, 1, why, STEP_WHY_SIZE) != 0 ||
+             hw_steps_contract_check(steps, NULL, name, why, STEP_WHY_SIZE) != 0 ||
+             config_steps_verify_check(steps, NULL, NULL, name, why, STEP_WHY_SIZE) != 0;
+    /* a value is stored only where it is used (a step on a Home Assistant slider or select) */
+    hw_steps_drop_unused_values(steps, NULL);
+    return rc ? -1 : 0;
+}
+
+/* What a save refuses in a sequence, its If steps and their branches included: 0, or -1 and why */
+static int sequence_check(cJSON *steps, const char *seq, char why[STEP_WHY_SIZE]) {
+    if (config_sequence_problem(steps, seq, why, STEP_WHY_SIZE) != 0 ||
+        step_lists_each(steps, seq, list_check, why) != 0) return -1;
+    return orch_sequence_check(steps, seq, why, STEP_WHY_SIZE);
+}
+
+/* step_list_fn: the devices its steps send commands to, each once. Not one that only a condition names: the
+ * activity would switch it on. */
+static int list_devices(cJSON *steps, const char *name, void *user) {
+    cJSON *ids = (cJSON *)user;
+    const cJSON *st, *ex;
+    (void)name;
+    cJSON_ArrayForEach(st, steps) {
+        const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "deviceId"));
+        int exists = step_is_if(st) || !id || !id[0] || strcmp(id, "0") == 0;
+        cJSON_ArrayForEach(ex, ids) exists = exists || (ex->valuestring && strcmp(ex->valuestring, id) == 0);
+        if (!exists) cJSON_AddItemToArray(ids, cJSON_CreateString(id));
+    }
+    return 0;
+}
 
 static cJSON *build_activity_steps_cjson(const char *seq_text) {
     cJSON *arr = cJSON_CreateArray();
@@ -145,6 +182,13 @@ static cJSON *plan_parse(const char *buf, const char **err) {
     return pj;
 }
 
+/* An activity with a step the Hub cannot run is not started (docs/API.md 4.3) */
+static void send_sequence_problem(int client_fd, const char *act_id) {
+    char why[ORCH_SEQUENCE_WHY];
+    orch_sequence_problem(act_id, why, sizeof(why));
+    send_json_error(client_fd, 409, why);
+}
+
 /* Answers a dry run of the switch to act_id (ORCH_POWEROFF_ID: a power off) with its plan */
 static void send_switch_plan(int client_fd, const char *act_id, const char *busy_msg) {
     char *preview = (char *)malloc(PLAN_JSON_MAX);
@@ -159,6 +203,7 @@ static void send_switch_plan(int client_fd, const char *act_id, const char *busy
     free(preview);
     if (pj) send_cjson_resp(client_fd, 200, pj);
     else if (rc == 0) send_json_error(client_fd, 500, err);
+    else if (rc == ORCH_ERR_SEQUENCE) send_sequence_problem(client_fd, act_id);
     else send_json_error(client_fd, 409, busy_msg);
     cJSON_Delete(pj);
 }
@@ -244,6 +289,49 @@ int activity_help_start(const cJSON *req, cJSON **out) {
     }
     free(devs);
     if (steps) cJSON_AddItemToObject(resp, "preview", steps);
+    *out = resp;
+    return 200;
+}
+
+int activity_restart_request(const cJSON *req, cJSON **out) {
+    char act_id[32] = {0};
+    int dry_run = 0;
+    const cJSON *ja = req ? cJSON_GetObjectItemCaseSensitive(req, "activity") : NULL;
+    if (!ja && req) ja = cJSON_GetObjectItemCaseSensitive(req, "activityId");
+    if (cJSON_IsString(ja)) snprintf(act_id, sizeof(act_id), "%s", ja->valuestring);
+    else if (cJSON_IsNumber(ja)) snprintf(act_id, sizeof(act_id), "%ld", (long)ja->valuedouble);
+    const cJSON *jd = req ? cJSON_GetObjectItemCaseSensitive(req, "dry_run") : NULL;
+    if (cJSON_IsTrue(jd) || (cJSON_IsNumber(jd) && jd->valuedouble > 0)) dry_run = 1;
+    if (!act_id[0]) snprintf(act_id, sizeof(act_id), "%s", orch_get_current_activity());
+
+    char *preview = dry_run ? (char *)malloc(PLAN_JSON_MAX) : NULL;
+    if (dry_run && !preview) {
+        *out = help_error("out of memory");
+        return 500;
+    }
+    if (preview) preview[0] = '\0';
+    int rc = orch_restart_activity(act_id, dry_run, preview, preview ? PLAN_JSON_MAX : 0);
+    if (rc != 0) {
+        free(preview);
+        *out = help_error(rc == -2 ? "Interlock busy" : rc == -3 ? "Activity is not running" : "Could not build the activity's commands");
+        return rc == -2 || rc == -3 ? 409 : 500;
+    }
+    if (dry_run) {
+        const char *plan_err = NULL;
+        cJSON *plan = plan_parse(preview, &plan_err);
+        free(preview);
+        if (!plan) {
+            *out = help_error(plan_err);
+            return 500;
+        }
+        *out = plan;
+        return 200;
+    }
+    cJSON *resp = cJSON_CreateObject();
+    cJSON_AddBoolToObject(resp, "ok", 1);
+    cJSON_AddBoolToObject(resp, "success", 1);
+    cJSON_AddStringToObject(resp, "activity", act_id);
+    cJSON_AddStringToObject(resp, "state", "starting");
     *out = resp;
     return 200;
 }
@@ -479,12 +567,34 @@ static const cJSON *devices_find(const cJSON *root, const char *id) {
     return NULL;
 }
 
+/* The branch that each If step of act's start sequence took, by its place (0 for another step), as Help repeats
+ * it (docs/API.md 4.11); list (may be NULL) gets one entry per If step that ran */
+static void help_branches(const struct activity_inventory *inv, const struct activity_item *act,
+                          uint8_t took[MAX_ACTIVITY_STEPS], cJSON *list) {
+    memset(took, 0, MAX_ACTIVITY_STEPS);
+    for (int k = 0; k < act->start_count; k++) {
+        const struct activity_step *st = &act->start_steps[k];
+        if (!st->cond || (st->parent && took[st->parent - 1] != st->branch)) continue;
+        const step_cond_t *c = &inv->conds[st->cond - 1];
+        int kept = 0;
+        took[k] = (uint8_t)orch_branch_of(inv, act->id, k + 1, c, &kept);
+        cJSON *o = list ? cJSON_CreateObject() : NULL;
+        if (!o) continue;
+        cJSON_AddItemToArray(list, o);
+        cJSON_AddNumberToObject(o, "step", k + 1);
+        cJSON_AddStringToObject(o, "deviceId", c->leaf[0].device_id);
+        cJSON_AddStringToObject(o, "branch", step_branch_name(took[k]));
+        cJSON_AddBoolToObject(o, "decided", kept);
+    }
+}
+
 /* The start-sequence step of act that selects an input of the device dev (its JSON object): the
- * last command step for the device whose command is the command of one of the device's inputs
+ * last command step for the device, not one in a branch that was not taken (took: help_branches()),
+ * whose command is the command of one of the device's inputs
  * (docs/API.md 3.2, device_inputs_view: for a HomeAssistant device its input select, the step's
  * value naming the option). name gets that input's name. NULL when the activity selects none. */
-static const struct activity_step *expected_input(const struct activity_item *act, const char *dev_id,
-                                                  const cJSON *dev, char *name, size_t len) {
+static const struct activity_step *expected_input(const struct activity_item *act, const uint8_t *took,
+                                                  const char *dev_id, const cJSON *dev, char *name, size_t len) {
     name[0] = '\0';
     cJSON *inputs = dev ? device_inputs_view(dev) : NULL;
     if (!inputs) return NULL;
@@ -493,7 +603,7 @@ static const struct activity_step *expected_input(const struct activity_item *ac
         const struct activity_step *st = &act->start_steps[k];
         if (strcmp(st->device_id, dev_id) != 0 || !st->command[0] || strcasecmp(st->type, "Delay") == 0 ||
             strcasecmp(st->type, "BTCommand") == 0 || strcasecmp(st->type, "Switched") == 0 ||
-            strcasecmp(st->type, "ActivitySwitched") == 0)
+            strcasecmp(st->type, "ActivitySwitched") == 0 || (st->parent && took[st->parent - 1] != st->branch))
             continue;
         const cJSON *e = NULL;
         cJSON_ArrayForEach(e, inputs) {
@@ -534,6 +644,11 @@ static struct activity_item *help_activity(struct activity_inventory *inv, char 
     return NULL;
 }
 
+static void help_inventory_free(struct activity_inventory *inv) {
+    free_activity_inventory(inv);
+    free(inv);
+}
+
 static void req_activity_id(const cJSON *req, char *act_id, size_t len) {
     act_id[0] = '\0';
     const cJSON *ja = req ? cJSON_GetObjectItemCaseSensitive(req, "activity") : NULL;
@@ -550,14 +665,14 @@ int activity_help_list(const cJSON *req, cJSON **out) {
     int code = 200;
     struct activity_item *act = help_activity(inv, act_id, sizeof(act_id), out, &code);
     if (!act) {
-        free(inv);
+        help_inventory_free(inv);
         return code;
     }
     cJSON *resp = cJSON_CreateObject();
     cJSON *arr = resp ? cJSON_CreateArray() : NULL;
     if (!arr) {
         cJSON_Delete(resp);
-        free(inv);
+        help_inventory_free(inv);
         return 500;
     }
     cJSON_AddBoolToObject(resp, "ok", 1);
@@ -565,6 +680,9 @@ int activity_help_list(const cJSON *req, cJSON **out) {
     cJSON_AddStringToObject(resp, "name", act->name);
     cJSON_AddBoolToObject(resp, "running", strcmp(orch_get_current_activity(), act->id) == 0);
     cJSON_AddItemToObject(resp, "devices", arr);
+    uint8_t took[MAX_ACTIVITY_STEPS];
+    cJSON *branches = inv->cond_count ? cJSON_AddArrayToObject(resp, "branches") : NULL;
+    help_branches(inv, act, took, branches);
     /* the IR inventory once for every device's power kind, not once per device */
     struct ir_inventory *ir_inv = (struct ir_inventory *)calloc(1, sizeof(*ir_inv));
     int has_ir = ir_inv && load_ir_inventory(ir_inv) == 0;
@@ -609,7 +727,7 @@ int activity_help_list(const cJSON *req, cJSON **out) {
         else cJSON_AddNullToObject(p, "needed");
 
         char in_name[64];
-        const struct activity_step *ist = expected_input(act, id, dev, in_name, sizeof(in_name));
+        const struct activity_step *ist = expected_input(act, took, id, dev, in_name, sizeof(in_name));
         if (ist) {
             cJSON *in = cJSON_AddObjectToObject(d, "input");
             cJSON_AddStringToObject(in, "expected", in_name);
@@ -626,7 +744,7 @@ int activity_help_list(const cJSON *req, cJSON **out) {
     config_store_release(&snap);
     if (has_ir) free_ir_inventory(ir_inv);
     free(ir_inv);
-    free(inv);
+    help_inventory_free(inv);
     *out = resp;
     return 200;
 }
@@ -664,18 +782,18 @@ int activity_help_fix(const cJSON *req, cJSON **out) {
     int code = 200;
     struct activity_item *act = help_activity(inv, act_id, sizeof(act_id), out, &code);
     if (!act) {
-        free(inv);
+        help_inventory_free(inv);
         return code;
     }
     int in_act = 0;
     for (int i = 0; i < act->device_count && !in_act; i++) in_act = strcmp(act->device_ids[i], dev_id) == 0;
     if (!in_act) {
-        free(inv);
+        help_inventory_free(inv);
         *out = dp_error("Device is not in the running activity");
         return 404;
     }
     if (is_power) {
-        free(inv);
+        help_inventory_free(inv);
         /* the device's power-on steps as device-power sends them (4.4b), whatever the state says:
          * the user says the device is off */
         orch_device_power_info_t info;
@@ -690,21 +808,23 @@ int activity_help_fix(const cJSON *req, cJSON **out) {
     }
 
     /* input: the start sequence's step that selects the device's input, sent alone */
+    uint8_t took[MAX_ACTIVITY_STEPS];
+    help_branches(inv, act, took, NULL);
     cfg_snap_t *snap = NULL;
     const cJSON *root = config_store_devices_acquire(&snap);
     const cJSON *dev = devices_find(root, dev_id);
     char in_name[64], dn[128];
     const char *jn = dev ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(dev, "name")) : NULL;
     snprintf(dn, sizeof(dn), "%s", jn ? jn : dev_id);
-    const struct activity_step *ist = expected_input(act, dev_id, dev, in_name, sizeof(in_name));
+    const struct activity_step *ist = expected_input(act, took, dev_id, dev, in_name, sizeof(in_name));
     config_store_release(&snap);
     if (!ist) {
-        free(inv);
+        help_inventory_free(inv);
         *out = dp_error("The activity selects no input of this device");
         return 404;
     }
     struct activity_step st = *ist;
-    free(inv);
+    help_inventory_free(inv);
     if (!dry_run && (orch_is_busy() || orch_is_sending())) {
         cJSON *e = dp_error("Busy: an activity switch, Help or a device-power job is sending commands");
         *out = e;
@@ -906,6 +1026,8 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                 cJSON_Delete(suc);
             } else if (rc == ORCH_ERR_UNKNOWN_ACTIVITY) {
                 send_json_error(client_fd, 404, "Activity not found");
+            } else if (rc == ORCH_ERR_SEQUENCE) {
+                send_sequence_problem(client_fd, act_id);
             } else {
                 send_json_error(client_fd, 500, "Could not build the transition");
             }
@@ -934,6 +1056,20 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         cJSON *req_j = body ? cJSON_Parse(body) : NULL;
         cJSON *resp = NULL;
         int code = activity_help_start(req_j, &resp);
+        cJSON_Delete(req_j);
+        if (code == 200) send_cjson_resp(client_fd, 200, resp);
+        else send_json_error(client_fd, code, help_error_text(resp));
+        cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: POST /api/activity-restart: run the running activity's start sequence again, without
+       its stop and without a switch (#534, docs/API.md 4.3b) */
+    if (strcmp(clean_path, "/api/activity-restart") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *req_j = body ? cJSON_Parse(body) : NULL;
+        cJSON *resp = NULL;
+        int code = activity_restart_request(req_j, &resp);
         cJSON_Delete(req_j);
         if (code == 200) send_cjson_resp(client_fd, 200, resp);
         else send_json_error(client_fd, code, help_error_text(resp));
@@ -1043,9 +1179,11 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
 
     /* Route: POST /api/poweroff or POST /api/activity-stop */
     if ((strcmp(clean_path, "/api/poweroff") == 0 || strcmp(clean_path, "/api/activity-stop") == 0) && strcmp(method, "POST") == 0) {
-        int dry_run = 0;
+        int dry_run = 0, resend_off = 0;
         cJSON *req_j = body ? cJSON_Parse(body) : NULL;
         if (req_j) {
+            /* while off: send the discrete power offs again (#534), only when asked */
+            resend_off = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req_j, "resendOff"));
             cJSON *jd = cJSON_GetObjectItemCaseSensitive(req_j, "dry_run");
             if (jd) {
                 if (cJSON_IsTrue(jd)) dry_run = 1;
@@ -1058,7 +1196,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         if (dry_run) {
             send_switch_plan(client_fd, ORCH_POWEROFF_ID, "busy");
         } else {
-            int rc = orch_power_off(0, NULL, 0);
+            int rc = orch_power_off_ex(0, resend_off, NULL, 0);
             if (rc == 0 || rc == 1) {
                 cJSON *suc = cJSON_CreateObject();
                 cJSON_AddBoolToObject(suc, "ok", 1);
@@ -1189,39 +1327,16 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                 }
             }
             if (!dev_ids_provided && cJSON_GetArraySize(dev_ids_arr) == 0) {
-                cJSON *arrs[2] = { enter_steps, leave_steps };
-                for (int ai_idx = 0; ai_idx < 2; ai_idx++) {
-                    const cJSON *st = NULL;
-                    cJSON_ArrayForEach(st, arrs[ai_idx]) {
-                        const cJSON *did = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
-                        if (did && cJSON_IsString(did) && did->valuestring[0] && strcmp(did->valuestring, "0") != 0) {
-                            int exists = 0;
-                            const cJSON *ex = NULL;
-                            cJSON_ArrayForEach(ex, dev_ids_arr) {
-                                if (ex->valuestring && strcmp(ex->valuestring, did->valuestring) == 0) { exists = 1; break; }
-                            }
-                            if (!exists) cJSON_AddItemToArray(dev_ids_arr, cJSON_CreateString(did->valuestring));
-                        }
-                    }
-                }
+                (void)step_lists_each(enter_steps, "startSequence", list_devices, dev_ids_arr);
+                (void)step_lists_each(leave_steps, "stopSequence", list_devices, dev_ids_arr);
             }
 
             /* a step on a Home Assistant slider or select that gives a fixed value must give one
              * the command takes (12.4 "Fixed values in bindings"); a step without one saves (the
              * editors write none, nor does the text form) and sends nothing at its turn */
-            char vwhy[256];
-            const char *vprob = NULL;
-            if (hw_steps_value_check(enter_steps, NULL, "startSequence", 1, vwhy, sizeof(vwhy)) != 0 ||
-                hw_steps_value_check(leave_steps, NULL, "stopSequence", 1, vwhy, sizeof(vwhy)) != 0 ||
-                /* and what completes each step, and what its failure does (4.2) */
-                hw_steps_contract_check(enter_steps, NULL, "startSequence", vwhy, sizeof(vwhy)) != 0 ||
-                hw_steps_contract_check(leave_steps, NULL, "stopSequence", vwhy, sizeof(vwhy)) != 0 ||
-                config_steps_verify_check(enter_steps, NULL, NULL, "startSequence", vwhy, sizeof(vwhy)) != 0 ||
-                config_steps_verify_check(leave_steps, NULL, NULL, "stopSequence", vwhy, sizeof(vwhy)) != 0)
-                vprob = vwhy;
-            /* a value is stored only where it is used (a step on a Home Assistant slider or select) */
-            hw_steps_drop_unused_values(enter_steps, NULL);
-            hw_steps_drop_unused_values(leave_steps, NULL);
+            char vwhy[STEP_WHY_SIZE];
+            const char *vprob = sequence_check(enter_steps, "startSequence", vwhy) != 0 ||
+                                sequence_check(leave_steps, "stopSequence", vwhy) != 0 ? vwhy : NULL;
             if (vprob) {
                 cJSON_Delete(dev_ids_arr);
                 cJSON_Delete(enter_steps);
@@ -1418,7 +1533,8 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
              * current catalog's, not only one it could offer as a save takes it): nothing runs */
             char vwhy[256];
             const char *vprob = (step_arr && cJSON_IsArray(step_arr) &&
-                                 hw_steps_value_check(step_arr, NULL, "steps", 0, vwhy, sizeof(vwhy)) != 0)
+                                 (no_if_steps(step_arr, "steps", vwhy, sizeof(vwhy)) != 0 ||
+                                  hw_steps_value_check(step_arr, NULL, "steps", 0, vwhy, sizeof(vwhy)) != 0))
                                     ? vwhy : NULL;
             if (vprob) {
                 if (step_arr != p_steps) cJSON_Delete(step_arr);

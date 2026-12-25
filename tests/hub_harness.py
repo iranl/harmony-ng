@@ -43,6 +43,8 @@ MOCK_LIB = os.path.join(BUILD_DIR, "libmock_hardware.so")
 PLUGIN_RUN_DIR = "/tmp/hhp-%s" % hashlib.sha1(BUILD_DIR.encode()).hexdigest()[:8]
 # the folder an unpacked icon archive goes to (HARMONY_TMP_WWW): not the host's /tmp/www
 TMP_WWW = "/tmp/hhw-%s" % hashlib.sha1(BUILD_DIR.encode()).hexdigest()[:8]
+# the front light (hub_led.h): plain files here; without "led" the daemon has no light
+LED_DIR = "/tmp/hhl-%s" % hashlib.sha1(BUILD_DIR.encode()).hexdigest()[:8]
 SAMPLE_CONFIG = os.path.join(TESTS_DIR, "fixtures", "ha", "sample_config")
 
 # How long start() waits for GET /health (a daemon under ASan or TSan on a loaded runner starts
@@ -54,17 +56,17 @@ HTTP_TIMEOUT_S = float(os.environ.get("HARMONY_TEST_HTTP_TIMEOUT", "10"))
 # tests/run_tests.sh builds through build_hub_daemon_test)
 HUB_DAEMON_SOURCES = [
     "hub_daemon.c", "http_server.c", "http_util.c", "http_auth.c", "http_api_auth.c", "http_oidc.c", "oidc_claims.c",
-    "http_api_activities.c", "http_api_devices.c", "http_api_commands.c",
+    "http_api_activities.c", "http_api_devices.c", "http_api_device_combine.c", "device_combine.c", "http_api_commands.c",
     "http_api_custom_icons.c", "icon_pack.c", "http_api_network.c", "hub_network_util.c", "wifi_config.c",
-    "http_api_remotes.c", "http_api_ota.c", "http_api_backup.c", "backup_secrets.c", "http_api_system.c",
+    "http_api_remotes.c", "http_api_ota.c", "http_api_backup.c", "backup_secrets.c", "http_api_system.c", "http_api_ssh_keys.c", "ssh_keys.c",
     "http_api_plugins.c", "plugin_mgr.c", "plugin_ipc.c",
     "http_api_remote_plugins.c", "remote_plugin_pkg.c", "remote_plugin_catalog.c", "remote_plugin_gateway.c",
     "config_store.c", "bt_migrate.c", "remote_map_compact.c", "config_sanitize.c", "orchestrator.c",
     "orchestrator_queue.c", "sleep_timer.c", "activity_step_file.c", "hub_mqtt.c", "hub_mqtt_topics.c", "hub_mqtt_ha.c", "hub_ws.c", "hub_ntp.c",
-    "resource_cache.c", "cJSON.c", "ir_encoder.c", "ir_i2s.c", "hw_action.c", "device_command.c", "hub_led_ack.c", "hw_hold.c", "hw_macro.c", "bt_script.c",
+    "resource_cache.c", "cJSON.c", "ir_encoder.c", "ir_i2s.c", "hw_action.c", "device_command.c", "hub_led_ack.c", "hub_led_night.c", "hw_hold.c", "hw_macro.c", "bt_script.c",
     "ws_server.c", "state_watch.c", "device_state.c", "bt_ack.c", "hub_events.c", "hub_info.c", "hub_mdns.c", "hub_ssdp.c", "hbus_config.c", "hbus_server.c", "hub_cmd.c", "mfg_id.c", "mqtt_client.c", "sha256.c", "ota_verify.c", "tweetnacl.c",
     "timezone_db.c", "tls_client.c", "http_client.c", "net_action.c", "key_latency.c", "ha_catalog.c", "ha_bridge.c", "ha_bridge_daemon.c", "ha_command.c", "ha_command_daemon.c",
-    "ota_autocheck.c", "ota_autocheck_daemon.c",
+    "ota_autocheck.c", "ota_autocheck_daemon.c", "backup_gist.c", "backup_gist_daemon.c", "http_api_backup_gist.c",
 ]
 
 
@@ -84,7 +86,7 @@ HUB_FETCH = os.path.join(BUILD_DIR, "hub_fetch_test")
 def build_hub_fetch_test(force=False):
     """Host hub_fetch (static host BearSSL): the daemon runs it for TLS (HARMONY_HUB_FETCH)."""
     src = os.path.join(REPO_ROOT, "payload", "source")
-    srcs = [os.path.join(src, s) for s in ("hub_fetch.c", "tls_client.c", "http_client.c",
+    srcs = [os.path.join(src, s) for s in ("hub_fetch.c", "backup_seal.c", "backup_seal.h", "tls_client.c", "http_client.c",
                                            "tls_client.h", "http_client.h")]
     if (os.path.exists(HUB_FETCH) and not force and
             all(os.path.getmtime(f) <= os.path.getmtime(HUB_FETCH) for f in srcs)):
@@ -130,7 +132,9 @@ def build_hub_daemon_test(force=False, extra_cflags=None, out=HUB_BIN):
            "-I" + os.path.join(REPO_ROOT, "payload", "source"),
            # plugin sockets and logs not in the host's /tmp/plugins
            '-DHARMONY_PLUGINS_RUN_DIR="%s"' % PLUGIN_RUN_DIR,
-           '-DHARMONY_TMP_WWW="%s"' % TMP_WWW]
+           '-DHARMONY_TMP_WWW="%s"' % TMP_WWW,
+           '-DHUB_LED_SYSFS="%s/led"' % LED_DIR, '-DHUB_LED_BUSY_FILE="%s/busy"' % LED_DIR,
+           '-DHUB_LED_STEADY_FILE="%s/steady"' % LED_DIR]
     # as on the Hub: no BearSSL in the daemon, TLS through hub_fetch (build_hub_fetch_test)
     cmd += ["-DNET_NO_TLS"]
     cmd += list(extra_cflags or [])

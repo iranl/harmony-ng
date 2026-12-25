@@ -88,3 +88,12 @@ export const emptySnapshotFixture = {
   seq: 0,
   ts: 1762387200,
 } satisfies HubSnapshot;
+
+/** A snapshot of a Hub that also has these capabilities. */
+export const snapshotWith = (...capabilities: string[]): HubSnapshot => ({
+  ...snapshotFixture,
+  hub: {
+    ...snapshotFixture.hub,
+    capabilities: [...snapshotFixture.hub.capabilities, ...capabilities],
+  },
+});

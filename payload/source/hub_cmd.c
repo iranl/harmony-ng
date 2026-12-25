@@ -842,6 +842,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         if (strcmp(action, "send_command") == 0 || strcmp(action, "ir_send") == 0 ||
             strcmp(action, "cancel_commands") == 0) rest_path = "/api/ir-send";
         else if (strcmp(action, "start_activity") == 0) rest_path = "/api/activity";
+        else if (strcmp(action, "restart_activity") == 0) rest_path = "/api/activity-restart";
         else if (strcmp(action, "stop_activity") == 0 || strcmp(action, "power_off") == 0) rest_path = "/api/poweroff";
         else if (strcmp(action, "cancel_activity") == 0 || strcmp(action, "reset_interlock") == 0) rest_path = "/api/activity-cancel";
         else if (strcmp(action, "bt_key") == 0) rest_path = "/api/bt-key";
@@ -1115,13 +1116,19 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         if (!target || !target[0]) return ack(req, action, 0, 400, "activity required");
         int rc = orch_switch_activity(target, 0, NULL, 0);
         if (rc == ORCH_ERR_UNKNOWN_ACTIVITY) return ack(req, action, 0, 404, "Activity not found");
+        if (rc == ORCH_ERR_SEQUENCE) {
+            char why[ORCH_SEQUENCE_WHY];
+            orch_sequence_problem(target, why, sizeof(why));
+            return ack(req, action, 0, 409, why);
+        }
         if (rc < 0) return ack(req, action, 0, 500, "could not build the transition");
         cJSON *r = ack(req, action, 1, 200, NULL);
         if (r) cJSON_AddStringToObject(r, "state", rc == 1 ? "queued" : "starting");
         return r;
     }
     if (strcmp(action, "stop_activity") == 0 || strcmp(action, "power_off") == 0) {
-        int rc = orch_power_off(0, NULL, 0);
+        /* resendOff true: while off, the discrete power offs again (4.4, #534) */
+        int rc = orch_power_off_ex(0, cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "resendOff")), NULL, 0);
         if (rc < 0) return ack(req, action, 0, 500, "could not build the transition");
         cJSON *r = ack(req, action, 1, 200, NULL);
         if (r) cJSON_AddStringToObject(r, "state", rc == 1 ? "queued" : "stopping");
@@ -1325,6 +1332,15 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
             mqtt_refusal = "A development build channel is chosen over MQTT only when the Hub logs in to the broker with a user name and "
                            "password (MQTT settings): with an open broker every device on the network could choose one";
         cJSON *rest = ota_update_channel_set_unless(req, &code, mqtt_refusal);
+        cJSON *r = ack_with(req, action, code, rest);
+        cJSON_Delete(rest);
+        return r;
+    }
+    if (strcmp(action, "restart_activity") == 0) {
+        /* POST /api/activity-restart (4.3b): the running activity's start sequence again, no
+         * switch. Its Home Assistant steps go out as an activity's (origin activity, 12.4). */
+        cJSON *rest = NULL;
+        int code = activity_restart_request(req, &rest);
         cJSON *r = ack_with(req, action, code, rest);
         cJSON_Delete(rest);
         return r;

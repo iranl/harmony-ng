@@ -63,6 +63,8 @@
         return t('activity.cancel_failed', { error: error.message });
       case 'resend':
         return t('activity.resend_failed', { error: error.message });
+      case 'restart':
+        return t('activity.restart_failed', { error: error.message });
       case 'sleep_timer':
         return t('activity.sleep_failed', { error: error.message });
     }

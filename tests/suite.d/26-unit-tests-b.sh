@@ -30,8 +30,18 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_hold
 mkdir -p "$BUILD_DIR/orch_trace/data"
 build_test -Wall -O2 -Wl,--wrap=clock_gettime -Wl,--wrap=sendto -Wl,--wrap=run_bt_saved_script -Wl,--wrap=rename -Wl,--wrap=unlink -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_trace" "$SCRIPT_DIR/test_orch_trace.c" "$REPO_ROOT"/payload/source/{orchestrator,orchestrator_queue,hw_hold,hw_macro,config_store,config_sanitize,timezone_db,cJSON}.c -lpthread -lm
 HARMONY_MOCK_DIR="$BUILD_DIR/orch_trace" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_orch_trace" "$SCRIPT_DIR/fixtures/orch_trace"
-# Activity transitions: the order and timing of the steps on both tracks, requests during a transition, Help, cancel (orchestrator.c)
-build_test -Wall -O2 -Wl,--wrap=clock_gettime -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_machine" "$SCRIPT_DIR/test_orch_machine.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_orch_machine"
+# The If steps of a sequence: conditions, waits, both branches and tracks, takeover, Help, the dry run (the same sources)
+mkdir -p "$BUILD_DIR/orch_if/data"
+build_test -Wall -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wl,--wrap=clock_gettime -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_if" "$SCRIPT_DIR/test_orch_if.c" "$REPO_ROOT"/payload/source/{orchestrator,orchestrator_queue,hw_hold,hw_macro,config_store,config_sanitize,timezone_db,cJSON}.c -lpthread -lm
+ASAN_PRELOAD=$(ldd "$BUILD_DIR/test_orch_if" 2>/dev/null | grep libasan | awk '{print $3}' || true)
+HARMONY_MOCK_DIR="$BUILD_DIR/orch_if" LD_PRELOAD="${ASAN_PRELOAD:+$ASAN_PRELOAD:}$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_orch_if"
+# Activity transitions: the order and timing of the steps on both tracks, requests during a transition, Help, cancel, restart, power off while off (orchestrator.c)
+# (its memcpy() is the Hub's: gcc calls it for a copied struct on x86 only when told to)
+STRUCT_MEMCPY=""
+gcc -mmemcpy-strategy=libcall:-1:noalign -xc -c /dev/null -o /dev/null 2>/dev/null && STRUCT_MEMCPY=-mmemcpy-strategy=libcall:-1:noalign
+build_test -Wall -O2 $STRUCT_MEMCPY -Wl,--wrap=clock_gettime -Wl,--wrap=memcpy -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_machine" "$SCRIPT_DIR/test_orch_machine.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_orch_machine"
+# A power off while off (#534): the discrete power offs it sends again (orchestrator_queue.c)
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_off_resend" "$SCRIPT_DIR/test_orch_off_resend.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_orch_off_resend"
 # A transition that takes over from another one, from a waiting tail or from a device-power job: the plan is built from the devices that are on (orchestrator.c with the real orchestrator_queue.c)
 build_test -Wall -O2 -Wl,--wrap=clock_gettime -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_takeover" "$SCRIPT_DIR/test_orch_takeover.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_orch_takeover"
 # The same with the discrete commands left out too when the state shows their result (orchestrator_queue.c)
@@ -289,3 +299,5 @@ rm -rf "$PUSH_HEBREW_DIR"
 # Time zones: IANA name to POSIX text and the remote's prefix; stock icon ids in a device list frame
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_timezone_db" "$SCRIPT_DIR/test_timezone_db.c" "$REPO_ROOT/payload/source/timezone_db.c" && "$BUILD_DIR/test_timezone_db"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_device_icons" "$SCRIPT_DIR/test_device_icons.c" "$REPO_ROOT/payload/source/remote_stock_icons.c" && "$BUILD_DIR/test_device_icons"
+# The front light's night window: HH:MM and windows over midnight (hub_led.h)
+build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_hub_led_night" "$SCRIPT_DIR/test_hub_led_night.c" && "$BUILD_DIR/test_hub_led_night"

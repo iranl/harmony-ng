@@ -3,6 +3,7 @@ import { inventoryFixture } from '../../test/fixtures/inventory';
 import { HubError, type HubHttpClient } from './http';
 import { mockHubHttp } from '../../test/mock-hub-http';
 import {
+  commandIndex,
   commandOf,
   createDevice,
   deleteDevice,
@@ -179,6 +180,24 @@ describe('commandOf', () => {
   it('reads a bare command name as a command', () => {
     expect(commandOf('Mute')).toEqual({ name: 'Mute' });
     expect(commandOf({ name: 'Mute', keyCode: 'x' })).toEqual({ name: 'Mute', keyCode: 'x' });
+  });
+});
+
+describe('commandIndex', () => {
+  const commands = [
+    { id: 'a', name: 'Play' },
+    { id: 'b', name: 'play', transport: 'ir' },
+    { id: 'c', name: 'play', transport: 'http' },
+  ];
+
+  it('finds a command by its id, then its exact name, then its name in another case', () => {
+    expect(commandIndex(commands, { command: 'Play', commandId: 'c' })).toBe(2);
+    expect(commandIndex(commands, { command: 'play' })).toBe(1);
+    expect(commandIndex(commands, { command: 'play', transport: 'http' })).toBe(2);
+    expect(commandIndex(commands, { command: 'PLAY' })).toBe(0);
+    expect(commandIndex(commands, { command: 'PLAY', transport: 'http' })).toBe(2);
+    expect(commandIndex(commands, { command: 'Stop' })).toBe(-1);
+    expect(commandIndex(commands, {})).toBe(-1);
   });
 });
 

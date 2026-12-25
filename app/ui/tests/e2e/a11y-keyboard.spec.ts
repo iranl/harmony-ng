@@ -170,7 +170,7 @@ test.describe('at 360 px', () => {
   test('a menu opens on its first item, moves with the arrows and closes on Escape', async ({
     page,
   }) => {
-    await open(page, '/activities');
+    await open(page, '/activities/1001/edit');
     const trigger = page.getByRole('button', { name: 'More for Watch TV' });
     await pressOn(trigger);
     const menu = page.getByRole('menu', { name: 'More for Watch TV' });

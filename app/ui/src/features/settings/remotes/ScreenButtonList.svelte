@@ -28,6 +28,8 @@
     type ScreenButtonsAt,
   } from './screen-buttons';
   import ScreenButtonSheet from './ScreenButtonSheet.svelte';
+  import FavoritesImportSheet from './FavoritesImportSheet.svelte';
+  import { importedFavorites } from './favorites-import';
   import type { IconPickerHttp } from '../../../lib/components/IconPicker.svelte';
 
   /**
@@ -65,6 +67,15 @@
   /** The button in the sheet: its place and the button as it was opened; `index` null adds one. */
   let editing = $state<{ index: number | null; opened: ScreenButton } | null>(null);
   let changed = $state(false);
+  /** The channel list import of the favourites is open. */
+  let importing = $state(false);
+  /** After an import: the matched icons it could not add. */
+  let importNote = $state<string | null>(null);
+  /** The device the import opens on: the activity's number pad device, else the new button's. */
+  const importDevice = $derived.by(() => {
+    const pad = at.scope === 'favorites' ? map.activities?.[at.activityId]?.['numpadDevice'] : null;
+    return typeof pad === 'string' && pad ? pad : deviceId;
+  });
 
   const stored = $derived(storedScreenButtons(map, at));
   const device = $derived(at.scope === 'device' ? deviceById(devices, at.deviceId) : null);
@@ -234,6 +245,11 @@
       >
         {t(texts.add)}
       </Button>
+      {#if at.scope === 'favorites'}
+        <Button size="small" variant="outlined" onclick={() => (importing = true)}>
+          {t('favorites_import.open')}
+        </Button>
+      {/if}
       {#if at.scope === 'device'}
         <Button
           size="small"
@@ -244,6 +260,9 @@
         </Button>
       {/if}
     </div>
+    {#if importNote}
+      <p class="note" role="status">{importNote}</p>
+    {/if}
     {#if buttons.length >= limit}
       <p class="note">{t('screen_buttons.limit', { count: limit })}</p>
     {/if}
@@ -254,6 +273,20 @@
     {/if}
   {/if}
 </section>
+
+{#if importing}
+  <FavoritesImportSheet
+    {devices}
+    deviceId={importDevice}
+    current={buttons.length}
+    onimport={(added, replace, missedIcons) => {
+      change((list) => importedFavorites(list, added, replace));
+      importNote = missedIcons ? t('favorites_import.icons_missed', { count: missedIcons }) : null;
+      importing = false;
+    }}
+    onclose={() => (importing = false)}
+  />
+{/if}
 
 {#if editing}
   <ScreenButtonSheet

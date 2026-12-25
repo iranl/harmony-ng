@@ -26,6 +26,7 @@
 #include "http_auth.h"
 #include "sleep_timer.h"
 #include "hub_mqtt.h"
+#include "hub_led.h"
 #include "hub_cmd.h"
 #include "hub_ntp.h"
 #include "http_api_system.h"
@@ -34,6 +35,7 @@
 #include "remote_map_compact.h"
 #include "http_api_ota.h"
 #include "ota_autocheck.h"
+#include "backup_gist_daemon.h"
 #include "hub_key_channel.h"
 #include "key_latency.h"
 #include "net_action.h"
@@ -503,6 +505,8 @@ int main(int argc, char **argv) {
         hw_macro_tick();
         /* Sleep timer: its warning, and the power off when it runs out */
         sleep_timer_tick();
+        /* The front light's night window (hub_led_night.c) */
+        hub_led_tick();
         /* Device state: a rebuild after a config change, Bluetooth holds, its events */
         device_state_tick();
         /* hub_rf's copy of the Home Assistant states: all of them after the start */
@@ -532,6 +536,7 @@ int main(int argc, char **argv) {
         hub_mqtt_tick();
         hub_cmd_poll();     /* replies of slow command-channel actions (update_check) */
         ota_autocheck_tick(); /* the Hub's own update check: at start, then once a day */
+        backup_gist_tick();   /* the automatic encrypted backup to a gist, when one is due */
 
         static time_t s_last_plug_tick = 0;
         if (time(NULL) != s_last_plug_tick) {

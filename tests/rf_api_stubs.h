@@ -53,6 +53,10 @@ void rf_send_settings_push_slot_ex(uint8_t slot, int bright, int timeout, int to
 void rf_notify_update_available(int slot) { (void)slot; }
 void rf_push_custom_icon(const char *id, const char *type) { (void)id; (void)type; }
 void record_config_diff(void) {}
+/* rf_pending.c: nothing changed since the last push */
+void rf_pending_settings_sent(uint8_t slot) { (void)slot; }
+void rf_pending_settle(void) {}
+int rf_pending_changes_json(char *out, size_t len, int *omitted) { (void)out; (void)len; (void)omitted; return 0; }
 void rf_sync_cache_invalidate(void) {}
 void rf_config_version_bump(void) { g_config_version++; }
 int rf_wake_remote(uint8_t slot, int attempts) { (void)slot; (void)attempts; return 0; }

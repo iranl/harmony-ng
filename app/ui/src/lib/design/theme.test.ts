@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { THEME_PLUGIN_STORAGE_KEY } from './app-theme';
 import {
   THEME_STORAGE_KEY,
   createThemeStore,
@@ -222,5 +223,104 @@ describe('initTheme', () => {
     expect(second).toBe(first);
     expect(first.preference).toBe('system');
     expect(document.documentElement.dataset.theme).toBe('dark');
+  });
+});
+
+describe('app theme plugins', () => {
+  const ocean = {
+    id: 'ocean',
+    name: 'Ocean',
+    base: 'light' as const,
+    tokens: { '--canvas': '#101820', '--primary': 'rgb(64 160 255)' },
+  };
+
+  it('accepts a plugin theme preference', () => {
+    expect(isThemePreference('plugin:ocean')).toBe(true);
+    expect(isThemePreference('plugin:')).toBe(false);
+    expect(resolveTheme('plugin:ocean', true, 'light')).toBe('light');
+    expect(resolveTheme('plugin:ocean', false)).toBe('dark');
+  });
+
+  it("applies a theme of the Hub's list over its base, and saves a copy", () => {
+    const root = document.createElement('div');
+    const storage = createStorage();
+    const store = createThemeStore({ root, storage, matchMedia: null });
+
+    store.setPreference('plugin:ocean');
+    expect(store.preference).toBe('system'); // not offered by the Hub yet
+
+    store.setAppThemes([ocean]);
+    store.setPreference('plugin:ocean');
+
+    expect(root.dataset.theme).toBe('light');
+    expect(root.style.colorScheme).toBe('light');
+    expect(root.style.getPropertyValue('--canvas')).toBe('#101820');
+    expect(storage.value(THEME_STORAGE_KEY)).toBe('plugin:ocean');
+    expect(JSON.parse(storage.value(THEME_PLUGIN_STORAGE_KEY) ?? '')).toEqual(ocean);
+
+    store.setPreference('dark');
+    expect(root.dataset.theme).toBe('dark');
+    expect(root.style.getPropertyValue('--canvas')).toBe('');
+    expect(storage.value(THEME_PLUGIN_STORAGE_KEY)).toBe('');
+  });
+
+  it('starts with the saved copy, then takes the Hub’s colours, or shows System while it is not listed', () => {
+    const root = document.createElement('div');
+    const storage = createStorage({
+      [THEME_STORAGE_KEY]: 'plugin:ocean',
+      [THEME_PLUGIN_STORAGE_KEY]: JSON.stringify(ocean),
+    });
+    const store = createThemeStore({ root, storage, matchMedia: null });
+    expect(root.dataset.theme).toBe('light');
+    expect(root.style.getPropertyValue('--primary')).toBe('rgb(64 160 255)');
+
+    store.setAppThemes([{ ...ocean, tokens: { '--canvas': '#000000' } }]);
+    expect(root.style.getPropertyValue('--canvas')).toBe('#000000');
+    expect(root.style.getPropertyValue('--primary')).toBe('');
+
+    store.setAppThemes([]);
+    expect(store.preference).toBe('system');
+    expect(root.dataset.theme).toBe('dark');
+    expect(root.style.getPropertyValue('--canvas')).toBe('');
+    // the choice stays saved: a theme missing only while it is updated comes back
+    expect(storage.value(THEME_STORAGE_KEY)).toBe('plugin:ocean');
+    expect(store.missing).toBe('plugin:ocean');
+    // its colours do not: the next start is System from the first paint, and still waits for it
+    expect(storage.value(THEME_PLUGIN_STORAGE_KEY)).toBe('');
+    const nextRoot = document.createElement('div');
+    const next = createThemeStore({
+      root: nextRoot,
+      storage,
+      matchMedia: () => createMediaQuery(false).query,
+    });
+    expect(nextRoot.dataset.theme).toBe('light');
+    expect(next.preference).toBe('system');
+    expect(next.missing).toBe('plugin:ocean');
+    store.setAppThemes([ocean]);
+    expect(store.missing).toBeNull();
+    expect(store.preference).toBe('plugin:ocean');
+    expect(root.style.getPropertyValue('--primary')).toBe('rgb(64 160 255)');
+
+    // a built-in theme picked meanwhile ends the wait
+    store.setAppThemes([]);
+    store.setPreference('dark');
+    store.setAppThemes([ocean]);
+    expect(store.preference).toBe('dark');
+  });
+
+  it('takes off what the first-paint script set from a damaged copy', () => {
+    const root = document.createElement('div');
+    root.style.setProperty('--canvas', '#123456');
+    const storage = createStorage({
+      [THEME_STORAGE_KEY]: 'plugin:ocean',
+      [THEME_PLUGIN_STORAGE_KEY]: JSON.stringify({
+        id: 'other',
+        base: 'dark',
+        tokens: { '--canvas': '#123456' },
+      }),
+    });
+    createThemeStore({ root, storage, matchMedia: null });
+    expect(root.style.getPropertyValue('--canvas')).toBe('');
+    expect(root.dataset.theme).toBe('dark');
   });
 });

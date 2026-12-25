@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include "hw_action.h"
 #include "cJSON.h"
+#include "step_condition.h"
 
 #define ORCH_MAX_STEPS 128
 #define ORCH_POWEROFF_ID "-1"
@@ -23,7 +24,10 @@ typedef enum {
     STEP_ACT_BTHID,
     STEP_ACT_SWITCHED,
     STEP_ACT_STOP_SWITCHED,
-    STEP_ACT_INPUT_UNAVAILABLE
+    STEP_ACT_INPUT_UNAVAILABLE,
+    STEP_ACT_IF,         /* decides which of its two branches runs (docs/API.md 4.6c); sends nothing */
+    STEP_ACT_INPUT_STAYS /* the place of an input walk that the plan has no command for: the device is on that
+                          * input, but a step before it can change that (late_input) */
 } step_action_type_t;
 
 /* Who asked for a device-power job (3.13), for its Home Assistant steps (12.1, 12.4): a job is a
@@ -45,7 +49,10 @@ typedef struct {
     char transport[16];
     char plugin[64];
     char value[33]; /* STEP_VALUE_MAX (step_value.h): the step's fixed value (12.4), "" none */
-    char pronto_hex[512];
+    union {
+        char pronto_hex[512]; /* STEP_ACT_IR_PRONTO */
+        step_cond_t cond;     /* STEP_ACT_IF */
+    };
     uint8_t ir_ports;
     uint8_t ir_repeats;
     uint32_t delay_ms;
@@ -54,6 +61,8 @@ typedef struct {
     unsigned input_revision; /* generated input commands only */
     int input_end;           /* final command carries the one-based destination */
     uint8_t repair;   /* a Help step (4.11): a Home Assistant command goes out with origin repair */
+    uint8_t rerun;    /* a restart's or an Off re-send's step (#534): not a switch, as Help */
+    uint8_t if_again; /* a step of Help's or a restart's start sequence: an If step takes the branch it took */
     /* a device-power job's step (3.13) that is a power command of the job's direction: by name,
      * and for a HomeAssistant device by its class (cmd_is_power() in orchestrator_queue.c) */
     uint8_t power_cmd;
@@ -72,6 +81,8 @@ typedef struct {
     uint8_t power_toggle; /* a toggle, not a discrete power command */
     uint8_t off_again; /* the second send of a power off that went out while the device was starting
                         * (off_again_steps() in orchestrator_queue.c): the device counts as off already */
+    uint8_t held; /* a tail step of a power off that waits for the end of its device's warm-up, off_again
+                   * too: not part of the start's sequence, so an If step there does not hold it up */
     uint32_t ready_ms;
     uint16_t stop_idx; /* a step of the leaving activity's stop sequence: its place there, from 1 */
     /* the step contract (docs/ACTIVITY_FSM_DESIGN.md 4): STEP_COMPLETE_*, STEP_ON_FAIL_*
@@ -98,6 +109,19 @@ typedef struct {
      * on (their power steps' warm_ms), at least the wait's own warm_ms */
     uint8_t warmup;
     uint32_t warm_ms;
+    /* An If step and its branches follow each other in the queue, depth first: the If, its then steps, its
+     * else steps, each one level deeper. A decision takes the branch that runs one level up, to its If,
+     * and leaves the other one out (not_taken): it gives no wait, no event and no frame of its own. */
+    uint8_t level;     /* in how many If steps not decided yet the step is */
+    uint8_t branch;    /* STEP_BRANCH_*: in which branch of the innermost one */
+    uint8_t not_taken;
+    uint8_t if_leaf;   /* STEP_ACT_IF that waits: the leaf of cond that it waits for */
+    uint8_t if_nr;     /* STEP_ACT_IF: its place in its sequence (struct activity_step), from 1 */
+    uint32_t branch_ms[2]; /* on a tail: how long its then and its else steps take, without those of If steps in them */
+    /* the first step of an input walk whose begin a step before it can change: the input it goes to, and the one
+     * it is planned from (sr_input_key(); 0: that is not known before the step is reached). The machine works the
+     * walk out again when the device is on another one then. */
+    uint32_t late_input, late_from;
 } orch_step_t;
 
 /* orch_step_t.skip: the step is left out when the device state shows its result */
@@ -200,6 +224,11 @@ typedef struct {
     int tail;             /* a step after a Switched marker: numbered after the main steps */
     const char *device;   /* the step's device id and command, "" none (activity_step_file.h) */
     const char *command;
+    /* an If step (docs/API.md 10.9), result "decided" or "not_taken"; NULL for any other step */
+    const char *branch;    /* the branch that runs, or for "not_taken" the one that does not */
+    const char *condition; /* "true", "false", "unknown" */
+    const cJSON *read;     /* the states it was decided by */
+    int last_step;         /* "not_taken": the last number of that branch's steps, 0 none */
 } orch_frame_t;
 
 #ifdef __cplusplus
@@ -253,8 +282,21 @@ orch_state_t orch_get_state(void);
  * queued; a dry run does not check it), -1 on error.
  */
 #define ORCH_ERR_UNKNOWN_ACTIVITY (-4)
+/* ... or ORCH_ERR_SEQUENCE when the Hub cannot run a step of the activity's sequences
+ * (config_activity_problem()): nothing is sent or queued. Never for a power off. */
+#define ORCH_ERR_SEQUENCE (-7)
 int orch_switch_activity(const char *target_activity_id, int dry_run,
                          char *preview_json, size_t preview_len);
+#define ORCH_SEQUENCE_WHY 192
+/* Why ORCH_ERR_SEQUENCE: "startSequence[3]: unknown step type \"Loop\"", "" when there is nothing */
+void orch_sequence_problem(const char *activity_id, char *why, size_t len);
+
+/* The branch an If step of an activity's start sequence took, for Help's list: nr is its place in the
+ * sequence (struct activity_step.parent), cond its condition. The branch the running activity took, or, when
+ * the Hub has not decided it since it started, the one that Help would take now (*kept 0). acts: the activities, loaded
+ * by the caller (the machine waits meanwhile). */
+struct activity_inventory;
+int orch_branch_of(const struct activity_inventory *acts, const char *activity_id, int nr, const step_cond_t *cond, int *kept);
 
 /* Copies the activity id that waits for the next step boundary into buf; returns 1 when there
  * is one, 0 when the queue is empty (buf is then ""). */
@@ -289,9 +331,14 @@ void orch_get_status(orch_status_t *st);
 void orch_problem_json(const orch_problem_t *pr, cJSON *to);
 
 /*
- * Power off all devices in current activity.
+ * Power off all devices in current activity. While the Hub is already off: nothing (an empty
+ * transition, no switch).
  */
 int orch_power_off(int dry_run, char *preview_json, size_t preview_len);
+/* As orch_power_off; resend_off 1 (an explicit, confirmed request, #534): while the Hub is already
+ * off and nothing runs, the discrete power offs of the activities' devices go out again
+ * (orch_build_off_resend): no switch, the activity stays Power Off. */
+int orch_power_off_ex(int dry_run, int resend_off, char *preview_json, size_t preview_len);
 
 /* Power off, only while the Hub is in act_id or going to it (a Help re-send) with no other
  * activity queued: the check and the start are one step, so a switch that begins at the same
@@ -318,6 +365,18 @@ int orch_repair_activity(const char *act_id, int dry_run, orch_toggle_t *toggles
  * of the send. Either way the machine then knows the device as on, also after a switch that ended on
  * the way; a refusal of the toggle, now or later, leaves it off. */
 int orch_help_answer(const char *device_id, const char *command, int on);
+
+/*
+ * Restart (#534): run the running activity's start sequence again as if starting from Power Off
+ * (the discrete power ons, the warm-up, the inputs, the start steps and their tail), without its
+ * stop sequence. Not a switch: the activity stays, the switch count (/tmp/activity_target,
+ * /tmp/activity_switches) is not touched, the state goes starting and back to running. A power
+ * toggle is left out unless the device state shows the device off (it would switch it off); a
+ * discrete power on is always sent. With dry_run, nothing is sent, preview_json gets the steps,
+ * and act_id need not be running. Returns 0, -2 if busy (a transition, Help, a restart or a
+ * device-power job runs), -3 if act_id is not the running activity (or is Power Off), -1 on error.
+ */
+int orch_restart_activity(const char *act_id, int dry_run, char *preview_json, size_t preview_len);
 
 /*
  * Power one device on (on = 1) or off with the steps an activity switch would send for it

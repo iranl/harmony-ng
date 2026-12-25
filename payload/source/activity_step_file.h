@@ -9,7 +9,9 @@
  *
  * serial: another number at every write, so a step reported twice is seen twice. activity: where
  * the switch goes. result: as in the activity_progress frame (docs/API.md 10.9), "" for a step
- * that sends nothing; a step left out with an error is "failed" here. ask: 1 while the step waits
+ * that sends nothing (a delay, an If step that has decided: only one that waits names its device);
+ * a step left out with an error is "failed" here. The steps of a branch that does not run are not
+ * reported. ask: 1 while the step waits
  * for the user's answer. A second line of the same form is the last step of this switch that
  * failed, so a failure is not lost when the next step, or the end of the switch, follows at once. */
 #define ACTIVITY_STEP_FILE "/tmp/activity_step"

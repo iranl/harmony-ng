@@ -26,10 +26,12 @@
     withCommand,
     type StepKind,
   } from '../sequence';
+  import { withoutLostWait } from '../step-rules';
+  import StepRules from './StepRules.svelte';
 
   /**
    * One step of a sequence (docs/UI_INVENTORY.md 6.10): a device command tapped or held, with the
-   * wait after it; a delay; or the Switched point. Every change goes out through `onchange` as a
+   * wait after it; a delay; the Switched point; or an If step, which is only shown. Every change goes out through `onchange` as a
    * new step that keeps the fields this row does not show.
    */
   interface Props {
@@ -46,6 +48,14 @@
     inventory?: readonly Device[];
     /** Offers the Switched point, which only activity sequences have. */
     switched?: boolean;
+    /** The step comes after the Switched point, so it runs in the background. */
+    background?: boolean;
+    /** The step's sequence turns devices off. */
+    turnsOff?: boolean;
+    /** Offers when the step is done and what its failure does (capability `fsm`). */
+    rules?: boolean;
+    /** Whether the line with those choices is unfolded. */
+    unfolded?: boolean;
     onchange: (step: ActivityStep) => void;
     onmove: (delta: -1 | 1) => void;
     ondelete: () => void;
@@ -58,6 +68,10 @@
     devices,
     inventory,
     switched = true,
+    background = false,
+    turnsOff = false,
+    rules = false,
+    unfolded = $bindable(false),
     onchange,
     onmove,
     ondelete,
@@ -138,23 +152,23 @@
     if (choice === '' || choice === KEPT) return;
     const index = Number(choice);
     const command = commands[index];
-    if (!command) return;
+    if (!device || !command) return;
     const next = withCommand(step, step.deviceId ?? '', command.name);
     if (index !== picked) delete next.value;
     if (typeof command.transport === 'string' && command.transport !== '')
       Object.assign(next, commandSlot(command));
-    onchange(next);
+    onchange(withoutLostWait(next, device));
   }
 
   function setKind(next: string): void {
     if (next === kind) return;
     const first = devices[0];
-    const fresh: Record<StepKind, () => ActivityStep> = {
+    const fresh: Record<Exclude<StepKind, 'if'>, () => ActivityStep> = {
       command: () => commandStep(first?.id ?? '', ''),
       delay: () => delayStep(),
       switched: () => switchedStep(),
     };
-    onchange(fresh[next as StepKind]());
+    onchange(fresh[next as keyof typeof fresh]());
   }
 
   function setDevice(id: string): void {
@@ -172,12 +186,20 @@
 
 <li class="step">
   <div class="fields">
-    <SelectField
-      label={t('activity_editor.step_kind', { position })}
-      options={kindOptions}
-      value={kind}
-      onchange={setKind}
-    />
+    {#if kind === 'if'}
+      <!-- Shown, moved and deleted, but not edited: it is saved as it came. -->
+      <p class="note condition">
+        <strong>{t('activity_editor.step_if', { position })}</strong>
+        {t('activity_editor.if_note')}
+      </p>
+    {:else}
+      <SelectField
+        label={t('activity_editor.step_kind', { position })}
+        options={kindOptions}
+        value={kind}
+        onchange={setKind}
+      />
+    {/if}
     {#if kind === 'command'}
       <!-- `data-missing`: where the editor takes the user when Save finds the step incomplete. -->
       <div class="wide" data-missing={!device}>
@@ -230,6 +252,19 @@
         step={50}
         onchange={(delay) => onchange({ ...step, delay })}
       />
+      {#if rules && !commandMissing(step)}
+        <div class="rules">
+          <StepRules
+            {step}
+            {device}
+            {background}
+            powerSteps={!switched}
+            {turnsOff}
+            bind:unfolded
+            {onchange}
+          />
+        </div>
+      {/if}
     {:else if kind === 'delay'}
       <Stepper
         label={t('activity_editor.delay_ms')}
@@ -239,7 +274,7 @@
         step={50}
         onchange={(delay) => onchange({ ...step, delay })}
       />
-    {:else}
+    {:else if kind === 'switched'}
       <p class="note">{t('activity_editor.switched_note')}</p>
     {/if}
   </div>
@@ -297,11 +332,22 @@
     min-width: 0;
   }
 
+  /* The fold has a row's padding of its own: its text lines up with the fields. */
+  .rules {
+    grid-column: 1 / -1;
+    min-width: 0;
+    margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4));
+  }
+
   .note {
     grid-column: span 2;
     margin: 0;
     font-size: var(--size-subtitle);
     color: var(--text-variant);
+  }
+
+  .condition {
+    grid-column: 1 / -1;
   }
 
   .actions {

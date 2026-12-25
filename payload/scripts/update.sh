@@ -255,6 +255,7 @@ download_retry() {
   esac
   fetch_usable
   while [ $i -le $max_attempts ]; do
+    [ -n "$LED_UPDATING" ] && led_keep
     rm -f "$dst" 2>/dev/null
     # the header is one argument: unquoted, the token was passed to wget as extra URLs
     if [ "$USE_FETCH" = 1 ]; then
@@ -619,19 +620,39 @@ flash_free_kb() {
 
 # The Hub's light while an update runs: red and green alternating rapidly (hub_led.h
 # HUB_LED_ALT_FAST, 10) so nobody unplugs the Hub. /tmp/hub_led_busy keeps command-ack blinks off
-# while the update owns the light. led_restore puts back the colour of the led_mode setting
-# (hub_led.h hub_led_mode_value) when the update stops without a restart. After a successful update
-# the restarted hub_daemon sets it (apply_hub_settings); a reboot clears it.
+# while the update owns the light. led_restore puts back hub_daemon's light, else the one before the
+# update, else the colour of the led_mode setting (hub_led.h hub_led_mode_value), when the update
+# stops without a restart. After a successful update the restarted hub_daemon sets it
+# (apply_hub_settings); a reboot clears it. The codes: docs/HUB_LED.md.
 HUB_LED_SYSFS=/sys/class/input/input0/led
 HUB_LED_BUSY=/tmp/hub_led_busy
+LED_UPDATING=
+LED_BEFORE=
 led_updating() {
-  touch "$HUB_LED_BUSY" 2>/dev/null || true
-  [ -w "$HUB_LED_SYSFS" ] && echo 10 > "$HUB_LED_SYSFS" 2>/dev/null
+  LED_UPDATING=1
+  # the light as it was, for led_restore when no hub_daemon ran since the boot (rc.sh's rescue
+  # shows 3); not the 10 of an update that was killed
+  LED_BEFORE=$(cat "$HUB_LED_SYSFS" 2>/dev/null)
+  [ "$LED_BEFORE" = 10 ] && LED_BEFORE=
+  led_keep
+}
+# before each long step of the update: hub_daemon ignores a busy file older than 5 minutes
+# (HUB_LED_BUSY_STALE_SEC), and the night window or led/set may then have changed the light, so
+# 10 is written again. Not when the light shows it: a write would start its pattern over.
+led_keep() {
+  [ -n "$LED_UPDATING" ] || return 0
+  touch "$HUB_LED_BUSY" 2>/dev/null
+  [ -w "$HUB_LED_SYSFS" ] && [ "$(cat "$HUB_LED_SYSFS" 2>/dev/null)" != 10 ] && echo 10 > "$HUB_LED_SYSFS" 2>/dev/null
   return 0
 }
 led_restore() {
+  LED_UPDATING=
   rm -f "$HUB_LED_BUSY" 2>/dev/null || true
   [ -w "$HUB_LED_SYSFS" ] || return 0
+  # the light hub_daemon chose (hub_led.h HUB_LED_STEADY_FILE: off in the night window)
+  _lv=$(cat /tmp/hub_led_steady 2>/dev/null)
+  [ -n "$_lv" ] || _lv="$LED_BEFORE"
+  case "$_lv" in [0-9]|1[0-5]) echo "$_lv" > "$HUB_LED_SYSFS" 2>/dev/null; return 0 ;; esac
   _lm=$(sed -n 's/.*"led_mode": *"\([^"]*\)".*/\1/p' /data/harmony/config/settings.json 2>/dev/null | awk 'NR == 1 { print tolower($0) }')
   case "$_lm" in off|always_off) _lv=0 ;; red) _lv=1 ;; amber|orange) _lv=5 ;; *) _lv=4 ;; esac
   echo "$_lv" > "$HUB_LED_SYSFS" 2>/dev/null
@@ -1541,7 +1562,10 @@ wait_activity_switch() {
   local said=0
   local st
   local qstart
+  led_keep
   while [ "$(since_secs "$start" "$counted")" -lt "$max" ]; do
+    # a fresh busy file is enough here: hub_daemon then leaves the light alone
+    [ -n "$LED_UPDATING" ] && touch "$HUB_LED_BUSY" 2>/dev/null
     qstart=$(now_secs)
     if st=$($WGET -q -T 3 -O - "http://127.0.0.1:8089/api/activity" 2>/dev/null); then
       fail_start=""
@@ -1953,6 +1977,7 @@ kernel_retry_early() {
 # one try of the kernel write, in the background with its pid in /tmp/harmony_kernel_step: if
 # this shell is killed meanwhile, apply_locked waits for the orphaned writer (kernel6_killed)
 kernel6_flash() {
+  [ -n "$LED_UPDATING" ] && led_keep
   # kernel + kernel2 (stock U-Boot layout), or one kernel partition (U-Boot-NG layout)
   "$HUB_UTIL" flash-image "$TMPDIR/harmony-hub-flash.uImage" "/dev/$_k" ${_k2:+"/dev/$_k2"} &
   _fp=$!
@@ -2259,6 +2284,7 @@ do_apply() {
       mkdir -p /data/harmony/bin /cache/bin /cache/www 2>/dev/null
       # Prune redundant/bloated binaries to ensure flash space
       rm -f /cache/bin/hub_portal /cache/bin/hub_dhcpd /cache/bin/hub_sntp 2>/dev/null || true
+      led_keep
       echo "[*] Writing the package files beside the installed ones..."
       if ! install_bundle "$TMPDIR/pkg"; then
         rm -rf "$TMPDIR" 2>/dev/null
@@ -2304,6 +2330,7 @@ do_apply() {
       fi
 
       # E. Every file is on flash: the new programs and scripts take their place together
+      led_keep
       if ! switch_files; then
         rm -rf "$TMPDIR" 2>/dev/null
         return 1

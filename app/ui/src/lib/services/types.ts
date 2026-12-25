@@ -61,7 +61,16 @@ export interface ActivityStateEvent extends ActivityCurrentState, HubEventEnvelo
 }
 
 /** What came of a step (docs/API.md 10.9). A newer firmware may send another value. */
-export type ActivityStepResult = 'waiting' | 'sent' | 'acked' | 'verified' | 'skipped' | 'failed';
+export type ActivityStepResult =
+  | 'waiting'
+  | 'sent'
+  | 'acked'
+  | 'verified'
+  | 'skipped'
+  | 'failed'
+  // An If step, and the branch that does not run (capability `step_conditions`).
+  | 'decided'
+  | 'not_taken';
 
 /**
  * docs/API.md 10.9. A step of an activity switch gives one frame when it ends, and one more for
@@ -368,6 +377,20 @@ export interface RfSlot {
   theme_api?: number;
 }
 
+/** What a push would bring the remotes, one entry per thing: data, which the app puts into words. */
+export interface RfPendingChange {
+  /** `device`, `ha_device`, `activity`, `remote_settings`, `remote_buttons`, or one yet to come. */
+  kind: string;
+  /** `added`, `changed`, `removed`, or one yet to come. */
+  action: string;
+  /** A device or an activity. */
+  id?: string;
+  name?: string;
+  /** The remote a `remote_…` change is for, with the settings that differ. */
+  slot?: number;
+  fields?: string[];
+}
+
 /** The `GET /api/rf/status` payload (docs/API.md 7.1), pushed as `rf_status` (10.12). */
 export interface RfStatus {
   ok: boolean;
@@ -382,6 +405,10 @@ export interface RfStatus {
   sync_pending?: boolean;
   sync_pending_slot?: number;
   sync_pending_diff?: string;
+  /** Left out by older Hubs, and while the Hub does not know what the remotes have. */
+  sync_pending_changes?: RfPendingChange[];
+  /** The changes beyond the ones listed. */
+  sync_pending_changes_omitted?: number;
   hub_config_version?: number;
   ota?: RfOtaState;
   slots: RfSlot[];
@@ -656,6 +683,15 @@ export interface HubSettings {
   timezone: string;
   led_mode: string;
   led_ack?: boolean;
+  /** The front light is off from led_night_start to led_night_end, local time (docs/HUB_LED.md);
+   * absent from an older Hub. */
+  led_night_enabled?: boolean;
+  /** "HH:MM" */
+  led_night_start?: string;
+  /** "HH:MM" */
+  led_night_end?: string;
+  /** Read only: the night window keeps the light off now. */
+  led_night_now?: boolean;
   mdns_enabled: boolean;
   legacy_enabled: boolean;
   update_repo: string;
@@ -937,12 +973,11 @@ export interface Inventory {
 /**
  * One activity step (docs/API.md 4.6). `Command`, `BTCommand`, `Delay` and `Switched` are the
  * stored types; the Hub accepts the longer list of names in a request and stores them in this form.
- * Fields this client does not know (those of docs/ACTIVITY_FSM_DESIGN.md section 4, once the Hub
- * has them) are kept as they came.
+ * Fields this client does not know are kept as they came.
  */
 export interface ActivityStep {
   id?: number;
-  type: 'Command' | 'BTCommand' | 'Delay' | 'Switched' | (string & {});
+  type: 'Command' | 'BTCommand' | 'Delay' | 'Switched' | 'If' | (string & {});
   deviceId?: string;
   command?: string;
   /** The command among several of the same name (a combined device), with its transport. */
@@ -955,17 +990,20 @@ export interface ActivityStep {
   /** Milliseconds an infrared or Bluetooth key is held, 0 to 10000. */
   hold?: number;
   /** When the step is over; `verified` waits until the device state shows `verify`. */
-  complete?: 'sent' | 'acked' | 'timed' | 'verified';
+  complete?: 'sent' | 'acked' | 'timed' | 'verified' | (string & {});
   verify?: StepVerify;
   /** What a failure does; left out, it is reported and the sequence goes on. */
-  on_fail?: 'retry' | 'ask' | 'abort';
+  on_fail?: 'retry' | 'ask' | 'abort' | (string & {});
+  /** The branches of an `If` step (docs/API.md 4.6c); its other fields stay as they came. */
+  then?: ActivityStep[];
+  else?: ActivityStep[];
   order?: number;
   [key: string]: unknown;
 }
 
 /** What the device state has to show for a `verified` step (docs/API.md 4.6). */
 export interface StepVerify {
-  condition: 'on' | 'off' | 'link_up' | `input=${string}`;
+  condition: 'on' | 'off' | 'link_up' | `input=${string}` | (string & {});
   /** 1000 to 120000, 15000 when left out. */
   timeout_ms?: number;
 }
@@ -1702,6 +1740,31 @@ export interface AccessToken {
   /** Unix seconds. */
   created_at?: number;
   last_used_at?: number;
+}
+
+/** One key of root's SSH authorized_keys on the Hub (docs/API.md 11.8): never the key data. */
+export interface SshKey {
+  /** `ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-nistp256`, ... */
+  type: string;
+  /** OpenSSH style: `SHA256:` and unpadded base64. */
+  fingerprint: string;
+  comment: string;
+  /** The file's line starts with key options (`command=`, `from=`, ...). */
+  options?: boolean;
+  /**
+   * The Hub's SSH server logs in with it: Ed25519, in the line shape Dropbear reads (no unknown
+   * option such as `from=`). Missing on an older Hub: then go by `type`.
+   */
+  usable?: boolean;
+}
+
+/** GET /api/ssh-keys (docs/API.md 11.8). */
+export interface SshKeyList {
+  ok: boolean;
+  /** Adding and removing keys needs sign-in on. */
+  auth_enabled: boolean;
+  max_keys: number;
+  keys: SshKey[];
 }
 
 /** POST /api/auth/tokens (docs/API.md 11.3): the only answer that holds the token itself. */

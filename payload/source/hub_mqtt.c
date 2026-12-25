@@ -35,6 +35,8 @@
 #include "hub_log.h"
 #include "ha_bridge.h"
 #include "utf8_cut.h"
+#include "hub_led.h"
+#include "http_api_system.h"
 
 static void publish_ha_bridge_state(void);
 
@@ -606,6 +608,8 @@ static void publish_hub_object(void);
 static long g_published_boot_time = 0; /* boot_time in the last hub object published, 0 = null */
 static void publish_last(hub_event_type_t type, const char *suffix);
 static void publish_sleep_timer_state(void);
+static void publish_led_state(void);
+static void handle_led_set(const char *payload);
 static void publish_device_state(void);
 
 static void publish_discovery(void) {
@@ -1108,6 +1112,8 @@ static void on_alias(const char *topic, const char *payload, size_t len, void *u
         handle_send_command(payload);
     } else if (strcmp(sub, "sleep_timer/set") == 0) {
         handle_sleep_timer_set(payload);
+    } else if (strcmp(sub, "led/set") == 0) {
+        handle_led_set(payload);
     } else if (strcmp(sub, "sync") == 0) {
         HUB_LOG_DEV("MQTT sync: republishing the retained state");
         publish_hub_object();
@@ -1115,6 +1121,7 @@ static void on_alias(const char *topic, const char *payload, size_t len, void *u
         publish_last(HUB_EV_BT_STATUS, "bt");
         publish_last(HUB_EV_RF_STATUS, "rf");
         publish_sleep_timer_state();
+        publish_led_state();
         publish_ha_bridge_state();
         publish_device_state();
         publish_inventory(1);
@@ -1379,6 +1386,62 @@ static void publish_last(hub_event_type_t type, const char *suffix) {
     pub_json(suffix, last, 1, 1);
 }
 
+/* The front light, retained on <base>/led (docs/HUB_LED.md): the led_mode setting, whether the
+ * night window keeps it off now, and the light it shows when nothing else uses it */
+static int g_led_dirty = 0; /* __atomic: set by any thread */
+
+void hub_mqtt_publish_led(void) {
+    __atomic_store_n(&g_led_dirty, 1, __ATOMIC_SEQ_CST); /* published from hub_mqtt_tick() */
+}
+
+static void publish_led_state(void) {
+    __atomic_store_n(&g_led_dirty, 0, __ATOMIC_SEQ_CST);
+    struct hub_settings s;
+    config_store_get_settings(&s);
+    cJSON *st = cJSON_CreateObject();
+    if (!st) return;
+    cJSON_AddStringToObject(st, "type", "led");
+    cJSON_AddStringToObject(st, "mode", hub_led_mode_name(s.led_mode));
+    cJSON_AddBoolToObject(st, "night", hub_led_night_now());
+    int v = hub_led_steady_read();
+    cJSON_AddNumberToObject(st, "value", v >= 0 ? v : hub_led_mode_value(s.led_mode));
+    pub_json("led", st, 1, 1);
+    cJSON_Delete(st);
+}
+
+/* <base>/led/set: green, amber, red or off, saved as the led_mode setting. Not a retained one: the
+ * broker replays it at every connect, over a colour chosen since. */
+static void handle_led_set(const char *payload) {
+    if (mqtt_message_retained()) {
+        HUB_LOG_WARN("MQTT led/set: a retained message is ignored (publish it without retain)");
+        return;
+    }
+    char mode[16] = { 0 };
+    size_t n = 0;
+    for (const char *p = payload ? payload : ""; *p && n + 1 < sizeof(mode); p++) {
+        if (!isspace((unsigned char)*p)) mode[n++] = (char)tolower((unsigned char)*p);
+    }
+    if (strcmp(mode, "green") != 0 && strcmp(mode, "amber") != 0 && strcmp(mode, "red") != 0 &&
+        strcmp(mode, "off") != 0) {
+        printf("[-] MQTT led/set: green, amber, red or off\n");
+        return;
+    }
+    struct hub_settings s;
+    config_store_settings_lock();
+    config_store_get_settings(&s);
+    if (strcmp(s.led_mode, mode) != 0) { /* a repeated colour is not written to flash again */
+        snprintf(s.led_mode, sizeof(s.led_mode), "%s", mode);
+        if (config_store_save_settings(&s) != 0) {
+            config_store_settings_unlock();
+            printf("[-] MQTT led/set: the settings could not be saved\n");
+            return;
+        }
+        apply_hub_settings(&s);
+    }
+    config_store_settings_unlock();
+    hub_mqtt_publish_led();
+}
+
 /* The sleep timer's state as it is now, retained: also when no sleep_timer event came since the
  * start (the timer is in RAM, so after a restart the broker would keep an old "active": true) */
 static void publish_sleep_timer_state(void) {
@@ -1455,6 +1518,7 @@ static void on_connected(void) {
     publish_last(HUB_EV_BT_STATUS, "bt");
     publish_last(HUB_EV_RF_STATUS, "rf");
     publish_sleep_timer_state();
+    publish_led_state();
     publish_ha_bridge_state();
     publish_device_state();
     publish_inventory(1);
@@ -1577,6 +1641,7 @@ void hub_mqtt_tick(void) {
         republish_hub_on_clock_change();
         ds_republish_on_clock_change();
         if (g_ds_dirty && mqtt_mono_ms() - g_ds_last_pub_ms >= 1000) publish_device_state();
+        if (__atomic_load_n(&g_led_dirty, __ATOMIC_SEQ_CST)) publish_led_state();
     } else {
         if (g_last_mqtt_connected) {
             g_last_mqtt_connected = 0;

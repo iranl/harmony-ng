@@ -340,6 +340,11 @@ typedef enum {
     STR_APPS_NONE,
     STR_APP_FAILED,
     STR_CAT_APPS_DESC,
+    STR_PRESS_AGAIN_TO_RESEND_OFF,
+    STR_SENDING_POWER_OFF_AGAIN,
+    STR_TAP_AGAIN_TO_RESTART,
+    STR_PRESS_AGAIN_TO_RESTART,
+    STR_RESTARTING_ACTIVITY,
 
     /* The step of a running switch, and the single fixes of Help */
     STR_STEP_WAITING,

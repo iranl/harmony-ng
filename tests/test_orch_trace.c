@@ -225,6 +225,7 @@ void state_watch_notify_config_changed(const char *file) { (void)file; }
 /* the state source of one device, set by a scenario ("tv=on") */
 static char s_state_dev[32], s_state_power[8];
 #define ORCH_STATE_STUB_QUIET
+#define ORCH_STUB_IFS 0
 #include "orch_state_stub.h"
 cJSON *device_state_entries(const char *device_id) {
     cJSON *arr = cJSON_CreateArray();
@@ -360,7 +361,7 @@ static const scenario_t k_scenarios[] = {
     {"device_mqtt", "-1", {{0, "on_mqtt", "beam"}}},
     {"device_cancel", "-1", {{0, "on", "beam"}, {500, "cancel", ""}}},
     {"device_during_switch", "-1", {{0, "switch", "movie"}, {500, "on", "beam"}, {6000, "on", "beam"}}},
-    {"device_state_on", "-1", {{0, "state", "tv=on"}, {0, "on", "tv"}, {100, "off", "tv"}}},
+    {"device_state_on", "-1", {{0, "state", "tv=on"}, {0, "on", "tv"}, {100, "off", "tv"}, {700, "off", "tv"}}},
 };
 #define SCENARIO_COUNT (sizeof(k_scenarios) / sizeof(k_scenarios[0]))
 
