@@ -11,6 +11,7 @@
  *     Bluetooth device, a device no activity uses
  *  5. a HomeAssistant device: by its command's class (power_off sent, power_toggle left out)
  *  6. no device to send to: nothing, and no error
+ *  7. the activities loaded for it are freed again, also when the devices cannot be read
  *
  * The test includes orchestrator_queue.c; the inventories are built here, the senders' lookups
  * are stand-ins.
@@ -25,12 +26,17 @@ static struct activity_inventory s_acts;
 static struct ir_device s_devs[16];
 static int s_ndevs;
 
+static int s_acts_held; /* loaded and not freed: the conditions of the If steps are on the heap */
+static int s_no_devices;
+
 int load_activity_inventory(struct activity_inventory *inv) {
     *inv = s_acts;
+    s_acts_held++;
     return 0;
 }
-void free_activity_inventory(struct activity_inventory *inv) { (void)inv; }
+void free_activity_inventory(struct activity_inventory *inv) { (void)inv; s_acts_held--; }
 int load_ir_inventory(struct ir_inventory *inv) {
+    if (s_no_devices) return -1;
     inv->device_count = s_ndevs;
     for (int i = 0; i < s_ndevs; i++) inv->devices[i] = s_devs[i];
     return 0;
@@ -216,6 +222,12 @@ int main(void) {
     plan_text(steps, n, got, sizeof(got));
     check(strcmp(got, "tv/PowerOff@300 box/PowerOff@200 wait@500 light/Off@300") == 0,
           "the ones that fit, in order: proj's three steps do not, light's one does");
+
+    printf("[-] 7. what it loaded\n");
+    check(s_acts_held == 0, "7. the activities are freed after each plan");
+    s_no_devices = 1;
+    check(orch_build_off_resend(steps, ORCH_MAX_STEPS, &n) == -1 && n == 0, "7. no device list: an error, no steps");
+    check(s_acts_held == 0, "7. the activities are freed then too");
 
     if (g_fails) {
         printf("[!] %d check(s) failed\n", g_fails);

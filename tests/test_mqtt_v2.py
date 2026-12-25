@@ -555,6 +555,35 @@ def main():
         finally:
             broker2.close()
 
+        # The broker drops the last will on a clean disconnect: the Hub has to say "offline" itself,
+        # or Home Assistant shows its entities as available while no command arrives.
+        print("[-] 5.3 status offline when the Hub ends the connection itself")
+        broker_end = MockBroker()
+        try:
+            def wait_status(base, want, timeout=10):
+                deadline = time.time() + timeout
+                while time.time() < deadline and broker_end.retained.get(base + "/status") != want:
+                    time.sleep(0.05)
+                return broker_end.retained.get(base + "/status") == want
+
+            cfg_end = dict(mqtt_cfg, port=broker_end.port, haDiscovery=False)
+            with HubHarness(port=PORT, args=["--mfg-file", mfg_path], env={"HARMONY_MQTT_LIVE": "1"},
+                            extra_data_files={"mqtt.json": cfg_end}) as hub_end:
+                check(wait_status(BASE, b"online"), "end: online first")
+                hub_end.http_post("/api/mqtt-save", {"baseTopic": "other/hub"})
+                check(wait_status("other/hub", b"online"), "end: online on the new base topic")
+                check(wait_status(BASE, b"offline", 2), "end: the old base topic says offline", str(broker_end.retained.get(BASE + "/status")))
+                hub_end.http_post("/api/mqtt-save", {"enabled": False})
+                check(wait_status("other/hub", b"offline"), "end: MQTT turned off says offline", str(broker_end.retained.get("other/hub/status")))
+                hub_end.http_post("/api/mqtt-save", {"enabled": True})
+                check(wait_status("other/hub", b"online"), "end: MQTT turned on again says online")
+                time.sleep(1)  # the Hub has read the broker's answers: with some unread, its close is a reset and the will goes out
+                hub_end.proc.terminate()
+                hub_end.proc.wait(10)
+                check(wait_status("other/hub", b"offline", 2), "end: a stopped hub_daemon says offline", str(broker_end.retained.get("other/hub/status")))
+        finally:
+            broker_end.close()
+
         # Two clients with one client id take the broker connection from each other (two Hubs
         # with the same settings did that every 3-4 s). The Hub must not reconnect at once each
         # time and must say why: connections shorter than 30 s keep the backoff growing, and the

@@ -61,6 +61,8 @@ const loadDeviceScreen: RouteLoader = () => import('../../features/devices/Devic
 // A new device, and one of a plugin's type: one wizard, kept mounted between them.
 const loadDeviceWizard: RouteLoader = () =>
   import('../../features/devices/new/DeviceWizardScreen.svelte');
+const loadAddCommand: RouteLoader = () =>
+  import('../../features/devices/add/AddCommandScreen.svelte');
 
 // A remote's buttons and settings are one page, kept mounted between its addresses.
 const loadRemotesPage: RouteLoader = () =>
@@ -168,6 +170,18 @@ const subPageRoutes: readonly AppRoute[] = [
     load: loadDeviceWizard,
   },
   {
+    // The wizard's last step, once the device exists: its own address, so a reload stays on it and
+    // Back cannot reach the steps that created the device. `:start` is `type` or `template`.
+    name: 'device-new-commands',
+    pattern: '/devices/new/:start/commands/:id',
+    tab: 'devices',
+    titleKey: 'screen.device_new',
+    subPage: true,
+    parent: '/devices',
+    adminOnly: true,
+    load: () => import('../../features/devices/new/CommandsStepScreen.svelte'),
+  },
+  {
     // The device tools (docs/UI_DESIGN.md 7.5): sends to devices, open to every role.
     name: 'ir-lab',
     pattern: '/devices/tools/ir-lab',
@@ -260,7 +274,18 @@ const subPageRoutes: readonly AppRoute[] = [
     subPage: true,
     parent: '/devices/:id/commands',
     adminOnly: true,
-    load: () => import('../../features/devices/add/AddCommandScreen.svelte'),
+    load: loadAddCommand,
+  },
+  {
+    // The same on one of the infrared creators: learn, paste, archive or community.
+    name: 'device-command-add-view',
+    pattern: '/devices/:id/commands/add/:transport/:view',
+    tab: 'devices',
+    titleKey: 'command_add.title',
+    subPage: true,
+    parent: '/devices/:id/commands',
+    adminOnly: true,
+    load: loadAddCommand,
   },
   {
     name: 'device-settings',

@@ -24,9 +24,10 @@
   import { HubError, type HubHttpClient } from '../../../lib/services/http';
   import type { InventoryStore } from '../../../lib/services/inventory.svelte';
   import type { SessionStore } from '../../../lib/services/session.svelte';
-  import type { InstalledPlugin, MarketplacePlugin } from '../../../lib/services/types';
+  import type { Device, InstalledPlugin, MarketplacePlugin } from '../../../lib/services/types';
   import { isRecord } from '../../../lib/util/guards';
   import { errorMessage } from '../../../lib/util/errors';
+  import { needsCommands } from '../add/add-command';
   import DetailsStep from './DetailsStep.svelte';
   import {
     choosePlugin,
@@ -57,7 +58,8 @@
   /**
    * A new device (docs/UI_DESIGN.md 7.5 and 10.2, docs/UI_INVENTORY.md 7.1.01 to 7.1.05, 15.03):
    * a type, then its details and icon; or a template, then its setup. `/devices/new/plugin/:plugin`
-   * opens on the plugin's type, from its card. The wizard closes once the Hub lists the device.
+   * opens on the plugin's type, from its card. The wizard closes once the Hub lists the device; one
+   * without commands goes on to the Commands step, at its own address (CommandsStepScreen).
    */
   interface Props extends ScreenProps {
     http?: HubHttpClient;
@@ -120,7 +122,24 @@
   /** Counts the addresses opened, so the plugin list read for an earlier one is dropped. */
   let address = 0;
 
-  const steps = $derived(wizardSteps(fromTemplate));
+  /**
+   * The device as filled in so far; null before a type or a template is picked, and while a
+   * template's default commands wait for the plugin that `finish` installs.
+   */
+  const request = $derived.by((): NewDevice | null => {
+    if (!fromTemplate) return draft.kind && deviceRequest(draft, plugins.installed ?? []);
+    if (!template) return null;
+    const { id = '', default_commands: withDefaults } = template.transports.plugin ?? {};
+    const plugin = plugins.find(id);
+    if (setup.transports.includes('plugin') && withDefaults && !plugin) return null;
+    return templateRequest(template, plugin);
+  });
+  const steps = $derived(
+    wizardSteps(
+      fromTemplate,
+      request !== null && needsCommands({ ...request, id: '', commands: request.commands ?? [] }),
+    ),
+  );
   const step = $derived<StepId>(steps[current]);
   const canInstall = $derived(session.status !== 'open');
   const taken = $derived((inventory.devices ?? []).map((device) => device.name));
@@ -307,24 +326,29 @@
     return false;
   }
 
-  /** Reads the list again, the Hub being the only source of truth, and opens the new device. */
+  /**
+   * Reads the list again, the Hub being the only source of truth, and opens the new device, or its
+   * Commands step when it has none. Either takes the wizard's place: Back never returns to it.
+   */
   async function openStored(): Promise<void> {
     if (!stored) return;
     const { id, name } = stored;
     failure = null;
+    let device: Device | undefined;
     try {
       // The store keeps a failed read's error rather than throwing it.
       await inventory.load();
       if (inventory.error) throw inventory.error;
-      if (!inventory.devices?.some((listed) => listed.id === id)) {
-        throw new Error(t('device_new.not_stored'));
-      }
+      device = inventory.devices?.find((listed) => listed.id === id);
+      if (!device) throw new Error(t('device_new.not_stored'));
     } catch (error) {
       failure = t('device_new.created_unlisted', { name, id, reason: errorMessage(error) });
       return;
     }
     snackbar.show(t('device_new.created', { name }));
-    await router.navigate(fillPattern('/devices/:id', { id }), { replace: true });
+    const path = needsCommands(device) ? '/devices/new/:start/commands/:id' : '/devices/:id';
+    const start = fromTemplate ? 'template' : 'type';
+    await router.navigate(fillPattern(path, { id, start }), { replace: true });
   }
 
   async function readAgain(): Promise<void> {
@@ -335,6 +359,16 @@
     } finally {
       saving = false;
     }
+  }
+
+  function templateRequest(from: DeviceTemplate, plugin?: InstalledPlugin | null): NewDevice {
+    return buildDeviceFromTemplate(
+      from,
+      setup.transports,
+      setupValues(from, setup.typed),
+      setupName(setup),
+      plugin?.device_definition,
+    );
   }
 
   async function finish(): Promise<void> {
@@ -358,15 +392,7 @@
       const pluginId = template.transports.plugin?.id ?? '';
       const plugin = setup.transports.includes('plugin') ? await ensurePlugin(pluginId) : null;
       if (setup.transports.includes('plugin') && !plugin) return;
-      await create(
-        buildDeviceFromTemplate(
-          template,
-          setup.transports,
-          setupValues(template, setup.typed),
-          setupName(setup),
-          plugin?.device_definition,
-        ),
-      );
+      await create(templateRequest(template, plugin));
     } finally {
       saving = false;
     }
@@ -377,11 +403,12 @@
       tried = true;
       return;
     }
-    if (current === steps.length - 1) void finish();
-    else open(current + 1);
+    if (nextStep) open(current + 1);
+    else void finish();
   }
 
-  const nextStep = $derived<StepId | undefined>(steps[current + 1]);
+  /** The step Next opens; none where it creates the device, before Commands or at the end. */
+  const nextStep = $derived(steps.slice(current + 1).find((id) => id !== 'commands'));
   const nextLabel = $derived(
     nextStep
       ? t('device_new.next', { step: t(STEP_TITLES[nextStep].label) })

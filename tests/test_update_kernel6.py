@@ -1040,9 +1040,8 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertFalse(retry.exists())
         self.assertTrue(self.mark.exists())
 
-    def test_failed_kernel_step_waits_for_an_activity_switch(self):
-        """After code 2 or 3 the services restart, as at the normal end not in the middle of an
-        activity switch: the package's busybox answers the activity query "busy" twice"""
+    def activity_busy_twice(self) -> None:
+        """The package's busybox answers the activity query "busy" twice, then "idle"; act_calls counts"""
         r = self.root
         busy = '{"activity":"10","state":1,"busy":true,"queued":null,"sending":true}'
         idle = '{"activity":"10","state":2,"busy":false,"queued":null,"sending":false}'
@@ -1054,12 +1053,30 @@ class DoApplyKernel6(unittest.TestCase):
                   '    esac\n')
         self.u.new_files["bin/busybox"] = tua.FAKE_BUSYBOX.replace(anchor, answer + anchor)
         self.u.serve_bundle()
+
+    def test_failed_kernel_step_waits_for_an_activity_switch(self):
+        """After code 2 or 3 the services restart, as at the normal end not in the middle of an
+        activity switch"""
+        r = self.root
+        self.activity_busy_twice()
         (r / "flash_rc3").write_text("")
         a = self.apply()
         (r / "flash_rc3").unlink()
         self.assertIn("can be restarted", a.stdout)
         self.assertIn("An activity switch is running", a.stdout)
         self.assertIn("init.sh restart", self.u.restarted())
+
+    def test_kernel_step_waits_before_it_stops_the_radios(self):
+        """hub_rf and hub_btstack send the steps of an activity switch: the kernel step stops them
+        once the switch is over, and stages no root file system before that"""
+        r = self.root
+        self.activity_busy_twice()
+        self.u.write(r / "fakebin/killall",
+                     f"#!/bin/sh\ncase \"$*\" in *hub_rf*) cat '{r}/act_calls' > '{r}/calls_at_stop' 2>/dev/null ;; esac\n", 0o755)
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertEqual((r / "calls_at_stop").read_text(), "4\n", "stopped while the switch still ran")
+        self.assertLess(a.stdout.index("Activity switch finished"), a.stdout.index("kernel written"), a.stdout)
 
     def test_kill_during_the_kernel_write(self):
         """The apply subshell killed with -9 while flash-image runs: apply_locked waits for the

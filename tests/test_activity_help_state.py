@@ -5,7 +5,9 @@ roadmap 3.8): Help asks "is it on?" only for a power toggle whose state is unkno
 
 - a toggle whose power sequences both name the same command (the stock migration writes a
   toggle-only device this way when its toggle is not called PowerToggle or Power) is a toggle:
-  Help leaves it out and asks, it used to send it and switch the device off
+  Help leaves it out and asks, it used to send it and switch the device off; also when its sequences
+  hold a Delay or another device's PowerOn and PowerOff
+- a command that both sequences name beside the device's own PowerOn and PowerOff is no toggle: sent
 - a toggle with a state source that says "on": left out, no question
 - a toggle with a state source that says "off": sent, no question
 - a toggle with a state source and no report (unknown): left out and asked, as before
@@ -60,6 +62,15 @@ DEVICES = {"devices": [
      "commands": [cmd("PowerToggle")]},
     {"id": "6", "name": "Box", "type": "MediaPlayer", "powerOnDelay": 0, "stateSource": "ha",
      "commands": [cmd("PowerOn"), cmd("PowerOff")]},
+    # both sequences ask for the state first, then switch with a discrete command
+    {"id": "7", "name": "Screen", "type": "Television", "powerOnDelay": 0,
+     "commands": [cmd("CheckPower"), cmd("PowerOn"), cmd("PowerOff")],
+     "powerOnSequence": seq("7", "CheckPower") + seq("7", "PowerOn"),
+     "powerOffSequence": seq("7", "CheckPower") + seq("7", "PowerOff")},
+    # a toggle-only device that takes the TV along
+    {"id": "8", "name": "Deck", "type": "MediaPlayer", "powerOnDelay": 0, "commands": [cmd("PowerOnOff")],
+     "powerOnSequence": seq("8", "PowerOnOff", 100) + seq("1", "PowerOn"),
+     "powerOffSequence": seq("8", "PowerOnOff", 100) + seq("1", "PowerOff")},
 ]}
 
 ACTS = {"activities": [
@@ -67,6 +78,8 @@ ACTS = {"activities": [
      "startSequence": [{"type": "Command", "deviceId": "1", "command": "InputHdmi1"},
                        {"type": "Command", "deviceId": "2", "command": "InputCd"}],
      "stopSequence": []},
+    {"id": "31", "name": "Listen", "type": "Custom", "order": 2, "deviceIds": ["7", "8"],
+     "startSequence": [], "stopSequence": []},
 ]}
 
 failures = []
@@ -181,6 +194,15 @@ def main():
             check(st == 200 and r.get("sent") is True, "'the amp is off': its toggle is sent", r)
             st, r = hub.http_post("/api/activity/help/answer", {"device": "3", "on": False})
             check(st == 404, "no question for the player (its state was known)", r)
+
+            print("[-] a command both power sequences name, beside PowerOn and PowerOff or not")
+            st, _ = hub.http_post("/api/activity", {"activity": "31"})
+            check(st == 200 and wait_quiet(hub, "31"), "activity 31 running")
+            st, r = hub.http_post("/api/activity/help", {"activity": "31", "dry_run": True})
+            cmds = preview_cmds(r)
+            check(st == 200 and asked(r) == ["8"], "only the toggle-only device is asked about", r)
+            check(("7", "CheckPower") in cmds and ("7", "PowerOn") in cmds and ("8", "PowerOnOff") not in cmds,
+                  "CheckPower and PowerOn are sent, the toggle is not", cmds)
     finally:
         shutil.rmtree(cfg, ignore_errors=True)
 

@@ -1606,7 +1606,7 @@ static void sync_mqtt_now(void) {
     int was_enabled = g_mqtt_enabled;
     g_mqtt_enabled = load_mqtt_config();
     if (mqtt_is_connected() || was_enabled) {
-        mqtt_disconnect();
+        mqtt_end_session(); /* "offline" on the old base topic: mqtt_init() comes after */
         g_last_mqtt_connected = 0;
     }
     g_inv_pub_count = 0;
@@ -1674,5 +1674,5 @@ void hub_mqtt_tick(void) {
 }
 
 void hub_mqtt_shutdown(void) {
-    if (g_mqtt_enabled) mqtt_disconnect();
+    if (g_mqtt_enabled) mqtt_end_session();
 }

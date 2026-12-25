@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../lib/i18n/index.svelte';
@@ -18,12 +18,10 @@ async function setup({
   state = activityState('-1', 0),
   canRepair = true,
   details = true,
-  wide = false,
 }: {
   state?: ReturnType<typeof activityState>;
   canRepair?: boolean;
   details?: boolean;
-  wide?: boolean;
 } = {}) {
   const harness = activityHarness({ state });
   stops.push(harness.stop);
@@ -32,7 +30,6 @@ async function setup({
     control: harness.control,
     canRepair,
     details,
-    wide,
     snackbar,
   });
   await screen.findByRole('region', { name: 'Activities' });
@@ -65,14 +62,8 @@ describe('ActivityBanner', () => {
     expect(http.post).toHaveBeenCalledWith('/api/activity-start', { activity: '1001' });
   });
 
-  it('names Power Off by its text, or by its tooltip and label as an icon on a wide bar', async () => {
+  it('has Power Off as an icon, with a tooltip and a name', async () => {
     await setup();
-    const text = screen.getByRole('button', { name: 'Power Off' });
-    expect(text).toHaveTextContent('Power Off');
-    expect(text).not.toHaveAttribute('title');
-    cleanup();
-
-    await setup({ wide: true });
     const icon = screen.getByRole('button', { name: 'Power Off' });
     expect(icon).toHaveTextContent('');
     expect(icon).toHaveAttribute('title', 'Power Off');
@@ -242,8 +233,8 @@ describe('ActivityBanner', () => {
       });
     }
 
-    async function running({ wide = false } = {}) {
-      const harness = await setup({ state: activityState('1001', 2), wide });
+    async function running() {
+      const harness = await setup({ state: activityState('1001', 2) });
       withSleepTimer(harness);
       return harness;
     }
@@ -258,8 +249,8 @@ describe('ActivityBanner', () => {
       expect(screen.queryByRole('button', { name: 'Sleep timer' })).toBeNull();
     });
 
-    it('is an icon on a wide bar until it runs, then says the time left', async () => {
-      const { push } = await running({ wide: true });
+    it('is an icon until it runs, then says the time left', async () => {
+      const { push } = await running();
       const trigger = screen.getByRole('button', { name: 'Sleep timer' });
       expect(trigger).toHaveTextContent('');
       expect(trigger).toHaveAttribute('title', 'Sleep timer');

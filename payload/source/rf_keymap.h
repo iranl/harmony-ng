@@ -91,6 +91,8 @@ cJSON *rf_get_devices_cache(void);
 void rf_devices_cache_lock(void);
 void rf_devices_cache_unlock(void);
 cJSON *rf_get_activities_cache(void);
+void rf_activities_cache_lock(void);
+void rf_activities_cache_unlock(void);
 void rf_keymap_invalidate_devices_cache(void);
 void rf_keymap_invalidate_activities_cache(void);
 void rf_keymap_invalidate_map(uint8_t slot);
