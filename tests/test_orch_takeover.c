@@ -998,7 +998,7 @@ static void t_files(void) {
     }
     run_to("state running C*");
     int ev = first("state running C", 0), cur = first("file /tmp/current_activity C", 0), run = first("file /tmp/activity_state running", 0);
-    if (cur < 0) cur = first("file " PRIMARY_CURRENT_ACT_FILE " C", 0);
+    check(cur >= 0 && cur < first("file " PRIMARY_CURRENT_ACT_FILE " C", 0), "the activity is written whole (temporary file, rename), /tmp first");
     check(ev > 0 && cur >= 0 && cur < ev && run >= 0 && run < ev, "the Switched step: its files before its activity_state event");
     check(access("/tmp/activity_target", F_OK) != 0, "and the target is gone");
 }
