@@ -2337,6 +2337,7 @@ const es: Catalog = {
     bt_delay_hint:
       'Tras el comando de arriba. Una tecla enviada al dispositivo reconecta enseguida.',
     bt_duration: 'Seguir intentando durante (s)',
+    bt_duration_hint: '0: mientras la actividad esté en marcha.',
     calibrate: 'Medir el retardo',
     calibrate_intro:
       'Apague el dispositivo e inicie: el Hub envía el comando de abajo y mide cuánto tarda el host en conectarse.',

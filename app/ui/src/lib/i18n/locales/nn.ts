@@ -2335,6 +2335,7 @@ const nn: Catalog = {
     bt_delay_hint:
       'Etter kommandoen ovanfor. Ein tast sendt til eininga koplar til att med ein gong.',
     bt_duration: 'Hald fram med å prøve i (s)',
+    bt_duration_hint: '0: så lenge aktiviteten køyrer.',
     calibrate: 'Mål forseinkinga',
     calibrate_intro:
       'Slå av eininga, og start så: huben sender kommandoen nedanfor og måler kor lang tid verten brukar på å kople til.',

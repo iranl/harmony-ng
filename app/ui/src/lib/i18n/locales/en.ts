@@ -2300,6 +2300,7 @@ const en = {
     bt_delay: 'Wait before reconnecting (s)',
     bt_delay_hint: 'After the command above. A key sent to the device reconnects at once.',
     bt_duration: 'Keep trying for (s)',
+    bt_duration_hint: '0: as long as the activity runs.',
     calibrate: 'Measure the delay',
     calibrate_intro:
       'Turn the device off, then start: the Hub sends the command below and times how long the host takes to connect.',

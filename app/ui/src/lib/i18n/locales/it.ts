@@ -2338,6 +2338,7 @@ const it: Catalog = {
     bt_delay: 'Attesa prima di riconnettere (s)',
     bt_delay_hint: 'Dopo il comando qui sopra. Un tasto inviato al dispositivo riconnette subito.',
     bt_duration: 'Continua a provare per (s)',
+    bt_duration_hint: '0: finché l’attività è in corso.',
     calibrate: 'Misura il ritardo',
     calibrate_intro:
       'Spegni il dispositivo, poi avvia: l’Hub invia il comando qui sotto e misura quanto tempo impiega l’host a connettersi.',

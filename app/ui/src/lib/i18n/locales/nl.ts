@@ -2357,6 +2357,7 @@ const nl: Catalog = {
     bt_delay: 'Wachten voor verbinden (s)',
     bt_delay_hint: 'Na het commando hierboven. Een toets naar het apparaat verbindt meteen.',
     bt_duration: 'Blijven proberen gedurende (s)',
+    bt_duration_hint: '0: zolang de activiteit loopt.',
     calibrate: 'Vertraging meten',
     calibrate_intro:
       'Zet het apparaat uit en start: de Hub stuurt het commando hieronder en meet hoe lang de host nodig heeft om te verbinden.',

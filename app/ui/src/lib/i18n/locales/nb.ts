@@ -2329,6 +2329,7 @@ const nb: Catalog = {
     bt_delay_hint:
       'Etter kommandoen ovenfor. En tast sendt til enheten kobler til igjen med en gang.',
     bt_duration: 'Fortsett å prøve i (s)',
+    bt_duration_hint: '0: så lenge aktiviteten kjører.',
     calibrate: 'Mål forsinkelsen',
     calibrate_intro:
       'Slå av enheten, og start så: huben sender kommandoen nedenfor og måler hvor lang tid verten bruker på å koble til.',

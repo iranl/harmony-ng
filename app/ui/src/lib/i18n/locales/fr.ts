@@ -2364,6 +2364,7 @@ const fr: Catalog = {
     bt_delay_hint:
       'Après la commande ci-dessus. Une touche envoyée à l’appareil reconnecte tout de suite.',
     bt_duration: 'Essayer pendant (s)',
+    bt_duration_hint: '0 : tant que l’activité est en cours.',
     calibrate: 'Mesurer le délai',
     calibrate_intro:
       'Éteignez l’appareil puis lancez : le Hub envoie la commande ci-dessous et mesure le temps que l’hôte met à se connecter.',

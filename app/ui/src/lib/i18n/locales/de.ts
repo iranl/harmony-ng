@@ -2376,6 +2376,7 @@ const de: Catalog = {
     bt_delay: 'Warten vor dem Verbinden (s)',
     bt_delay_hint: 'Nach dem Befehl oben. Eine an das Gerät gesendete Taste verbindet sofort.',
     bt_duration: 'Versuchen für (s)',
+    bt_duration_hint: '0: solange die Aktivität läuft.',
     calibrate: 'Verzögerung messen',
     calibrate_intro:
       'Schalten Sie das Gerät aus und starten Sie: Der Hub sendet den Befehl unten und misst, wie lange der Host zum Verbinden braucht.',

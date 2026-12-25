@@ -896,13 +896,13 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
     const { http } = setup('2002');
     await screen.findByRole('combobox', { name: 'Reconnect after' });
     await setNumber('Wait before reconnecting (s)', 999);
-    await setNumber('Keep trying for (s)', 0);
+    await setNumber('Keep trying for (s)', 999);
     await userEvent.click(save());
 
     expect(http.post).toHaveBeenLastCalledWith('/api/device-save', {
       deviceId: '2002',
       btReconnectDelaySec: 60,
-      btReconnectDurationSec: 1,
+      btReconnectDurationSec: 120,
     });
 
     await waitFor(() => expect(save()).toBeDisabled());
