@@ -1134,7 +1134,6 @@ static void ids_add(char *list, size_t len, const char *id) {
     if (n + strlen(id) + 3 < len) snprintf(list + n, len - n, "%s%s", n ? ", " : "", id);
 }
 
-/* "Import on a Hub without them" (12.3): takes the file's devices in ha_in (each with ha.key) */
 /* A backup of 4.1.0 or older has the range of a thermostat's target without its step and unit, which
  * that Hub did not know: the range goes too, and the next catalog brings all three */
 static void drop_lone_range(cJSON *c) {
@@ -1144,6 +1143,7 @@ static void drop_lone_range(cJSON *c) {
     cJSON_DeleteItemFromObjectCaseSensitive(c, "range");
 }
 
+/* "Import on a Hub without them" (12.3): takes the file's devices in ha_in (each with ha.key) */
 static int import_take(cJSON *devs, cJSON *ha_in, long *taken_max, char *err, size_t err_len) {
     int n = cJSON_GetArraySize(ha_in);
     if (n > HA_MAX_DEVICES) {

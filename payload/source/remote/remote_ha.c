@@ -287,11 +287,9 @@ void remote_ha_range_text(const remote_ha_range_t *r, int value, char *buf, size
     double v = range_degrees(r, value);
     int n = decimals(r->low), step = decimals(r->step);
     if (step > n) n = step;
-    double tenths = nearest(v * 10) / 10.0; /* one between two steps: 21.3 with a step of 0.5 or 1 */
-    if (n < 1) {
-        v = tenths;
-        n = decimals(tenths);
-    }
+    int scale = n < 2 ? 10 : 100;
+    v = nearest(v * scale) / (double)scale; /* rounded here: "%.1f" makes "-0.0" of one just below zero */
+    if (n < 1) n = decimals(v); /* one between two steps: 21.3 with a step of 1 */
     snprintf(buf, size, "%.*f %s", n, v, r->unit);
 }
 

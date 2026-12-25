@@ -708,6 +708,16 @@ static void test_climate(void) {
     /* so wide that its last step has the end's thousandths: "-" still goes down from there */
     const remote_ha_range_t wide = { .low = -30, .high = 260.1, .step = 1 };
     assert(remote_ha_range_step(&wide, 1000, 1) == 1000 && remote_ha_range_step(&wide, 1000, -1) == 996);
+    /* just below zero, between two steps: no "-0.0" */
+    const remote_ha_range_t cold = { .low = -20, .high = 10, .step = 0.5, .unit = "°C" };
+    const remote_ha_range_t fine = { .low = -2, .high = 1, .step = 0.25, .unit = "°C" };
+    char text[32];
+    remote_ha_range_text(&cold, 666, text, sizeof(text));
+    assert(strcmp(text, "0.0 °C") == 0);
+    remote_ha_range_text(&cold, 660, text, sizeof(text));
+    assert(strcmp(text, "-0.2 °C") == 0);
+    remote_ha_range_text(&fine, 666, text, sizeof(text));
+    assert(strcmp(text, "0.00 °C") == 0);
     puts("PASS: a range: each press is one step, from end to end");
 
     uint8_t p[25] = {0, 9, 40};
@@ -890,6 +900,20 @@ static void test_climate(void) {
     assert(count_of(RF_MSG_HA_VALUE) == 2);
     rf_frame_t both[2] = { s_sent[0], s_sent[1] };
     for (int i = 0; i < 2; i++) hub_ack(&both[i], RF_HA_VALUE_SENT);
+    /* a mode or a fan speed without an ACK: not again after a key or an activity, which may be an Off */
+    for (int what = 0; what < 4; what++) {
+        remote_ha_tick(get_monotonic_ms() + 7000);
+        hub_climate(1, 441, 1, 0, 213);
+        render_page();
+        s_sent_count = 0;
+        device_browser_activate(MODE + what / 2);
+        assert(values_sent() == 1 && last_of(RF_MSG_HA_VALUE)->payload[4] == 1 + what / 2);
+        if (what % 2) rf_send_activity_start("-1");
+        else rf_send_button_event(0x0FF0, 1);
+        s_sent_count = 0;
+        remote_ha_tick(get_monotonic_ms() + 400);
+        assert(count_of(RF_MSG_HA_VALUE) == 0);
+    }
     puts("PASS: a thermostat's target goes before whatever is sent next");
 
     /* a Hub that does not know thermostats sends zeros: no mode, no fan speed, no 0 degrees */
@@ -975,6 +999,17 @@ static void test_climate(void) {
     assert(remote_ha_value(1, 0) == 471);
     s_sent_count = 0;
     remote_ha_clear();
+    remote_ha_tick(get_monotonic_ms() + 5000);
+    assert(values_sent() == 0);
+    /* ... also when the same device is there again at once */
+    load_rf_config();
+    hub_climate(1, 441, 1, 0, 213);
+    render_page();
+    tap(TARGET, PLUS);
+    assert(remote_ha_value(1, 0) == 471);
+    s_sent_count = 0;
+    load_rf_config();
+    assert(remote_ha_range(1, 0, &r));
     remote_ha_tick(get_monotonic_ms() + 5000);
     assert(values_sent() == 0);
     puts("PASS: a thermostat: its mode from a key, kept over a restart, a push");

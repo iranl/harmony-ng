@@ -96,11 +96,14 @@ sends each command back to Home Assistant, which runs it as a service call. From
   off and toggle. A thermostat with two targets (low and high) is exported without them, and presets,
   swing and humidity are left out. A Hub that does not announce the `ha_climate` capability gets no
   thermostats, and a remote whose firmware is older than that shows the target greyed until it is
-  updated too. The target's limits are those of the entity: a key bound to a fixed temperature keeps
-  its place between them, so check it when the thermostat gets other limits. An air conditioner may
-  have other limits or fan speeds in some modes. Those it showed stay, so set it to each of its modes
-  once and sync the remotes after that. Until that sync a remote shows no target for it and does not
-  change it.
+  updated too. The target's limits are those of the entity. An air conditioner may have other limits
+  or fan speeds in some modes. Those it showed stay, so set it to each of its modes once and sync the
+  remotes after that. Until that sync a remote shows no target for it and does not change it.
+- **A fixed temperature** on a key, a screen button or an activity step is kept as its place between
+  the limits, not as degrees. When the limits change, the same place is another temperature, and
+  nothing says so: 22 °C between 17 and 30 becomes 17.7 °C between 10 and 30. So set an air
+  conditioner to each of its modes once **before** you bind a fixed temperature, and check every key,
+  button and step that has one after the limits change.
 - The scenes, scripts and buttons of a Home Assistant area become one Hub device together, named
   "Actions" and the area ("Actions Living room"), or "Actions" for those without an area.
 - Names and areas follow Home Assistant. A Hub device takes the name set on the entity alone: a

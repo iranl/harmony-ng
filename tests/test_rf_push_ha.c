@@ -1195,12 +1195,24 @@ int main(void) {
         post_states(ST_CLIMATE("on", "\"level\":0.5,\"mode\":\"Heat\",\"fan_mode\":\"Low\",\"temperature\":21"));
         wait_frames(RF_MSG_HA_STATE, at0 + 4);
         usleep(100000);
+        /* the room alone */
+        post_states(ST_CLIMATE("on", "\"level\":0.5,\"mode\":\"Heat\",\"fan_mode\":\"Low\",\"temperature\":21.5"));
+        CHECK(wait_frames(RF_MSG_HA_STATE, at0 + 5) && u16(&nth_type(1, RF_MSG_HA_STATE, at0 + 4)->p[22]) == 215,
+              "HA state: ... only the room's temperature is new: sent");
+        usleep(100000);
+        post_states(ST_CLIMATE("on", "\"level\":0.5,\"mode\":\"Heat\",\"fan_mode\":\"Low\",\"temperature\":7000"));
+        CHECK(wait_frames(RF_MSG_HA_STATE, at0 + 6) && u16(&nth_type(1, RF_MSG_HA_STATE, at0 + 5)->p[22]) == RF_HA_TEMP_NONE,
+              "HA state: ... a room's temperature that does not fit the frame is none");
+        usleep(100000);
+        post_states(ST_CLIMATE("on", "\"level\":0.5,\"mode\":\"Heat\",\"fan_mode\":\"Low\",\"temperature\":21"));
+        wait_frames(RF_MSG_HA_STATE, at0 + 7);
+        usleep(100000);
         /* other limits: 0.5 is another temperature than the remote would show */
         write_file("/data/harmony/config/devices.json", THERMOSTAT("[5, 30]", "0.5"));
         rf_keymap_invalidate_devices_cache();
         rf_ha_tick();
-        wait_frames(RF_MSG_HA_STATE, at0 + 5);
-        w = nth_type(1, RF_MSG_HA_STATE, at0 + 4);
+        wait_frames(RF_MSG_HA_STATE, at0 + 8);
+        w = nth_type(1, RF_MSG_HA_STATE, at0 + 7);
         CHECK(w && u16(&w->p[6]) == RF_HA_LEVEL_NONE && w->p[20] == RF_HA_INPUT_NONE && w->p[21] == RF_HA_INPUT_NONE &&
               u16(&w->p[22]) == 210, "HA state: another range since the push: no target, no mode, until the next one");
         CHECK(value_frame("2", 0, RF_HA_KIND_SLIDER, 441, "Temperature") == RF_HA_VALUE_NO_COMMAND && s_cmds == 0,
