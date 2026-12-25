@@ -307,6 +307,26 @@ int main(void) {
     bi[3] = 0;
     hub(RF_MSG_BUTTON_ICON, RF_FLAG_ACK_REQ, bi, sizeof(bi));
     CHECK(!g_rf_buttons[2].confirm && !g_rf_buttons[2].icon_only, "BUTTON_ICON byte 3 of 0 clears them");
+    /* A tap on a button with a double or long press goes out as press and release, else as a plain
+       command: the marks are kept over a restart, and a file without them (saved before they were
+       kept) loads as a button without them, at the same config version */
+    bi[3] = (uint8_t)(RF_BTN_FLAG_HAS_LONG | RF_BTN_FLAG_HAS_DOUBLE);
+    hub(RF_MSG_BUTTON_ICON, RF_FLAG_ACK_REQ, bi, sizeof(bi));
+    uint8_t version_was = g_config_version;
+    save_rf_config();
+    g_rf_buttons[2].has_long = g_rf_buttons[2].has_double = 0;
+    load_rf_config();
+    CHECK(g_rf_buttons[2].has_long && g_rf_buttons[2].has_double && g_config_version == version_was,
+          "after a reload the button has long %d, double %d, config version %d (was %d)", g_rf_buttons[2].has_long,
+          g_rf_buttons[2].has_double, g_config_version, version_was);
+    bi[3] = 0;
+    hub(RF_MSG_BUTTON_ICON, RF_FLAG_ACK_REQ, bi, sizeof(bi));
+    save_rf_config();
+    g_rf_buttons[2].has_long = g_rf_buttons[2].has_double = 1;
+    load_rf_config();
+    CHECK(!g_rf_buttons[2].has_long && !g_rf_buttons[2].has_double && g_config_version == version_was,
+          "a file without the marks loads with long %d, double %d, config version %d (was %d)", g_rf_buttons[2].has_long,
+          g_rf_buttons[2].has_double, g_config_version, version_was);
     last_ack(NULL);
     save_rf_config();
     g_rf_buttons[2].icon_id = 0;
