@@ -1058,6 +1058,27 @@ fn a_silent_hub_times_out() {
 }
 
 #[test]
+fn a_route_with_a_long_job_is_waited_for() {
+    let hub = FakeHub::start(Box::new(|_, _| {
+        std::thread::sleep(Duration::from_millis(900));
+        http(200, &json!({"ok":true}))
+    }));
+    let lan = hub.lan(None);
+    for (path, body) in [
+        ("/api/plugins/install", json!({"url":"x","sha256":"0"})),
+        ("/api/plugins/pull", json!({"id":"avr"})),
+        (
+            "/api/activity-test-sequence",
+            json!({"steps":[{"type":"Delay","delay":900}]}),
+        ),
+    ] {
+        assert_eq!(lan.post(path, body).unwrap()["ok"], true, "{path}");
+    }
+    let short = lan.post("/api/activity-save", json!({}));
+    assert_eq!(short.unwrap_err().code, Code::Uncertain);
+}
+
+#[test]
 fn an_unreported_battery_is_null() {
     let cfg = config(false);
     let hub = cfg.hub("lab").unwrap();

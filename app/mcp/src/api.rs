@@ -254,12 +254,28 @@ pub trait Api {
 
 /// How patient the client is. The Hub answers most routes within a few
 /// hundred milliseconds; an activity start answers before its commands run.
+/// `long_wait` has the routes that answer only once a longer job is done.
 #[derive(Debug, Clone)]
 pub struct Timing {
     pub connect: Duration,
     pub request: Duration,
     /// Delays before the second and later attempts of a read.
     pub read_retries: Vec<Duration>,
+}
+
+/// How long to wait for a route that answers only when its work is done; `None` for the others.
+fn long_wait(path: &str, body: &Value) -> Option<Duration> {
+    let secs = match path {
+        // The Hub downloads for up to 120 s, then unpacks.
+        "/api/plugins/install" | "/api/plugins/pull" => 130,
+        // The Hub sends the steps first: up to 23 s each (delay, gap between devices, hold). It
+        // starts none after 300 s.
+        "/api/activity-test-sequence" => {
+            12 + (body["steps"].as_array().map_or(0, Vec::len) as u64 * 23).min(323)
+        }
+        _ => return None,
+    };
+    Some(Duration::from_secs(secs))
 }
 
 impl Default for Timing {
@@ -338,6 +354,9 @@ impl Lan {
                     .post(&url)
                     .header("Accept", "application/json")
                     .header("Content-Type", "application/json");
+                if let Some(wait) = long_wait(path, b) {
+                    req = req.config().timeout_global(Some(wait)).build();
+                }
                 if let Some(a) = &auth {
                     req = req.header("Authorization", a);
                 }
