@@ -1,6 +1,6 @@
 # Activity transitions as a state machine
 
-Design document, version 0.17 (2026-12-24). Status: agreed (roadmap task 3.1, discussion #452),
+Design document, version 0.18 (2026-12-25). Status: agreed (roadmap task 3.1, discussion #452),
 partly implemented (status below). Device names used as examples (a TV, a streamer, a soundbar)
 stand for any device of that transport.
 
@@ -45,6 +45,9 @@ sending, takeover, cancel and repair handle a branch's steps like any others.
 Roadmap tasks covered: 3.2 (sections 3, 4), 3.3 (8), 3.4 to 3.6 (5), 3.7 (9), 3.8 and 3.9 (10),
 3.10 and 3.11 (11, 13), 3.12 (11), 3.15 (4.1); 4.1 and 4.2 use 5.1 and 9; Home Assistant
 commands (4.3 to 4.6, discussion #351) use the step contract of section 4 and the rules of 7.
+
+Changes in 0.18 (5): a second device-power job the same way sends a toggle again, which turns the device the
+other way; the estimate now says so.
 
 Changes in 0.17, decided in the review of #991 (5): a device-power job that ended by itself counts for the
 next transition, as a cancelled one does: its toggle is not sent twice. A discrete command is sent
@@ -513,6 +516,9 @@ The Hub's estimate, what `assumed` means, has two parts, both in RAM:
   cut it after its power command (also between its toggle and its input), as a cancelled transition
   does, unless a device state says otherwise. After a job that ended by itself only a toggle is left
   out: a discrete command is sent again, since the device may have been switched by hand meanwhile.
+  A toggle that a job sends to a device which already counts, from an earlier job, as this one asks turns it
+  the other way, and so it counts (`on` twice: off; `off` after that: on), unless its state or the user
+  (Help) said that it was not that way.
 - **Input:** the input position of `docs/API.md` 4.6a, moved by a generated input group and `POST
   /api/input-position`, and by every command step that a device's `inputs` name (3.15). It is
   unknown until one of them has run since the Hub started, and again when such a command fails
