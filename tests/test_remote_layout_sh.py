@@ -67,6 +67,9 @@ avail=$(cat "$FAKE_SYS/ubi0/avail_eraseblocks")
 [ $((lebs - old)) -le "$avail" ] || exit 1
 echo "$lebs" > "$v/reserved_ebs"
 echo $((avail - lebs + old)) > "$FAKE_SYS/ubi0/avail_eraseblocks"
+# garble: what the volume reads after the resize (a resize that went wrong)
+[ -f "$FAKE_SYS/garble" ] && cat "$FAKE_SYS/garble" > "$LAYOUT_DEV/ubi0_$id"
+exit 0
 """
 
 # the Elite's stock root: a squashfs of 11369857 bytes (90 LEBs) in its 248-LEB volume
@@ -425,6 +428,14 @@ class Layout(unittest.TestCase):
             self.assertIn("in use", out.stdout)
             self.assertEqual(self.vols()["root"], (2, 248))
             self.assertEqual(self.calls(), [])
+
+    def test_shrinkroot_that_does_not_read_back_says_so(self):
+        """the stock system's root must read the same after the resize: else a failure"""
+        (self.sys / "garble").write_bytes(squashfs(SQUASHFS_USED - 1) + bytes(1000))
+        out = self.run_layout("shrinkroot")
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("does not read back", out.stdout)
+        self.assertNotIn("root: 248 -> 90 LEBs", out.stdout)
 
     def test_shrinkroot_needs_a_squashfs(self):
         (self.dev / "ubi0_2").write_bytes(bytes(100))

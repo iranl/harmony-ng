@@ -78,7 +78,7 @@ index ae4e2a61..65b5dd54 100644
  CONFIG_AUTOBOOT_STOP_STR="ng"
  CONFIG_USE_BOOTCOMMAND=y
 -CONFIG_BOOTCOMMAND="if printenv fbreason; then run fastboot_mode; fi; run linuxboot; setenv fbreason kernel; run fastboot_mode"
-+CONFIG_BOOTCOMMAND="run ngboot; if test -n \"${fbreason}\"; then run fastboot_mode; fi; run linuxboot; setenv fbreason kernel; run fastboot_mode"
++CONFIG_BOOTCOMMAND="run ngboot; if test -n \"${fbreason}\"; then run fastboot_mode; reset; fi; run linuxboot; setenv fbreason kernel; run fastboot_mode; reset"
  # CONFIG_DISPLAY_CPUINFO is not set
  CONFIG_BOARD_EARLY_INIT_F=y
  CONFIG_HUSH_PARSER=y

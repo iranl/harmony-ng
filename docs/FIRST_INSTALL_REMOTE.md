@@ -460,7 +460,10 @@ files back first the next time (`kernel6/restore.pending` names the copy, which 
 computer). `--keep-data-size` leaves the volume as it is. What the remote did is in
 `kernel6/growdata.log`, a rescue start's reason in `kernel6/rescue.log`. Should the remote not come back,
 `fastboot flash data` writes the volume from that copy: an image made with
-`mkfs.ubifs -r <the copy unpacked as root> -m 2048 -e 126976 -c 784 -x lzo` (mtd-utils).
+`mkfs.ubifs -r <the copy unpacked as root> -m 2048 -e 126976 -c 784 -x lzo` (mtd-utils). U-Boot-NG
+takes one raw image of at most 23 MB (`max-download-size`, 0x1700000) and refuses a sparse one, which
+the fastboot client makes of a larger image. For more files, make the image of what starts the system
+(`kernel6/`, the SSH keys, an empty `dev/`) and put the rest back over SSH from the copy once the remote runs.
 
 A cut U-Boot-NG write makes the stock U-Boot start the stock kernel in
 `kernel2`: the stock system, with USB network and SSH. Run the tool from there without

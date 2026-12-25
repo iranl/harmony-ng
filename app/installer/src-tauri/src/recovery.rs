@@ -425,7 +425,7 @@ impl Repair {
         if !ours {
             self.log(
                 LogLevel::Error,
-                &format!("not a Hub in USB recovery: version-bootloader {version:?}"),
+                &format!("not a {device:?} in USB recovery: version-bootloader {version:?}"),
             );
             return Ok(self.fail(StepId::Detect, "recovery_not_hub", texts::not_hub(&version)));
         }
@@ -532,12 +532,10 @@ impl Repair {
             Device::Remote => texts::remote_starting(),
         };
         self.step(StepId::Verify, StepStatus::Start, starting.clone());
-        // a Hub restarts, not continue: the boot decides again (fastboot after "the kernel did not
-        // boot" would end at U-Boot's prompt, and a stock system's entry left no mtdparts)
-        let left = match device {
-            Device::Hub => fb.reboot(),
-            Device::Remote => fb.continue_boot(),
-        };
+        // a restart, not continue: the boot decides again (fastboot after "the kernel did not
+        // boot", or a remote's "no kernel in linux", would end at U-Boot's prompt; a Hub's stock
+        // system's entry left no mtdparts)
+        let left = fb.reboot();
         if let Err(error) = left {
             // the Hub can leave before its answer comes: it starts all the same
             self.log(LogLevel::Debug, &format!("reboot: {error}"));
@@ -719,8 +717,8 @@ mod tests {
             } else if command == "getvar:version-bootloader" {
                 self.pending
                     .push_back(format!("OKAY{}", self.bootloader).into_bytes());
-            } else if command == "reboot" {
-                self.flashed.lock().unwrap().push(("reboot".into(), 0));
+            } else if command == "reboot" || command == "continue" {
+                self.flashed.lock().unwrap().push((command.clone(), 0));
                 self.pending.push_back(b"OKAY".to_vec());
             } else if command == "getvar:partition-size:kernel" {
                 self.pending.push_back(b"OKAY0x00000000001e0000".to_vec());
@@ -967,9 +965,10 @@ mod tests {
         let (_run, rx) = run_with(Arc::clone(&hardware), dir.path(), Some(remote.path()));
         let all = outputs(rx);
         assert_eq!(result(&all).status, ResultStatus::Ok);
+        // a restart, not continue: with no kernel in linux, continue ends at U-Boot's prompt
         assert_eq!(
             *hardware.flashed.lock().unwrap(),
-            [("linux".to_string(), 200_000)]
+            [("linux".to_string(), 200_000), ("reboot".to_string(), 0)]
         );
         assert_eq!(*hardware.started_as.lock().unwrap(), [Device::Remote]);
         assert_eq!(result(&all).remote.as_ref().unwrap().address, "192.168.2.1");
@@ -1053,7 +1052,14 @@ mod tests {
         let (_run, rx) = run(Arc::clone(&hardware), dir.path());
         assert_eq!(result(&outputs(rx)).status, ResultStatus::Ok);
         assert_eq!(*hardware.started_as.lock().unwrap(), [Device::Hub]);
-        assert_eq!(hardware.flashed.lock().unwrap().len(), 2);
+        let flashed: Vec<String> = hardware
+            .flashed
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(p, _)| p.clone())
+            .collect();
+        assert_eq!(flashed, ["kernel", "root", "reboot"]);
     }
 
     #[test]

@@ -988,7 +988,7 @@ class MainRun(Base):
         with mock.patch.object(irk, "HERE", d / "tools"), mock.patch.object(irk, "Remote", lambda *a: r), \
                 mock.patch.object(irk, "find_key", lambda k: None), \
                 mock.patch.object(irk.ssh_hostkeys, "require_known_hosts", lambda: None), \
-                mock.patch.object(irk.Installer, "restart", lambda s: print("RESTART")), \
+                mock.patch.object(irk.Installer, "restart", lambda s, first="": print("RESTART")), \
                 mock.patch.object(irk.Installer, "wait_back", lambda s: print("BACK")), \
                 mock.patch.object(sys, "argv", ["install_remote_kernel6.py", "--yes", "--files", str(d / "out"), *args]), \
                 contextlib.redirect_stdout(self.out):
@@ -1029,6 +1029,24 @@ class ToolMain(MainRun):
         self.assertLess(start, lines.index('=== Writing the 6.18 kernel to the "kernel" volume ==='))
         self.assertLess(lines.index("BACK"), lines.index("Done."))
         self.assertLess(lines.index("Done."), lines.index(irk.uncut.END))
+
+    def test_a_grow_mark_left_by_an_earlier_run_goes_first(self):
+        r = self.run_main(self.ED25519, files={irk.GROW_MARK: b"old.tar\n", **self.current_system()})
+        self.assertNotIn(irk.GROW_MARK, r.files)
+        self.assertLess(r.log.index(f"rm -f {irk.GROW_MARK}; true"), r.log.index("uname -r"), "before the probe")
+
+    def test_a_pending_copy_goes_back_first_then_a_forced_install(self):
+        backups = pathlib.Path(self.tmp.name) / "bk"
+        (backups / irk.DATA_COPIES).mkdir(parents=True)
+        (backups / irk.DATA_COPIES / "x.tar").write_bytes(b"")
+        put = []
+        with mock.patch.object(irk, "backup_folder", return_value=backups), \
+                mock.patch.object(irk.Installer, "restore_data", autospec=True,
+                                  side_effect=lambda inst, tar: put.append((tar.name, len(inst.r.log)))):
+            r = self.run_main(self.ED25519, files={irk.RESTORE_MARK: b"x.tar\n", **self.current_system()})
+        self.assertEqual([n for n, _ in put], ["x.tar"])
+        self.assertLessEqual(put[0][1], r.log.index("uname -r"), "before the probe")
+        self.assertTrue(any("ubiupdatevol /dev/ubi0_0" in c for c in r.log), "forced: the system written again")
 
     def test_rsa_key_only_stops_before_any_change(self):
         with self.assertRaises(SystemExit) as e:
@@ -1189,6 +1207,55 @@ class UBootNG(MainRun):
         self.assertEqual(self.r.files["/dev/ubi0_0"], self.IMAGE)
         # layout.sh ubootng runs again: it adds what an older layout lacks ("ngboot"), else nothing
         self.assertTrue(any("layout.sh' ubootng" in c for c in self.r.log))
+
+    def grown(self, *args: str, ng: bool = False) -> int:
+        calls = []
+        with mock.patch.object(irk.Installer, "grow_data", autospec=True, side_effect=lambda inst: calls.append(1)):
+            self.run_ng("--uboot-ng", *args, files=self.system(ng=ng))
+        return len(calls)
+
+    def test_data_grows_after_the_install_and_on_a_current_system(self):
+        self.assertEqual(self.grown(), 1)
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.grown(ng=True), 1)
+
+    def test_keep_data_size_leaves_the_volume(self):
+        self.assertEqual(self.grown("--keep-data-size"), 0)
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.grown("--keep-data-size", ng=True), 0)
+
+    def test_ubootng_too_large_for_kernel_is_refused(self):
+        self.inst.ubootng = pathlib.Path(self.tmp.name) / "out" / irk.UBOOTNG_IMAGE
+        self.inst.vols = {"kernel": ("/dev/ubi0_0", len(self.IMAGE) - 1)}
+        with self.assertRaises(SystemExit) as e:
+            self.inst.check_ubootng()
+        self.assertIn("does not fit", str(e.exception))
+
+    def test_kernel_too_large_for_linux_is_refused(self):
+        r = NgRemote({}, release="6.18.65-harmony")
+        r.vols = {"kernel": "/dev/ubi0_0"}
+        self.inst.r = r
+        with mock.patch.object(irk, "parse_volumes", return_value={"linux": ("/dev/ubi0_7", 10)}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit) as e:
+                self.inst.ubootng_layout()
+        self.assertIn("does not fit the \"linux\" volume", str(e.exception))
+        self.assertFalse(self.inst.to_ng)
+
+    def test_stock_under_ubootng_without_its_kept_kernel_is_refused(self):
+        """under U-Boot-NG "kernel" holds U-Boot-NG: without the kept stock kernel there is none to back up"""
+        def probe(inst):
+            inst.mode, inst.ng, inst.k6 = irk.STOCK, True, "/kernel6"
+        with mock.patch.object(irk.Installer, "probe", autospec=True, side_effect=probe), \
+                mock.patch.object(irk.Installer, "stock_kernel_kept", return_value=False), \
+                mock.patch.object(irk.Installer, "switch_backup") as backup:
+            with self.assertRaises(SystemExit) as e:
+                self.run_ng(files=self.system(ng=True))
+        self.assertIn("stock under U-Boot-NG", str(e.exception))
+        backup.assert_not_called()
+        self.assertEqual(self.writes(), [])
 
     def test_refused_on_the_stock_system(self):
         self.inst.mode, self.inst.ubootng = irk.STOCK, pathlib.Path(self.tmp.name) / "out" / irk.UBOOTNG_IMAGE
@@ -1590,6 +1657,28 @@ layout_back() {{ echo "layout: stock under U-Boot-NG"; rm -f $K/cache/factoryres
         self.assertIn("U-Boot-NG stays", out)
         self.assertEqual(self.kernel.read_bytes(), self.UBOOTNG)
         self.assertFalse((self.k / "rootfs.unconfirmed").exists())
+
+    def test_volumes_shrink_only_under_ubootng(self):
+        """layout_ubootng at the start only when "kernel" holds U-Boot-NG: a cut install (the 6.18
+        kernel still in "kernel") keeps the volumes as they are"""
+        layout = """layout_show() { echo ubootng; }
+layout_ubootng() { echo "layout: made small"; }
+"""
+        self.assertNotIn("made small", self.run_init(layout=layout))
+        self.ng()
+        self.assertIn("say: layout: made small", self.run_init(layout=layout))
+
+    def test_devtmpfs_mounted_when_the_volume_has_no_dev(self):
+        """a data volume formatted anew has no dev/: the kernel mounts no devtmpfs, init does"""
+        src = INIT.read_bytes().decode().replace("\r\n", "\n")
+        part = src[src.index("if [ ! -c /dev/null ]; then"):]
+        part = part[:part.index("\nfi\n") + 4]
+        for null, mounts in (("/dev/null", False), ((self.d / "none").as_posix(), True)):
+            with self.subTest(null=null):
+                script = self.d / "dev.sh"
+                script.write_text(f'B="echo busybox"\n' + part.replace("[ ! -c /dev/null ]", f"[ ! -c {null} ]"))
+                out = subprocess.run([SH, script.as_posix()], capture_output=True, text=True, check=True).stdout
+                self.assertEqual("mount -t devtmpfs dev /dev" in out, mounts, out)
 
     def test_stock_layout_menu_off_leaves_the_volumes(self):
         self.mark(on=False)
@@ -2027,23 +2116,30 @@ class GrowData(Base):
         (self.backups / irk.DATA_COPIES / "x.tar").write_bytes(b"")
         self.assertEqual(self.inst.pending_data(), self.backups / irk.DATA_COPIES / "x.tar")
 
-    def grow(self, formats: bool = True, room: int = 369) -> list[str]:
+    def grow(self, formats: bool = True, room: int = 369, copy_fails: bool = False) -> list[str]:
         steps: list[str] = []
         tar = self.backups / irk.DATA_COPIES / "x.tar"
         r = self.inst.r
 
-        def restart():
+        def restart(first=""):
             steps.append("restart")
+            # the mark only in the restart's own command
+            if m := re.fullmatch(r"echo (\S+) > (\S+); sync; ", first):
+                r.files[m[2]] = m[1].encode()
             if formats and irk.GROW_MARK in r.files:
                 r.files[irk.RESTORE_MARK] = r.files.pop(irk.GROW_MARK)
         orig_run = r.run
 
         def run(cmd, check=True, timeout=600):
-            if m := re.fullmatch(r"echo (\S+) > (\S+); sync", cmd):
-                r.files[m[2]] = m[1].encode()
             return orig_run(cmd, check, timeout)
+
+        def copy():
+            steps.append("copy")
+            if copy_fails:
+                raise SystemExit("Error: copying the data volume: cut. Nothing was changed.")
+            return tar
         with mock.patch.object(self.inst, "data_room", return_value=room), \
-                mock.patch.object(self.inst, "copy_data", side_effect=lambda: steps.append("copy") or tar), \
+                mock.patch.object(self.inst, "copy_data", side_effect=copy), \
                 mock.patch.object(self.inst, "restart", side_effect=restart), \
                 mock.patch.object(self.inst, "wait_back", side_effect=lambda: steps.append("back")), \
                 mock.patch.object(self.inst, "restore_data", side_effect=lambda t: steps.append(f"restore {t.name}")), \
@@ -2054,14 +2150,96 @@ class GrowData(Base):
 
     def test_grow_data(self):
         self.assertEqual(self.grow(), ["copy", "restart", "back", "restore x.tar", "reinstall"])
-        self.assertIn(irk.STOP_UI, self.inst.r.log)
-        self.assertLess(self.inst.r.log.index(irk.STOP_UI), self.inst.r.log.index(f"echo x.tar > {irk.GROW_MARK}; sync"))
+        self.assertEqual(self.inst.r.log[0], irk.STOP_UI)
+        self.assertNotIn(irk.START_UI, self.inst.r.log)
+        self.assertFalse(any(f"> {irk.GROW_MARK};" in c for c in self.inst.r.log), "the mark goes with the restart only")
+
+    def test_stop_ui_stops_the_supervisor_and_feeds_the_watchdog(self):
+        """init.sh's supervisor starts a killed remote_ui again a second later: init.sh stop; and
+        with no remote_ui nothing feeds the hardware watchdog (60 s): BusyBox's watchdog does"""
+        stop = irk.STOP_UI.split("; ")
+        self.assertTrue(stop[0].endswith("/data/init.sh stop >/dev/null 2>&1"))
+        self.assertIn("watchdog -T 60 -t 5 /dev/watchdog", stop)
+        self.assertLess(next(i for i, c in enumerate(stop) if "killall -9" in c and " watchdog " in c),
+                        stop.index("watchdog -T 60 -t 5 /dev/watchdog"))
+        self.assertTrue(irk.START_UI.startswith("killall -9 watchdog"), "one opener: remote_ui takes it over")
+
+    def test_failed_copy_starts_the_ui_again(self):
+        with self.assertRaises(SystemExit):
+            self.grow(copy_fails=True)
+        self.assertEqual(self.inst.r.log, [irk.STOP_UI, irk.START_UI])
 
     def test_grow_data_not_formatted_leaves_the_files(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(self.grow(formats=False), ["copy", "restart", "back"])
         self.assertIn("not formatted anew", out.getvalue())
+        self.assertNotIn(irk.GROW_MARK, self.inst.r.files, "no mark left to format the volume later")
+
+    def test_restart_carries_the_mark(self):
+        """the mark and the restart in one command: a link lost in between leaves neither"""
+        self.inst.restart(first=f"echo x.tar > {irk.GROW_MARK}; sync; ")
+        self.assertEqual(len(self.inst.r.log), 1)
+        self.assertTrue(self.inst.r.log[0].startswith(f"echo x.tar > {irk.GROW_MARK}; sync; "))
+        self.assertIn("reboot", self.inst.r.log[0])
+
+    def test_tar_sums_count_hard_links(self):
+        """find lists a hard link as a file: so does the copy's list"""
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as t:
+            info = tarfile.TarInfo("./a")
+            info.size = 1
+            t.addfile(info, io.BytesIO(b"1"))
+            link = tarfile.TarInfo("./b")
+            link.type, link.linkname = tarfile.LNKTYPE, "./a"
+            t.addfile(link)
+        tar = pathlib.Path(self.tmp.name) / "l.tar"
+        tar.write_bytes(buf.getvalue())
+        self.assertEqual(irk.tar_sums(tar), {"./a": md5(b"1"), "./b": md5(b"1")})
+
+    def test_copy_data_whose_tar_fails_is_not_kept(self):
+        def stream(cmd, dst, meter, timeout):
+            dst.write(data_tar(DATA_FILES))   # all there, but tar said it failed
+            return subprocess.CompletedProcess(cmd, 1, None, b"tar: short read")
+        with mock.patch.object(irk.progress, "stream", side_effect=stream), \
+                mock.patch.object(self.inst, "data_sums", return_value=self.sums):
+            with self.assertRaises(SystemExit) as e:
+                self.inst.copy_data()
+        self.assertIn("short read", str(e.exception))
+        self.assertEqual(list((self.backups / irk.DATA_COPIES).iterdir()), [])
+
+    def test_copy_data_cut_leaves_no_part(self):
+        def stream(cmd, dst, meter, timeout):
+            dst.write(b"half")
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        with mock.patch.object(irk.progress, "stream", side_effect=stream):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                self.inst.copy_data()
+        self.assertEqual(list((self.backups / irk.DATA_COPIES).iterdir()), [])
+
+    def test_restore_data_whose_tar_fails_keeps_the_mark(self):
+        tar = self.backups / "x.tar"
+        self.backups.mkdir()
+        tar.write_bytes(data_tar(DATA_FILES))
+        self.inst.r.files[irk.RESTORE_MARK] = b"x.tar\n"
+        bad = subprocess.CompletedProcess([], 2, b"", b"tar: write error")
+        with mock.patch.object(irk.ssh_hostkeys, "run_with_input", return_value=bad), \
+                mock.patch.object(self.inst, "data_sums", return_value=self.sums):
+            with self.assertRaises(SystemExit) as e:
+                self.inst.restore_data(tar)
+        self.assertIn("write error", str(e.exception))
+        self.assertIn(irk.RESTORE_MARK, self.inst.r.files)
+
+    def test_reinstall_writes_the_kernel(self):
+        steps = []
+        with mock.patch.object(self.inst, "stage", side_effect=lambda: steps.append("stage")), \
+                mock.patch.object(self.inst, "push_atomic", side_effect=lambda *a: steps.append("image")), \
+                mock.patch.object(self.inst, "write_kernel", side_effect=lambda: steps.append("kernel")), \
+                mock.patch.object(self.inst, "restart", side_effect=lambda: steps.append("restart")), \
+                mock.patch.object(self.inst, "wait_back", side_effect=lambda: steps.append("back")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.inst.reinstall()
+        self.assertEqual(steps, ["stage", "image", "kernel", "restart", "back"])
 
     def test_no_free_space_no_grow(self):
         self.assertEqual(self.grow(room=0), [])

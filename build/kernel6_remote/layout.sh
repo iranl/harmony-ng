@@ -273,7 +273,6 @@ layout_back() {
     fi
 }
 
-# the next start of U-Boot-NG offers fastboot: "fastboot" written to "ngboot"
 # the data volume grown and formatted anew (growdata in the header); its exit code says how far
 layout_data_grow() {
     r=$LAYOUT_RAM
@@ -305,6 +304,7 @@ layout_data_grow() {
     umount "$r/new"
 }
 
+# the next start of U-Boot-NG offers fastboot: "fastboot" written to "ngboot"
 layout_fastboot() {
     d=$(layout_dev ngboot) || { layout_say "no volume ngboot: U-Boot-NG is not installed"; return 1; }
     t=${TMPDIR:-/tmp}/ngboot.$$

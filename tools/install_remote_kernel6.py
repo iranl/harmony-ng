@@ -121,8 +121,14 @@ DATA_SUMS = f"cd {DATA} && find . -xdev -type f -exec md5sum {{}} +"
 # /data is the data volume's data/ (rcS binds it at boot, which on a volume formatted anew finds no
 # data/ yet): bound once the files are back, as rcS does, for the checks and copies that follow
 BIND_DATA = f"grep -q ' /data ' /proc/mounts || mount --bind {DATA}/data /data"
-# remote_ui and its watchdogs (which restart it): nothing writes the data volume while it is copied
-STOP_UI = "killall -9 remote_watchdog.sh elite_watchdog.sh codex_watchdog.sh remote_ui 2>/dev/null; true"
+# remote_ui, its supervisor (init.sh stop: it restarts a killed remote_ui) and its watchdogs: nothing
+# writes the data volume while it is copied. Then BusyBox feeds the hardware watchdog (60 s on 6.18),
+# as rcS does when no remote_ui runs; START_UI hands it back to remote_ui (one opener at a time).
+STOP_UI = ("[ -x /data/init.sh ] && /data/init.sh stop >/dev/null 2>&1; "
+           "killall -9 remote_watchdog.sh elite_watchdog.sh codex_watchdog.sh remote_ui watchdog 2>/dev/null; "
+           "sleep 1; watchdog -T 60 -t 5 /dev/watchdog; true")
+START_UI = ("killall -9 watchdog 2>/dev/null; rm -f /tmp/remote_stop /tmp/elite_stop; "
+            "(/data/init.sh start >/dev/null 2>&1 &); true")
 
 
 class Remote(Hub):
@@ -714,8 +720,12 @@ class Installer:
         print(f"=== Copying the data volume to {tar} ===")
         part = tar.with_suffix(".partial")
         meter = progress.Meter(None)
-        with part.open("wb") as f:
-            r = progress.stream(self.r._cmd(DATA_TAR), f, meter, 1800)
+        try:
+            with part.open("wb") as f:
+                r = progress.stream(self.r._cmd(DATA_TAR), f, meter, 1800)
+        except BaseException:   # a timeout, Ctrl-C: no part copy left behind
+            part.unlink(missing_ok=True)
+            raise
         meter.end()
         if r.returncode != 0:
             part.unlink(missing_ok=True)
@@ -770,11 +780,16 @@ class Installer:
             return
         print(f"=== The data volume: {room} free eraseblocks ({room * LEB / 1e6:.1f} MB) added to it ===")
         self.r.run(STOP_UI)
-        tar = self.copy_data()
+        try:
+            tar = self.copy_data()
+        except BaseException:
+            self.r.run(START_UI, check=False)   # nothing changed: the remote as it was
+            raise
         with uncut.section("formatting the data volume anew, then putting its files back"):
-            self.r.run(f"echo {shlex.quote(tar.name)} > {GROW_MARK}; sync")
             print("=== Restarting: the remote formats the data volume ===")
-            self.restart()
+            # the mark in the restart's own command: a link lost in between leaves no mark that
+            # formats the volume at some later start
+            self.restart(first=f"echo {shlex.quote(tar.name)} > {GROW_MARK}; sync; ")
             self.wait_back()
             for ln in self.r.run(f"cat {GROW_LOG} 2>/dev/null; true").splitlines():
                 print(f"  remote: {ln}")
@@ -934,9 +949,9 @@ class Installer:
         print(f"  [!] {full} {why}. To remove it once the remote is back: "
               f"ssh root@{self.host} {shlex.quote(remote)}")
 
-    def restart(self) -> None:
+    def restart(self, first: str = "") -> None:
         bb = self.bb
-        self.r.run(f"{bb}sync; /bin/sh -c true && ({bb}setsid {bb}sh -c 'sleep 2; {bb}reboot' "
+        self.r.run(f"{first}{bb}sync; /bin/sh -c true && ({bb}setsid {bb}sh -c 'sleep 2; {bb}reboot' "
                    ">/dev/null 2>&1 </dev/null &)", check=False, timeout=30)
 
     def wait_back(self) -> None:
@@ -981,12 +996,12 @@ class Installer:
 
 
 def tar_sums(tar: pathlib.Path) -> dict[str, str]:
-    """A tar's regular files ("./path", as find names them): their MD5"""
+    """A tar's regular files ("./path", as find names them), hard links too: their MD5"""
     import tarfile
     sums = {}
     with tarfile.open(tar) as t:
         for m in t:
-            if m.isfile():
+            if m.isfile() or m.islnk():
                 f = t.extractfile(m)
                 name = m.name if m.name.startswith("./") else "./" + m.name.lstrip("/")
                 sums[name] = hashlib.md5(f.read() if f else b"").hexdigest()
@@ -1051,6 +1066,9 @@ def main() -> None:
     inst.check_files()
     if not inst.r.reachable():
         raise SystemExit(f"Error: no SSH login as root on {a.host}")
+    # a grow mark that outlived its run (cut before the restart) would format the data volume at
+    # some later start: only grow_data sets it, in the command that restarts
+    inst.r.run(f"rm -f {GROW_MARK}; true", check=False)
     # a run cut after the data volume's reformat: its files first (the checks below read some of
     # them, /data/init.sh), then the system as asked, forced
     pending = inst.pending_data()

@@ -18,7 +18,7 @@ index b1a11bc1..97dd5d2e 100644
 @@ -20,6 +20,7 @@ CONFIG_AUTOBOOT_PROMPT="Type ng to stop autoboot in %d s\n"
  CONFIG_AUTOBOOT_STOP_STR="ng"
  CONFIG_USE_BOOTCOMMAND=y
- CONFIG_BOOTCOMMAND="run ngboot; if test -n \"${fbreason}\"; then run fastboot_mode; fi; run linuxboot; setenv fbreason kernel; run fastboot_mode"
+ CONFIG_BOOTCOMMAND="run ngboot; if test -n \"${fbreason}\"; then run fastboot_mode; reset; fi; run linuxboot; setenv fbreason kernel; run fastboot_mode; reset"
 +CONFIG_ENV_VARS_UBOOT_CONFIG=y
  # CONFIG_DISPLAY_CPUINFO is not set
  CONFIG_BOARD_EARLY_INIT_F=y

@@ -128,7 +128,14 @@ build_remote() {
     bin="$obj/u-boot.bin"
     mkimage -A arm -O linux -T kernel -C none -a "$REMOTE_LOADADDR" -e "$REMOTE_LOADADDR" \
         -n "U-Boot-NG $UBOOT_TAG remote" -d "$bin" "$OUT_DIR/u-boot-ng-remote.uImage" > /dev/null
-    echo "u-boot-ng-remote.uImage: $(stat -c %s "$OUT_DIR/u-boot-ng-remote.uImage") bytes"
+    # the stock U-Boot reads it from the UBI volume "kernel": 17 LEBs of 126976 bytes
+    local size vol=$((17 * 126976))
+    size=$(stat -c %s "$OUT_DIR/u-boot-ng-remote.uImage")
+    if [ "$size" -gt "$vol" ]; then
+        echo "Error: u-boot-ng-remote.uImage is $size bytes, the \"kernel\" volume holds $vol" >&2
+        exit 1
+    fi
+    echo "u-boot-ng-remote.uImage: $size bytes"
 }
 
 for b in $BOARDS; do

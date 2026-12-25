@@ -252,7 +252,7 @@ grow_data() {
         say "data: growing it by $(layout_free) LEBs and formatting it anew"
         exec /bin/busybox sh -c 'export PATH=/bin; /bin/busybox --install -s /bin
             mount -t proc proc /proc
-            LAYOUT_LOG=/growdata.log sh /layout.sh growdata > /dev/console 2>&1
+            LAYOUT_LOG=/growdata.log sh /layout.sh growdata 2>&1
             rc=$?
             sed "s/^/init: /" /growdata.log > /dev/kmsg 2>/dev/null
             if [ $rc = 2 ]; then
@@ -263,6 +263,7 @@ grow_data() {
                 echo /bin/sh > /etc/shells
                 sh /keep/kernel6/usb_gadget.sh start
                 /keep/kernel6/dropbearmulti dropbear -R -p 22
+                watchdog -T 60 -t 5 /dev/watchdog 2>/dev/null
                 while :; do sleep 3600; done
             fi
             grep -q " /old " /proc/mounts && cp /growdata.log /old/kernel6/growdata.log
@@ -331,4 +332,6 @@ if [ -f $K/usb_gadget.sh ]; then
     sh $K/usb_gadget.sh start
     [ -x $K/dropbearmulti ] && $K/dropbearmulti dropbear -R -p 22
 fi
+# nothing else feeds the hardware watchdog here (60 s on 6.18): SSH stays up
+watchdog -T 60 -t 5 /dev/watchdog 2>/dev/null
 exec setsid cttyhack sh

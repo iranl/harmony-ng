@@ -14,9 +14,9 @@ is refused. The Harmony remote keeps its system in UBI volumes.
  drivers/fastboot/Makefile        |  1 +
  drivers/fastboot/fb_command.c    |  8 ++++
  drivers/fastboot/fb_getvar.c     |  7 +++
- drivers/fastboot/fb_ubi.c        | 73 ++++++++++++++++++++++++++++++++
+ drivers/fastboot/fb_ubi.c        | 85 ++++++++++++++++++++++++++++++++
  include/fb_ubi.h                 | 37 ++++++++++++++++
- 7 files changed, 146 insertions(+)
+ 7 files changed, 158 insertions(+)
  create mode 100644 drivers/fastboot/fb_ubi.c
  create mode 100644 include/fb_ubi.h
 
@@ -133,7 +133,7 @@ new file mode 100644
 index 00000000..56b8a2c3
 --- /dev/null
 +++ b/drivers/fastboot/fb_ubi.c
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,85 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/*
 + * Fastboot flash into UBI volumes: "fastboot flash <volume>" replaces the volume's content with the
@@ -145,7 +145,9 @@ index 00000000..56b8a2c3
 +#include <env.h>
 +#include <fastboot.h>
 +#include <fb_ubi.h>
++#include <image-sparse.h>
 +#include <ubi_uboot.h>
++#include <linux/string.h>
 +
 +static int fb_ubi_attach(char *response)
 +{
@@ -190,6 +192,16 @@ index 00000000..56b8a2c3
 +	vol = ubi_find_volume(cmd);
 +	if (!vol) {
 +		fastboot_fail("no such UBI volume", response);
++		return;
++	}
++	/* the remote's identity (serial number, keys): never written */
++	if (!strcmp(cmd, "mfg")) {
++		fastboot_fail("mfg is never written", response);
++		return;
++	}
++	/* no sparse writes: each chunk would replace the volume */
++	if (is_sparse_image(download_buffer)) {
++		fastboot_fail("sparse image: send a raw image up to max-download-size", response);
 +		return;
 +	}
 +	if ((u64)download_bytes > (u64)vol->reserved_pebs * vol->usable_leb_size) {
