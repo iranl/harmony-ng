@@ -29,6 +29,13 @@
 
 static int s_rx_fd = -1;
 static int s_failures = 0;
+static int s_icon_w = 0;
+
+bool __real_blit_png_file(int x, int y, int w, int h, const char *path);
+bool __wrap_blit_png_file(int x, int y, int w, int h, const char *path) {
+    s_icon_w = w;
+    return __real_blit_png_file(x, y, w, h, path);
+}
 
 #define CHECK(cond, msg) do { \
     if (cond) printf("  [ok] %s\n", msg); \
@@ -55,6 +62,18 @@ static int drain_rf(key_frame_t *kf, int max_kf, btn_press_t *bp, int max_bp) {
         n_total++;
     }
     return bp ? nbp : nkf;
+}
+
+/* Where the list on screen comes to rest after a slow drag of px pixels from its top */
+static int rest_after_drag(int px) {
+    uint64_t ms = 1000000;
+    list_scroll_to(0);
+    list_scroll_touch_down(40, 250, ms);
+    for (int i = 1; i <= 10; i++) list_scroll_touch_move(40, 250 - px * i / 10, ms += 40);
+    for (int i = 0; i < 10; i++) list_scroll_touch_move(40, 250 - px, ms += 40);
+    list_scroll_touch_up(40, 250 - px, ms += 40);
+    list_scroll_tick(ms + 5000);
+    return list_scroll_offset();
 }
 
 static void add_sbtn(const char *ctx, const char *label, uint8_t idx, uint8_t width, uint8_t icon_only, uint8_t confirm, uint16_t icon_id) {
@@ -189,14 +208,14 @@ int main(void) {
     add_sbtn("1001", "RightHalf", 1, RF_BTN_WIDTH_HALF, 0, 0, 0);
     add_sbtn("1001", "ThirdA", 2, RF_BTN_WIDTH_THIRD, 0, 0, 0);
     add_sbtn("1001", "ThirdB", 3, RF_BTN_WIDTH_THIRD, 1, 0, 1);
-    add_sbtn("1001", "ThirdC", 4, RF_BTN_WIDTH_THIRD, 0, 0, 0);
+    add_sbtn("1001", "ThirdC", 4, RF_BTN_WIDTH_THIRD, 0, 0, 0x8001);
     add_sbtn("1001", "FullConfirm", 5, RF_BTN_WIDTH_FULL, 0, 1, 0);
 
     g_current_view = VIEW_DEVICES;
-    int t0, b0, t1, b1, t2, t5;
+    int t0, b0, t1, b1, t2, b2, t5;
     screen_btns_item_y(0, &t0, &b0, NULL);
     screen_btns_item_y(1, &t1, &b1, NULL);
-    screen_btns_item_y(2, &t2, NULL, NULL);
+    screen_btns_item_y(2, &t2, &b2, NULL);
     screen_btns_item_y(5, &t5, NULL, NULL);
     CHECK(t0 == t1 && b0 == b1 && t2 > t0 && t5 > t2,
           "50%+50% buttons share row 0, 33%x3 share row 1, and 100% button sits on row 2");
@@ -207,6 +226,42 @@ int main(void) {
           screen_btns_hit(205, UI_CONTENT_Y + t2 + 5, 0) == 4 &&
           screen_btns_hit(120, UI_CONTENT_Y + t5 + 5, 0) == 5,
           "screen_btns_hit distinguishes 50%, 33% columns and 100% full rows");
+
+    /* Row Height grows the 33% buttons and their icons, not only the space around them */
+    const int third_w = (FB_WIDTH - 20 - 2 * 6) / 3;
+    int normal_h = b2 - t2, normal_icon, b5;
+    render_devices_screen();
+    normal_icon = s_icon_w;
+    CHECK(normal_h == ui_screen_btn_row_h() && normal_icon == 20, "Row Height Normal keeps the 33% buttons as they were");
+    for (g_row_size = ROW_SIZE_LARGE; g_row_size <= ROW_SIZE_XLARGE; g_row_size++) {
+        screen_btns_item_y(0, &t0, &b0, NULL);
+        screen_btns_item_y(2, &t2, &b2, NULL);
+        screen_btns_item_y(5, &t5, &b5, NULL);
+        CHECK(b2 - t2 >= third_w, "with a larger Row Height a 33% button is at least as tall as it is wide");
+        CHECK(b0 - t0 == ui_screen_btn_row_h() && b5 - t5 == ui_screen_btn_row_h(),
+              "the 50% and 100% buttons keep the height Row Height gives them");
+        CHECK(t5 == b2 + 6 && screen_btns_hit(35, UI_CONTENT_Y + b2 - 2, 0) == 2,
+              "the next row starts below the tall buttons, and a tap at their lower edge counts");
+        s_icon_w = 0;
+        render_devices_screen();
+        CHECK(s_icon_w >= 36, "with a larger Row Height the icon of a 33% button is larger");
+    }
+    g_row_size = ROW_SIZE_NORMAL;
+    screen_btns_item_y(5, &t5, NULL, NULL);
+
+    /* A list of tall tiles rests with a row at the top, not at the height the row has at Normal */
+    int saved_buttons = g_rf_button_count;
+    for (int i = 6; i < 30; i++) add_sbtn("1001", "Tile", i, RF_BTN_WIDTH_THIRD, 0, 0, 0);
+    for (g_row_size = ROW_SIZE_NORMAL; g_row_size <= ROW_SIZE_XLARGE; g_row_size++) {
+        int row2 = 0;
+        screen_btns_item_y(2, &row2, NULL, NULL);
+        CHECK(rest_after_drag(row2 - 11) == row2, "the screen buttons come to rest with a row at the top");
+        screen_btns_item_y(5, &row2, NULL, NULL);
+        CHECK(rest_after_drag(row2 - 11) == row2, "also with a row of another height above it");
+    }
+    g_row_size = ROW_SIZE_NORMAL;
+    g_rf_button_count = saved_buttons;
+    list_scroll_to(0);
 
     /* Confirmable screen button requires second tap within 4s */
     btn_press_t bp[8];
@@ -342,6 +397,30 @@ int main(void) {
     favorites_item_y(13, &ft13, NULL, NULL);
     CHECK(ft13 > 0 && favorites_item_at(120, 66 + 10, ft13) == 13,
           ">12 favorites scroll down cleanly to row 4 item 13");
+
+    /* Row Height: the favorites are the same tiles as the 33% screen buttons */
+    for (int i = 0; i < g_rf_button_count; i++)
+        if (g_rf_buttons[i].context_type == RF_CTYPE_FAVORITE) g_rf_buttons[i].icon_id = 0x8001;
+    for (g_row_size = ROW_SIZE_LARGE; g_row_size <= ROW_SIZE_XLARGE; g_row_size++) {
+        int top = 0, bot = 0, next = 0, all = 0;
+        list_geom_t geom;
+        favorites_item_y(0, &top, &bot, &all);
+        favorites_item_y(3, &next, NULL, NULL);
+        CHECK(bot - top == third_w + (g_row_size == ROW_SIZE_LARGE ? 8 : 16) && next == bot + 6,
+              "with a larger Row Height a favorite is as tall as a 33% screen button, the next row below it");
+        CHECK(favorites_item_at(40, 66 + bot - 2, 0) == 0 && favorites_item_at(40, 66 + next + 2, 0) == 3,
+              "a tap at the lower edge of a tall favorite counts for it");
+        CHECK(list_geometry(&geom) && geom.row_pitch == next && geom.total_h == all && rest_after_drag(next - 11) == next,
+              "the favorites come to rest with a row of tall tiles at the top");
+        s_icon_w = 0;
+        g_rf_activities[0].ui_flags = RF_ACT_FLAG_FAVORITES_ENABLED;
+        render_favorites_screen();
+        CHECK(s_icon_w >= 36, "with a larger Row Height the icon of a favorite is larger");
+        g_rf_activities[0].ui_flags |= RF_ACT_FLAG_FAVORITES_ICON_ONLY;
+    }
+    g_row_size = ROW_SIZE_NORMAL;
+    favorites_item_y(0, NULL, &ft13, NULL);
+    CHECK(ft13 == 57, "Row Height Normal keeps the favorites as they were");
 
     /* Physical nav Ha1 OK on confirm-flagged favorite #13 requires 2 presses */
     g_fav_sel = 13;

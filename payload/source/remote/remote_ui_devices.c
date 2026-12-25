@@ -30,12 +30,28 @@ typedef struct {
     uint8_t width_enum;
 } screen_btn_rect_t;
 
+/* Height of a third-width button (screen button or favorite) that is h px tall with Row Height
+ * Normal: above Normal it is a tile at least as tall as it is wide */
+int ui_tile_h(int w, int h) {
+    if (g_row_size == ROW_SIZE_NORMAL || g_theme.footer_navigation) return h;
+    int tall = w + ui_row_size_extra();
+    return tall > h ? tall : h;
+}
+
+/* A tile's icon with the caption below it; false when the icon cannot be drawn */
+bool ui_draw_tile(int x, int y, int w, int h, const char *icon, const char *caption, uint16_t colour) {
+    int size = h / 2 > 40 ? 40 : h / 2;
+    if (!blit_png_file(x + (w - size) / 2, y + 4, size, size, icon)) return false;
+    ui_label(x + 2, y + size + 4, w - 4, h - size - 5, caption, &g_font_main, colour, true);
+    return true;
+}
+
 static int compute_screen_btn_rects(screen_btn_rect_t *rects, int max, int *out_total_h) {
     int total = get_active_btn_count(RF_CTYPE_SCREEN_BTN);
     int row_h = ui_screen_btn_row_h();
     const int gap = 6;
     const int avail_w = FB_WIDTH - 20; /* 8 px left, 12 px right (clears scrollbar) */
-    int cur_x = 8, cur_y = UI_CONTENT_Y;
+    int cur_x = 8, cur_y = UI_CONTENT_Y, line_h = 0;
     bool row_has = false;
     int written = 0;
 
@@ -45,25 +61,29 @@ static int compute_screen_btn_rects(screen_btn_rect_t *rects, int max, int *out_
         int bw = avail_w;
         if (w_enum == RF_BTN_WIDTH_HALF) bw = (avail_w - gap) / 2;
         else if (w_enum == RF_BTN_WIDTH_THIRD) bw = (avail_w - 2 * gap) / 3;
+        int bh = w_enum == RF_BTN_WIDTH_THIRD ? ui_tile_h(bw, row_h) : row_h;
 
         if (row_has && (w_enum == RF_BTN_WIDTH_FULL || cur_x + bw > 8 + avail_w + 1)) {
             cur_x = 8;
-            cur_y += row_h + gap;
+            cur_y += line_h + gap;
+            line_h = 0;
             row_has = false;
         }
+        if (bh > line_h) line_h = bh;
         if (rects && written < max) {
-            rects[written] = (screen_btn_rect_t){ cur_x, cur_y, bw, row_h, w_enum };
+            rects[written] = (screen_btn_rect_t){ cur_x, cur_y, bw, bh, w_enum };
         }
         written++;
         cur_x += bw + gap;
         row_has = true;
         if (w_enum == RF_BTN_WIDTH_FULL) {
             cur_x = 8;
-            cur_y += row_h + gap;
+            cur_y += line_h + gap;
+            line_h = 0;
             row_has = false;
         }
     }
-    if (row_has) cur_y += row_h + gap;
+    if (row_has) cur_y += line_h + gap;
     if (out_total_h) *out_total_h = cur_y > UI_CONTENT_Y ? (cur_y - UI_CONTENT_Y - gap) : 0;
     return total;
 }
@@ -79,6 +99,17 @@ void screen_btns_item_y(int idx, int *top_rel, int *bot_rel, int *total_h) {
         if (top_rel) *top_rel = 0;
         if (bot_rel) *bot_rel = 0;
     }
+}
+
+/* The top of the row of screen buttons nearest to px, both from the top of the first row */
+int screen_btns_nearest_row(int px) {
+    screen_btn_rect_t rects[MAX_RF_BUTTONS];
+    int n = compute_screen_btn_rects(rects, MAX_RF_BUTTONS, NULL), best = 0;
+    for (int i = 0; i < n && i < MAX_RF_BUTTONS; i++) {
+        int top = rects[i].y - UI_CONTENT_Y;
+        if (abs(top - px) <= abs(best - px)) best = top;
+    }
+    return best;
 }
 
 int screen_btns_hit(int x, int y, int scroll) {
@@ -397,7 +428,8 @@ void render_devices_screen(void) {
         }
         if (!confirming && icon_only && has_btn_icon) {
             int isz = h - 12;
-            if (isz > 28) isz = 28;
+            int max_isz = h >= w ? 48 : 28;
+            if (isz > max_isz) isz = max_isz;
             if (blit_png_file(x + (w - isz) / 2, y + (h - isz) / 2, isz, isz, btn_icon_path)) {
                 continue;
             }
@@ -411,6 +443,7 @@ void render_devices_screen(void) {
                 if (!strcasecmp(disp, "Volume Up") || !strcasecmp(disp, "VolumeUp")) caption = "Vol +";
                 if (!strcasecmp(disp, "Volume Down") || !strcasecmp(disp, "VolumeDown")) caption = "Vol -";
             }
+            if (h >= w && !confirming && has_btn_icon && ui_draw_tile(x, y, w, h, btn_icon_path, caption, text_col)) continue;
             if (fb_text_width_aa(caption, f) > w - 6) f = g_theme.font_main_base;
             int tw = fb_text_width_aa(caption, f);
             int isz = 20;

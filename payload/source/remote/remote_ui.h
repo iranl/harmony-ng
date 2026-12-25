@@ -149,6 +149,9 @@ void ui_page_marks(int x, int y, int pages, int pitch, int position, bool more_l
  * Overlays such as Help and the Sleep Timer suppress the track. */
 int activity_pages(int *current);
 int ui_top_nav_pages(ui_view_t *out, int max, int *cur_idx);
+int ui_row_size_extra(void);
+int ui_tile_h(int w, int h);
+bool ui_draw_tile(int x, int y, int w, int h, const char *icon, const char *caption, uint16_t colour);
 int ui_screen_btn_row_h(void);
 int ui_list_row_h(void);
 int ui_list_row_pitch(void);
@@ -203,6 +206,7 @@ void render_activities_screen(void);
 void render_devices_screen(void);
 int screen_btns_hit(int x, int y, int scroll);
 void screen_btns_item_y(int idx, int *top_rel, int *bot_rel, int *total_h);
+int screen_btns_nearest_row(int px);
 bool execute_confirmable_btn(uint8_t ctype, int filtered_idx);
 void screen_btn_touch_down(int x, int y, uint64_t now_ms);
 void screen_btn_touch_move(int x, int y);
@@ -230,6 +234,7 @@ void ui_draw_hold_dots(int right_x, int cy, unsigned pulse);
 void render_favorites_screen(void);
 bool favorites_open(void);
 bool favorites_is_for(const char *act_id);
+int favorites_row_pitch(void);
 int favorites_item_at(int x, int y, int scroll);
 void favorites_item_y(int idx, int *top_rel, int *bot_rel, int *total_h);
 void favorites_press(int n);
