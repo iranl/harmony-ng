@@ -220,15 +220,15 @@ void rf_migrate_legacy_names(void); /* /data/harmony and /cache */
  * of each RF_NAV_ROLE_* of the map entry aobj, 0 where none or the name is not a key. Returns
  * how many roles have a key. */
 int rf_map_entry_nav_keys(const cJSON *aobj, uint16_t out[RF_NAV_ROLE_COUNT]);
-/* whether the map entry aobj holds nothing but its navKeys: it binds nothing of its own, so the
- * number pad still comes from the fallback entry (rf_keymap.c) */
+/* whether the map entry aobj holds nothing but its navKeys and deviceOrder: it binds nothing of its
+ * own, so the number pad still comes from the fallback entry (rf_keymap.c) */
 static inline int rf_map_entry_nav_only(const cJSON *aobj) {
     /* inline: rf_keymap.c uses it, and several tests link rf_keymap.c without rf_state.c */
     const cJSON *c = NULL;
     int n = 0;
     if (!cJSON_IsObject(aobj)) return 0;
     cJSON_ArrayForEach(c, aobj) {
-        if (!c->string || strcmp(c->string, "navKeys") != 0) return 0;
+        if (!c->string || (strcmp(c->string, "navKeys") != 0 && strcmp(c->string, "deviceOrder") != 0)) return 0;
         n++;
     }
     return n > 0;
