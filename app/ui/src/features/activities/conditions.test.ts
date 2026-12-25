@@ -130,6 +130,11 @@ describe('the states of a device', () => {
     expect(stateRefused({ is: 'link_up' }, box)).toBe(false);
     expect(stateRefused({ is: 'link_up' }, tv)).toBe(true);
     expect(stateRefused({ is: 'on' }, lamp)).toBe(false);
+    // Without an address of its own the Hub takes its default host.
+    expect(stateRefused({ is: 'link_up' }, { ...box, bdaddr: undefined })).toBe(false);
+    const combined = { ...tv, type: 'Combined', transports: ['ir', 'bt'] };
+    expect(stateRefused({ is: 'link_up' }, combined)).toBe(false);
+    expect(stateRefused({ is: 'link_up' }, { ...combined, transports: ['ir'] })).toBe(true);
   });
 
   it('knows what the Hub never knows, unless it may take what it believes', () => {

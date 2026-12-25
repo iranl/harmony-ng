@@ -386,12 +386,13 @@ sent with that device's "It's off".
   command that turns a device on or off, since the Hub does that itself whichever list runs. The
   states offered are those the device can show: its inputs only with a source that reports them, the
   Bluetooth link only with a Bluetooth host. A line under the state says when the Hub never knows it
-  (also a warning in Review), when it goes by the commands it sent (`assumed`), or that a closed
-  Bluetooth link says nothing. A condition with groups in groups shows as one line of text and is
-  kept; its lists can be edited, and so can an `If` step that came in a branch. A sequence with a
-  condition cannot be tested live, and the transition preview shows a condition as one line. An older
-  Hub, or one whose capabilities are not read yet, shows the step as a line that can be moved and
-  deleted.
+  (also a warning in Review), when it goes by the commands it sent (`assumed`), or that the Hub does
+  not know the state after it closed the Bluetooth link itself. A condition with groups in groups
+  shows as one line of text and is kept; its lists can be edited, and so can an `If` step that came
+  in a branch. The Inputs step proposes no input for a device that has one under a condition: there
+  and in Review it reads "Only under a condition". A sequence with a condition cannot be tested
+  live, and the transition preview shows a condition as one line. An older Hub, or one whose
+  capabilities are not read yet, shows the step as a line that can be moved and deleted.
 - **Buttons editor:** three tabs, On-screen (ordered list, add, reorder), Hard keys (list by
   group, each row "key → device · command", with a hold action where supported), Gestures
   (where the remote supports them). Per-remote differences are shown per row ("Elite differs").

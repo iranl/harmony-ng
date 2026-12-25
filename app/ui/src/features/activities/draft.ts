@@ -120,7 +120,7 @@ export function inputCommands(device: Device): string[] {
   return device.commands.filter(isInputCommand).map((command) => commandOf(command).name);
 }
 
-/** Of the activity's devices that have inputs, how many switch to one. */
+/** Of the activity's devices that have inputs, how many switch to one, under a condition or not. */
 export function inputCount(
   draft: ActivityDraft,
   devices: readonly Device[],
@@ -128,7 +128,7 @@ export function inputCount(
   const withInputs = draftDevices(draft, devices).filter(
     (device) => inputCommands(device).length > 0,
   );
-  const set = withInputs.filter((device) => deviceInput(draft, device) !== null).length;
+  const set = withInputs.filter((device) => sendsInput(draft.startSequence, device)).length;
   return { set, total: withInputs.length };
 }
 
@@ -138,7 +138,17 @@ function inputStepIndex(steps: readonly ActivityStep[], device: Device): number 
   return steps.findIndex((step) => stepUsesCommand(step, device.id, inputs));
 }
 
-/** The input the activity switches the device to, `null` when none. */
+/** Whether a step switches the device to an input, those in the branches of an If step included. */
+function sendsInput(steps: readonly ActivityStep[], device: Device): boolean {
+  return inputStepIndex(allSteps(steps), device) >= 0;
+}
+
+/** Whether only a step under a condition switches the device to an input. */
+export function inputInCondition(draft: ActivityDraft, device: Device): boolean {
+  return deviceInput(draft, device) === null && sendsInput(draft.startSequence, device);
+}
+
+/** The input the activity switches the device to whatever a condition says, `null` when none. */
 export function deviceInput(draft: ActivityDraft, device: Device): string | null {
   const index = inputStepIndex(draft.startSequence, device);
   return index < 0 ? null : (draft.startSequence[index].command ?? null);
@@ -283,7 +293,8 @@ export function proposeInputs(
   let startSequence = draft.startSequence;
   const proposed = new Map<string, string>();
   for (const device of chosen) {
-    if (inputStepIndex(startSequence, device) >= 0) continue;
+    // One under a condition is the user's answer too: a second one would defeat the condition.
+    if (sendsInput(startSequence, device)) continue;
     const input = proposedInput(
       device,
       chosen.filter((other) => other !== device),

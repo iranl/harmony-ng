@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import trashIcon from '@phosphor-icons/core/assets/regular/trash.svg?raw';
   import Button from '../../../lib/components/Button.svelte';
   import Icon from '../../../lib/components/Icon.svelte';
@@ -11,6 +12,7 @@
   import { stateSource } from '../../devices/devices';
   import {
     branchesEmpty,
+    conditionLeaves,
     conditionText,
     deviceStates,
     leafDevice,
@@ -52,15 +54,22 @@
 
   let { step, name, devices, inventory, background, turnsOff, rules, onchange }: Props = $props();
 
-  const uid = $props.id();
   const trash = phosphorPaths(trashIcon);
   const form = $derived(readCondition(step.when));
   const empty = $derived(branchesEmpty(step));
+  let rowElements = $state<HTMLElement[]>([]);
 
   const find = (leaf: StepCondition) => devices.find((device) => device.id === leafDevice(leaf));
 
   function setForm(next: ConditionForm): void {
     onchange({ ...step, when: writeCondition(next) });
+  }
+
+  /** Adds or deletes a state, whose button can go with it: the focus goes to the state `at`. */
+  async function setRows(of: ConditionForm, rows: ConditionRow[], at: number): Promise<void> {
+    setForm({ ...of, rows });
+    await tick();
+    rowElements[at]?.querySelector('select')?.focus();
   }
 
   function setRow(of: ConditionForm, index: number, change: Partial<ConditionRow>): void {
@@ -94,6 +103,14 @@
       label: conditionLabel(value),
     }));
   }
+
+  /** The condition shown as text names what the Hub no longer has, which stops the save. */
+  const broken = $derived(
+    conditionLeaves(step.when).some((leaf) => {
+      const device = (inventory ?? devices).find(({ id }) => id === leafDevice(leaf));
+      return !device || stateRefused(leaf, device);
+    }),
+  );
 
   /** What to know about the state: that the Hub never knows it, or only guesses it. */
   function stateNote(leaf: StepCondition): string | undefined {
@@ -136,6 +153,7 @@
       <div
         class="row"
         role="group"
+        bind:this={rowElements[index]}
         aria-label={t('activity_editor.condition_row', { position: index + 1 })}
       >
         <div class="fields">
@@ -196,7 +214,12 @@
           <IconButton
             variant="ghost"
             aria-label={t('activity_editor.condition_delete', { position: index + 1 })}
-            onclick={() => setForm({ ...form, rows: form.rows.filter((_, i) => i !== index) })}
+            onclick={() =>
+              void setRows(
+                form,
+                form.rows.filter((_, i) => i !== index),
+                Math.min(index, form.rows.length - 2),
+              )}
           >
             {#snippet icon()}<Icon paths={trash} size={20} />{/snippet}
           </IconButton>
@@ -210,16 +233,20 @@
           variant="tonal"
           size="small"
           onclick={() =>
-            setForm({ ...form, rows: [...form.rows, { negated: false, leaf: newLeaf(devices) }] })}
+            void setRows(
+              form,
+              [...form.rows, { negated: false, leaf: newLeaf(devices) }],
+              form.rows.length,
+            )}
         >
           {t('activity_editor.condition_add')}
         </Button>
       </div>
     {/if}
   {:else}
-    <p class="note">
+    <p class="note" data-missing={broken} tabindex="-1">
       <strong>{conditionText(step.when, inventory ?? devices)}</strong>
-      {t('activity_editor.condition_kept')}
+      {t(broken ? 'activity_editor.condition_broken' : 'activity_editor.condition_kept')}
     </p>
   {/if}
 
@@ -239,10 +266,11 @@
 
 {#snippet branch(key: 'then' | 'else', label: string)}
   <!-- One step in either list is enough: the first list is where Save sends the user. -->
-  <section class="branch" aria-labelledby={`${uid}-${key}`} data-missing={empty && key === 'then'}>
-    <h4 id={`${uid}-${key}`}>{label}</h4>
+  {@const full = t('activity_editor.condition_branch', { position: name, branch: label })}
+  <section class="branch" aria-label={full} data-missing={empty && key === 'then'}>
+    <h3>{label}</h3>
     <SequenceList
-      {label}
+      label={full}
       bind:steps={() => step[key] ?? [], (steps) => onchange({ ...step, [key]: steps })}
       {devices}
       {inventory}
@@ -305,7 +333,7 @@
     border-inline-start: 2px solid var(--outline);
   }
 
-  h4 {
+  h3 {
     margin: 0;
     font-size: var(--size-row);
     font-weight: 500;

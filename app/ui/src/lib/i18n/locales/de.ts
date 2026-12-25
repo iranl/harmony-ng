@@ -2512,6 +2512,7 @@ const de: Catalog = {
       'Diese Werte haben wir anhand der gewählten Geräte ausgefüllt. {set} von {total} gesetzt.',
     undo: 'Rückgängig',
     no_input: 'Kein Eingangswechsel',
+    input_in_condition: 'Nur unter einer Bedingung',
     no_inputs_at_all: 'Keines dieser Geräte hat Eingänge.',
     without_inputs: 'Ohne Eingänge: {names}',
     sequences: 'Ein- und Ausschaltschritte',
@@ -2615,6 +2616,9 @@ const de: Catalog = {
     condition_delete: 'Bedingung {position} löschen',
     condition_kept:
       'Diese Bedingung hat Gruppen, die die App nicht bearbeiten kann: Sie bleibt, wie sie ist.',
+    condition_broken:
+      'Sie nennt ein Gerät oder einen Zustand, den es nicht mehr gibt, daher lässt sich die Aktivität so nicht speichern: Lösche diesen Schritt.',
+    condition_branch: 'Schritt {position}: {branch}',
     condition_unknown: 'Wenn der Zustand nicht bekannt ist',
     condition_unknown_pick: 'Wähle, was passieren soll',
     condition_unknown_then: '„Dann“ ausführen',
@@ -2625,11 +2629,11 @@ const de: Catalog = {
     condition_else: 'Sonst',
     condition_state_refused: 'Das Gerät kann diesen Zustand nicht haben: einen anderen wählen.',
     condition_never_known:
-      'Der Hub kennt diesen Zustand des Geräts nicht: Jedes Mal entscheidet „Wenn der Zustand nicht bekannt ist“. Ändern lässt sich das mit „Woher sein Zustand kommt“ in den Einstellungen des Geräts.',
+      'Der Hub kennt diesen Zustand des Geräts nicht, er gilt also als nicht bekannt. Ändern lässt sich das mit „Woher sein Zustand kommt“ in den Einstellungen des Geräts.',
     condition_assumed:
       'Ist der Zustand nicht bekannt, richtet sich der Hub nach den gesendeten Befehlen und kann sich irren.',
     condition_bt_link:
-      'Dieser Zustand kommt von der Bluetooth-Verbindung: Ist sie geschlossen, weiß der Hub nicht, ob das Gerät an ist.',
+      'Dieser Zustand kommt von der Bluetooth-Verbindung: Hat der Hub sie selbst geschlossen, etwa beim Ausschalten des Geräts, weiß er nicht, ob das Gerät an ist.',
     condition_power:
       'Der Hub schaltet die Geräte selbst ein und aus, egal welche Liste läuft: einen anderen Befehl wählen.',
     condition_text: '{device}: {state}',
@@ -2717,7 +2721,7 @@ const de: Catalog = {
     problem_condition_state_missing:
       '{sequence}, Schritt {step}: {device} kann den Zustand aus der Bedingung nicht haben.',
     problem_condition_never_known:
-      '{sequence}, Schritt {step}: der Hub kennt den Zustand von {device} nicht, die Bedingung bewirkt also jedes Mal dasselbe.',
+      '{sequence}, Schritt {step}: der Hub kennt den Zustand von {device} nicht, den die Bedingung prüft.',
     problem_condition_unknown_missing:
       '{sequence}, Schritt {step}: wähle, was passieren soll, wenn der Zustand nicht bekannt ist.',
     problem_condition_empty:

@@ -197,7 +197,10 @@ function isWakeKey(device: Device, name: string): boolean {
   return (
     powerOn.some((step) => stepUsesCommand(step, device.id, [name])) &&
     !powerOn.some((step) => {
-      const sent = stepCommand(step, device);
+      // One the device no longer has counts by its name, as in `stepPowers`.
+      const sent =
+        stepCommand(step, device) ??
+        (device.type === 'HomeAssistant' ? undefined : { name: step.command ?? '' });
       return (
         sent !== undefined && ['power_on', 'power_toggle'].includes(commandClass(device, sent))
       );

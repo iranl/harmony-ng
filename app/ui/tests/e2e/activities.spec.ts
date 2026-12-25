@@ -445,7 +445,7 @@ test('makes a condition with a step in a branch, also on a small phone', async (
   await page
     .getByRole('combobox', { name: 'If the state is not known' })
     .selectOption('Run “Otherwise”');
-  const then = page.getByRole('region', { name: 'Then' });
+  const then = page.getByRole('region', { name: 'Step 3: Then' });
   await then.getByRole('button', { name: 'Add a command' }).click();
   await then.getByRole('combobox', { name: 'Command' }).selectOption('Mute');
   await then.getByRole('button', { name: 'Add a delay' }).click();

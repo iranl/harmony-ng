@@ -9,7 +9,8 @@
 
   /**
    * One sequence's steps, with the buttons that add a command, a delay, a condition or the
-   * Switched point. A branch of an If step is such a list too (`branchOf`). */
+   * Switched point. A branch of an If step is such a list too (`branchOf`).
+   */
   interface Props {
     /** Accessible name of the list. */
     label: string;
@@ -56,7 +57,10 @@
    */
   let unfolded = $state<boolean[]>([]);
 
-  /** Changes the steps' order or number, and the unfolded lines with them. */
+  /**
+   * Changes the steps' order or number, and the unfolded lines with them; not those in the branches
+   * of an If step, whose lists keep their own.
+   */
   function rearrange(change: <T>(list: T[]) => T[]): void {
     unfolded = change(steps.map((_, i) => unfolded[i] ?? false));
     steps = change(steps);

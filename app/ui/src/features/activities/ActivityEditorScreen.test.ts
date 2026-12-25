@@ -579,6 +579,9 @@ describe('ActivityEditorScreen, an existing activity', () => {
     store.snapshot = snapshotWith('step_conditions');
     await userEvent.click(await screen.findByRole('button', { name: 'Add a condition' }));
     expect(screen.getByRole('button', { name: 'Test live' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
+    expect(screen.getByRole('button', { name: 'Add a condition' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Turn on' }));
 
     // Save goes to what is still to choose, in the step's own order.
     await next('Save changes');
@@ -586,7 +589,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
     await waitFor(() => expect(unknown).toHaveFocus());
     await userEvent.selectOptions(unknown, 'else');
     await next('Save changes');
-    const then = within(screen.getByRole('region', { name: 'Then' }));
+    const then = within(screen.getByRole('region', { name: 'Step 4: Then' }));
     const add = then.getByRole('button', { name: 'Add a command' });
     await waitFor(() => expect(add).toHaveFocus());
     await userEvent.click(add);
@@ -611,7 +614,44 @@ describe('ActivityEditorScreen, an existing activity', () => {
     });
   });
 
-  it('goes to the step a problem names, not to one of that number in a branch', async () => {
+  it('goes to the condition it can only show as text when that names a deleted device', async () => {
+    const groups = {
+      all: [{ deviceId: '1', is: 'on' }, { not: { any: [{ deviceId: '77', is: 'on' }] } }],
+    };
+    const step = {
+      type: 'If',
+      when: groups,
+      on_unknown: 'else',
+      then: [{ type: 'Delay', delay: 100 }],
+      else: [],
+    };
+    const { store, saves } = open({ id: '2' }, fakeHub([{ ...music, startSequence: [step] }]));
+    store.snapshot = snapshotWith('step_conditions');
+    await userEvent.type(await screen.findByDisplayValue('Music'), '!');
+    await next('Save changes');
+    await waitFor(() => expect(screen.getByText(/delete this step/)).toHaveFocus());
+    expect(saves).toEqual([]);
+  });
+
+  it('adds no input beside one under a condition, and says where it is', async () => {
+    const step = {
+      type: 'If',
+      when: { deviceId: '1', is: 'on', at: 'start' },
+      on_unknown: 'else',
+      then: [],
+      else: [{ type: 'Command', deviceId: '1', command: 'InputCd' }],
+    };
+    const { store } = open({ id: '2' }, fakeHub([{ ...music, startSequence: [step] }]));
+    store.snapshot = snapshotWith('step_conditions');
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Inputs' }));
+    expect(await screen.findByRole('radio', { name: 'Only under a condition' })).toBeChecked();
+    expect(screen.queryByText(/^We filled these in/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    expect(await screen.findByText('Receiver: Only under a condition')).toBeInTheDocument();
+  });
+
+  it('goes to the field a problem names, in a branch or after it', async () => {
     const steps = [
       {
         type: 'If',

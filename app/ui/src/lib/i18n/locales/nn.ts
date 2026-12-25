@@ -2469,6 +2469,7 @@ const nn: Catalog = {
     proposed: 'Vi fylte inn desse ut frå einingane du valde. {set} av {total} sette.',
     undo: 'Angre',
     no_input: 'Inga inngangsendring',
+    input_in_condition: 'Berre under eit vilkår',
     no_inputs_at_all: 'Ingen av desse einingane har inngangar.',
     without_inputs: 'Ingen inngangar: {names}',
     sequences: 'Steg for å slå på og av',
@@ -2570,6 +2571,9 @@ const nn: Catalog = {
     condition_delete: 'Slett vilkår {position}',
     condition_kept:
       'Dette vilkåret har grupper som appen ikkje kan redigere: Det blir verande som det er.',
+    condition_broken:
+      'Det nemner ei eining eller ein tilstand som ikkje finst lenger, så aktiviteten kan ikkje lagrast slik: Slett dette steget.',
+    condition_branch: 'Steg {position}: {branch}',
     condition_unknown: 'Om tilstanden ikkje er kjend',
     condition_unknown_pick: 'Vel kva som skal skje',
     condition_unknown_then: 'Køyr «Då»',
@@ -2579,11 +2583,11 @@ const nn: Catalog = {
     condition_else: 'Elles',
     condition_state_refused: 'Eininga kan ikkje ha denne tilstanden: vel ein annan.',
     condition_never_known:
-      'Huben kjenner ikkje denne tilstanden til eininga: «Om tilstanden ikkje er kjend» avgjer kvar gong. Det kan du endre med «Kvar tilstanden kjem frå» i innstillingane til eininga.',
+      'Huben kjenner ikkje denne tilstanden til eininga, så han blir rekna som ikkje kjend. Det kan du endre med «Kvar tilstanden kjem frå» i innstillingane til eininga.',
     condition_assumed:
       'Når tilstanden ikkje er kjend, går Huben ut frå kommandoane han har sendt, og det kan vere feil.',
     condition_bt_link:
-      'Denne tilstanden kjem frå Bluetooth-koplinga: Når ho er lukka, veit ikkje Huben om eininga er på.',
+      'Denne tilstanden kjem frå Bluetooth-koplinga: Når Huben sjølv har lukka ho, som når han slår av eininga, veit han ikkje om eininga er på.',
     condition_power:
       'Huben slår sjølv einingane på og av, same kva liste som køyrer: vel ein annan kommando.',
     condition_text: '{device}: {state}',
@@ -2669,7 +2673,7 @@ const nn: Catalog = {
     problem_condition_state_missing:
       '{sequence}, steg {step}: {device} kan ikkje ha tilstanden vilkåret nemner.',
     problem_condition_never_known:
-      '{sequence}, steg {step}: huben kjenner ikkje tilstanden til {device}, så vilkåret gjer det same kvar gong.',
+      '{sequence}, steg {step}: huben kjenner ikkje tilstanden til {device} som vilkåret sjekkar.',
     problem_condition_unknown_missing:
       '{sequence}, steg {step}: vel kva som skal skje om tilstanden ikkje er kjend.',
     problem_condition_empty: '{sequence}, steg {step}: legg til eit steg under «Då» eller «Elles».',

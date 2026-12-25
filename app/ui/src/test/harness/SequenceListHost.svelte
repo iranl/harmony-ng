@@ -9,10 +9,11 @@
     devices: Device[];
     conditions?: boolean;
     rules?: boolean;
+    turnsOff?: boolean;
     onsteps: (steps: ActivityStep[]) => void;
   }
 
-  let { steps, devices, conditions, rules, onsteps }: Props = $props();
+  let { steps, devices, conditions, rules, turnsOff, onsteps }: Props = $props();
 
   // The steps it starts with.
   let current = $state.raw(untrack(() => steps));
@@ -24,4 +25,5 @@
   {devices}
   {conditions}
   {rules}
+  {turnsOff}
 />

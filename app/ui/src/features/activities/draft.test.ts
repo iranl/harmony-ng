@@ -7,6 +7,8 @@ import {
   duplicateDraft,
   hasNewWarning,
   inputCommands,
+  inputCount,
+  inputInCondition,
   isInputCommand,
   newDraft,
   nextOrder,
@@ -188,6 +190,27 @@ describe('inputs', () => {
 
     expect([...proposed]).toEqual([['1', 'InputGame']]);
     expect(startSequence).toEqual([commandStep('6', 'Scene'), commandStep('1', 'InputGame')]);
+  });
+
+  it('are not proposed beside one under a condition, which that would defeat', () => {
+    const condition: ActivityStep = {
+      type: 'If',
+      when: { deviceId: '1', is: 'on', at: 'start' },
+      on_unknown: 'else',
+      then: [],
+      else: [commandStep('1', 'InputGame')],
+    };
+    const draft = { ...newDraft([]), deviceIds: ['1', '5', '6'], startSequence: [condition] };
+    expect(inputInCondition(draft, receiver)).toBe(true);
+    expect(inputInCondition(draft, lamp)).toBe(false);
+    expect(inputCount(draft, devices)).toEqual({ set: 1, total: 2 });
+
+    const { startSequence, proposed } = proposeInputs(draft, devices);
+    expect([...proposed]).toEqual([['6', 'Scene']]);
+    expect(startSequence).toEqual([condition, commandStep('6', 'Scene')]);
+    // One that is sent whatever the condition says is the activity's input.
+    const both = { ...draft, startSequence: [condition, commandStep('1', 'InputBluetooth')] };
+    expect(inputInCondition(both, receiver)).toBe(false);
   });
 
   it('are taken back without the steps added since, nor an input changed since', () => {

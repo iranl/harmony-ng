@@ -351,5 +351,9 @@ describe('stepPowers', () => {
     expect(powers('Menu', wakes)).toBe(false);
     const both = [commandStep('8', 'PowerToggle'), commandStep('8', 'Home')];
     expect(powers('Home', { ...device, powerOnSequence: both })).toBe(false);
+    // One the device no longer has counts by its name, as on the Hub.
+    const gone = [commandStep('8', 'PowerOn'), commandStep('8', 'Home')];
+    expect(powers('Home', { ...device, powerOnSequence: gone })).toBe(false);
+    expect(powers('Home', { ...device, type: 'HomeAssistant', powerOnSequence: gone })).toBe(true);
   });
 });

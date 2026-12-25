@@ -2499,6 +2499,7 @@ const fr: Catalog = {
       'Nous avons rempli ces valeurs d’après les appareils choisis. {set} sur {total} renseignées.',
     undo: 'Annuler',
     no_input: 'Pas de changement d’entrée',
+    input_in_condition: 'Seulement sous une condition',
     no_inputs_at_all: 'Aucun de ces appareils n’a d’entrées.',
     without_inputs: 'Sans entrées : {names}',
     sequences: 'Étapes d’allumage et d’extinction',
@@ -2602,6 +2603,9 @@ const fr: Catalog = {
     condition_delete: 'Supprimer la condition {position}',
     condition_kept:
       'Cette condition contient des groupes que l’app ne peut pas modifier : elle reste telle quelle.',
+    condition_broken:
+      'Elle désigne un appareil ou un état qui n’existe plus, l’activité ne peut donc pas être enregistrée ainsi : supprimez cette étape.',
+    condition_branch: 'Étape {position} : {branch}',
     condition_unknown: 'Si l’état n’est pas connu',
     condition_unknown_pick: 'Choisissez quoi faire',
     condition_unknown_then: 'Exécuter « Alors »',
@@ -2612,11 +2616,11 @@ const fr: Catalog = {
     condition_else: 'Sinon',
     condition_state_refused: 'L’appareil ne peut pas avoir cet état : choisissez-en un autre.',
     condition_never_known:
-      'Le Hub ne connaît pas cet état de l’appareil : « Si l’état n’est pas connu » décide à chaque fois. « D’où vient son état » dans les réglages de l’appareil peut changer cela.',
+      'Le Hub ne connaît pas cet état de l’appareil, il compte donc comme non connu. « D’où vient son état » dans les réglages de l’appareil peut changer cela.',
     condition_assumed:
       'Quand l’état n’est pas connu, le Hub se fie aux commandes qu’il a envoyées et peut se tromper.',
     condition_bt_link:
-      'Cet état vient du lien Bluetooth : une fois le lien fermé, le Hub ne sait pas si l’appareil est allumé.',
+      'Cet état vient du lien Bluetooth : quand le Hub a fermé le lien lui-même, par exemple en éteignant l’appareil, il ne sait pas si l’appareil est allumé.',
     condition_power:
       'Le Hub allume et éteint lui-même les appareils, quelle que soit la liste : choisissez une autre commande.',
     condition_text: '{device} : {state}',
@@ -2704,7 +2708,7 @@ const fr: Catalog = {
     problem_condition_state_missing:
       '{sequence}, étape {step} : {device} ne peut pas avoir l’état indiqué par la condition.',
     problem_condition_never_known:
-      '{sequence}, étape {step} : le Hub ne connaît pas l’état de {device}, la condition fait donc chaque fois la même chose.',
+      '{sequence}, étape {step} : le Hub ne connaît pas l’état de {device} que la condition vérifie.',
     problem_condition_unknown_missing:
       '{sequence}, étape {step} : choisissez quoi faire si l’état n’est pas connu.',
     problem_condition_empty:

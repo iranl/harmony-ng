@@ -2462,6 +2462,7 @@ const nb: Catalog = {
     proposed: 'Vi fylte inn disse ut fra enhetene du valgte. {set} av {total} angitt.',
     undo: 'Angre',
     no_input: 'Ingen inngangsendring',
+    input_in_condition: 'Bare under en betingelse',
     no_inputs_at_all: 'Ingen av disse enhetene har innganger.',
     without_inputs: 'Ingen innganger: {names}',
     sequences: 'Trinn for å slå på og av',
@@ -2564,6 +2565,9 @@ const nb: Catalog = {
     condition_delete: 'Slett betingelse {position}',
     condition_kept:
       'Denne betingelsen har grupper som appen ikke kan redigere: Den beholdes som den er.',
+    condition_broken:
+      'Den nevner en enhet eller en tilstand som ikke finnes lenger, så aktiviteten kan ikke lagres slik: Slett dette trinnet.',
+    condition_branch: 'Trinn {position}: {branch}',
     condition_unknown: 'Hvis tilstanden ikke er kjent',
     condition_unknown_pick: 'Velg hva som skal skje',
     condition_unknown_then: 'Kjør «Da»',
@@ -2574,11 +2578,11 @@ const nb: Catalog = {
     condition_else: 'Ellers',
     condition_state_refused: 'Enheten kan ikke ha denne tilstanden: velg en annen.',
     condition_never_known:
-      'Huben kjenner ikke denne tilstanden til enheten: «Hvis tilstanden ikke er kjent» avgjør hver gang. Det kan du endre med «Hvor tilstanden kommer fra» i enhetens innstillinger.',
+      'Huben kjenner ikke denne tilstanden til enheten, så den regnes som ikke kjent. Det kan du endre med «Hvor tilstanden kommer fra» i enhetens innstillinger.',
     condition_assumed:
       'Når tilstanden ikke er kjent, går Huben ut fra kommandoene den har sendt, og det kan være feil.',
     condition_bt_link:
-      'Denne tilstanden kommer fra Bluetooth-koblingen: Når den er lukket, vet ikke Huben om enheten er på.',
+      'Denne tilstanden kommer fra Bluetooth-koblingen: Når Huben selv har lukket den, som når den slår av enheten, vet den ikke om enheten er på.',
     condition_power:
       'Huben slår selv enhetene på og av, uansett hvilken liste som kjører: velg en annen kommando.',
     condition_text: '{device}: {state}',
@@ -2662,7 +2666,7 @@ const nb: Catalog = {
     problem_condition_state_missing:
       '{sequence}, trinn {step}: {device} kan ikke ha tilstanden betingelsen nevner.',
     problem_condition_never_known:
-      '{sequence}, trinn {step}: huben kjenner ikke tilstanden til {device}, så betingelsen gjør det samme hver gang.',
+      '{sequence}, trinn {step}: huben kjenner ikke tilstanden til {device} som betingelsen sjekker.',
     problem_condition_unknown_missing:
       '{sequence}, trinn {step}: velg hva som skal skje hvis tilstanden ikke er kjent.',
     problem_condition_empty:

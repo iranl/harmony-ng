@@ -241,11 +241,11 @@
   /** Moves to the field that solves a problem, once its step is drawn. */
   async function reveal({ step: position }: DraftProblem): Promise<void> {
     await tick();
+    // The sequence's own list: the branches of an If step have lists of their own.
+    const missing = `[role='tabpanel'] > ol.steps > li:nth-child(${position}) [data-missing='true']`;
     const field = stepElement?.querySelector<HTMLElement>(
-      position
-        ? // The sequence's own list: the branches of an If step have lists of their own.
-          `[role='tabpanel'] > ol.steps > li:nth-child(${position}) [data-missing='true'] :is(select, button)`
-        : '[aria-invalid="true"]',
+      // `[tabindex]`: a text that says what is missing, where there is no field for it.
+      position ? `${missing} :is(select, button), ${missing}[tabindex]` : '[aria-invalid="true"]',
     );
     // In the middle: the bar covers more of the page once it says the problem.
     field?.scrollIntoView({ block: 'center' });

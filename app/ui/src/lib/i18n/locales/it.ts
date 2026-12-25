@@ -2474,6 +2474,7 @@ const it: Catalog = {
       'Abbiamo compilato questi valori in base ai dispositivi scelti. {set} di {total} impostati.',
     undo: 'Annulla',
     no_input: 'Nessun cambio di ingresso',
+    input_in_condition: 'Solo sotto una condizione',
     no_inputs_at_all: 'Nessuno di questi dispositivi ha ingressi.',
     without_inputs: 'Senza ingressi: {names}',
     sequences: 'Passi di accensione e spegnimento',
@@ -2576,6 +2577,9 @@ const it: Catalog = {
     condition_add: 'Controlla un altro stato',
     condition_delete: 'Elimina la condizione {position}',
     condition_kept: 'Questa condizione ha gruppi che l’app non può modificare: resta com’è.',
+    condition_broken:
+      'Indica un dispositivo o uno stato che non c’è più, quindi l’attività non può essere salvata così: elimina questo passo.',
+    condition_branch: 'Passo {position}: {branch}',
     condition_unknown: 'Se lo stato non è noto',
     condition_unknown_pick: 'Scegli cosa fare',
     condition_unknown_then: 'Esegui «Allora»',
@@ -2586,11 +2590,11 @@ const it: Catalog = {
     condition_else: 'Altrimenti',
     condition_state_refused: 'Il dispositivo non può avere questo stato: scegline un altro.',
     condition_never_known:
-      'L’Hub non conosce questo stato del dispositivo: decide ogni volta «Se lo stato non è noto». Puoi cambiarlo con «Da dove viene il suo stato» nelle impostazioni del dispositivo.',
+      'L’Hub non conosce questo stato del dispositivo, quindi vale come non noto. Puoi cambiarlo con «Da dove viene il suo stato» nelle impostazioni del dispositivo.',
     condition_assumed:
       'Quando lo stato non è noto, l’Hub si basa sui comandi che ha inviato e può sbagliare.',
     condition_bt_link:
-      'Questo stato viene dal collegamento Bluetooth: quando è chiuso, l’Hub non sa se il dispositivo è acceso.',
+      'Questo stato viene dal collegamento Bluetooth: dopo che l’Hub stesso ha chiuso il collegamento, come quando spegne il dispositivo, non sa se il dispositivo è acceso.',
     condition_power:
       'L’Hub accende e spegne da sé i dispositivi, qualunque lista esegua: scegli un altro comando.',
     condition_text: '{device}: {state}',
@@ -2677,7 +2681,7 @@ const it: Catalog = {
     problem_condition_state_missing:
       '{sequence}, passo {step}: {device} non può avere lo stato indicato dalla condizione.',
     problem_condition_never_known:
-      '{sequence}, passo {step}: l’Hub non conosce lo stato di {device}, quindi la condizione fa ogni volta la stessa cosa.',
+      '{sequence}, passo {step}: l’Hub non conosce lo stato di {device} che la condizione controlla.',
     problem_condition_unknown_missing:
       '{sequence}, passo {step}: scegli cosa fare se lo stato non è noto.',
     problem_condition_empty:

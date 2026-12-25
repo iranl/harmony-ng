@@ -1,5 +1,6 @@
 import { t } from '../../lib/i18n/index.svelte';
 import type { HubStore } from '../../lib/services/hub.svelte';
+import { deviceTransports } from '../../lib/services/devices';
 import type { ActivityStep, Device, StepCondition } from '../../lib/services/types';
 import { isRecord } from '../../lib/util/guards';
 import { stateSource } from '../devices/devices';
@@ -130,13 +131,18 @@ export function deviceStates(device: Device): string[] {
   ];
 }
 
-/** Whether the Hub refuses the state: an input the device has not, or a link it cannot have. */
+/**
+ * Whether the Hub refuses the state: an input the device has not, or a link it cannot have. A
+ * Bluetooth device without an address of its own uses the Hub's default host, if there is one.
+ */
 export function stateRefused(leaf: StepCondition, device: Device): boolean {
   if (leaf.is === 'input') return !readInputs(device).some(({ name }) => name === leaf.value);
-  return leaf.is === 'link_up' && !deviceHost(device);
+  return (
+    leaf.is === 'link_up' && !deviceHost(device) && !deviceTransports(device).includes('bluetooth')
+  );
 }
 
-/** Whether the Hub never knows the state, so that `on_unknown` decides each time. */
+/** Whether the Hub never knows the state (an input: never while the device is on). */
 export function neverKnown(leaf: StepCondition, device: Device): boolean {
   if (leaf.assumed === true || leaf.is === 'link_up') return false;
   if (stateSource(device) === 'assumed') return true;

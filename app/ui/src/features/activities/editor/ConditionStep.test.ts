@@ -45,6 +45,7 @@ const labels = (select: HTMLElement) =>
     .getAllByRole('option')
     .map((option) => option.textContent);
 const branch = (name: string) => screen.getByRole('region', { name });
+const message = (text: RegExp) => screen.queryByText(text);
 const condition = (n: number) => screen.getByRole('group', { name: `Condition ${n}` });
 
 const stored: ActivityStep = {
@@ -110,8 +111,41 @@ describe('ConditionStep', () => {
 
     await userEvent.selectOptions(box_('It is true when'), 'One of these is true');
     expect(state.steps[0]!.when).toEqual({ any: [stored.when, second] });
+    // A third state leaves the choice as it is, and has the focus.
+    await userEvent.click(button('Check one more state'));
+    expect(state.steps[0]!.when).toEqual({ any: [stored.when, second, stored.when] });
+    expect(box_('Device', condition(3))).toHaveFocus();
+    // The button of a deleted state goes with it: the focus stays in the condition.
+    await userEvent.click(button('Delete condition 3'));
+    expect(box_('Device', condition(2))).toHaveFocus();
     await userEvent.click(button('Delete condition 1'));
     expect(state.steps[0]!.when).toEqual(second);
+    expect(box_('Device', condition(1))).toHaveFocus();
+  });
+
+  it('waits 30 seconds at most', async () => {
+    const state = list([{ ...stored, when: { deviceId: '3', is: 'on', wait_ms: 29000 } }]);
+    const more = button('More: Wait for a known state (seconds)');
+    await userEvent.click(more);
+    expect(state.steps[0]!.when).toEqual({ deviceId: '3', is: 'on', wait_ms: 30000 });
+    await userEvent.click(more);
+    expect(state.steps[0]!.when).toEqual({ deviceId: '3', is: 'on', wait_ms: 30000 });
+  });
+
+  it('marks a device that is gone, where Save sends the user', () => {
+    list([{ ...stored, when: { deviceId: '77', is: 'on' } }]);
+    const device = box_('Device', condition(1));
+    expect(device).toHaveDisplayValue('Deleted device');
+    expect(device.closest('[data-missing]')).toHaveAttribute('data-missing', 'true');
+  });
+
+  it('says what a Bluetooth link cannot tell, not for another source', async () => {
+    list([stored]);
+    expect(message(/^This state comes from the Bluetooth link/)).toBeNull();
+    await userEvent.selectOptions(box_('Device', condition(1)), 'Box');
+    expect(message(/^This state comes from the Bluetooth link/)).toBeVisible();
+    await userEvent.selectOptions(box_('State'), 'Bluetooth link open');
+    expect(message(/^This state comes from the Bluetooth link/)).toBeNull();
   });
 
   it('checks eight states at most', () => {
@@ -140,7 +174,7 @@ describe('ConditionStep', () => {
 
   it('edits the steps of each branch, numbered within the step', async () => {
     const state = list([delayStep(), stored]);
-    const then = branch('Then');
+    const then = branch('Step 2: Then');
     expect(
       within(then)
         .getAllByRole('button')
@@ -155,7 +189,7 @@ describe('ConditionStep', () => {
     });
     expect(labels(box_('Step 2.1', then))).toEqual(['Command', 'Delay']);
 
-    await userEvent.click(button('Delete step 2.1', branch('Otherwise')));
+    await userEvent.click(button('Delete step 2.1', branch('Step 2: Otherwise')));
     expect(state.steps[1]!.else).toEqual([]);
     expect(state.steps[0]).toEqual(delayStep());
   });
@@ -163,7 +197,7 @@ describe('ConditionStep', () => {
   it('offers no power command in a branch, and names a stored one', async () => {
     const power = { ...stored, else: [commandStep('3', 'PowerOn'), commandStep('9', 'On')] };
     list([commandStep('3', 'PowerOn'), power]);
-    const rows = within(branch('Otherwise')).getAllByRole('listitem');
+    const rows = within(branch('Step 2: Otherwise')).getAllByRole('listitem');
     const own = box_('Command', rows[0]);
     expect(own).toHaveDisplayValue('PowerOn');
     expect(own).toHaveAccessibleDescription(/^The Hub turns the devices on and off itself/);
@@ -192,8 +226,46 @@ describe('ConditionStep', () => {
     const state = list([{ ...stored, when }]);
     expect(screen.getByText('all of (TV: On, not (one of (TV: On)))')).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'State' })).toBeNull();
-    await userEvent.click(button('Add a delay', branch('Then')));
+    await userEvent.click(button('Add a delay', branch('Step 1: Then')));
     expect(state.steps[0]).toEqual({ ...stored, when, then: [delayStep()] });
+  });
+
+  it('says that groups naming what is gone stop the save', () => {
+    const groups = (deviceId: string) => ({
+      all: [{ deviceId: '3', is: 'on' }, { not: { any: [{ deviceId, is: 'on' }] } }],
+    });
+    list([
+      { ...stored, when: groups('77') },
+      { ...stored, when: groups('9') },
+    ]);
+    const gone = message(/delete this step/)!;
+    expect(gone).toHaveAttribute('data-missing', 'true');
+    gone.focus();
+    expect(gone).toHaveFocus();
+    const kept = message(/it is kept as it is/)!;
+    expect(kept).toHaveAttribute('data-missing', 'false');
+  });
+
+  it('starts a state to wait for with “Off” in a branch of the turn-off steps', async () => {
+    const waits: ActivityStep = {
+      ...commandStep('3', 'Mute'),
+      complete: 'verified',
+      verify: { condition: 'off' },
+    };
+    render(SequenceListHost, {
+      steps: [{ ...stored, else: [waits] }],
+      devices: [tv],
+      conditions: true,
+      rules: true,
+      turnsOff: true,
+      onsteps: () => undefined,
+    });
+    await userEvent.click(screen.getByText(/^Waits for the state “Off”/));
+    const states = screen
+      .getAllByRole('combobox')
+      .map(labels)
+      .filter((each) => each.includes('Off') && !each.includes('Reachable'));
+    expect(states).toEqual([['Off', 'On', 'Input HDMI 1']]);
   });
 
   it('edits an If step that came in a branch', async () => {

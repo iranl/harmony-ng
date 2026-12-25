@@ -2472,6 +2472,7 @@ const es: Catalog = {
       'Hemos rellenado estos valores según los dispositivos elegidos. {set} de {total} definidas.',
     undo: 'Deshacer',
     no_input: 'Sin cambio de entrada',
+    input_in_condition: 'Solo bajo una condición',
     no_inputs_at_all: 'Ninguno de estos dispositivos tiene entradas.',
     without_inputs: 'Sin entradas: {names}',
     sequences: 'Pasos de encendido y apagado',
@@ -2574,6 +2575,9 @@ const es: Catalog = {
     condition_add: 'Comprobar otro estado',
     condition_delete: 'Eliminar la condición {position}',
     condition_kept: 'Esta condición tiene grupos que la app no puede editar: se queda como está.',
+    condition_broken:
+      'Nombra un dispositivo o un estado que ya no existe, así que la actividad no se puede guardar así: elimina este paso.',
+    condition_branch: 'Paso {position}: {branch}',
     condition_unknown: 'Si no se conoce el estado',
     condition_unknown_pick: 'Elige qué hacer',
     condition_unknown_then: 'Ejecutar «Entonces»',
@@ -2584,11 +2588,11 @@ const es: Catalog = {
     condition_else: 'Si no',
     condition_state_refused: 'El dispositivo no puede tener este estado: elige otro.',
     condition_never_known:
-      'El Hub no conoce este estado del dispositivo: siempre decide «Si no se conoce el estado». Puedes cambiarlo con «De dónde viene su estado» en los ajustes del dispositivo.',
+      'El Hub no conoce este estado del dispositivo, así que cuenta como no conocido. Puedes cambiarlo con «De dónde viene su estado» en los ajustes del dispositivo.',
     condition_assumed:
       'Cuando no se conoce el estado, el Hub se guía por los comandos que envió y puede equivocarse.',
     condition_bt_link:
-      'Este estado viene del enlace Bluetooth: cuando se cierra, el Hub no sabe si el dispositivo está encendido.',
+      'Este estado viene del enlace Bluetooth: cuando el propio Hub ha cerrado el enlace, como al apagar el dispositivo, no sabe si el dispositivo está encendido.',
     condition_power:
       'El Hub enciende y apaga los dispositivos por sí mismo, sea cual sea la lista: elige otro comando.',
     condition_text: '{device}: {state}',
@@ -2674,7 +2678,7 @@ const es: Catalog = {
     problem_condition_state_missing:
       '{sequence}, paso {step}: {device} no puede tener el estado que nombra la condición.',
     problem_condition_never_known:
-      '{sequence}, paso {step}: el Hub no conoce el estado de {device}, así que la condición hace siempre lo mismo.',
+      '{sequence}, paso {step}: el Hub no conoce el estado de {device} que comprueba la condición.',
     problem_condition_unknown_missing:
       '{sequence}, paso {step}: elige qué hacer si no se conoce el estado.',
     problem_condition_empty: '{sequence}, paso {step}: añade un paso en «Entonces» o en «Si no».',

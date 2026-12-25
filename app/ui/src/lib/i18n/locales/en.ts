@@ -2434,6 +2434,7 @@ const en = {
     proposed: 'We filled these in from the devices you picked. {set} of {total} set.',
     undo: 'Undo',
     no_input: 'No input change',
+    input_in_condition: 'Only under a condition',
     no_inputs_at_all: 'None of these devices has inputs.',
     without_inputs: 'No inputs: {names}',
     sequences: 'Turn-on and turn-off steps',
@@ -2533,6 +2534,9 @@ const en = {
     condition_add: 'Check one more state',
     condition_delete: 'Delete condition {position}',
     condition_kept: 'This condition has groups the app cannot edit: it is kept as it is.',
+    condition_broken:
+      'It names a device or a state that is no longer there, so the activity cannot be saved with it: delete this step.',
+    condition_branch: 'Step {position}: {branch}',
     condition_unknown: 'If the state is not known',
     condition_unknown_pick: 'Choose what to do',
     condition_unknown_then: 'Run “Then”',
@@ -2543,11 +2547,11 @@ const en = {
     condition_else: 'Otherwise',
     condition_state_refused: 'The device cannot have this state: choose another one.',
     condition_never_known:
-      'The Hub does not know this state of the device: “If the state is not known” decides each time. “Where its state comes from” in the device’s settings can change that.',
+      'The Hub does not know this state of the device, so it counts as not known. “Where its state comes from” in the device’s settings can change that.',
     condition_assumed:
       'When the state is not known, the Hub goes by the commands it sent, which can be wrong.',
     condition_bt_link:
-      'This state comes from the Bluetooth link: once the link is closed, the Hub does not know whether the device is on.',
+      'This state comes from the Bluetooth link: after the Hub has closed the link itself, as when it turns the device off, it does not know whether the device is on.',
     condition_power:
       'The Hub turns the devices on and off itself, whichever list runs: choose another command.',
     condition_text: '{device}: {state}',
@@ -2627,7 +2631,7 @@ const en = {
     problem_condition_state_missing:
       '{sequence}, step {step}: {device} cannot have the state the condition names.',
     problem_condition_never_known:
-      '{sequence}, step {step}: the Hub does not know the state of {device}, so the condition does the same each time.',
+      '{sequence}, step {step}: the Hub does not know the state of {device} that the condition checks.',
     problem_condition_unknown_missing:
       '{sequence}, step {step}: choose what to do if the state is not known.',
     problem_condition_empty: '{sequence}, step {step}: add a step under “Then” or “Otherwise”.',

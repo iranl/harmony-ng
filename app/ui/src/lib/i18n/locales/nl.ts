@@ -2494,6 +2494,7 @@ const nl: Catalog = {
       'We hebben deze ingevuld op basis van de gekozen apparaten. {set} van {total} ingesteld.',
     undo: 'Ongedaan maken',
     no_input: 'Geen ingangswissel',
+    input_in_condition: 'Alleen onder een voorwaarde',
     no_inputs_at_all: 'Geen van deze apparaten heeft ingangen.',
     without_inputs: 'Zonder ingangen: {names}',
     sequences: 'In- en uitschakelstappen',
@@ -2596,6 +2597,9 @@ const nl: Catalog = {
     condition_delete: 'Voorwaarde {position} verwijderen',
     condition_kept:
       'Deze voorwaarde heeft groepen die de app niet kan bewerken: ze blijft zoals ze is.',
+    condition_broken:
+      'Ze noemt een apparaat of een status die er niet meer is, dus de activiteit kan zo niet worden opgeslagen: verwijder deze stap.',
+    condition_branch: 'Stap {position}: {branch}',
     condition_unknown: 'Als de status niet bekend is',
     condition_unknown_pick: 'Kies wat er moet gebeuren',
     condition_unknown_then: '“Dan” uitvoeren',
@@ -2606,11 +2610,11 @@ const nl: Catalog = {
     condition_else: 'Anders',
     condition_state_refused: 'Het apparaat kan deze status niet hebben: kies een andere.',
     condition_never_known:
-      'De Hub kent deze status van het apparaat niet: “Als de status niet bekend is” beslist elke keer. Met “Waar de status vandaan komt” in de instellingen van het apparaat kun je dat veranderen.',
+      'De Hub kent deze status van het apparaat niet, dus geldt ze als niet bekend. Met “Waar de status vandaan komt” in de instellingen van het apparaat kun je dat veranderen.',
     condition_assumed:
       'Als de status niet bekend is, gaat de Hub uit van de verstuurde commando’s, en dat kan fout zijn.',
     condition_bt_link:
-      'Deze status komt van de Bluetooth-verbinding: als die gesloten is, weet de Hub niet of het apparaat aan staat.',
+      'Deze status komt van de Bluetooth-verbinding: als de Hub die zelf heeft gesloten, zoals bij het uitzetten van het apparaat, weet hij niet of het apparaat aan staat.',
     condition_power:
       'De Hub zet de apparaten zelf aan en uit, welke lijst er ook loopt: kies een ander commando.',
     condition_text: '{device}: {state}',
@@ -2699,7 +2703,7 @@ const nl: Catalog = {
     problem_condition_state_missing:
       '{sequence}, stap {step}: {device} kan de status uit de voorwaarde niet hebben.',
     problem_condition_never_known:
-      '{sequence}, stap {step}: de Hub kent de status van {device} niet, dus de voorwaarde doet elke keer hetzelfde.',
+      '{sequence}, stap {step}: de Hub kent de status van {device} niet die de voorwaarde controleert.',
     problem_condition_unknown_missing:
       '{sequence}, stap {step}: kies wat er moet gebeuren als de status niet bekend is.',
     problem_condition_empty: '{sequence}, stap {step}: voeg een stap toe onder “Dan” of “Anders”.',
