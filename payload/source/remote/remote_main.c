@@ -1309,6 +1309,7 @@ int main(int argc, char **argv) {
                         g_touch_need_down_latch = false;
                         printf("[*] Touch DOWN latched on SYN at (%d, %d)\n", g_touch_down_x, g_touch_down_y);
                         ui_press_begin();
+                        screen_btn_touch_up(); /* a plugin app may have taken the last touch's lift */
                         /* The gesture screen and the activity screen's handle take their touches
                          * whole: no list or page scrolls under them */
                         if (!gestures_touch_down(g_touch_down_x, g_touch_down_y)) {
