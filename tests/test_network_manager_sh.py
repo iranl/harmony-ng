@@ -26,7 +26,10 @@ network commands replaced by shell functions. Checks:
   the address stays on Ethernet; moving to Wi-Fi in DHCP mode stops only the Wi-Fi DHCP client;
 - trial of a fixed address (FixedAddressTrial): on a simulated network, a wrong address goes back
   to the previous settings by itself, on Ethernet and on Wi-Fi, and one the network answers from
-  is kept; two power cuts, at any two steps, always leave whole settings.
+  is kept; two power cuts, at any two steps, always leave whole settings;
+- a fixed address of before stays out of use with DHCP;
+- Wi-Fi monitor: a fixed address without a gateway stays (no DHCP client is started for it); when
+  the gateway stops answering, a new DHCP client only starts once a DHCP server answers.
 """
 
 from __future__ import annotations
@@ -863,6 +866,50 @@ case "$*" in *" -D "*) [ $found -ne 0 ] ;; *" -f "*) [ $found -eq 0 ] ;; esac
         self.go("kill() { return 0; }\ndo_apply\nwait")
         self.assertEqual(self.address("ath0"), "192.168.1.50")
         self.assertFalse((self.root / "dhcp").exists(), "no new lease asked for")
+
+    def test_change_to_dhcp_keeps_the_fixed_address_out_of_use(self):
+        # the web app leaves the old address in the file: at the next start it took the lease's place
+        self.link("eth1")
+        self.link("ath0")   # a Pro on Wi-Fi: its Ethernet port has no cable
+        (self.root / "sys/class/net/eth1/carrier").write_text("0\n")
+        (self.root / "gw").write_text("192.168.1.1 0.0.0.0 UG 0 0 0 ath0\n")
+        self.conf.write_text(self.WRONG.replace("static", "dhcp"))
+        self.go("do_boot\nPOLLS=10\nrun_monitor")
+        self.assertEqual(self.address("ath0"), "192.168.1.50")
+        self.assertIn('ETH_IP="192.168.77.50"', self.conf.read_text(), "kept for the form of the web app")
+
+    def test_fixed_address_without_a_gateway_stays_on_wifi(self):
+        # no default route there: the monitor must not ask a DHCP server for another address
+        self.link("ath0", "192.168.1.70")
+        self.conf.write_text(self.NO_GATEWAY)
+        self.go("POLLS=20\nrun_monitor")
+        self.assertEqual(self.address("ath0"), "192.168.1.70")
+        self.assertFalse((self.root / "dhcp").exists(), "a DHCP client was started")
+        # a fixed mode without an address runs DHCP (ensure_wifi): asked again as before
+        self.link("ath0")
+        self.conf.write_text('ETH_MODE="static"\nETH_IP=""\n')
+        self.go("start_udhcpc_wifi() { udhcpc -i ath0; }\nPOLLS=20\nrun_monitor")
+        self.assertTrue((self.root / "dhcp").exists())
+
+    def test_router_off_keeps_the_lease(self):
+        # the access point still works, the router (gateway and DHCP server) answered once and is off
+        router = """
+ping() { [ -z "$_pinged" ] || return 1; _pinged=1; }
+timeout() { shift 3; "$@"; }
+udhcpc() { case " $* " in *" -s /bin/true "*) [ -f dhcp_server ] ;; *) echo "$2" >> dhcp; echo 192.168.20.50 > net_ath0 ;; esac; }
+start_udhcpc_wifi() { udhcpc -i ath0; }
+POLLS=45
+run_monitor"""
+        self.conf.write_text(self.OLD)
+        for server, address in ((False, "192.168.1.50"), (True, "192.168.20.50")):
+            with self.subTest(dhcp_server=server):
+                self.link("ath0")
+                (self.root / "gw").write_text("192.168.1.1 0.0.0.0 UG 0 0 0 ath0\n")
+                if server:   # another router took its place: a new lease is needed
+                    (self.root / "dhcp_server").write_text("")
+                self.go(router)
+                self.assertEqual(self.address("ath0"), address)
+                self.assertEqual((self.root / "dhcp").exists(), server, "a DHCP client clears the address")
 
     # the Hub loses power at step $CUT of its writes to ethernet.conf*: before the write when
     # CUT_BEFORE is set, else right after it
