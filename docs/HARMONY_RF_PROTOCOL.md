@@ -630,7 +630,8 @@ and hub_rf (`rf_cmdstate.c`) draws them on the remotes:
 
 Payload:
 - `payload[0]`: the config version the indexes belong to; the remote drops a frame of another
-  version, and every frame while a push runs (it ACKs them all the same).
+  version (it ACKs it all the same). While a push runs it drops every frame without an ACK, so the
+  Hub keeps the values as not delivered.
 - `payload[1]`: item count, 1..4.
 - then 5 bytes an item: kind (`0x01` button entry: `a` = `payload[0]` of its
   `RF_MSG_BUTTON_LIST_CHUNK`, `b` = 0; `0x02` device row: `a` = device index, `b` = command

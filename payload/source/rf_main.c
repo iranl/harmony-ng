@@ -462,10 +462,9 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
             if (ver_changed || access(vpath, F_OK) != 0) rf_state_save_version_file(slot);
             printf("[*] VERSION_REPORT: Slot %d -> SW v%s, Config v%d, caps 0x%06X, caps9 0x%02X, libc %u\n", slot,
                    g_remote_versions[idx].sw_version, cfg_ver, (unsigned)caps, caps9, g_remote_versions[idx].libc);
-            if (!is_ota_busy()) {
-                rf_sleep_remote_heard(slot, 1);
-                rf_cmdstate_remote_heard(slot, 1);
-            }
+            if (!is_ota_busy()) rf_sleep_remote_heard(slot, 1);
+            /* also while another remote is updated: it draws nothing now, and the hold sends after that */
+            rf_cmdstate_remote_heard(slot, 1);
             if (caps_changed && cfg_ver == g_config_version) {
                 printf("[*] Slot %d capabilities changed: new config version for a push\n", slot);
                 rf_config_version_bump();
@@ -514,6 +513,7 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
             if (get_monotonic_ms() - g_remote_versions[slot - 1].last_report_ms > 5000) {
                 rf_ha_states_lost(slot); /* it was: remote_ui may have started */
                 rf_ha_heard(slot);
+                rf_cmdstate_remote_heard(slot, 1);
             }
             rf_frame_t ack;
             rf_build_ack(&ack, slot, f->seq, 0x00);
@@ -590,6 +590,12 @@ bool rf_restart_due(void) {
 /* A transfer the remotes wait for: the reported states wait for its end (rf_cmdstate.h) */
 static bool cmdstate_hold(void) {
     return rf_config_push_active() || is_ota_busy() || rf_plugin_busy() || rf_blob_busy();
+}
+
+/* What rf_cmdstate.c takes from the rest of hub_rf; a function of its own for the tests, which run no main() */
+void hub_rf_wire_cmdstate(void) {
+    g_rf_slot_forget_hook = rf_cmdstate_forget;
+    rf_cmdstate_set_hold(cmdstate_hold);
 }
 
 static void sig_handler(int sig) {
@@ -711,8 +717,7 @@ int main(int argc, char **argv) {
     }
 
     /* before the threads that send and forget them */
-    g_rf_slot_forget_hook = rf_cmdstate_forget;
-    rf_cmdstate_set_hold(cmdstate_hold);
+    hub_rf_wire_cmdstate();
 
     pthread_t sync_th;
     if (rf_create_thread(&sync_th, 64 * 1024, activity_sync_worker, NULL) != 0) {

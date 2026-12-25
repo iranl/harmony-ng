@@ -17,6 +17,7 @@
  *   buttons and favourites come before the rows when all together are more than fit, a device past
  *   the 32 the remote shows still counts for a button, a select option's button has none. None
  *   for a remote without the capability.
+ *   After a push the remote does not acknowledge, every state goes again.
  * Same harness as test_rf_push_ui_opts.c: the real hub_rf sources, /dev/rfspi a socket pair, a
  * radio thread that ACKs every frame. */
 #undef main
@@ -30,6 +31,7 @@
 #include "rf_state.h"
 #include "rf_spi.h"
 #include "rf_config_push.h"
+#include "rf_cmdstate.h"
 
 #define MAX_FRAMES 4096
 
@@ -40,6 +42,7 @@ typedef struct {
 
 static int s_radio_fd = -1;
 static volatile int s_stop;
+static volatile int s_deaf; /* the remotes hear nothing: no ACK */
 static frame_t s_frames[3][MAX_FRAMES];
 static int s_frame_count[3];
 
@@ -56,7 +59,7 @@ static void *radio_worker(void *arg) {
                 fr->type = buf[3];
                 memcpy(fr->p, &buf[5], 25);
             }
-            rf_signal_ack(buf[2] & 0x0F, 0, NULL);
+            if (!s_deaf) rf_signal_ack(buf[2] & 0x0F, 0, NULL);
         }
     }
     return NULL;
@@ -69,21 +72,42 @@ static void write_file(const char *path, const char *text) {
     fclose(f);
 }
 
-static void run_push(void) {
+static int s_sv[2];
+static pthread_t s_radio_th;
+static void radio_on(void) {
     memset(s_frame_count, 0, sizeof(s_frame_count));
     s_stop = 0;
-    int sv[2];
-    if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) != 0) { perror("socketpair"); exit(1); }
-    g_rf_fd = sv[0];
-    s_radio_fd = sv[1];
-    pthread_t th;
-    pthread_create(&th, NULL, radio_worker, NULL);
-    config_push_worker(NULL);
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, s_sv) != 0) { perror("socketpair"); exit(1); }
+    g_rf_fd = s_sv[0];
+    s_radio_fd = s_sv[1];
+    pthread_create(&s_radio_th, NULL, radio_worker, NULL);
+}
+
+static void radio_off(void) {
     s_stop = 1;
-    shutdown(sv[0], SHUT_RDWR);
-    pthread_join(th, NULL);
-    close(sv[0]);
-    close(sv[1]);
+    shutdown(s_sv[0], SHUT_RDWR);
+    pthread_join(s_radio_th, NULL);
+    close(s_sv[0]);
+    close(s_sv[1]);
+}
+
+static void run_push(void) {
+    radio_on();
+    config_push_worker(NULL);
+    radio_off();
+}
+
+/* The items of the state frames slot 1 gets (and acknowledges) after one look at the state file */
+static int states_sent(void) {
+    radio_on();
+    rf_cmdstate_poll();
+    usleep(500000); /* the sender is a thread of its own */
+    radio_off();
+    int n = 0;
+    for (int i = 0; i < s_frame_count[1]; i++) {
+        if (s_frames[1][i].type == RF_MSG_UI_STATE) n += s_frames[1][i].p[1];
+    }
+    return n;
 }
 
 static int s_fail;
@@ -222,6 +246,8 @@ static void test_state_targets(void) {
     write_file("/data/harmony/remote_slot2_map.json", map);
     g_remote_versions[0].caps |= RF_CAP_UI_STATE;
     write_file("/data/harmony/rf_ui_targets_2.txt", "v1\n1 0 0\t18\tCmd18\n"); /* of an earlier remote */
+    write_file("/data/harmony/test_cmd_state", "19\t2\t-1\tCmd19\n");
+    rf_cmdstate_set_files("/data/harmony/test_cmd_state", "/data/harmony");
     run_push();
     int n = read_targets(1);
     char ver[16];
@@ -252,6 +278,19 @@ static void test_state_targets(void) {
     CHECK(n == 6 + 6 + 1, "targets: 6 buttons, 6 rows of 18 and 19, 1 of 3's page");
     if (n != 13) printf("    got %d:\n%s", n, s_targets);
     CHECK(read_targets(2) == 0 && s_targets[0] == '\0', "targets: none kept for a remote that does not draw them");
+
+    /* The caller side of rf_cmdstate_push_failed(): the remote took part of a push that failed and
+       loads its saved config again, with no state, so all of them go once more */
+    g_remote_versions[0].config_version = g_config_version; /* as it reports */
+    CHECK(states_sent() == 2, "states: the favourite and the row of Cmd19 after the push");
+    CHECK(states_sent() == 0, "states: once only");
+    s_deaf = 1;
+    run_push();
+    s_deaf = 0;
+    g_paired_remotes[0].link_lost = false; /* heard again */
+    int again = states_sent();
+    CHECK(again == 13, "states: all again after a push without ACKs");
+    if (again != 13) printf("    got %d\n", again);
 
     /* more rows than fit: the buttons keep their places */
     strcpy(devs, "{\"devices\": [");

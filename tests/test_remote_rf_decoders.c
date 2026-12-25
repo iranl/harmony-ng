@@ -447,8 +447,11 @@ int main(void) {
             UI_FRAME((uint8_t)(cv + 1), 1, RF_UI_KIND_BUTTON, 2, 0, RF_UI_STATE_OFF, 0);
             CHECK(g_rf_buttons[2].ui_state == RF_UI_STATE_ON, "a frame of another config version changes nothing");
             g_is_syncing_config = true;
-            UI_FRAME(cv, 1, RF_UI_KIND_BUTTON, 2, 0, RF_UI_STATE_OFF, 0);
+            uint8_t us_sync[25] = {cv, 1, RF_UI_KIND_BUTTON, 2, 0, RF_UI_STATE_OFF, 0};
+            last_ack(NULL);
+            hub(RF_MSG_UI_STATE, RF_FLAG_ACK_REQ, us_sync, sizeof(us_sync));
             CHECK(g_rf_buttons[2].ui_state == RF_UI_STATE_ON, "nor does one in the middle of a push");
+            CHECK(last_ack(NULL) == -1, "a state frame dropped in the middle of a push was ACKed: the Hub counts it as shown");
             g_is_syncing_config = false;
             UI_FRAME(cv, 5, RF_UI_KIND_BUTTON, 2, 0, RF_UI_STATE_OFF, 0);
             UI_FRAME(cv, 255, RF_UI_KIND_BUTTON, 2, 0, RF_UI_STATE_OFF, 0);

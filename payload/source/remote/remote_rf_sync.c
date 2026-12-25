@@ -936,11 +936,12 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
 
         case RF_MSG_UI_STATE: {
             /* The reported state of commands on its buttons (rf_cmdstate.h): only for the
-             * config held, never in the middle of a push (the indexes are being replaced). ACKed
-             * either way: a frame of another config is old news, and the Hub sends again after
-             * the push it waits for. */
-            bool syncing = g_is_syncing_config;
-            if (!syncing && apply_ui_state(f->payload, (uint8_t)sizeof(f->payload)) == 0) g_screen_dirty = true;
+             * config held. A frame of another config is old news: ACKed and dropped. In the middle
+             * of a push (the indexes are being replaced) there is no ACK: a push that fails brings
+             * the saved config back with every state unknown, and the Hub must not count this one
+             * as shown. */
+            if (g_is_syncing_config) break;
+            if (apply_ui_state(f->payload, (uint8_t)sizeof(f->payload)) == 0) g_screen_dirty = true;
             if (f->flags & RF_FLAG_ACK_REQ) {
                 rf_frame_t ack;
                 rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);

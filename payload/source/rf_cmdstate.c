@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #include "rf_cmdstate.h"
 #include "rf_spi.h"
+#include "atomic_file.h"
 #include "device_state.h" /* DEVICE_STATE_CMD_FILE */
 
 #include <errno.h>
@@ -169,24 +170,25 @@ static void targets_path(uint8_t slot, char *out, size_t len) {
 /* Written whole and renamed; the first line is "v<version>", then "kind a b\tdev\tcmd". From the
  * caller's list, without s_lock; s_file_lock held. */
 static void save_targets(uint8_t slot, uint8_t ver, const rf_ui_targets_t *l) {
-    char path[256], tmp[264];
+    char path[256];
     targets_path(slot, path, sizeof(path));
     if (!l || !l->t || l->n == 0) {
         unlink(path);
         return;
     }
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    FILE *f = fopen(tmp, "w");
-    int ok = f != NULL && fprintf(f, "v%u\n", (unsigned)ver) > 0;
+    size_t cap = 16 + (size_t)l->n * (sizeof(rf_ui_target_t) + 16), used = 0; /* "k a b\t" and "\t\n": 14 at most */
+    char *text = (char *)malloc(cap);
+    int ok = text != NULL;
+    if (ok) used = (size_t)snprintf(text, cap, "v%u\n", (unsigned)ver);
     for (int i = 0; ok && i < l->n; i++) {
-        ok = fprintf(f, "%u %u %u\t%s\t%s\n", l->t[i].kind, l->t[i].a, l->t[i].b, l->t[i].dev, l->t[i].cmd) > 0;
+        int k = snprintf(text + used, cap - used, "%u %u %u\t%s\t%s\n", l->t[i].kind, l->t[i].a, l->t[i].b, l->t[i].dev,
+                         l->t[i].cmd);
+        ok = k > 0 && (size_t)k < cap - used;
+        if (ok) used += (size_t)k;
     }
-    if (f) ok = (fclose(f) == 0) && ok;
-    if (!ok || rename(tmp, path) != 0) {
-        /* an old list must not come back with the same version number later */
-        unlink(tmp);
-        unlink(path);
-    }
+    /* on a failure the old list goes: it must not come back with the same version number later */
+    if (!ok || atomic_file_write_str(path, text) != 0) unlink(path);
+    free(text);
 }
 
 /* The flash copy, when it belongs to the config version the remote reports */
