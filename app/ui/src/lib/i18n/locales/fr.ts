@@ -189,11 +189,15 @@ const fr: Catalog = {
   ha_value: {
     level: 'Valeur (%)',
     level_hint: 'De 0 à 100, par exemple une luminosité de 60 %, au dixième près.',
+    degrees: 'Valeur ({unit})',
+    degrees_hint: 'De {low} à {high}, par pas de {step}.',
     option: 'Valeur',
     none: 'Aucune valeur',
     missing: 'Pas encore de valeur : le Hub n’envoie rien tant qu’aucune n’est choisie.',
     range:
       'Un pourcentage de 0 à 100. D’ici là, la valeur n’est pas enregistrée et le Hub n’envoie rien.',
+    degrees_range:
+      'Un nombre de {low} à {high}. D’ici là, la valeur n’est pas enregistrée et le Hub n’envoie rien.',
     not_an_option:
       '{value} n’est pas proposé pour le moment. La valeur reste enregistrée et le Hub n’envoie rien tant que l’appareil ne la propose pas à nouveau.',
   },
@@ -3969,6 +3973,7 @@ const fr: Catalog = {
     fan: 'Ventilateurs',
     media_player: 'Lecteurs multimédias',
     scene: 'Scènes et scripts',
+    climate: 'Thermostats',
     standard: 'Icône standard',
     reset: 'Par défaut',
     use: 'Utiliser cette icône',

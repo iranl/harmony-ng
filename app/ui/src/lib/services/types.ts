@@ -504,6 +504,13 @@ export interface DeviceStateEntry {
   color_temp?: number | null;
   /** 0 to 1: a light's colour, 0 to 360 degrees. */
   hue?: number | null;
+  /**
+   * A thermostat's mode and fan speed, texts of its own `select` commands, and the temperature it
+   * measures, in the unit of its target (docs/API.md 13.4, capability `ha_climate`).
+   */
+  mode?: string | null;
+  fan_mode?: string | null;
+  temperature?: number | null;
   /** Optional media metadata (docs/API.md 13.4, capability `device_state_media`). */
   title?: string | null;
   artist?: string | null;
@@ -848,6 +855,13 @@ export interface DeviceCommand {
   kind?: string;
   /** A `select` command's choices (12.2). */
   options?: string[];
+  /**
+   * What 0 and 1 of a `slider` stand for (12.2): a thermostat's target, in steps of `step`, or a
+   * light's white in kelvin, without `step` and `unit`.
+   */
+  range?: number[];
+  step?: number;
+  unit?: string;
   /**
    * A Home Assistant device's command: its `key`. A Combined device's `ha` command (3.10): the
    * `HomeAssistant` device and command key it points at.

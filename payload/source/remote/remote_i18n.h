@@ -376,6 +376,7 @@ typedef enum {
     STR_HA_BY_AREA,
     STR_HA_BY_DOMAIN,
     STR_HA_NO_AREA,
+    STR_HA_ROOM,
     STR_COUNT
 } remote_str_id_t;
 

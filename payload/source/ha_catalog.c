@@ -62,7 +62,7 @@ static const char *const k_kinds[] = {"button", "switch", "slider", "select", NU
 static const char *const k_classes[] = {"power_on", "power_off", "power_toggle", "input", "wake",
                                         "toggle", "step", "action", NULL};
 static const char *const k_state_fields[] = {"power", "muted", "level", "volume", "input",
-                                             "color_temp", "hue", NULL};
+                                             "color_temp", "hue", "mode", "fan_mode", NULL};
 
 static void lower_copy(const char *in, char *out, size_t out_sz) {
     size_t i = 0;
@@ -421,6 +421,43 @@ static int kelvin_ok(const cJSON *j) {
            j->valuedouble == (double)(int)j->valuedouble;
 }
 
+static int given(const cJSON *j) {
+    return j && !cJSON_IsNull(j);
+}
+
+/* "range", "step" and "unit" of a slider (12.2): a white's kelvins have the range alone, which a
+ * remote gets as two 16-bit numbers (RF_MSG_HA_STATE); a level has all three, a thermostat's
+ * degrees, which it gets as text (RF_HA_TEXT_RANGE) */
+static int check_range(const char *who, const cJSON *c, const char *kind, const char *sf, char *err, size_t err_len) {
+    const cJSON *range = cJSON_GetObjectItemCaseSensitive(c, "range");
+    const cJSON *step = cJSON_GetObjectItemCaseSensitive(c, "step");
+    const cJSON *unit = cJSON_GetObjectItemCaseSensitive(c, "unit");
+    int slider = strcmp(kind, "slider") == 0;
+    int white = slider && sf && strcmp(sf, "color_temp") == 0, level = slider && sf && strcmp(sf, "level") == 0;
+    if (!given(range) && !given(step) && !given(unit)) return 0;
+    if (!white && !level) FAIL("%s: range: only for a slider with stateField color_temp or level", who);
+    if (white && (given(step) || given(unit))) FAIL("%s: step, unit: only for a slider with stateField level", who);
+    const cJSON *lo = cJSON_IsArray(range) ? cJSON_GetArrayItem(range, 0) : NULL;
+    const cJSON *hi = cJSON_IsArray(range) ? cJSON_GetArrayItem(range, 1) : NULL;
+    int two = cJSON_GetArraySize(range) == 2;
+    if (white) {
+        if (!two || !kelvin_ok(lo) || !kelvin_ok(hi) || lo->valuedouble >= hi->valuedouble)
+            FAIL("%s: range: two whole numbers from 1 to 65535, the lower one first", who);
+        return 0;
+    }
+    if (!given(range) || !given(step) || !given(unit)) FAIL("%s: range, step, unit: a level has all three or none", who);
+    if (!two || !cJSON_IsNumber(lo) || !cJSON_IsNumber(hi) || !(lo->valuedouble >= HA_RANGE_MIN) ||
+        !(hi->valuedouble <= HA_RANGE_MAX) || !(lo->valuedouble < hi->valuedouble))
+        FAIL("%s: range: two numbers from %d to %d, the lower one first", who, HA_RANGE_MIN, HA_RANGE_MAX);
+    /* a value travels as thousandths of the range (RF_MSG_HA_VALUE): a smaller step would get lost */
+    double width = hi->valuedouble - lo->valuedouble;
+    if (!cJSON_IsNumber(step) || !(step->valuedouble * 1000 >= width * 0.999999) || !(step->valuedouble <= width * 1.000001))
+        FAIL("%s: step: from a thousandth of the range to all of it", who);
+    if (!text_ok(unit, HA_UNIT_MAX))
+        FAIL("%s: unit: 1 to %d bytes without <, > or control characters", who, HA_UNIT_MAX);
+    return 0;
+}
+
 /* Catalog command metadata rules (12.2): shared between ha_catalog_check() and import_take() */
 static int check_cmd_fields(const char *who, const cJSON *c, char *err, size_t err_len) {
     if (!text_ok(cJSON_GetObjectItemCaseSensitive(c, "label"), HA_TEXT_MAX))
@@ -452,18 +489,12 @@ static int check_cmd_fields(const char *who, const cJSON *c, char *err, size_t e
         FAIL("%s: class: one of power_on, power_off, power_toggle, input, wake, toggle, step, action", who);
     const cJSON *sf = cJSON_GetObjectItemCaseSensitive(c, "stateField");
     if (sf && !(cJSON_IsString(sf) && in_set(sf->valuestring, k_state_fields)))
-        FAIL("%s: stateField: one of power, muted, level, volume, input, color_temp, hue", who);
-    /* the light's range in kelvin, which a remote gets as two 16-bit numbers (RF_MSG_HA_STATE) */
-    const cJSON *range = cJSON_GetObjectItemCaseSensitive(c, "range");
-    if (range && !cJSON_IsNull(range)) {
-        if (strcmp(kind, "slider") != 0 || !sf || strcmp(sf->valuestring, "color_temp") != 0)
-            FAIL("%s: range: only for a slider with stateField color_temp", who);
-        const cJSON *lo = cJSON_IsArray(range) ? cJSON_GetArrayItem(range, 0) : NULL;
-        const cJSON *hi = cJSON_IsArray(range) ? cJSON_GetArrayItem(range, 1) : NULL;
-        if (cJSON_GetArraySize(range) != 2 || !kelvin_ok(lo) || !kelvin_ok(hi) || lo->valuedouble >= hi->valuedouble)
-            FAIL("%s: range: two whole numbers from 1 to 65535, the lower one first", who);
-    }
-    return 0;
+        FAIL("%s: stateField: one of power, muted, level, volume, input, color_temp, hue, mode, fan_mode", who);
+    /* a remote knows both by the kind of the command: for a slider they are a light's colours */
+    if (sf && (strcmp(sf->valuestring, "mode") == 0 || strcmp(sf->valuestring, "fan_mode") == 0) &&
+        strcmp(kind, "select") != 0)
+        FAIL("%s: stateField: %s only for kind select", who, sf->valuestring);
+    return check_range(who, c, kind, sf ? sf->valuestring : NULL, err, err_len);
 }
 
 static int check_commands(const char *dkey, const cJSON *cmds, char *err, size_t err_len) {
@@ -604,6 +635,10 @@ static cJSON *merged_command(const cJSON *c, const cJSON *sc) {
     set_item(m, "stateField", cJSON_IsString(sf) ? cJSON_CreateString(sf->valuestring) : NULL);
     const cJSON *range = cJSON_GetObjectItemCaseSensitive(c, "range");
     set_item(m, "range", cJSON_IsArray(range) ? cJSON_Duplicate(range, 1) : NULL);
+    const cJSON *step = cJSON_GetObjectItemCaseSensitive(c, "step");
+    set_item(m, "step", cJSON_IsNumber(step) ? cJSON_Duplicate(step, 1) : NULL);
+    const cJSON *unit = cJSON_GetObjectItemCaseSensitive(c, "unit");
+    set_item(m, "unit", cJSON_IsString(unit) ? cJSON_CreateString(unit->valuestring) : NULL);
     /* fields of a command of another kind of device do not belong here */
     cJSON_DeleteItemFromObjectCaseSensitive(m, "keyCode");
     cJSON_DeleteItemFromObjectCaseSensitive(m, "raw");
@@ -1099,6 +1134,15 @@ static void ids_add(char *list, size_t len, const char *id) {
     if (n + strlen(id) + 3 < len) snprintf(list + n, len - n, "%s%s", n ? ", " : "", id);
 }
 
+/* A backup of 4.1.0 or older has the range of a thermostat's target without its step and unit, which
+ * that Hub did not know: the range goes too, and the next catalog brings all three */
+static void drop_lone_range(cJSON *c) {
+    const char *kind = str_of(c, "kind"), *sf = str_of(c, "stateField");
+    if (!kind || strcmp(kind, "slider") != 0 || !sf || strcmp(sf, "level") != 0) return;
+    if (given(cJSON_GetObjectItemCaseSensitive(c, "step")) || given(cJSON_GetObjectItemCaseSensitive(c, "unit"))) return;
+    cJSON_DeleteItemFromObjectCaseSensitive(c, "range");
+}
+
 /* "Import on a Hub without them" (12.3): takes the file's devices in ha_in (each with ha.key) */
 static int import_take(cJSON *devs, cJSON *ha_in, long *taken_max, char *err, size_t err_len) {
     int n = cJSON_GetArraySize(ha_in);
@@ -1197,7 +1241,7 @@ static int import_take(cJSON *devs, cJSON *ha_in, long *taken_max, char *err, si
         /* its commands' keys, names and catalog fields (12.2): a repeated key makes merged_device()
          * drop one, equal names without case block later catalogs, and sanitize_ha_device() leaves
          * HA fields untouched */
-        const cJSON *c1;
+        cJSON *c1;
         cJSON_ArrayForEach(c1, cJSON_GetObjectItemCaseSensitive(h, "commands")) {
             const char *k1 = ha_key_of(c1);
             if (!k1) continue;
@@ -1227,6 +1271,7 @@ static int import_take(cJSON *devs, cJSON *ha_in, long *taken_max, char *err, si
                 if (err && err_len) snprintf(err, err_len, "%s: transport must be \"ha\"", who);
                 return 400;
             }
+            drop_lone_range(c1);
             int frc = check_cmd_fields(who, c1, err, err_len);
             if (frc) return frc;
             const cJSON *c2;
@@ -1283,10 +1328,10 @@ static int import_take(cJSON *devs, cJSON *ha_in, long *taken_max, char *err, si
             const char *ck = ha_key_of(c);
             if (ck) {
                 set_str(c, "transport", "ha");
-                if (cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(c, "options")))
-                    cJSON_DeleteItemFromObjectCaseSensitive(c, "options");
-                if (cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(c, "range")))
-                    cJSON_DeleteItemFromObjectCaseSensitive(c, "range");
+                static const char *const optional[] = {"options", "range", "step", "unit"};
+                for (size_t k = 0; k < sizeof(optional) / sizeof(optional[0]); k++)
+                    if (cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(c, optional[k])))
+                        cJSON_DeleteItemFromObjectCaseSensitive(c, optional[k]);
                 cJSON *cha = cJSON_CreateObject();
                 cJSON_AddStringToObject(cha, "key", ck);
                 cJSON_AddFalseToObject(cha, "exported");

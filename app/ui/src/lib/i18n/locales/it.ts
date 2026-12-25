@@ -189,11 +189,15 @@ const it: Catalog = {
   ha_value: {
     level: 'Valore (%)',
     level_hint: 'Da 0 a 100, ad esempio una luminosità del 60 %, al decimo.',
+    degrees: 'Valore ({unit})',
+    degrees_hint: 'Da {low} a {high}, a passi di {step}.',
     option: 'Valore',
     none: 'Nessun valore',
     missing: 'Ancora nessun valore: l’Hub non invia nulla finché non ne viene impostato uno.',
     range:
       'Una percentuale da 0 a 100. Fino ad allora viene salvato senza valore e l’Hub non invia nulla.',
+    degrees_range:
+      'Un numero da {low} a {high}. Fino ad allora viene salvato senza valore e l’Hub non invia nulla.',
     not_an_option:
       '{value} non è disponibile al momento. Resta salvato e l’Hub non invia nulla finché il dispositivo non lo offre di nuovo.',
   },
@@ -3935,6 +3939,7 @@ const it: Catalog = {
     fan: 'Ventilatori',
     media_player: 'Lettori multimediali',
     scene: 'Scene e script',
+    climate: 'Termostati',
     standard: 'Icona standard',
     reset: 'Predefinita',
     use: 'Usa questa icona',

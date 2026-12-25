@@ -220,6 +220,11 @@ bool screen_btn_touch_up(void);
 #define HA_KNOB 28
 #define HA_TRACK_X (HA_BACK_EDGE + HA_KNOB / 2)
 #define HA_TRACK_W (FB_WIDTH - 8 - 12 - HA_TRACK_X)
+/* A thermostat's target has a "-" and a "+" button instead of a track: a touch left or right of its
+ * middle, HA_TEMP_SIDE wide */
+#define HA_TEMP_SIDE 76
+#define HA_TEMP_BTN_W 56
+#define HA_TEMP_BTN_H 46
 /* A drag along a Home Assistant slider (remote_ui_devices.c): down arms it, move returns true once the
  * touch is the slider's (no page swipe or list scroll then), up sends the value and returns true */
 void ha_slider_touch_down(int x, int y);

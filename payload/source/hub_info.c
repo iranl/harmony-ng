@@ -67,6 +67,8 @@ static const char *const k_capabilities[] = {
     "device_state_media",  /* title, artist, album, elapsed, duration on device_state (API.md 13.4, 13.5) */
     "activity_restart",    /* POST /api/activity-restart, restart_activity; a stop while off re-sends (API.md 4.3b, 4.4) */
     "ha_light_color",      /* a light's white temperature and colour: stateField color_temp and hue (API.md 12.2, 13.4) */
+    "ha_climate",          /* a thermostat: a slider with range, step and unit, stateField mode and fan_mode, the
+                            * state's mode, fan_mode and temperature (API.md 12.2, 13.4) */
     NULL
 };
 

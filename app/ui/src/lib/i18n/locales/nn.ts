@@ -189,11 +189,15 @@ const nn: Catalog = {
   ha_value: {
     level: 'Verdi (%)',
     level_hint: 'Frå 0 til 100, til dømes ei lysstyrke på 60 %, med éin desimal.',
+    degrees: 'Verdi ({unit})',
+    degrees_hint: 'Frå {low} til {high}, i steg på {step}.',
     option: 'Verdi',
     none: 'Ingen verdi',
     missing: 'Ingen verdi enno: Huben sender ingenting før ein er sett.',
     range:
       'Ein prosent frå 0 til 100. Til då blir han lagra utan verdi, og Huben sender ingenting.',
+    degrees_range:
+      'Eit tal frå {low} til {high}. Til då blir han lagra utan verdi, og Huben sender ingenting.',
     not_an_option:
       '{value} er ikkje tilboden no. Verdien blir lagra, og Huben sender ingenting før eininga tilbyr han igjen.',
   },
@@ -3919,6 +3923,7 @@ const nn: Catalog = {
     fan: 'Vifter',
     media_player: 'Mediespelarar',
     scene: 'Scener og skript',
+    climate: 'Termostatar',
     standard: 'Standardikon',
     reset: 'Standard',
     use: 'Bruk dette ikonet',
