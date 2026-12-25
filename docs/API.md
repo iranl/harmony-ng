@@ -4750,6 +4750,9 @@ Returns remote firmware chunk update progress.
   }
   ```
 
+#### `POST /api/rf/system-ota-start?slot={1..6}`
+Updates the Linux 6.18 system of a screen remote over RF: its kernel and root file system together (`bin/arm/remote_system.tar`, `build/build_remote_system.sh`). The remote must be on its cradle or a charger. The image comes from `/tmp/remote_system.tar` when it is staged there, else it is downloaded with its signed manifest as for `ota-start`; answers, progress and errors are those of `ota-start` and `GET /api/rf/ota-status` (`image`: `system`). A failed transfer goes on where it stopped at the next call. The remote restarts at the end and goes back to its previous kernel and root file system when it does not hear the Hub within 10 minutes. A remote with U-Boot-NG refuses a bundle without U-Boot-NG support.
+
 #### `POST /api/rf/ota-start?slot={1..6}`
 Starts background remote firmware update (touchscreen remotes only).
 - **Storage & Download Policy**:

@@ -1250,18 +1250,23 @@ bit `0x80` ("RF remote", `IR_PORT_REMOTE`) is sent from the remote, not from the
 #### Remote plugins: blob transfer (`0x40`..`0x42`), `RF_MSG_PLUGIN_CTRL` (`0x44`), `RF_MSG_PLUGIN_DATA` (`0x45`)
 docs/REMOTE_PLUGINS.md describes the packages; these frames carry them. Only a remote that reports
 a theme or plugin API (`payload[10..11]` of `RF_MSG_VERSION_REPORT`) gets them; `0x43` is not used.
-- `RF_MSG_BLOB_START` (`0x40`, ACK'd): `payload[0]` kind (`0x01` plugin package; other kinds are
-  refused with `0x05`, so a later feature can send other large data the same way), `payload[1]` format (`0x01` tar.gz), `payload[2..5]` size (1 to 1,048,576 bytes,
-  `RF_BLOB_MAX_BYTES`), `payload[6..9]` CRC32 (with the size it names the blob for a resume). The
+- `RF_MSG_BLOB_START` (`0x40`, ACK'd): `payload[0]` kind (`0x01` plugin package, `0x05` the remote's
+  Linux 6.18 system, see below; a kind the remote does not know is refused with `0x05`), `payload[1]`
+  format (`0x01` tar.gz, `0x03` tar), `payload[2..5]` size (1 to 16,777,216 bytes, `RF_BLOB_MAX_BYTES`;
+  a plugin package at most 4,194,304, and 1,048,576 for both on remotes up to 4.1.0, which answer
+  `0x04`), `payload[6..9]` CRC32 (with the size it names the blob for a resume). The
   ACK's `payload[1]`: `0x00` ready, `0x01` busy (an update runs), `0x03` no room in `/tmp`, `0x04`
   too large, `0x05` kind or format not known, or a stock-kernel remote. Ready: `payload[4]` =
-  `0xF1` (`RF_OTA_WINDOWED`), `payload[6..7]` the 26-byte chunk to resume from, `payload[2..3]` the
+  `0xF1` (`RF_OTA_WINDOWED`), `payload[6..8]` the 26-byte chunk to resume from (24 bits; `[8]` is 0 from
+  older remotes), `payload[2..3]` the
   22-byte chunk to resume from. The Hub sends up to 4 `RF_MSG_WAKE` first and both sides use power
   mode `0x30` for the transfer, as for an OTA.
 - Data: the OTA data frames (header `0x60`, 26 bytes, windowed, see the RF OTA transfer above),
   which a remote takes while a blob is open and no OTA runs; or `RF_MSG_BLOB_CHUNK` (`0x41`, ACK'd,
   `payload[0..1]` chunk index, `payload[2]` length, `payload[3..24]` up to 22 bytes; the ACK carries
-  the contiguous count in `payload[2..3]`). A blob without data for 60 s is closed; the received
+  the contiguous count in `payload[2..3]`, and its bits 16 to 23 in `payload[5]`). The Hub's sender
+  keeps at most 6 frames in its radio's queue of 8, counted from the radio's own reports (`0x42`
+  delivered, `0x8F` refused), and at most 64 chunks ahead of the remote's count. A blob without data for 60 s is closed; the received
   chunks stay in RAM for a resume of the same blob.
 - `RF_MSG_BLOB_END` (`0x42`, ACK'd): `payload[0]` = `0x01`, `payload[1..20]` the first 20 bytes of
   the blob's SHA-256. The remote checks it has every chunk and the digest (`0x06` otherwise), then
@@ -1269,6 +1274,12 @@ a theme or plugin API (`payload[10..11]` of `RF_MSG_VERSION_REPORT`) gets them; 
   `payload[2]` an `RF_PLUGIN_ERR_*` (`rf_proto.h`: archive, manifest, id, reserved name, missing
   feature, file check, space, type, API, platform). The Hub sends the same frame up to 3 times,
   waiting 8 s each; a remote answers a repeated END with the result of the first.
+- Kind `0x05`, a system update: the tar of `build/build_remote_system.sh` (kernel, root file system,
+  `init` and the `install.sh` that installs them). START is refused with `0x09` when the remote is not on
+  external power, `0x01` while its last system update is not confirmed, `0x03` without room on the data
+  volume. END: the remote unpacks the bundle and runs `install.sh check`; `0x07` has its exit status in
+  `payload[2]` (`RF_SYS_ERR_*`). After `0x00` it installs, restarts, and removes the "unconfirmed" mark on
+  the first Hub frame; without one for 10 minutes it restarts into the previous system.
 - `RF_MSG_PLUGIN_CTRL` (`0x44`, ACK'd), Hub -> Remote: `payload[0]` operation (`0x01` list, `0x02`
   remove, `0x03` set theme, `0x04` launch an app, `0x05` stop the app, `0x06` ask the user to open
   an app), `payload[1]` its argument (set theme: `0x00` now, `0x01` day, `0x02` night; launch: the
