@@ -507,7 +507,7 @@ void hbus_handle_ws_message(int cfd) {
         return;
     }
     if (opcode == WS_OP_PING) {
-        ws_send_pong(cfd);
+        ws_send_pong(cfd, buf, (size_t)len);
         free(buf);
         return;
     }

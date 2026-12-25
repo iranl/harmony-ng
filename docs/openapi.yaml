@@ -3245,7 +3245,7 @@ paths:
       tags:
         - Activities
       summary: Save activity definition
-      description: No field is required. Without id (also accepted as activityId) a new activity is created with the lowest free number from 1 to 99 as its id. Defaults for a new activity are name "Custom Activity", type "Custom", icon "Default", order 1.
+      description: No field is required. Without id (also accepted as activityId) a new activity is created with the lowest free number from 1 to 99 as its id. Defaults for a new activity are name "Custom Activity", type "Custom", icon "Default", order 1. A field left out keeps the stored value of an existing activity; an empty array clears a sequence.
       requestBody:
         required: true
         content:
@@ -3265,7 +3265,7 @@ paths:
                   description: "Participating device IDs mapped to desired input names. Omit to preserve, send {} to clear."
                 startSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched, If]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 31 bytes): the fixed value sent (docs/API.md 12.4)"}, complete: {type: string, enum: [sent, acked, timed, verified], description: "When the step is complete (docs/API.md 4.6); acked only for a transport that confirms, verified only for a device with a state source and with verify"}, verify: {type: object, required: [condition], description: "With complete verified: what the device state has to show, and how long the step waits for it (docs/API.md 4.6)", properties: {condition: {type: string, pattern: "^(on|off|link_up|input=.+)$", description: "input=<name> names an entry of the device's inputs"}, timeout_ms: {type: integer, minimum: 1000, maximum: 120000, default: 15000}}}, on_fail: {type: string, enum: [retry, ask, abort], description: "What a failure does (docs/API.md 4.3a); left out, it is reported and the sequence goes on"}, when: {type: object, description: "If steps: the condition (docs/API.md 4.6c): deviceId and is (on, off, input with value, available, link_up), with at start, wait_ms and assumed as options, or one of all, any and not"}, on_unknown: {type: string, enum: [then, else], description: "If steps: the branch that runs when the condition is unknown"}, then: {type: array, items: {type: object}, description: "If steps: the steps that run when the condition is true, in the form of these"}, else: {type: array, items: {type: object}, description: "If steps: the steps that run when it is false"}}}}
                 stopSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched, If]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 31 bytes): the fixed value sent (docs/API.md 12.4)"}, complete: {type: string, enum: [sent, acked, timed, verified], description: "When the step is complete (docs/API.md 4.6); acked only for a transport that confirms, verified only for a device with a state source and with verify"}, verify: {type: object, required: [condition], description: "With complete verified: what the device state has to show, and how long the step waits for it (docs/API.md 4.6)", properties: {condition: {type: string, pattern: "^(on|off|link_up|input=.+)$", description: "input=<name> names an entry of the device's inputs"}, timeout_ms: {type: integer, minimum: 1000, maximum: 120000, default: 15000}}}, on_fail: {type: string, enum: [retry, ask, abort], description: "What a failure does (docs/API.md 4.3a); left out, it is reported and the sequence goes on"}, when: {type: object, description: "If steps: the condition (docs/API.md 4.6c): deviceId and is (on, off, input with value, available, link_up), with at start, wait_ms and assumed as options, or one of all, any and not"}, on_unknown: {type: string, enum: [then, else], description: "If steps: the branch that runs when the condition is unknown"}, then: {type: array, items: {type: object}, description: "If steps: the steps that run when the condition is true, in the form of these"}, else: {type: array, items: {type: object}, description: "If steps: the steps that run when it is false"}}}}
-                deviceIds: {type: array, items: {type: string}, description: "Devices of the activity (also accepted as devices)"}
+                deviceIds: {type: array, items: {type: string}, description: "Devices of the activity (also accepted as devices). Left out, they are those the steps of both sequences send commands to; as stored when no sequence is sent either"}
             example:
               id: "123456"
               name: Watch TV
@@ -4365,6 +4365,8 @@ paths:
         remote_settings (the names of GET /api/rf/remote-config). At most 20 entries and 2560
         bytes, sync_pending_changes_omitted counts the others; both are left out while the Hub
         does not know what the remotes have. docs/API.md 7.1.
+        radio_ok is false when the CC2544 radio has sent nothing since hub_rf started: no remote can
+        reach the Hub until it was unplugged for a minute. docs/API.md 7.1.
         When hub_rf does not run, hub_daemon answers this route, and every other /api/rf/*
         request whatever its method, with 200 and
         {"ok": true, "running": false, "state": "stopped", "connected": false,
@@ -4379,6 +4381,7 @@ paths:
               example:
                 running: true
                 ok: true
+                radio_ok: true
                 fw_version: "v1.00"
                 paired: true
                 rf_address: "12345678"

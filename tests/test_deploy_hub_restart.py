@@ -10,7 +10,7 @@ the files of the removed recovery access point are deleted and no hub_portal or 
 link is made. With --reboot and the Hub's incomplete-kernel mark the services restart instead.
 A --webui-only deploy restarts nothing (hub_daemon's file cache looks at /cache/www at most
 every 2 s): a restart there took the Hub off the network; with --reboot and the incomplete-kernel
-mark it says the services keep running. After a restart only a new hub_daemon (a PID not running
+mark it says the services keep running. While an update runs on the Hub nothing is deployed. After a restart only a new hub_daemon (a PID not running
 before it) counts as the services being back; the wait ends on time (simulated clock), also when
 each poll takes the SSH connect timeout, and a Hub that no longer answers over SSH is reported as
 such. The web UI's index.html is uploaded after the other files and the old assets are purged
@@ -121,6 +121,35 @@ class DeployHubRestart(unittest.TestCase):
         result, out = self.run_deploy(d, lambda cmd: subprocess.CompletedProcess(cmd, 1, "", ""))
         self.assertFalse(result is True, out)
         self.assertEqual(self.stopped_then_started(), (False, False), "the Hub was touched before the build")
+
+    def test_refused_while_an_update_runs(self):
+        # the deploy would delete the staged files of the update and start hub_rf during its kernel write
+        import build_webui
+        for when in ("before the deploy", "during the backup"):
+            with self.subTest(when), mock.patch.object(build_webui, "build_ui", return_value=True), \
+                 mock.patch.object(build_webui, "build_app", return_value=True):
+                d = self.make(ui="legacy")
+                updating = when == "before the deploy"
+                hub = d.run_ssh
+
+                def ssh(cmd):
+                    if cmd.startswith("ps |"):
+                        self.ssh.append(cmd)
+                        return subprocess.CompletedProcess(cmd, 0, "1\n" if updating else "0\n", "")
+                    return hub(cmd)
+
+                def backup_hub(**_):
+                    nonlocal updating
+                    updating = True
+                    return True
+
+                d.run_ssh, d.no_backup = ssh, False
+                with mock.patch.dict(sys.modules, {"backup_hub": mock.Mock(backup_hub=backup_hub)}):
+                    result, out = self.run_deploy(d, lambda cmd: subprocess.CompletedProcess(cmd, 0, "", ""))
+                self.assertIs(result, False, out)
+                self.assertIn("An update or a restart runs on the Hub", out)
+                self.assertEqual(self.stopped_then_started(), (False, False))
+                self.assertFalse([c for c in self.ssh if "rm -f" in c], "files of the update were removed")
 
     def test_npm_missing(self):
         d = self.make()

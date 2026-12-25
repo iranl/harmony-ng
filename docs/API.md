@@ -1126,7 +1126,7 @@ Executes `/data/harmony/update.sh` in the background and restarts services.
   {"ok": false, "status": "activity_switch", "error": "An activity switch is running: start the update again when it has finished",
    "busy": true, "sending": true, "queued": null}
   ```
-  Send it again when `GET /api/activity` shows `busy` and `sending` false and `queued` null. A switch that starts while the update downloads holds the restart: `update.sh` waits until `GET /api/activity` shows no switch twice in a row, 1 s apart (at most 10 minutes, then it restarts anyway, the new files being installed already). A query that fails counts as unknown: `update.sh` keeps asking, and restarts only when `hub_daemon` is not running or has not answered for 60 s. Both limits are real time from `/proc/uptime` (a query can take 3 s; a clock set by SNTP during the wait does not end it). Not covered: the fallback without an executable `update.sh` (`init.sh restart` 1 s after the request, so only the 409 at the request protects it); the first update to this version, which the old `update.sh` runs (the wait starts with the update after it); a switch started in the second between the last idle answer and the restart; `build/deploy_hub.py` and `POST /api/system-action` `reboot`, which do not look at a running switch.
+  Send it again when `GET /api/activity` shows `busy` and `sending` false and `queued` null. A switch that starts while the update downloads holds the restart: `update.sh` waits until `GET /api/activity` shows no switch twice in a row, 1 s apart (at most 10 minutes, then it restarts anyway, the new files being installed already). With a new system image it also waits before the kernel is written, since that stops `hub_rf` and `hub_btstack`. A query that fails counts as unknown: `update.sh` keeps asking, and restarts only when `hub_daemon` is not running or has not answered for 60 s. Both limits are real time from `/proc/uptime` (a query can take 3 s; a clock set by SNTP during the wait does not end it). Not covered: the fallback without an executable `update.sh` (`init.sh restart` 1 s after the request, so only the 409 at the request protects it); the first update to this version, which the old `update.sh` runs (the wait starts with the update after it); a switch started in the second between the last idle answer and the restart; `build/deploy_hub.py` and `POST /api/system-action` `reboot`, which do not look at a running switch.
 - **Response `200 OK`**:
   ```json
   {
@@ -2391,7 +2391,7 @@ Capability `activity_restart` (1.2). Open to the `user` role, as a start (11.5).
   steps, the first one with `"Restart: re-running the activity's start sequence"`, and end with
   `Transition completed`.
 - **Power toggles**: a device whose power on is a toggle (`PowerToggle`, `Power`, a command both
-  power sequences name, a Home Assistant `power_toggle`) gets no power step, since it would switch
+  power sequences name (4.11), a Home Assistant `power_toggle`) gets no power step, since it would switch
   a device that is on off; only when its state (13.5) says `off` is the toggle sent. A discrete
   power on (`PowerOn`, `power_on`) is always sent, whatever the state. The steps' Home Assistant
   commands go out with origin `activity` (12.4).
@@ -2555,7 +2555,7 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     source.
 - **What the device state leaves out** (the skip table of `docs/ACTIVITY_FSM_DESIGN.md` 5.3).
   When the device state already shows the result, `on` and asked on or `off` and asked off, the
-  device's own toggle (`PowerToggle`, `Power`, or a command both its power sequences name; for a
+  device's own toggle (`PowerToggle`, `Power`, or a command both its power sequences name (4.11); for a
   `HomeAssistant` device its command of class `power_toggle`), which would turn the device the other way, is left out, and on a power
   on the warm-up (`reason` `already_on` or `already_off`). A discrete `PowerOn` (class `power_on`) or
   `PowerOff` is always sent, whatever the state says: it does no harm, and the state can lag the
@@ -2571,9 +2571,17 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
   whose probe still says `off` is taken over and its toggle sent). `powerState` is the state as 13.5
   shows it, also when it does not count.
 - **The device state is read, never set.** The state is read when the request comes; the Hub does
-  not set it (only its sources do, 13). The activity keeps its own picture of which devices are
-  on: an activity switch after the job has ended still powers a device on or off by its own lists
-  (4.3), whatever this request did (for the switch that takes the job over, see below).
+  not set it (only its sources do, 13).
+- **The next activity switch knows what the request did**, also hours later: until that switch, or a
+  restart of the Hub, the device counts as on or off, as after a cancelled one (4.5). A device state
+  that says otherwise decides (13). So a power toggle is not sent twice (that would switch the device
+  back), and an activity that uses a device which this request switched off powers it on, also when the
+  activity being left used it too. A command that is not a toggle (`PowerOn`, `PowerOff`, a key that
+  wakes the device) is sent again after a request that ended by itself, with the device's warm-up: it
+  does no harm, and the device may have been switched by hand since. After a cancelled request it is not
+  sent again. A macro with a toggle in it counts as a toggle. A device that the next activity does not
+  use is left as it is, and from that switch on the Hub no longer counts it as switched. For the switch
+  that takes a running job over, see below.
 - **The activity does not change.** The steps run in the activity the Hub is in (or in
   PowerOff): `activity` and `state` (4.2) stay as they are, `busy` stays `false`, `sending` is
   `true` while the steps run, and the `activity_state` event (10.8) says so. No
@@ -2743,10 +2751,14 @@ Saves activity configuration with start and stop sequence steps.
     `GET /api/activities` again.
   - Defaults of a new activity: `name` `"Custom Activity"`, `type` `"Custom"`, `icon` `"Default"`,
     `order` after the highest one (99 at most), so it is listed last.
-  - `order` left out (or empty) keeps the stored Display Order of an existing activity.
+  - A field left out keeps the stored value of an existing activity, and so does an empty `name`,
+    `type`, `icon` or `order`: `{"id": "123456", "name": "Films"}` only renames it. An empty list
+    clears a sequence. A Hub up to 4.1.0 clears a sequence and the `deviceIds` left out, and sets a
+    `type` left out to `"Custom"`.
   - `deviceIds` (also `devices`): the devices of the activity, as a list or as text separated by
     commas. When left out, the list is built from the devices the steps of the two sequences send
-    commands to, those in a branch of an `If` step included (4.6c).
+    commands to, those in a branch of an `If` step included (4.6c); it stays as stored when the
+    request has no sequence either.
   - Steps are stored in one form, each with `type`, `command` and `deviceId`. Types: `Command` (a
     device command, with an optional `delay` after it, and an optional `hold`: how long the key is
     held, in ms, 0 to 10000; without it the key is tapped), `BTCommand` (a Bluetooth command: also any
@@ -3141,7 +3153,7 @@ Re-sends the running activity's start sequence, as if starting from Power Off. I
 | power toggle | left out (`skipped`) | sent (`sent`) | left out, listed in `toggleDevices` to ask about (`ask`) |
 | discrete power on (`PowerOn`; class `power_on`) | sent | sent | sent |
 
-A power toggle is `PowerToggle`, `Power`, or a command that both the device's `powerOnSequence` and `powerOffSequence` name, as the stock migration writes a toggle with another name; for a `HomeAssistant` device its command of class `power_toggle` (12.2). Only a measured or reported state counts, as for 4.4b: a `bt_link`, `probe`, `ha` or `plugin` source that gives `on` or `off` and can see the device, and only one that counts (4.6b): within 45 s
+A power toggle is `PowerToggle`, `Power`, or a command that both the device's `powerOnSequence` and `powerOffSequence` name, as the stock migration writes a toggle with another name, unless both sequences also have the device's own discrete command (`PowerOn` or class `power_on`, `PowerOff` or class `power_off`): then it is a command like any other, such as one that asks for the power state; for a `HomeAssistant` device its command of class `power_toggle` (12.2). Only a measured or reported state counts, as for 4.4b: a `bt_link`, `probe`, `ha` or `plugin` source that gives `on` or `off` and can see the device, and only one that counts (4.6b): within 45 s
 after the start sent a toggle, the state can still be the old one, and Help asks. So the caller asks "is it on?" only about toggles whose state is not known; without any state source Help asks about every toggle, as before. A discrete power on is always sent: it does no harm, and who asks for Help may do so because the state is wrong. The `Delay` steps after a left-out command and the warm-up stay. A `HomeAssistant` device's commands go out with `origin` `repair` (12.4).
 - **Request Body** (both fields optional; `activity` defaults to the running activity):
   ```json
@@ -3719,8 +3731,9 @@ main loop): `{"seq", "ts", "dts", "slot", "button", "action", "deviceId", "comma
 decided; `kts` then holds the key-down), `dts` when `hub_rf` handed it to the channel and `kd` 1
 for a key that binds a long or double press (the times of 1.13). `hub_daemon` sends the device command as
 `POST /api/ir-send` with that `action` does and gives the same button event as this route. A
-press or hold older than 1000 ms is skipped (logged), a release always runs. A key from this
-channel is sent at once: the device's `interDeviceDelay`, `interKeyDelay` and
+press or hold older than 1000 ms is skipped (logged), a release always runs. A configuration save
+does not hold a key up: until the new device list is on flash, its command is the one of the list
+before. A key from this channel is sent at once: the device's `interDeviceDelay`, `interKeyDelay` and
 `holdInterKeyDelay` apply to commands from every other source (this API, MQTT, activity
 sequences), not to a key the user just pressed on a remote. Not an API for other callers: format
 in `payload/source/hub_key_channel.h`.
@@ -3810,8 +3823,9 @@ and learn codes with its IR receiver (`ir_tx`, `ir_rx` in `GET /api/rf/status` p
   "RF remote" fails with `504` "Remote not reachable" when no remote sent it.
 - `hub_rf` (port 8092, loopback) has `POST /api/rf/ir-play` for this:
   `{"deviceId":"12","command":"VolumeUp","commandId":"","action":"tap|press|release","slot":0,"toggle":-1}`
-  (`slot` 0: as above). `200 {"ok":true,"slot":2}`; `404` `not_remote_ir` / `no_remote`, `504`
-  `unreachable`, `502` `failed`, `409` `busy`.
+  (`slot` 0: as above). `200 {"ok":true,"slot":2}`; `404` `not_remote_ir` / `no_remote` (also when
+  the remote does not hold the present list of commands yet), `504` `unreachable`, `502` `failed`,
+  `409` `busy`.
 
 #### `GET /api/ir-learned` (admin)
 Codes learned on a screen remote (Settings > System > Learn infrared), newest first, at most 20
@@ -4413,6 +4427,7 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
   {
     "running": true,
     "ok": true,
+    "radio_ok": true,
     "fw_version": "v1.00",
     "paired": true,
     "rf_address": "A1B2C3D4",
@@ -4483,7 +4498,11 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
     ]
   }
   ```
-- Top level: `fw_version` is the firmware of the Hub's CC2544 radio; `rf_address` and
+- Top level: `radio_ok` is `false` when the Hub's CC2544 radio has sent nothing since `hub_rf`
+  started, 6 s after the start at the earliest: no remote can reach the Hub, while `running` and
+  `ok` stay `true`. Seen after a short power cut; the Hub has to be unplugged for a minute, a
+  restart does not help. `fw_version` is the radio's firmware (`"v0.00"` until it answers);
+  `rf_address` and
   `hub_rf_address` are both the Hub's own RF address (`"None"` while not known, like a slot's
   `address` and `rf_address` without a remote); `paired`: at least one remote is paired;
   `pairing_active`: the pairing window (7.2) is open. There is no `state` or `connected` field
@@ -4808,9 +4827,9 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   `favoritesIconOnly` (the grid without labels), `numpadDevice` (a device id: the device the
   number keys, `Number0` to `Number9`, `NumberPlus` and `NumberEnter`, go to in this activity).
   A number key looks in this order: the activity's own binding of the key; then, when the
-  activity (or, for an activity with no entry or an entry that holds nothing but `navKeys`, or
-  with no activity running, the fallback entry `"-1"`, `"default"` or the only activity) has a
-  `numpadDevice` and no
+  activity (or, for an activity with no entry or an entry that holds nothing but `navKeys` and
+  `deviceOrder`, or with no activity running, the fallback entry `"-1"`, `"default"` or the only
+  activity) has a `numpadDevice` and no
   `numpadDisabled`, that device's page in the map (`devices.<id>.<key>`), then the device's
   command of the key's name in `devices.json` (case not significant) or of an alias of it
   (`0` to `9` for `Number0` to `Number9`; `-`, `.` or `Dash` for `NumberPlus`; `Enter`, `Ent`
@@ -4837,8 +4856,8 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   role. A key with a role drives the remote's screen while that activity runs and is not sent to
   the Hub there; `PowerOffActivity` (`PwrOff`) and the gestures (`SwipeUp` ... `Tap`) cannot have
   one. The Hub ignores those, and a key named for a second role keeps only the first (in the order
-  `up`, `down`, `left`, `right`, `select`, `back`). An entry that holds nothing but `navKeys`
-  binds no key of its own: its number keys still go to the fallback entry's `numpadDevice`. `navKeys` is not inherited: an activity
+  `up`, `down`, `left`, `right`, `select`, `back`). An entry that holds nothing but `navKeys` and
+  `deviceOrder` binds no key of its own: its number keys still go to the fallback entry's `numpadDevice`. `navKeys` is not inherited: an activity
   without it sends all its keys to the Hub. Sent with `RF_MSG_ACT_FLAGS` (bit `0x20`,
   docs/HARMONY_RF_PROTOCOL.md) to a remote whose software reports `RF_CAP_ACT_UI_OPTS`. With the
   remote's touchscreen off every activity and Off should have all six (the web UI asks for them);
@@ -4867,7 +4886,9 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   - An activity's `"deviceOrder"` (`activities.<id>.deviceOrder`) is the order of the devices its
     card shows on the remote: the ones it names first, then the rest of the activity's `deviceIds`
     in their order. It changes only what the remote shows: `deviceIds` stays the order the devices
-    are powered on and off in.
+    are powered on and off in. An entry that holds nothing else binds no key, as one with only
+    `navKeys`, but it counts as non-empty for the "only activity" rule above: a client that adds it
+    to a map without `"-1"` or `"default"` writes the fallback as `"-1"` first.
   - Ids are strings or numbers. An id that names no device (a deleted one), that the activity does
     not use, or that comes twice is skipped, so a list never has to be complete. An empty list or
     none is the default order. A `deviceOrder` does not count as a use of a device (3.3): a device
@@ -5198,9 +5219,12 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 `inventory/...` and `cmd/response` carry neither; `status` is plain text. A packet larger than
 8 KiB sent to the Hub (for example a long `ir/raw` body) is dropped without a reply.
 
+The Hub pings the broker every 30 s. When a ping stays without an answer until the next one is due
+(the broker lost power or its network), the Hub drops the connection and connects again.
+
 | Topic | Retained | QoS | Payload |
 | --- | --- | --- | --- |
-| `<base>/status` | yes | 0 | `online` / `offline` (last will); both are sent with QoS 0 |
+| `<base>/status` | yes | 0 | `online` / `offline`; both are sent with QoS 0. `offline` is the last will, and the Hub also publishes it itself before it disconnects: MQTT turned off or its settings saved (on the old base topic), `hub_daemon` stopped or restarted |
 | `<base>/hub` | yes | 1 | `{"type":"hub", ...}`: the `hub` object of the snapshot (10.14) plus `ip`, `device_count`, `command_count`, `ha_discovery` and `discovery_prefix` (whether and where this Hub publishes the discovery entities described below, so a client on MQTT alone can tell the layers apart) and `ts`; published on connect, on `<base>/sync`, on a config change, again when the clock is set or jumps (so `boot_time` and `ts` are real times in the retained copy), when the IR capture mode turns on or off or its `ir_capture_error` changes, and when the update state (`updating`, `update_state`, `update_run`, `update_target`, `update_error`, 2.1) or what the last update check found (`update_available`, `remote_version`, `last_check`) changes |
 | `<base>/activity_state` | yes | 1 | `activity_state` (10.8) |
 | `<base>/progress` | no | 0 | `activity_progress` (10.9) |
@@ -6532,8 +6556,8 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
 #### 10.15 Keepalive
 The server sends a WebSocket ping to a client that has sent nothing for 30 s (10 s for the Home
 Assistant bridge, from its first accepted catalog on, 12.1); a client that
-answers nothing (pong or any other frame) within 10 s of the ping is closed. Client pings are
-still answered with pongs. Capability flag: `ws_keepalive`.
+answers nothing (pong or any other frame) within 10 s of the ping is closed. A client's ping is
+answered with a pong that holds the same data. Capability flag: `ws_keepalive`.
 
 The Hub never waits for a slow client: what the connection does not take at once is queued for it.
 A client that has not taken its queue within 5 s, or whose queue would pass 256 KB, is closed.

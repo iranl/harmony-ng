@@ -352,6 +352,7 @@ static const scenario_t k_scenarios[] = {
     {"help_not_running", "movie", {{0, "help", "game"}}},
     {"device_on", "movie", {{0, "on", "beam"}, {200, "on", "beam"}, {300, "on", "tv"}, {400, "help", "movie"}}},
     {"device_off", "movie", {{0, "off", "beam"}, {4000, "off", "box"}}},
+    {"device_bluetooth_code", "-1", {{0, "on", "code"}, {2500, "off", "code"}}},
     {"device_warmup_other", "-1", {{0, "on", "beam"}, {2500, "on", "amp"}, {3500, "off", "beam"}}},
     {"device_then_switch", "-1", {{0, "on", "beam"}, {200, "switch", "game"}}},
     {"device_warmup_switch", "-1", {{0, "on", "tv"}, {1000, "switch", "game"}}},

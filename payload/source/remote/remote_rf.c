@@ -381,7 +381,7 @@ static bool s_key_ack_retry = false;
 void remote_rf_note_key_ack(uint8_t seq) {
     bool retry_acked = false;
     pthread_mutex_lock(&s_key_ack_lock);
-    if (s_key_ack_waiting && seq == s_key_ack_seq) {
+    if (s_key_ack_waiting && ((seq ^ s_key_ack_seq) & 0x0F) == 0) { /* a frame carries 4 bits of it */
         s_key_ack_got = true;
         pthread_cond_signal(&s_key_ack_cv);
         if (s_key_ack_retry) {
@@ -454,7 +454,7 @@ void rf_send_button_event(uint16_t key_code, int value) {
         bool got = s_key_ack_got;
         /* Still waiting for the retry's acknowledgement, without blocking: remote_rf_note_key_ack().
            A retry that is never acknowledged leaves s_key_ack_waiting set until the next key frame
-           resets it; harmless, as only an ACK with this frame's seq matches. */
+           resets it; harmless, as an ACK that matches then only ends the send indicator. */
         s_key_ack_waiting = !got;
         s_key_ack_retry = !got;
         pthread_mutex_unlock(&s_key_ack_lock);

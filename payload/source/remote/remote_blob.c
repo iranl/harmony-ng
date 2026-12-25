@@ -286,7 +286,7 @@ static void ack_cv_init(void) {
 
 void remote_blob_note_ack(const rf_frame_t *f) {
     pthread_mutex_lock(&s_ack_lock);
-    if (s_ack_waiting && f->payload[0] == s_ack_seq) {
+    if (s_ack_waiting && ((f->payload[0] ^ s_ack_seq) & 0x0F) == 0) { /* a frame carries 4 bits of it */
         s_ack_got = 1;
         s_ack_status = f->payload[1];
         pthread_cond_signal(&s_ack_cv);

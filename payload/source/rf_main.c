@@ -678,6 +678,9 @@ int main(int argc, char **argv) {
     rf_write_cmd(pkt_power, sizeof(pkt_power));
     usleep(50000);
 
+    /* Before the first frame is read: it names a pipe, and without the table another slot takes it */
+    rf_slot_map_load();
+
     pthread_t rx_th;
     if (rf_create_thread(&rx_th, 64 * 1024, rx_worker, NULL) != 0) {
         perror("pthread_create rx_worker");
@@ -704,7 +707,6 @@ int main(int argc, char **argv) {
     rf_query_fw_version();
     usleep(50000);
 
-    rf_slot_map_load();
     g_rf_push_starter = rf_request_config_push; /* a pipe moved to a chosen slot pushes again */
     g_rf_pending_settle = rf_pending_settle;
     query_paired_devices();
@@ -752,6 +754,12 @@ int main(int argc, char **argv) {
         if (g_fw_version == 0 && fw_retries < 5) {
             rf_query_fw_version();
             fw_retries++;
+        } else if (g_radio_silent == g_radio_heard) {
+            /* seen after a short power cut: /dev/rfspi opens and takes writes, but nothing comes */
+            g_radio_silent = !g_radio_heard;
+            printf(g_radio_silent ? "[-] The CC2544 radio does not answer: no remote can reach the Hub. "
+                                    "Unplug the Hub for a minute (a restart does not help)\n"
+                                  : "[+] The CC2544 radio answers now\n");
         }
         if (rf_restart_due()) {
             /* the same way out as SIGTERM: /dev/rfspi is closed below, init.sh starts hub_rf again */

@@ -64,6 +64,14 @@ static int list_devices(cJSON *steps, const char *name, void *user) {
     return 0;
 }
 
+/* A save left this list of the activity out: *list becomes the stored one */
+static void keep_stored(cJSON *act, const char *key, cJSON **list) {
+    cJSON *stored = cJSON_DetachItemFromObjectCaseSensitive(act, key);
+    if (!stored) return;
+    cJSON_Delete(*list);
+    *list = stored;
+}
+
 static cJSON *build_activity_steps_cjson(const char *seq_text) {
     cJSON *arr = cJSON_CreateArray();
     if (!arr) return NULL;
@@ -1326,10 +1334,6 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                     tok = strtok_r(NULL, ",; ", &save);
                 }
             }
-            if (!dev_ids_provided && cJSON_GetArraySize(dev_ids_arr) == 0) {
-                (void)step_lists_each(enter_steps, "startSequence", list_devices, dev_ids_arr);
-                (void)step_lists_each(leave_steps, "stopSequence", list_devices, dev_ids_arr);
-            }
 
             /* a step on a Home Assistant slider or select that gives a fixed value must give one
              * the command takes (12.4 "Fixed values in bindings"); a step without one saves (the
@@ -1385,12 +1389,21 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                         }
                     }
 
+                    if (matched && !p_enter) keep_stored(matched, "startSequence", &enter_steps);
+                    if (matched && !p_leave) keep_stored(matched, "stopSequence", &leave_steps);
+                    if (matched && !dev_ids_provided && !p_enter && !p_leave) {
+                        keep_stored(matched, "deviceIds", &dev_ids_arr);
+                    } else if (!dev_ids_provided) {
+                        (void)step_lists_each(enter_steps, "startSequence", list_devices, dev_ids_arr);
+                        (void)step_lists_each(leave_steps, "stopSequence", list_devices, dev_ids_arr);
+                    }
+
                     if (matched) {
                         if (name_str[0]) {
                             cJSON_DeleteItemFromObject(matched, "name");
                             cJSON_AddStringToObject(matched, "name", name_str);
                         }
-                        if (type_str[0]) {
+                        if (p_type && type_str[0]) {
                             cJSON_DeleteItemFromObject(matched, "type");
                             cJSON_AddStringToObject(matched, "type", type_str);
                         }

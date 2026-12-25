@@ -183,6 +183,11 @@ ssize_t __wrap_write(int fd, const void *buf, size_t n) {
                 s_fix_nr = b[7 + 21];
                 note(b[7] == RF_FIX_LIST ? "fix-list" : "fix");
             }
+            else if (b[5] == RF_MSG_DEVICE_CMD_REQUEST) {
+                uint8_t flags = b[7 + 23];
+                note((flags & RF_CMD_FLAG_PRESS) ? "btn-press" : (flags & RF_CMD_FLAG_HOLD) ? "btn-hold" :
+                     (flags & RF_CMD_FLAG_RELEASE) ? "btn-rel" : "btn-tap");
+            }
             else note("frame");
         }
     }
@@ -316,6 +321,48 @@ static void touch_event(uint16_t type, uint16_t code, int32_t value) {
     if (__real_write(s_touch_w, &ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write touch event");
 }
 
+/* A finger down and up as the kernel's touch driver reports them: the whole packet in one write */
+static void finger(bool down, int x, int y) {
+    struct input_event ev[5];
+    int n = 0;
+    fill_event(&ev[n++], EV_KEY, 330, down);
+    if (down) {
+        fill_event(&ev[n++], EV_ABS, ABS_X, x);
+        fill_event(&ev[n++], EV_ABS, ABS_Y, y);
+    }
+    fill_event(&ev[n++], EV_ABS, ABS_PRESSURE, down ? 40 : 0);
+    fill_event(&ev[n++], EV_SYN, 0, 0);
+    if (__real_write(s_touch_w, ev, n * sizeof(ev[0])) != (ssize_t)(n * sizeof(ev[0]))) perror("write finger");
+}
+
+/* The commands of a running activity with one full-width button under (BTN_X, BTN_Y) */
+#define BTN_X 60
+#define BTN_Y 60
+static void open_button_page(void) {
+    memset(&g_rf_buttons[0], 0, sizeof(g_rf_buttons[0]));
+    snprintf(g_rf_buttons[0].context_id, sizeof(g_rf_buttons[0].context_id), "%s", "40001");
+    snprintf(g_rf_buttons[0].label, sizeof(g_rf_buttons[0].label), "%s", "Mute");
+    g_rf_buttons[0].context_type = RF_CTYPE_SCREEN_BTN;
+    g_rf_buttons[0].action_type = 1;
+    g_rf_button_count = 1;
+    g_has_hub_config = true;
+    g_charging_page_until_ms = 0;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    g_current_view = VIEW_DEVICES;
+    g_screen_dirty = true;
+    usleep(250000);
+}
+
+/* As it was at the start, for the cases that follow */
+static void close_button_page(void) {
+    g_rf_button_count = 0;
+    g_has_hub_config = false;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "-1");
+    g_current_view = VIEW_ACTIVITIES;
+    g_screen_dirty = true;
+    usleep(100000);
+}
+
 static bool wait_for(const char *what, int from, int ms) {
     for (int i = 0; i < ms / 2 && first(what, from) < 0; i++) usleep(2000);
     return first(what, from) >= 0;
@@ -346,6 +393,14 @@ static void *touch_soon(void *arg) {
     usleep(300000);
     touch_event(EV_KEY, 330, 0);
     touch_event(EV_SYN, 0, 0);
+    return NULL;
+}
+
+/* The power thread's wake after a suspend: it comes 100 ms after the key that ended it */
+static void *wake_later(void *arg) {
+    (void)arg;
+    usleep(100000);
+    reset_idle_timer();
     return NULL;
 }
 
@@ -488,6 +543,37 @@ int main(void) {
         CHECK(u < 480, "full level %.0f ms after the start of the unblank, first light after %.0f ms", u, l);
     }
     CHECK(s_bl_writes - writes_dark >= 5, "in steps (%d)", s_bl_writes - writes_dark);
+    CHECK(count("resync", m) == 1, "the radio is re-synced once (%d)", count("resync", m));
+
+    /* 1c. After a suspend two threads wake the screen, the main loop for the key and the power
+     *     thread, the second one while the first is still in the unblank. One wake, either way round. */
+    printf("[-] a second thread wakes the screen during the unblank\n");
+    for (int key_first = 1; key_first >= 0; key_first--) {
+        m = screen_off();
+        pthread_t waker;
+        if (key_first) key_event(1);
+        pthread_create(&waker, NULL, wake_later, NULL);
+        if (!key_first) {
+            wait_for("unblank", m, 1500);
+            key_event(1);
+        }
+        pthread_join(waker, NULL);
+        wait_for("full", m, 1500);
+        key_event(0);
+        usleep(150000);
+        order(m, seq, sizeof(seq));
+        printf("      order: %s\n", seq);
+        press = first("press", m);
+        render = first("render", m);
+        light = first("light", m);
+        CHECK(count("unblank", m) == 1 && count("press", m) == 1 && count("release", m) == 1,
+              "one unblank, one press, one release");
+        CHECK(render >= 0 && light > render, "the light comes after the first frame (%s first)",
+              key_first ? "the key" : "the other thread");
+        CHECK(!key_first || count("resync", press) <= 1, "and the radio is re-synced once at most behind the key (%d)",
+              count("resync", press));
+        CHECK(g_screen_on, "the screen is on");
+    }
     s_unblank_ms = UNBLANK_MS;
     g_brightness_val = brightness_was;
 
@@ -633,6 +719,64 @@ int main(void) {
           g_current_view == view_fade, "and the touch does nothing else, also at its lift (no Tap or other frame, same view)");
     g_timeout_seconds = timeout_was;
 
+    /* 7c. A touch on the dark screen, on a button of the running activity: the rest of the driver's
+     *     packet, a finger that stays and the lift send nothing, and the next touch acts again */
+    printf("[-] a touch on a button with the screen off\n");
+#define BTN_FRAMES(from) (count("btn-tap", from) + count("btn-press", from) + count("btn-hold", from) + count("btn-rel", from))
+    ui_view_t view_was = g_current_view;
+    char act_was[sizeof(g_active_activity_id)];
+    snprintf(act_was, sizeof(act_was), "%s", g_active_activity_id);
+    open_button_page();
+    m = mark();
+    finger(true, BTN_X, BTN_Y);
+    usleep(50000);
+    finger(false, 0, 0);
+    usleep(200000);
+    CHECK(count("btn-tap", m) == 1, "with the screen on a tap sends the button (%d)", count("btn-tap", m));
+    for (int stay = 0; stay < 2; stay++) {
+        m = screen_off();
+        finger(true, BTN_X, BTN_Y);
+        wait_screen(true, 1500);
+        usleep(stay ? 600000 : 20000); /* past the 150 ms that make a press a hold */
+        finger(false, 0, 0);
+        usleep(300000);
+        order(m, seq, sizeof(seq));
+        printf("      order: %s\n", seq);
+        CHECK(g_screen_on && BTN_FRAMES(m) == 0, "the touch that wakes the screen sends no button%s (%d)",
+              stay ? ", also when the finger stays" : "", BTN_FRAMES(m));
+        m = mark();
+        finger(true, BTN_X, BTN_Y);
+        usleep(50000);
+        finger(false, 0, 0);
+        usleep(200000);
+        CHECK(count("btn-tap", m) == 1, "and the next tap sends it (%d)", count("btn-tap", m));
+    }
+    /* a button held when the screen goes off, then the finger moves: the wake releases it */
+    m = mark();
+    finger(true, BTN_X, BTN_Y);
+    wait_for("btn-press", m, 1000);
+    screen_off();
+    int moved = mark();
+    finger(true, BTN_X + 3, BTN_Y);
+    wait_screen(true, 1500);
+    usleep(100000);
+    CHECK(count("btn-rel", moved) == 1, "a button held when the screen went off is released by the wake (%d)",
+          count("btn-rel", moved));
+    int released = mark();
+    usleep(400000);
+    finger(false, 0, 0);
+    usleep(200000);
+    CHECK(BTN_FRAMES(released) == 0 && !screen_btn_held(), "and the rest of that touch sends nothing (%d)", BTN_FRAMES(released));
+    m = mark();
+    finger(true, BTN_X, BTN_Y);
+    usleep(50000);
+    finger(false, 0, 0);
+    usleep(200000);
+    CHECK(count("btn-tap", m) == 1, "the next tap sends the button again (%d)", count("btn-tap", m));
+    close_button_page();
+    g_current_view = view_was;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", act_was);
+
     /* 8. The gesture screen, through the touch device and the real main loop: a swipe up goes out
      *    while the finger is still on the screen, hold frames follow while it stays, and the
      *    release when it lifts */
@@ -752,6 +896,36 @@ int main(void) {
     usleep(50000);
     touch_event(EV_KEY, 330, 0);
     touch_event(EV_SYN, 0, 0);
+    usleep(200000);
+    CHECK(count("other-key", m) == 2, "the next tap is a Tap (press and release: %d frames)", count("other-key", m));
+
+    /* 10b. The same with a swipe still held: the wake releases its key */
+    printf("[-] a swipe held when the screen goes off, then moved\n");
+    m = mark();
+    finger(true, 120, 240);
+    usleep(20000);
+    for (int y = 230; y >= 140; y -= 10) {
+        touch_event(EV_ABS, ABS_Y, y);
+        touch_event(EV_SYN, 0, 0);
+        usleep(10000);
+    }
+    wait_for("swipe-press", m, 1000);
+    screen_off();
+    int woken = mark();
+    touch_event(EV_ABS, ABS_Y, 130);
+    touch_event(EV_SYN, 0, 0);
+    wait_screen(true, 1500);
+    wait_for("swipe-rel", woken, 1000);
+    CHECK(count("swipe-rel", woken) == 1 && !gestures_key_held() && g_held_rf_code == 0, "the wake releases the key");
+    usleep(100000);
+    finger(false, 0, 0);
+    usleep(200000);
+    CHECK(count("swipe-rel", woken) == 1 && count("swipe-press", woken) == 0 && count("other-key", woken) == 0,
+          "and the lift sends nothing more");
+    m = mark();
+    finger(true, 120, 240);
+    usleep(50000);
+    finger(false, 0, 0);
     usleep(200000);
     CHECK(count("other-key", m) == 2, "the next tap is a Tap (press and release: %d frames)", count("other-key", m));
 
