@@ -326,6 +326,23 @@ echo "rc=$?"
         self.assertEqual(sorted(p.name for p in s.iterdir()), ["rootfs.sqfs", "uImage"])
         self.assertEqual((self.root / "data/harmony/kernel_retry").read_text().strip(), "9.9.9")
 
+    def test_stick_system_whose_copies_went_meanwhile_leaves_the_folder(self):
+        """usb_boot.sh update between the download and the renames: it removed this update's copies
+        and put its own kernel and waiting root in place; those stay, with their tag"""
+        s = self.stick_release()
+        self.harness.write_text(self.harness.read_text().replace(
+            "kernel6_stick() {",
+            "kernel6_stick() { rm -f \"$K6_STICK/uImage.tmp\" \"$K6_STICK/rootfs.sqfs.tmp\"; "
+            "printf P > \"$K6_STICK/uImage\"; printf p > \"$K6_STICK/rootfs.sqfs.new\"; "
+            "echo 50505050 > \"$K6_STICK/rootfs.sqfs.new.kernel\";", 1))
+        out = self.run_it()
+        self.assertIn("rc=3", out)
+        self.assertIn("copies on the USB stick are gone", out)
+        self.assertEqual((s / "uImage").read_bytes(), b"P")
+        self.assertEqual((s / "rootfs.sqfs.new").read_bytes(), b"p")
+        self.assertEqual((s / "rootfs.sqfs.new.kernel").read_text(), "50505050\n")
+        self.assertEqual((self.root / "data/harmony/kernel_retry").read_text().strip(), "9.9.9")
+
     OLD = ["rootfs.sqfs", "uImage"]
 
     def next_boot(self, s: pathlib.Path) -> tuple[bytes, bytes]:
@@ -370,6 +387,50 @@ echo "rc=$?"
             (s / name).write_bytes(b"cut")
         self.assertIn("fetch=1", self.run_it(BAD_SIG="1"))
         self.assertEqual(sorted(p.name for p in s.iterdir()), self.OLD)
+
+    def test_stick_system_drops_cut_copies_before_the_first_download(self):
+        """their room counts for the new ones: gone before anything is fetched"""
+        s = self.stick_release()
+        for name in ("rootfs.sqfs.tmp", "uImage.tmp"):
+            (s / name).write_bytes(b"cut")
+        self.harness.write_text(self.harness.read_text().replace(
+            "download_retry() {", f"download_retry() {{ ls '{s}' | tr '\\n' ' ' >> '{self.root}/stick'; echo >> '{self.root}/stick';", 1))
+        self.assertIn("rc=0", self.run_it())
+        self.assertEqual((self.root / "stick").read_text().splitlines()[0].split(), self.OLD)
+
+    def test_stick_system_stores_a_late_root_on_the_stick(self):
+        """the root that fits only without the icon archive (kernel6_store) goes to the system's
+        folder too, not to /cache"""
+        s = self.stick_release()
+        (self.root / "cache/icons.tar.gz").write_bytes(os.urandom(400 * 1024))
+        out = self.run_it(CACHE_FREE="1000")
+        self.assertIn("decided with the package's room check", out)
+        self.assertIn("rc=0", out, out)
+        self.assertEqual((s / "rootfs.sqfs.new").read_bytes(), b"R" * 2048)
+        self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs.new").exists())
+
+    def test_stick_system_puts_a_waiting_root_without_tag_in_place(self):
+        """as usb_root.sh at the boot: a root an older usb_boot.sh left without a tag goes in place"""
+        s = self.stick_release()
+        (s / "rootfs.sqfs.new").write_bytes(b"p" * 100)
+        self.assertIn("fetch=1", self.run_it(BAD_SIG="1"))
+        self.assertEqual((s / "rootfs.sqfs").read_bytes(), b"p" * 100)
+        self.assertEqual(sorted(p.name for p in s.iterdir()), self.OLD)
+
+    def test_stick_system_clears_the_retry_mark(self):
+        (self.root / "data/harmony/kernel_retry").write_text("9.9.9\n")
+        self.stick_release()
+        self.assertIn("rc=0", self.run_it())
+        self.assertFalse((self.root / "data/harmony/kernel_retry").exists())
+
+    def test_stick_system_keeps_the_update_light(self):
+        """the stick writes take a while: the light stays on "updating" (led_keep)"""
+        self.stick_release()
+        self.harness.write_text(self.harness.read_text().replace(
+            "kernel6_fetch\nf=$?",
+            f"LED_UPDATING=1\nled_keep() {{ echo keep >> '{self.root}/led'; }}\nkernel6_fetch\nf=$?", 1))
+        self.assertIn("rc=0", self.run_it())
+        self.assertEqual((self.root / "led").read_text().split(), ["keep"])
 
     def test_stick_system_frees_the_kernels_ram_early(self):
         """the USB kernel is on the stick, not in RAM, when the root file system comes"""
@@ -1206,6 +1267,27 @@ class DoApplyKernel6(unittest.TestCase):
         a = self.apply()
         self.assertNotEqual(a.returncode, 0)
         self.assertFalse((r / "cache/kernel6/rootfs.sqfs.new").exists())
+
+    def test_kill_9_on_a_stick_system_drops_its_copies(self):
+        """booted from the stick system "main": the apply subshell killed with -9 after
+        kernel6_fetch put its copies beside the running system; apply_locked removes them"""
+        r = self.root
+        self.u.write(r / "proc/cmdline", "console=ttyS0,115200 harmony.usb=main rootwait\n")
+        self.u.write(r / "proc/mtd", 'dev:    size   erasesize  name\nmtd0: 01000000 00010000 "flash"\n')
+        self.u.write(r / "serve/manifest.json",
+                     f'{{"version": "{tua.NEW_VER}", "files": {{"kernel6/harmony-hub-flash.uImage": {{}}, '
+                     '"kernel6/harmony-hub-usb.uImage": {}, "kernel6/harmony-hub-rootfs.sqfs": {}}}\n')
+        self.u.write(r / "serve/kernel6/harmony-hub-usb.uImage", "U" * 4096)
+        s = r / "usb/harmony/main"
+        self.u.write(s / "uImage", "O" * 100)
+        self.u.write(s / "rootfs.sqfs", "o" * 100)
+        self.u.write(r / "fakebin/cp", '#!/bin/sh\nfor last; do :; done\n'
+                     f'case "$last" in */hub_rf.new) ls "{s}" > "{r}/at_kill"; kill -9 $PPID; exit 1 ;; esac\n'
+                     'exec /bin/cp "$@"\n', 0o755)
+        a = self.u.run_apply(extra_env={"K6_USB_MNT": str(r / "usb")})
+        self.assertNotEqual(a.returncode, 0)
+        self.assertEqual((r / "at_kill").read_text().split(), ["rootfs.sqfs", "rootfs.sqfs.tmp", "uImage", "uImage.tmp"])
+        self.assertEqual(sorted(p.name for p in s.iterdir()), ["rootfs.sqfs", "uImage"], a.stdout + a.stderr)
 
     def test_failed_package_copy_leaves_no_staged_copy(self):
         """The system image staged, then a package file cannot be written: apply_locked removes

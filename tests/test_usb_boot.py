@@ -133,6 +133,25 @@ class UsbBoot(unittest.TestCase):
         s = self.usb / "harmony" / "main"
         self.assertEqual(sorted(p.name for p in s.iterdir()), ["cache", "data", "rootfs.sqfs", "uImage"])
 
+    def test_update_refuses_while_the_hub_updates(self):
+        """update.sh apply puts its own copies in the same folder (kernel6_stick): never both"""
+        self.cmdline.write_text("console=none harmony.usb=other\n")
+        self.install("main")
+        stub = self.root / "stub"
+        stub.mkdir()
+        (stub / "ps").write_text("#!/bin/sh\necho '  412 root      2048 S    sh /data/harmony/update.sh apply'\n")
+        (stub / "ps").chmod(0o755)
+        new = self.root / "new.sqfs"
+        new.write_bytes(b"N" * 10)
+        env = dict(os.environ, PATH=f"{stub}:{os.environ['PATH']}", USB_BOOT_USB=str(self.usb),
+                   USB_BOOT_MOUNTS=str(self.mounts), USB_BOOT_CMDLINE=str(self.cmdline), USB_BOOT_PSKEYS=str(self.pskeys))
+        res = subprocess.run(["sh", str(SCRIPT), "update", "main", str(new), str(self.kernel)],
+                             capture_output=True, text=True, timeout=30, env=env)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("an update runs", res.stderr)
+        s = self.usb / "harmony" / "main"
+        self.assertEqual(sorted(p.name for p in s.iterdir()), ["cache", "data", "rootfs.sqfs", "uImage"])
+
     def test_update_with_a_kernel(self):
         self.cmdline.write_text("console=none harmony.usb=other\n")
         self.install("main")

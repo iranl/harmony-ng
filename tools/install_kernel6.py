@@ -654,6 +654,15 @@ class Installer:
         self.hub.run("rm -f /tmp/harmony_stop; (/data/harmony/init.sh start >/dev/null 2>&1 &); true", check=False)
         self.services_down = False
 
+    def steady_light(self) -> None:
+        """The light hub_daemon chose (/tmp/hub_led_steady), else the led_mode setting's, as
+        update.sh led_restore: after LED_WRITING on a path that goes on without a restart
+        (hub_daemon writes the light only when its value changes)."""
+        self.hub.run("v=$(cat /tmp/hub_led_steady 2>/dev/null); case \"$v\" in [0-9]|1[0-5]) ;; *) "
+                     "m=$(sed -n 's/.*\"led_mode\": *\"\\([^\"]*\\)\".*/\\1/p' /data/harmony/config/settings.json 2>/dev/null); "
+                     "case \"$m\" in off|always_off) v=0 ;; red) v=1 ;; amber|orange) v=5 ;; *) v=4 ;; esac ;; esac; "
+                     "echo $v > /sys/class/input/input0/led 2>/dev/null; true", check=False)
+
     @contextlib.contextmanager
     def failed_light(self):
         """A run that ends with an error between stop_services() and the kernel write, without the
@@ -964,17 +973,20 @@ class Installer:
         if rc == "0":
             if "Restart the Hub" in out:
                 return True
+            self.steady_light()
             self.start_services()   # a newer U-Boot-NG in place: it starts at the next boot
             return False
         if rc in ("2", "3", "126", "127"):
             # U-Boot-NG is optional: a refusal (a Hub Pro 2400, no room in /cache, a staged update)
             # wrote nothing, and the run goes on (install_hub.py: the deploy follows)
+            self.steady_light()
             self.start_services()
             print("[!] U-Boot-NG was not installed (nothing was written; the reason is above). The Hub runs on "
                   "as before; the rest of the install goes on.")
             return False
         if rc == "4":
             # an earlier run was cut: its kernel is gone from flash, nothing this run could write fixes it
+            self.steady_light()
             self.start_services()
             raise SystemExit("Error: an earlier U-Boot-NG install on this Hub was cut (above: what to do). Nothing "
                              "was written now. Do not run --uboot-ng again.")

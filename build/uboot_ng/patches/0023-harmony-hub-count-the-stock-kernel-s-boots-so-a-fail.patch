@@ -19,15 +19,15 @@ The stock kernel does not reserve the RAM page of the count. Once it has
 used that page (after a longer uptime), the check word fails, the count
 starts over, and the next restart tries the stick once more.
 ---
- board/logitech/harmony-hub/harmony_hub.c | 25 ++++++++++++++----------
+ board/logitech/harmony-hub/harmony_hub.c | 30 +++++++++++++++++++----------
  include/configs/harmony-hub.h            |  2 +-
- 2 files changed, 16 insertions(+), 11 deletions(-)
+ 2 files changed, 21 insertions(+), 11 deletions(-)
 
 diff --git a/board/logitech/harmony-hub/harmony_hub.c b/board/logitech/harmony-hub/harmony_hub.c
 index 6389bf85..db6983e1 100644
 --- a/board/logitech/harmony-hub/harmony_hub.c
 +++ b/board/logitech/harmony-hub/harmony_hub.c
-@@ -109,16 +109,20 @@ ulong board_linux_extra(void)
+@@ -109,16 +109,25 @@ ulong board_linux_extra(void)
  }
  
  /*
@@ -40,7 +40,12 @@ index 6389bf85..db6983e1 100644
 + * its RAM (not reserved there). But they never lead to fastboot: the stock kernel does not mark a
 + * healthy boot (harmony_bootstate.c), so only Pair and "reboot fastboot" do there.
   */
-+#define HUB_STOCK_MAX	2	/* the stock kernel's count stops here, below bootlimit */
++/*
++ * The stock kernel's count stops here, below bootlimit. A 6.18 kernel written after the stock
++ * system starts at 3, so it boots five times and its sixth start is fastboot, where the
++ * emergency mode would otherwise be (rcS.local, the 6th): lower would let the stick try again.
++ */
++#define HUB_STOCK_MAX	2
 +
  static const char *hub_fastboot_reason(int pair, int count_boots)
  {
@@ -52,7 +57,7 @@ index 6389bf85..db6983e1 100644
  
  	if (st->magic == HUB_STATE_MAGIC &&
  	    st->check == (st->magic ^ st->count ^ st->cmd ^ ~0u)) {
-@@ -134,14 +138,15 @@ static const char *hub_fastboot_reason(int pair, int count_boots)
+@@ -134,14 +143,15 @@ static const char *hub_fastboot_reason(int pair, int count_boots)
  		why = "bootcount";
  
  	/* fastboot starts the count over: "fastboot reboot" gets bootlimit more tries */
