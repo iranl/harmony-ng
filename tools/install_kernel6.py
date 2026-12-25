@@ -950,6 +950,7 @@ class Installer:
         self.hub.run("touch /tmp/harmony_stop; for p in $(cat /tmp/harmony_supervisors.pid 2>/dev/null); "
                      "do kill -9 $p; done; killall -15 hub_rf 2>/dev/null; sleep 1; "
                      "killall -9 hub_rf hub_btstack 2>/dev/null; sleep 2; true")
+        self.hub.led(LED_WRITING)
         try:
             out = self.hub.run("chmod 755 /tmp/k6_hub_util; /tmp/k6_hub_util ubootng-install /tmp/u-boot-ng.uImage 2>&1; "
                                "echo \"rc=$?\"", check=False)
@@ -997,13 +998,14 @@ class Installer:
 
     def _probe_relocated_candidate(self, ip: str, pinned_keys: list[str]) -> tuple[str, str, str] | None:
         """Verify candidate IP matches the pinned SSH host key. Returns ('ok', rel, ip) on the
-        expected Linux 6.18 overlay root, ('unexpected', rel, ip) when the pinned key matches on
-        another system, or None if unreachable / host key differs."""
+        expected Linux 6.18 overlay root, ('stick', rel, ip) on a USB stick system (made with
+        --copy-data it has the same host key), ('unexpected', rel, ip) when the pinned key matches
+        on another system, or None if unreachable / host key differs."""
         pin_file = ssh_hostkeys.write_temp_known_hosts(ip, pinned_keys)
         try:
             check_cmd = (
                 "uname -r; echo ---MTD---; cat /proc/mtd; echo ---OVR---; "
-                "grep -c '^overlay / overlay' /proc/mounts; true"
+                "grep -c '^overlay / overlay' /proc/mounts; echo ---CMD---; cat /proc/cmdline; true"
             )
             cmd = ssh_hostkeys.pinned_probe_command(ip, pin_file, key_file=self.hub.key, command=check_cmd)
             try:
@@ -1020,7 +1022,10 @@ class Installer:
             if len(parts_ovr) != 2:
                 return None
             mtd = parts_ovr[0]
-            ovr = parts_ovr[1].strip().splitlines()[0].strip() if parts_ovr[1].strip() else ""
+            ovr, _, cmdline = parts_ovr[1].partition("---CMD---")
+            ovr = ovr.strip()
+            if stick_boot(cmdline):
+                return "stick", rel, ip
             try:
                 if detect_mode(rel, mtd) == CURRENT and ovr == "1":
                     return "ok", rel, ip
@@ -1094,6 +1099,8 @@ class Installer:
                     state, rel, new_ip = hit
                     ssh_hostkeys.record_pinned_keys(new_ip, pinned_keys)
                     self.hub.host = new_ip
+                    if state == "stick":
+                        raise SystemExit(STICK_BACK)
                     if state != "ok":
                         raise SystemExit(
                             f"Error: the Hub is back at {new_ip} but not as expected ({rel}; root file system boot: no). "

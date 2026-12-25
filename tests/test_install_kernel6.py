@@ -1309,6 +1309,24 @@ class RollbackWait(unittest.TestCase):
         self.assertLess(t[0], 60 + 600 + 20)
         self.assertIn("did not restart", str(ctx.exception))
 
+    def test_restart_on_a_stick_system_is_no_failed_restore(self):
+        """U-Boot-NG boots a stick's default system first: the stock firmware is in the flash"""
+        class Hub:
+            cmdline = "console=ttyATH0,115200 harmony.usb=main\n"
+
+            def reachable(self):
+                return True
+
+            def run(self, remote, check=True, timeout=600):
+                return self.cmdline if remote == "cat /proc/cmdline" else "state=gone\nrel=6.18.65-harmony\nnolog=1\n"
+        with self.assertRaises(SystemExit) as ctx:
+            rk.wait_restore(Hub(), "123", "b", sleep=lambda _s: None, now=lambda: 0.0, ubootng=True)
+        self.assertIn("firmware is written", str(ctx.exception))
+        self.assertIn("Unplug the stick", str(ctx.exception))
+        Hub.cmdline = "console=ttyATH0,115200\n"
+        with self.assertRaisesRegex(SystemExit, "did not finish"):
+            rk.wait_restore(Hub(), "123", "b", sleep=lambda _s: None, now=lambda: 0.0, ubootng=True)
+
     def test_alt_hub_answers_stock_after_usb_reboot(self):
         import contextlib
         import io
@@ -1530,6 +1548,34 @@ class RollbackAbort(unittest.TestCase):
                     rk.main()
         self.assertIn("rm -rf /tmp/rb /data/rb", cmds[-1])
         self.assertIn("services are stopped", err.getvalue())
+
+    def test_rollback_on_a_stick_system_stops_nothing(self):
+        import contextlib
+        import io
+        from unittest import mock
+        cmds = []
+
+        class StickHub:
+            def __init__(self, host, key):
+                self.host, self.key = host, key
+
+            def run(self, remote, check=True, timeout=600):
+                cmds.append(remote)
+                return {"uname -r": "6.18.0-harmony\n", "cat /proc/cmdline": "harmony.usb=main\n"}.get(remote, "")
+
+        with tempfile.TemporaryDirectory() as d:
+            bk = pathlib.Path(d)
+            for name, data in (("kernel.bin", b"k"), ("kernel2.bin", b"k"), ("root.bin", b"hsqs" + b"r" * 16), ("hub_util", b"u")):
+                (bk / name).write_bytes(data)
+            with mock.patch.object(rk, "Hub", StickHub), \
+                 mock.patch.object(rk, "find_key", return_value=None), \
+                 mock.patch.object(rk.backup_location, "find", return_value=bk), \
+                 mock.patch.object(sys, "argv", ["rollback_kernel6.py", "10.0.0.1", str(bk), "--hub-util",
+                                                 str(bk / "hub_util"), "--factory-fresh", "--yes"]), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(SystemExit, "Unplug the stick"):
+                    rk.main()
+        self.assertEqual(cmds, ["uname -r", "cat /proc/cmdline"])
 
 
 class UncutPart(unittest.TestCase):
@@ -2098,6 +2144,36 @@ class RelocatedHubWait(unittest.TestCase):
                 cmd = run_mock.call_args[0][0]
                 self.assertIn("StrictHostKeyChecking=yes", cmd)
                 self.assertNotIn("StrictHostKeyChecking=no", cmd)
+            # a stick system made with --copy-data has the same host key
+            stick_out = good_out + "---CMD---\nconsole=ttyATH0,115200 harmony.usb=main\n"
+            with mock.patch.object(ik.subprocess, "run", return_value=subprocess.CompletedProcess(["ssh"], 0, stick_out, "")):
+                self.assertEqual(
+                    inst._probe_relocated_candidate("192.168.1.127", ["ssh-ed25519 AAAA1"]),
+                    ("stick", "6.18.65-harmony", "192.168.1.127"),
+                )
+
+    def test_wait_back_stops_for_a_stick_system_at_a_new_address(self):
+        import contextlib
+        import io
+        from unittest import mock
+
+        class MovedHub(FakeHub):
+            host = "192.168.1.128"
+            key = None
+
+            def reachable(self):
+                return False
+
+        with tempfile.TemporaryDirectory() as d:
+            inst = ik.Installer(MovedHub(), pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
+            with mock.patch.object(ik.ssh_hostkeys, "pinned_keys_for_host", return_value=["ssh-ed25519 AAAA1"]), \
+                 mock.patch.object(ik.ssh_hostkeys, "record_pinned_keys"), \
+                 mock.patch.object(inst, "_find_relocated_hub", return_value=("stick", "6.18.65-harmony", "192.168.1.127")), \
+                 mock.patch.object(ik.time, "sleep"), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(SystemExit, "USB stick system"):
+                    inst.wait_back()
+
 
 if __name__ == "__main__":
     unittest.main()

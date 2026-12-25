@@ -37,7 +37,7 @@ if str(HERE) not in sys.path:
     sys.path.append(str(HERE))
 import ssh_hostkeys  # noqa: E402
 import backup_location  # noqa: E402
-from install_kernel6 import Hub, backup_folder, find_key  # noqa: E402
+from install_kernel6 import Hub, backup_folder, find_key, stick_boot  # noqa: E402
 
 STOCK_PART = 0x500000   # the stock data and cache partitions
 
@@ -177,6 +177,9 @@ def main() -> None:
     hub = Hub(a.host, find_key(a.key))
     if "harmony" not in hub.run("uname -r"):
         raise SystemExit(f"Error: {a.host} does not run the 6.18 system")
+    if stick_boot(hub.run("cat /proc/cmdline", check=False)):
+        raise SystemExit("Error: this Hub runs a system from a USB stick, and the flash is read-only there. Nothing "
+                         "was changed. Unplug the stick, restart the Hub, then run this tool again.")
     if not a.yes:
         print("The Hub writes the stock firmware and restarts; do not cut its power until it is back.")
         if input("Continue? [y/N] ").strip().lower() not in ("y", "yes"):
@@ -332,6 +335,14 @@ def wait_restore(hub, pid: str, boot: str, sleep=time.sleep, now=time.time, alt_
             elif state == "not_started":
                 raise SystemExit("Error: the Hub still runs the 6.18 system: the restore did not happen "
                                  f"({info or 'no log'}). See /tmp/rb/log or run it by hand.")
+            elif state == "no_log" and stick_boot(target.run("cat /proc/cmdline", check=False)):
+                # U-Boot-NG boots a stick's default system first; hub_util restarts the Hub only
+                # after the write
+                raise SystemExit("The stock firmware is written, but the Hub restarted on its USB stick system: "
+                                 "U-Boot-NG boots the stick's default system first. Unplug the stick, then unplug the "
+                                 "Hub and plug it in again: it starts the stock firmware. (Was the Hub's power cut "
+                                 "during the write? Then the flash is incomplete: hold Pair while you plug the Hub "
+                                 "in, and the installer app repairs it over USB.)")
             elif state == "no_log":
                 raise SystemExit("Error: the Hub restarted and runs the 6.18 system; the restore's log is gone, so "
                                  "it did not finish. Run this tool again.")
