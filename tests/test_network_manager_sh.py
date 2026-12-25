@@ -21,6 +21,8 @@ network commands replaced by shell functions. Checks:
   most; without /proc/udc it does not wait; USB_WIFI_SETUP=0 skips the wait and keeps host mode;
   the mode is written to /tmp/harmony_usb_port_mode (device when kept, also with Ethernet off);
   the onboard Ethernet of the Pro never looks at the USB port;
+- Wi-Fi watchdog: reconnect after 30 s, reassociate after 60 s and a new wpa_supplicant after 100 s
+  without Wi-Fi, the first two not while a connection is in progress;
 - link monitor (issue #863): one poll without carrier neither moves the address to Wi-Fi nor
   reaches the link pipe, two in a row do; with ETH_FALLBACK_WIFI=0 or no Wi-Fi network stored,
   the address stays on Ethernet; moving to Wi-Fi in DHCP mode stops only the Wi-Fi DHCP client;
@@ -371,6 +373,26 @@ class NetworkManagerScript(ScriptCase):
         self.run_sh(self.wifi_up_env(0) + "FALLBACK_SCAN_CYCLES=3\n"
                     "for i in 1 2 3 4 5 6 7; do monitor_wifi; done")
         self.assertFalse(scans.exists())
+
+    def wifi_watchdog(self, state: str) -> list[str]:
+        """What monitor_wifi does in 40 cycles of run_monitor (3 s each) with Wi-Fi in state."""
+        did = self.root / "did"
+        did.unlink(missing_ok=True)
+        self.run_sh("t=0\nfind_eth_interface() { return 1; }\nget_current_gw() { :; }\ntrial_check() { :; }\n"
+                    "ifconfig() { :; }\npidof() { return 0; }\n"
+                    f"wpa_cli() {{ case \"$3\" in status) echo wpa_state={state} ;; *) echo \"$t $3\" >> did ;; esac; }}\n"
+                    "killall() { [ \"$1\" != wpa_supplicant ] || echo \"$t killed\" >> did; }\n"
+                    "sleep() { t=$((t + $1)); [ $1 -ne 3 ] || { n=$((${n:-0} + 1)); [ $n -le 40 ] || exit 0; }; }\n"
+                    "run_monitor")
+        return did.read_text().splitlines()
+
+    def test_wifi_watchdog_waits_as_long_as_it_says(self):
+        self.assertEqual(self.wifi_watchdog("SCANNING"), ["30 reconnect", "60 reassociate", "102 killed"])
+
+    def test_wifi_watchdog_leaves_a_connection_in_progress(self):
+        for state in ("ASSOCIATED", "4WAY_HANDSHAKE"):
+            with self.subTest(state=state):
+                self.assertEqual(self.wifi_watchdog(state), ["102 killed"])
 
     def test_adapter_fallback_retried_until_done(self):
         # ath9k does not load the first time: the marker stays, nothing is half done, the next

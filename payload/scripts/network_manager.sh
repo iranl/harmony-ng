@@ -597,13 +597,19 @@ monitor_wifi() {
   wpa_st=$(echo "$wpa_status" | grep '^wpa_state=' | cut -d= -f2)
   if [ "$wpa_st" != "COMPLETED" ]; then
     wifi_disc_count=$(( ${wifi_disc_count:-0} + 1 ))
-    if [ "$wifi_disc_count" -eq 3 ]; then
+    # Counted in cycles of 3 s (network_monitor.sh). A connection in progress is left alone:
+    # reassociate starts it again from the beginning.
+    case "$wpa_st" in
+      AUTHENTICATING|ASSOCIATING|ASSOCIATED|4WAY_HANDSHAKE|GROUP_HANDSHAKE) _connecting=1 ;;
+      *) _connecting=0 ;;
+    esac
+    if [ "$wifi_disc_count" -eq 10 ] && [ "$_connecting" = 0 ]; then
       log "Wi-Fi state is '$wpa_st' for 30s, requesting reconnect..."
       wpa_cli -i ath0 reconnect >/dev/null 2>&1 || true
-    elif [ "$wifi_disc_count" -eq 6 ]; then
+    elif [ "$wifi_disc_count" -eq 20 ] && [ "$_connecting" = 0 ]; then
       log "Wi-Fi state is '$wpa_st' for 60s, requesting reassociate..."
       wpa_cli -i ath0 reassociate >/dev/null 2>&1 || true
-    elif [ "$wifi_disc_count" -ge 10 ]; then
+    elif [ "$wifi_disc_count" -ge 34 ]; then
       log "Wi-Fi link stuck for >100s, restarting wpa_supplicant..."
       killall wpa_supplicant 2>/dev/null || true
       sleep 1
@@ -676,7 +682,7 @@ monitor_wifi() {
     *) echo "ath0:wifi:$wifi_ip" > "$STATE_FILE" ;;
   esac
 
-  # 5. Check Default Gateway connectivity every ~30 seconds (every 3rd cycle)
+  # 5. Check Default Gateway connectivity every ~10 seconds (every 3rd cycle)
   ping_check_cycle=$(( ${ping_check_cycle:-0} + 1 ))
   if [ "$ping_check_cycle" -ge 3 ]; then
     ping_check_cycle=0
