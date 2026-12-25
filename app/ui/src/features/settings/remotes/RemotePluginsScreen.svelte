@@ -82,6 +82,7 @@
   } | null>(null);
   let fileInput = $state<HTMLInputElement>();
   let poll: ReturnType<typeof setTimeout> | undefined;
+  let destroyed = false;
 
   // The Hub refuses apps while sign-in is off: an app reaches the Hub through its permissions.
   const appsLocked = $derived(session.status === 'open');
@@ -119,6 +120,7 @@
 
   function follow(): void {
     clearTimeout(poll);
+    if (destroyed) return; // left while a poll was on its way
     poll = setTimeout(async () => {
       try {
         progress = await getRemotePluginProgress(http);
@@ -231,7 +233,10 @@
       // the screen works without it
     }
   });
-  onDestroy(() => clearTimeout(poll));
+  onDestroy(() => {
+    destroyed = true;
+    clearTimeout(poll);
+  });
 </script>
 
 {#if !validSlot}
