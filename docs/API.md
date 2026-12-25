@@ -4422,6 +4422,7 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
   {
     "running": true,
     "ok": true,
+    "radio_ok": true,
     "fw_version": "v1.00",
     "paired": true,
     "rf_address": "A1B2C3D4",
@@ -4492,7 +4493,11 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
     ]
   }
   ```
-- Top level: `fw_version` is the firmware of the Hub's CC2544 radio; `rf_address` and
+- Top level: `radio_ok` is `false` when the Hub's CC2544 radio has sent nothing since `hub_rf`
+  started, 6 s after the start at the earliest: no remote can reach the Hub, while `running` and
+  `ok` stay `true`. Seen after a short power cut; the Hub has to be unplugged for a minute, a
+  restart does not help. `fw_version` is the radio's firmware (`"v0.00"` until it answers);
+  `rf_address` and
   `hub_rf_address` are both the Hub's own RF address (`"None"` while not known, like a slot's
   `address` and `rf_address` without a remote); `paired`: at least one remote is paired;
   `pairing_active`: the pairing window (7.2) is open. There is no `state` or `connected` field

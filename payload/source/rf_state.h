@@ -167,6 +167,8 @@ extern uint8_t g_hub_rf_addr[4];
 extern uint8_t g_remote_slot;
 extern bool g_has_paired_device;
 extern uint8_t g_fw_version;
+extern volatile bool g_radio_heard; /* the CC2544 sent a frame since hub_rf started */
+extern bool g_radio_silent;         /* it answered none of the start's queries, nor sent anything since */
 extern volatile bool g_pairing_mode;
 extern uint8_t g_config_version;
 extern remote_battery_t g_remote_batteries[MAX_PAIRED_REMOTES];
