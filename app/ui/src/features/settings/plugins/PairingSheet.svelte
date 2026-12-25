@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import Button from '../../../lib/components/Button.svelte';
+  import QrCode from '../../../lib/components/QrCode.svelte';
   import Sheet from '../../../lib/components/Sheet.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
@@ -222,6 +223,10 @@
           {/each}
         </dl>
       {/if}
+    {/if}
+
+    {#if (step === 'waiting' || step === 'done') && typeof status?.qr === 'string'}
+      <QrCode text={status.qr} label={t('plugins.pair_code')} />
     {/if}
 
     {#if error}<p class="error" role="alert">{error}</p>{/if}
