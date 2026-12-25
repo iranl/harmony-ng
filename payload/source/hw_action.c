@@ -1615,8 +1615,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     }
 
     /* also for a Home Assistant command once its gates passed: 12.3 counts a btTriggerDeviceId
-     * that names a HomeAssistant device among its references, so the trigger has to fire */
-    if (!t_skip_reason)
+     * that names a HomeAssistant device among its references, so the trigger has to fire. Once for a
+     * held key, at its press: a beat would start bt_reconnect.sh and its wait over */
+    if (!t_skip_reason && action != HW_BTN_ACTION_REPEAT && action != HW_BTN_ACTION_RELEASE)
         check_and_trigger_bt_reconnect_for_command(devs, target_id_str[0] ? target_id_str : target, dev_name, command);
 
     /* The code as saved (the device list stays held until the send is done): a copy of 4095
