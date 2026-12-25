@@ -308,7 +308,7 @@ unblanks the display and draws the first frame. A release that is already waitin
 the unblank as well. Touches and the capacitive keys only wake the screen.
 
 > [!NOTE]
-> In light standby a touch on the glass wakes the screen when touch is enabled in Settings (the touch is not acted on). A suspended remote (deep standby) does not wake on touch: the kernel's `clearpad` driver masks the touch interrupt at a suspend and unmasks it at the resume. `remote_ui` never writes to the touch controller.
+> In light standby a touch on the glass wakes the screen when touch is enabled in Settings (that touch is not acted on, up to its lift). A suspended remote (deep standby) does not wake on touch: the kernel's `clearpad` driver masks the touch interrupt at a suspend and unmasks it at the resume. `remote_ui` never writes to the touch controller.
 
 ### Power Optimizations & Measured Run Times
 

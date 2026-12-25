@@ -59,11 +59,8 @@ static struct {
     int held;        /* the swipe whose key is down at the Hub (GESTURE_UP..), -1 none */
     uint64_t held_since_ms; /* when that key went down */
     int shown;       /* the swipe drawn as recognised, -1 none */
-    bool ignore;     /* the touch that woke the screen: it sends nothing */
+    bool ignore;     /* the footer's Help with touch off or no activity running: it sends nothing */
 } s_touch = { .held = -1, .shown = -1 };
-
-/* A touch woke the screen (gestures_touch_woke()) and has not been handed over yet */
-static bool s_wake_touch;
 
 /* A swipe held longer than this no longer keeps the screen on: the repeat thread stops its hold
  * frames after a minute too (remote_input.c KEY_REPEAT_MAX_MS) */
@@ -133,14 +130,8 @@ bool gestures_key_held(void) {
     return s_touch.held >= 0 && ms_since(get_monotonic_ms(), s_touch.held_since_ms) <= GESTURE_HELD_AWAKE_MAX_MS;
 }
 
-void gestures_touch_woke(void) {
-    s_wake_touch = true;
-}
-
 void gestures_screen_off_lift(void) {
-    /* the finger lifted while the screen was off: whatever it held goes up, and a touch that woke
-     * the screen and ended before it lit is over */
-    s_wake_touch = false;
+    /* the finger lifted while the screen was off, or woke it: whatever it held goes up */
     s_touch.tracking = false;
     s_touch.shown = -1;
     release_held();
@@ -152,18 +143,14 @@ static bool on_pad(void) {
 }
 
 bool gestures_touch_down(int x, int y) {
-    bool woke = s_wake_touch;
-    s_wake_touch = false;
     s_touch.help = s_touch.tracking = s_touch.pull = s_touch.top = s_touch.ignore = s_touch.moved = false;
     if (touch_blocked()) return false;
     if (g_current_view == VIEW_GESTURES) {
         if (y < UI_CONTENT_Y) return false; /* the status bar: gear, link panel, update badge */
         s_touch.top = y < GESTURE_PAD_Y;
-        /* the touch that woke the screen only wakes it: on the pad it would be a key (Tap) */
-        s_touch.ignore = woke && !s_touch.top;
     } else if (g_theme.footer_help && ui_footer_visible() && footer_gesture_area(x, y)) {
         s_touch.help = true;
-        s_touch.ignore = woke || !g_touch_enabled || !remote_activity_running();
+        s_touch.ignore = !g_touch_enabled || !remote_activity_running();
         s_touch.help_view = g_current_view;
         snprintf(s_touch.help_activity, sizeof(s_touch.help_activity), "%s", g_active_activity_id);
     } else if (gestures_pull_handle_at(x, y)) {
@@ -211,9 +198,6 @@ bool gestures_touch_move(int x, int y) {
 }
 
 bool gestures_touch_up(int x, int y) {
-    /* a lift ends any touch, also one that was down before the screen went off and so woke it
-     * without a new down: the next touch is not the waking one */
-    s_wake_touch = false;
     if (s_touch.tracking && on_pad()) g_screen_dirty = true; /* the touch mark goes */
     if (!s_touch.tracking) {
         /* a key held by a touch the screen no longer tracks: never leave it down */
