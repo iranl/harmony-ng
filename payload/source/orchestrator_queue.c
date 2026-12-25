@@ -157,19 +157,33 @@ static const struct ir_command *dev_command(const struct ir_device *dev, const c
     return NULL;
 }
 
+/* 1 when the device's power-on (on = 1) or power-off sequence has a command of the device that does only
+ * that: PowerOn or PowerOff, by class or name. One the device does not have (a receiver's) does not count. */
+static int seq_is_discrete(const struct ir_device *dev, int on) {
+    int n = on ? dev->power_on_count : dev->power_off_count;
+    const struct activity_step *seq = on ? dev->power_on_steps : dev->power_off_steps;
+    for (int k = 0; seq && k < n; k++) {
+        const struct ir_command *c = dev_command(dev, seq[k].command);
+        if (c && strcmp(c->cls, on ? "power_on" : "power_off") == 0) return 1;
+    }
+    return 0;
+}
+
 /* 1 when command is a power command of the device, on (1) or off (0), the toggle counting for
  * both: by its class, the explicit one ("class", docs/API.md 3.5) or the one of its name; for a
  * HomeAssistant device never by name alone (12.2: a scene named "Power" is not a power command). A command that both power sequences of the device name is
  * its toggle, whatever its name: the stock migration keeps a toggle's own name (a toggle-only
  * device gets it as its power-on and power-off sequence), and sending it as a plain command
- * switched an "on" device off. */
+ * switched an "on" device off. Not when both sequences are discrete: a command beside PowerOn and
+ * PowerOff is one like any other (a plugin's CheckPower, which only asks for the state). */
 static int cmd_is_power(const struct ir_inventory *inv, const char *dev_id, const char *command, int on) {
     const struct ir_device *dev = inv_device(inv, dev_id);
     const struct ir_command *c = dev_command(dev, command);
     if (dev && dev->is_ha && !c) return 0;
     if (c && by_class(dev, c))
         return strcmp(c->cls, on ? "power_on" : "power_off") == 0 || strcmp(c->cls, "power_toggle") == 0;
-    if (dev && in_power_seq(dev, command, 1) && in_power_seq(dev, command, 0)) return 1;
+    if (dev && in_power_seq(dev, command, 1) && in_power_seq(dev, command, 0) &&
+        !(seq_is_discrete(dev, 1) && seq_is_discrete(dev, 0))) return 1;
     return strcasecmp(command, on ? "PowerOn" : "PowerOff") == 0 || strcasecmp(command, "PowerToggle") == 0 ||
            strcasecmp(command, "Power") == 0;
 }
@@ -1817,7 +1831,8 @@ int orch_device_power_on_kind_inv(const struct ir_inventory *inv, const char *de
 
 /* How a step powers its device off: 0 not at all, 1 with a discrete power off, 2 with a toggle. A
  * Home Assistant command by its class (12.2); else PowerOff is discrete, and PowerToggle, Power and
- * a command that both power sequences of the device name are toggles (cmd_is_power()). */
+ * a command that both power sequences of the device name are toggles, unless both are discrete
+ * (cmd_is_power()). */
 static int step_power_off_kind(const struct ir_inventory *inv, const orch_step_t *s) {
     if (s->type != STEP_ACT_DEVICE_CMD || !s->device_id[0]) return 0;
     char cls[16];

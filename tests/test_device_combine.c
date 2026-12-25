@@ -388,6 +388,21 @@ static void review_cases(void) {
     cJSON_Delete(remap);
     CHECK(!build(devs, "[\"2\",\"3\"]", &remap, err) && strstr(err, "through a menu"), err);
     CHECK(!build(devs, "[\"2\",\"1\"]", &remap, err) && strstr(err, "power toggle"), err);
+    /* a command in both power sequences is a toggle, but not beside PowerOn and PowerOff */
+    cJSON_AddItemToArray(devs, cJSON_Parse(
+        "{\"id\":\"5\",\"name\":\"Amp\",\"commands\":[{\"name\":\"Flip\"}],\"powerOnSequence\":[{\"command\":\"Flip\"},"
+        "{\"deviceId\":\"3\",\"command\":\"PowerOn\"}],\"powerOffSequence\":[{\"command\":\"Flip\"},"
+        "{\"deviceId\":\"3\",\"command\":\"PowerOff\"}]}"));
+    cJSON_AddItemToArray(devs, cJSON_Parse(
+        "{\"id\":\"6\",\"name\":\"Deck\",\"commands\":[{\"name\":\"CheckPower\"},{\"name\":\"PowerOn\"},{\"name\":\"PowerOff\"}],"
+        "\"powerOnSequence\":[{\"command\":\"CheckPower\"},{\"command\":\"PowerOn\"}],"
+        "\"powerOffSequence\":[{\"command\":\"CheckPower\"},{\"command\":\"PowerOff\"}]}"));
+    CHECK(!build(devs, "[\"2\",\"5\"]", &remap, err) && strstr(err, "power toggle"), err);
+    err[0] = '\0';
+    dev = build(devs, "[\"2\",\"6\"]", &remap, err);
+    CHECK(dev, err);
+    cJSON_Delete(dev);
+    cJSON_Delete(remap);
     /* the other device has PowerOn and PowerOff, but an activity uses its toggle */
     cJSON *tdevs = cJSON_Parse("[{\"id\":\"1\",\"name\":\"TV\",\"stateSource\":\"probe\",\"commands\":[]},"
                                "{\"id\":\"3\",\"name\":\"Bar\",\"commands\":[{\"name\":\"PowerOn\"},{\"name\":\"PowerOff\"},"
