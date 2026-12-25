@@ -3,17 +3,21 @@
 POST /import checks every part before it writes anything: a cut devices file, or a bundle with
 one bad section, is refused with 400 and the live files stay as they were. The empty list an
 export writes for a file it could not read is skipped instead of written. A valid restore
-still works and leaves no temporary files behind.
+still works and leaves no temporary files behind. Restored settings and MQTT settings apply at
+once: they used to wait for a restart, while the API already showed them.
 """
 
 import json
 import os
+import socket
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness  # noqa: E402
 
 PORT = 8905
+LEGACY_PORT = 18905
 failed = 0
 
 
@@ -42,9 +46,30 @@ def device_names(hub):
     return st, [d.get("name") for d in devs if isinstance(d, dict)]
 
 
+def wait_for(cond, seconds=5):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def port_open(port):
+    with socket.socket() as s:
+        s.settimeout(1)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def broker(hub):
+    """The connection the daemon runs with, not the stored one"""
+    st = hub.http_get("/api/mqtt-status")[1]
+    return "%s:%s %s" % (st.get("broker"), st.get("port"), st.get("baseTopic"))
+
+
 def main():
     print("[-] Import validates every part before writing")
-    with HubHarness(port=PORT) as hub:
+    with HubHarness(port=PORT, args=["--legacy-port", str(LEGACY_PORT), "--ssdp-port", "0"]) as hub:
         cfg = os.path.join(hub.data_dir, "config")
         dev_path = os.path.join(cfg, "devices.json")
         act_path = os.path.join(cfg, "activities.json")
@@ -92,6 +117,25 @@ def main():
         check("Renamed TV" in (device_names(hub)[1] or []), "the API lists the restored device")
         leftovers = [n for n in os.listdir(cfg) if ".import" in n or ".tmp" in n]
         check(not leftovers, "no temporary files left", str(leftovers))
+
+        # 6. restored settings and MQTT settings apply without a restart, alone and in a bundle
+        def mqtt(host):
+            return {"enabled": True, "host": host, "port": 18906, "baseTopic": "restored/" + host}
+
+        def runs(host):
+            return broker(hub) == "%s:18906 restored/%s" % (host, host)
+
+        settings["legacy_enabled"] = True
+        check(not port_open(LEGACY_PORT), "the Logitech port is closed before")
+        st, body = hub.http_post("/import", {"target": "settings", "payload": settings})
+        check(st == 200 and wait_for(lambda: port_open(LEGACY_PORT)), "restored settings open the Logitech port", "%s %s" % (st, body))
+        st, body = hub.http_post("/import", {"target": "mqtt", "payload": mqtt("127.0.0.2")})
+        check(st == 200 and wait_for(lambda: runs("127.0.0.2")), "restored MQTT settings are used", "%s %s" % (st, broker(hub)))
+        settings["legacy_enabled"] = False
+        bundle = {"version": 1, "settings": settings, "mqtt": mqtt("127.0.0.3")}
+        st, body = hub.http_post("/import", {"target": "bundle", "payload": bundle})
+        check(st == 200 and wait_for(lambda: runs("127.0.0.3") and not port_open(LEGACY_PORT)), "and those of a bundle",
+              "%s %s %s" % (st, broker(hub), port_open(LEGACY_PORT)))
 
     if failed:
         print("[!] test_import_validate: %d check(s) failed" % failed)
