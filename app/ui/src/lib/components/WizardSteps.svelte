@@ -6,7 +6,8 @@
 
   /**
    * The progress of a wizard (docs/UI_DESIGN.md 10.2): "Step n of m" and one segment per step.
-   * A step already reached can be reopened from its segment; the ones after it cannot yet.
+   * A step already reached can be reopened from its segment; the ones after it cannot yet. Without
+   * `onselect` none can: what they set is saved.
    */
   interface Props {
     /** Accessible name of the list of steps. */
@@ -17,7 +18,7 @@
     current: number;
     /** The last step that can be opened. */
     reachable: number;
-    onselect: (index: number) => void;
+    onselect?: (index: number) => void;
   }
 
   let { label, counter, steps, current, reachable, onselect }: Props = $props();
@@ -34,9 +35,9 @@
           class:done={index < current}
           class:current={index === current}
           aria-current={index === current ? 'step' : undefined}
-          disabled={index > reachable}
+          disabled={index > reachable || (!onselect && index !== current)}
           title={step.label}
-          onclick={() => onselect(index)}
+          onclick={() => onselect?.(index)}
         >
           <span class="name">{step.label}</span>
         </button>

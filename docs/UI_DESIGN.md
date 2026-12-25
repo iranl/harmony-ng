@@ -412,7 +412,14 @@ sent with that device's "It's off".
   all.
 - **Add device** (sheet with choices): Infrared (search the database, learn, paste or import
   a file), Bluetooth (pair the Hub as keyboard and remote), a plugin type (fields from the
-  plugin's manifest), Home Assistant (when the integration offers devices).
+  plugin's manifest), Home Assistant (when the integration offers devices). A device created
+  without commands (infrared, HTTP, TCP, and a Combined device, a template or a plugin that
+  brings none) has a last step, "Commands" (10.2); the others open on their page.
+- **A device without commands** says so on its Remote and Commands tabs, with "Add command" for
+  administrators; a Bluetooth one keeps its keyboard and touchpad on the Remote tab.
+- **Add commands** (`/devices/<id>/commands/add/<transport>`, and `/<view>` for one of the infrared
+  creators: `learn`, `paste`, `archive`, `community`): it stays open from one command to the next,
+  and a "Done" bar at the bottom leaves it.
 - **Device settings:** power (discrete, toggle, none; always on), warm-up times, inputs, state
   source, key repeat. A list page with a Save bar (section 10.2).
 - **Tools:** IR lab (send and compare codes), Send all (walk a command list with a gap, stop
@@ -537,7 +544,15 @@ about unsaved changes; Back leaves the remotes, whatever tabs were opened.
   changes brought a new warning, it opens Review, which shows it, before saving. Under 840 px, the
   labels are only "Next" and "Save";
 - closing asks "Discard changes?" only when something changed; the flow closes only after the
-  Hub accepted the save.
+  Hub accepted the save;
+- a new device without commands goes on to step 4, "Commands", once the Hub has created it at the
+  end of Icon (or Setup). The step has its own address (`/devices/new/<type or template>/commands/<id>`),
+  so a reload stays on it, and its own title ("Add to <device>"); the earlier steps cannot be
+  reopened. Opened for a device that has commands, it goes to the Commands tab. Its cards open the
+  add screen of 7.5: learn from the remote, search the databases, paste a code, or each other
+  transport's form.
+  "Later" opens the Commands tab. Either way that tab takes the wizard's place, so Back never
+  returns to it.
 
 **Settings page** (a device's settings, MQTT, remote settings):
 - section labels over list groups; a Save bar fixed at the bottom, disabled until something
