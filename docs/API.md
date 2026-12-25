@@ -6531,8 +6531,8 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
 #### 10.15 Keepalive
 The server sends a WebSocket ping to a client that has sent nothing for 30 s (10 s for the Home
 Assistant bridge, from its first accepted catalog on, 12.1); a client that
-answers nothing (pong or any other frame) within 10 s of the ping is closed. Client pings are
-still answered with pongs. Capability flag: `ws_keepalive`.
+answers nothing (pong or any other frame) within 10 s of the ping is closed. A client's ping is
+answered with a pong that holds the same data. Capability flag: `ws_keepalive`.
 
 The Hub never waits for a slow client: what the connection does not take at once is queued for it.
 A client that has not taken its queue within 5 s, or whose queue would pass 256 KB, is closed.
