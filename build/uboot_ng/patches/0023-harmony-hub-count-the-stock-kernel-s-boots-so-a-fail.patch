@@ -9,9 +9,11 @@ healthy boot), so bootcount was 0 at every start and boot_usb ran
 every time: a stick system that failed was tried again at each
 restart, and the flash never got its turn while the stick was in.
 
-Count them too, up to 1000, but keep them from leading to fastboot:
-the stick is tried at the first start after a power cut, then the
-flash boots until the next one.
+Count them too, but keep them from leading to fastboot: the stick is
+tried at the first start after a power cut, then the flash boots until
+the next one. The count stays at 2 there: enough to keep the stick from
+its next try, and below bootlimit, so that a 6.18 kernel written behind
+U-Boot-NG later gets its tries.
 ---
  board/logitech/harmony-hub/harmony_hub.c | 25 ++++++++++++++----------
  include/configs/harmony-hub.h            |  2 +-
@@ -34,7 +36,7 @@ index 6389bf85..db6983e1 100644
 + * fastboot: the stock kernel does not mark a healthy boot (harmony_bootstate.c), so only Pair and
 + * "reboot fastboot" do there.
   */
-+#define HUB_COUNT_MAX	1000	/* the stock kernel's count stops here */
++#define HUB_STOCK_MAX	2	/* the stock kernel's count stops here, below bootlimit */
 +
  static const char *hub_fastboot_reason(int pair, int count_boots)
  {
@@ -51,12 +53,12 @@ index 6389bf85..db6983e1 100644
  
  	/* fastboot starts the count over: "fastboot reboot" gets bootlimit more tries */
 -	hub_state_write(why || !count_boots ? 0 : count + 1, 0);
-+	n = why ? 0 : count < HUB_COUNT_MAX ? count + 1 : count;
++	n = why ? 0 : !count_boots && count >= HUB_STOCK_MAX ? HUB_STOCK_MAX : count + 1;
 +	hub_state_write(n, 0);
  	if (!count_boots)
 -		printf("Boot:  the stock kernel (not counted)%s%s\n", why ? ", fastboot: " : "",
 -		       why ? why : "");
-+		printf("Boot:  %u since power-on, the stock kernel (no limit)%s%s\n", n,
++		printf("Boot:  the stock kernel, count %u (stops at 2)%s%s\n", n,
 +		       why ? ", fastboot: " : "", why ? why : "");
  	else
 -		printf("Boot:  %u of %lu since the last healthy boot%s%s\n", why ? 0 : count + 1,
