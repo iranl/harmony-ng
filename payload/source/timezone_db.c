@@ -265,9 +265,10 @@ static int posix_tz_head_ok(const char *s, size_t len) {
  * string and the clock runs on UTC. */
 static void cap_rule_hours(char *tz) {
     for (char *p = strchr(tz, '/'); p; p = strchr(p + 1, '/')) {
-        if (atoi(p + 1) < 24) continue;
-        size_t digits = strspn(p + 1, "0123456789:"); /* with minutes and seconds */
-        memmove(p + 3, p + 1 + digits, strlen(p + 1 + digits) + 1);
+        char *end;
+        if (strtol(p + 1, &end, 10) < 24) continue;
+        end += strspn(end, ":0123456789"); /* minutes and seconds */
+        memmove(p + 3, end, strlen(end) + 1); /* never longer: 24 and above have two digits */
         memcpy(p + 1, "24", 2);
     }
 }
