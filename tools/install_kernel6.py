@@ -152,11 +152,10 @@ def complete_backup(d: pathlib.Path) -> bool:
     return all((d / f"{p}.bin").is_file() for p in BACKUP_PARTS)
 
 
-def size_walk_cmd(paths: tuple[str, ...], stock_copies: tuple[str, ...] = ()) -> str:
-    """Shell command that prints the KB of the regular files under paths (sizes from "ls -ld",
-    links not followed, dropbear*, scp and ssh left out). Shell builtins, ls and awk only: it runs
-    on the stock BusyBox 1.13.4. stock_copies: counted only where they are copies
-    (STOCK_COPIES_TEST)."""
+def file_walk_cmd(paths: tuple[str, ...], stock_copies: tuple[str, ...] = ()) -> str:
+    """Shell command that prints an "ls -ld" line for each regular file under paths (links not
+    followed, dropbear*, scp and ssh left out). Shell builtins and ls only: it runs on the stock
+    BusyBox 1.13.4. stock_copies: only where they are copies (STOCK_COPIES_TEST)."""
     copies = ""
     if stock_copies:
         merged = " ".join(f"'{p}'" for p in stock_copies)
@@ -167,7 +166,12 @@ def size_walk_cmd(paths: tuple[str, ...], stock_copies: tuple[str, ...] = ()) ->
             'elif [ -d "$f" ]; then walk "$f"; fi; done; }; '
             '{ for p in ' + " ".join(f"'{p}'" for p in paths) + '; do '
             'if [ -L "$p" ]; then :; elif [ -f "$p" ]; then ls -ld "$p"; elif [ -d "$p" ]; then walk "$p"; fi; '
-            f"done; {copies}}} 2>/dev/null | awk '{{ s += $5 }} END {{ print int(s / 1024) }}'")
+            f"done; {copies}}} 2>/dev/null")
+
+
+def size_walk_cmd(paths: tuple[str, ...], stock_copies: tuple[str, ...] = ()) -> str:
+    """Shell command that prints the KB the files of file_walk_cmd add up to"""
+    return file_walk_cmd(paths, stock_copies) + " | awk '{ s += $5 } END { print int(s / 1024) }'"
 
 
 def detect_mode(uname_r: str, proc_mtd: str) -> str:
@@ -637,6 +641,15 @@ class Installer:
         out = self.hub.run(size_walk_cmd(paths, stock_copies)).strip()
         return int(out) if out.isdigit() else -1
 
+    def largest_files(self, but: tuple[str, ...], count: int = 5) -> str:
+        """The largest files in /data outside of but, a line each, for the refusal for lack of room"""
+        files = []
+        for line in self.hub.run(file_walk_cmd(("/data",)) + "; true", check=False).splitlines():
+            f = line.split(None, 8)   # mode, links, owner, group, size, date (3), path
+            if len(f) == 9 and f[4].isdigit() and not any(f[8] == p or f[8].startswith(p + "/") for p in but):
+                files.append((int(f[4]), f[8]))
+        return "".join(f"  {(size + 1023) // 1024:5} KB  {path}\n" for size, path in sorted(files, reverse=True)[:count])
+
     def need_kb(self) -> int:
         """Room the root file system image needs, with a margin. The rescue BusyBox comes after it,
         only when there is room left (stage), else after the first boot (push_rescue_busybox).
@@ -1000,13 +1013,19 @@ class Installer:
         free = self.room_kb("/data")
         if free < 0:
             raise SystemExit("Error: the free space of the data partition could not be measured: nothing was changed.")
-        files = self.size_kb(STOCK_ERA + ("/data/harmony/bin",) + REDEPLOYABLE, STOCK_COPIES)
+        removable = STOCK_ERA + ("/data/harmony/bin",) + REDEPLOYABLE
+        files = self.size_kb(removable, STOCK_COPIES)
         if files < 0:
             raise SystemExit("Error: the files in the data partition could not be counted: nothing was changed.")
         if free + files // 2 < need:
-            raise SystemExit(f"Error: the data partition has {free} KB free and not enough files a deploy puts "
-                             f"back to reach the {need} KB the 6.18 system needs. Nothing was changed. Remove "
-                             "plugins or custom icons (or move them to a USB stick) and run this again.")
+            # (a USB stick, as make_room says, needs the 6.18 system)
+            largest = self.largest_files(removable)
+            raise SystemExit(f"Error: the 6.18 system needs {need} KB in the data partition and {free} KB are free. "
+                             f"The files the switch can remove ({files} KB) free about {files // 2} KB more, since "
+                             f"they are stored compressed: {need - free - files // 2} KB are missing. Nothing was "
+                             "changed.\n"
+                             + (f"The largest other files in /data:\n{largest}" if largest else "")
+                             + "Remove plugins or custom icons and run this again.")
         return need
 
     def from_stock(self) -> None:
