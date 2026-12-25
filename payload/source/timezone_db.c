@@ -261,12 +261,12 @@ static int posix_tz_head_ok(const char *s, size_t len) {
     return n == len;
 }
 
-/* Rule hours above 24 become 24. tzdata has them (M3.4.4/26), but uClibc-ng then refuses the whole
+/* Rule times after 24:00 become 24. tzdata has them (M3.4.4/26), but uClibc-ng then refuses the whole
  * string and the clock runs on UTC. */
 static void cap_rule_hours(char *tz) {
     for (char *p = strchr(tz, '/'); p; p = strchr(p + 1, '/')) {
-        if (atoi(p + 1) <= 24) continue;
-        size_t digits = strspn(p + 1, "0123456789");
+        if (atoi(p + 1) < 24) continue;
+        size_t digits = strspn(p + 1, "0123456789:"); /* with minutes and seconds */
         memmove(p + 3, p + 1 + digits, strlen(p + 1 + digits) + 1);
         memcpy(p + 1, "24", 2);
     }

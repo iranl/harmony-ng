@@ -61,8 +61,8 @@ int main(void) {
     /* A string saved by the old web page, or copied from tzdata: hours above 24 are lowered */
     timezone_to_posix("IST-2IDT,M3.4.4/26,M10.5.0", out, sizeof(out));
     assert(strcmp(out, "IST-2IDT,M3.4.4/24,M10.5.0") == 0);
-    timezone_to_posix("CUST-2CDT,M3.1.0/100:30,M10.1.0/25", out, sizeof(out));
-    assert(strcmp(out, "CUST-2CDT,M3.1.0/24:30,M10.1.0/24") == 0);
+    timezone_to_posix("CUST-2CDT,M3.1.0/100:30,M10.1.0/24:00:01", out, sizeof(out));
+    assert(strcmp(out, "CUST-2CDT,M3.1.0/24,M10.1.0/24") == 0);
 
     check_rule_hours(s_iana_mappings, sizeof(s_iana_mappings) / sizeof(s_iana_mappings[0]));
     check_rule_hours(s_prefix_mappings, sizeof(s_prefix_mappings) / sizeof(s_prefix_mappings[0]));
