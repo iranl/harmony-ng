@@ -1165,7 +1165,8 @@ void orch_plan_times(const orch_step_t *steps, size_t count, const orch_bg_step_
     *switched_at_ms = *true_end_ms = switched_ms;
     for (size_t b = 0; b < bg_count; b++) {
         if (bg[b].step.level || bg[b].step.not_taken) continue;
-        uint32_t end = (bg[b].anchor_step == 1 ? stop_ms : switched_ms) + bg[b].relative_offset_ms + bg[b].step.delay_ms;
+        uint32_t end = (bg[b].anchor_step == 1 ? stop_ms : switched_ms) + bg[b].relative_offset_ms +
+                       bg[b].step.delay_ms + bg[b].step.hold_ms;
         if (end > *true_end_ms) *true_end_ms = end;
     }
 }
@@ -1893,6 +1894,7 @@ int orch_build_off_resend(orch_step_t *steps, size_t max, size_t *count_out) {
         return -1;
     }
     if (load_ir_inventory(ir) != 0) {
+        free_activity_inventory(acts);
         free(acts);
         free(ir);
         return -1;
@@ -1900,6 +1902,7 @@ int orch_build_off_resend(orch_step_t *steps, size_t max, size_t *count_out) {
     int rc = build_off_resend_inv(acts, ir, steps, max, count_out);
     free_ir_inventory(ir);
     free(ir);
+    free_activity_inventory(acts);
     free(acts);
     return rc;
 }
