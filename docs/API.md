@@ -5214,6 +5214,9 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 `inventory/...` and `cmd/response` carry neither; `status` is plain text. A packet larger than
 8 KiB sent to the Hub (for example a long `ir/raw` body) is dropped without a reply.
 
+The Hub pings the broker every 30 s. When a ping stays without an answer until the next one is due
+(the broker lost power or its network), the Hub drops the connection and connects again.
+
 | Topic | Retained | QoS | Payload |
 | --- | --- | --- | --- |
 | `<base>/status` | yes | 0 | `online` / `offline` (last will); both are sent with QoS 0 |
