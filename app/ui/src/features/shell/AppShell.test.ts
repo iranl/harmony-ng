@@ -96,6 +96,7 @@ function createHub(
     activityState: null,
     activityProgress: null,
     sleepTimer: null,
+    sleepTimerAt: 0,
     staleFiles: [],
     markFresh: vi.fn(),
     updateState: null,

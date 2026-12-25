@@ -28,9 +28,15 @@ async function setup({
   const harness = activityHarness({ state });
   stops.push(harness.stop);
   const snackbar = { show: vi.fn() };
-  render(ActivityBanner, { control: harness.control, canRepair, details, wide, snackbar });
+  const { rerender } = render(ActivityBanner, {
+    control: harness.control,
+    canRepair,
+    details,
+    wide,
+    snackbar,
+  });
   await screen.findByRole('region', { name: 'Activities' });
-  return { ...harness, snackbar, user: userEvent.setup() };
+  return { ...harness, snackbar, rerender, user: userEvent.setup() };
 }
 
 function failStart(push: ReturnType<typeof activityHarness>['push']): void {
@@ -309,6 +315,19 @@ describe('ActivityBanner', () => {
       await user.click(trigger);
       await user.click(screen.getByRole('menuitem', { name: 'Cancel the timer' }));
       expect(http.post).toHaveBeenCalledWith('/api/sleep-timer', { minutes: 0, activity: '1001' });
+    });
+
+    it('goes on counting while another tab hides it', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'Date'] });
+      const { push, rerender } = await running();
+      push({ sleepTimer: { ...sleepTimerStartedFixture, activity: '1001', remainingS: 1800 } });
+      expect(screen.getByRole('button', { name: 'Off in 30 minutes' })).toBeInTheDocument();
+
+      await rerender({ hideSwitcher: true });
+      expect(screen.queryByRole('button', { name: /^Off in/ })).toBeNull();
+      vi.advanceTimersByTime(20 * 60_000);
+      await rerender({ hideSwitcher: false });
+      expect(screen.getByRole('button', { name: 'Off in 10 minutes' })).toBeInTheDocument();
     });
   });
 });

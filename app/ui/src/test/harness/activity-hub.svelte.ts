@@ -82,6 +82,7 @@ export function activityHarness(
     activityState: options.state === undefined ? activityState('-1', 0) : options.state,
     activityProgress: null,
     sleepTimer: null,
+    sleepTimerAt: 0,
     configChanged: null,
     configRevisions: {},
     deviceStates: {},
@@ -115,6 +116,7 @@ export function activityHarness(
   /** Sets Hub store fields as its socket would, one event at a time. */
   function push(change: Partial<typeof hub>): void {
     Object.assign(hub, change);
+    if (change.sleepTimer) hub.sleepTimerAt = Date.now();
     flushSync();
   }
 
