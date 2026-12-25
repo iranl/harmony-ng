@@ -1176,6 +1176,25 @@ void bt_host_sdp_done(const bd_addr_t addr) {
     if (!g_host_pairing) bt_serve_sdp(BT_PROFILE_KEYBOARD, BT_PAGES_ALL);
 }
 
+/* Turns: the attempts of one turn take about as long as the page of a host that is off (15 s). The
+ * attempts a host had when its turn ended count on in its next one, so it still gives up. */
+#define HOST_TURN_ATTEMPTS 3
+static int s_turn_from;                 /* g_host_reconnect_attempts when this turn began */
+static int s_host_tries[MAX_HOST_CONNS]; /* attempts of a host that waits for its next turn */
+
+static void host_tries_set(const uint8_t addr[6], int tries) {
+    for (int i = 0; i < MAX_HOST_CONNS; i++) {
+        if (memcmp(g_hosts[i].addr, addr, 6) == 0) s_host_tries[i] = tries;
+    }
+}
+
+static int host_tries(const uint8_t addr[6]) {
+    for (int i = 0; i < MAX_HOST_CONNS; i++) {
+        if (memcmp(g_hosts[i].addr, addr, 6) == 0) return s_host_tries[i];
+    }
+    return 0;
+}
+
 void try_connect_host_addr(const bd_addr_t addr) {
     if (is_null_bd_addr(addr)) return;
     set_host_manual_disconnect(addr, false);
@@ -1188,6 +1207,7 @@ void try_connect_host_addr(const bd_addr_t addr) {
         /* Another attempt is running: this host waits for its turn (the loop's own target is
          * tried again by the loop). It used to be skipped and never tried. */
         if (!(g_host_reconnect_active && memcmp(g_host_reconnect_target, addr, 6) == 0) && rq_push(addr)) {
+            host_tries_set(addr, 0);
             char qmsg[96];
             snprintf(qmsg, sizeof(qmsg), "Host %s waits: another connection attempt is running", bd_addr_to_str(addr));
             log_msg(qmsg);
@@ -1287,7 +1307,9 @@ void host_reconnect_next(void) {
     char msg[96];
     snprintf(msg, sizeof(msg), "Host reconnect: next waiting host %s", bd_addr_to_str(next));
     log_msg(msg);
+    int tries = host_tries(next);
     start_host_reconnect(next, MAX_HOST_RECONNECT_ATTEMPTS);
+    if (g_host_reconnect_active) g_host_reconnect_attempts = s_turn_from = tries;
 }
 
 /* Controller ready (after the activity's host loop was started): the hosts that were connected
@@ -1306,6 +1328,24 @@ void bt_hosts_restore_after_start(void) {
     }
     s_hosts_restore_done = true;
     host_reconnect_next();
+}
+
+/* The loop's host had its turn and another one waits: they swap. A host that is off kept every
+ * other host waiting until it gave up, over a minute, and their kept keys were gone by then. */
+static bool host_reconnect_swap(void) {
+    if (g_host_reconnect_attempts - s_turn_from < HOST_TURN_ATTEMPTS || g_host_pairing ||
+        is_null_bd_addr(g_host_reconnect_target))
+        return false;
+    char cur_act[64] = "-1";
+    read_current_activity(cur_act, sizeof(cur_act));
+    if (strcmp(cur_act, "-1") == 0 || strcasecmp(cur_act, "poweroff") == 0) return false;
+    bd_addr_t next;
+    if (!rq_pop(next, rq_skip_host)) return false;
+    int tries = host_tries(next);
+    start_host_reconnect(next, MAX_HOST_RECONNECT_ATTEMPTS); /* queues the loop's host */
+    if (memcmp(g_host_reconnect_target, next, 6) != 0) return false; /* not started: go on */
+    g_host_reconnect_attempts = s_turn_from = tries;
+    return true;
 }
 
 static void host_reconnect_timer_handler(btstack_timer_source_t *ts) {
@@ -1335,6 +1375,8 @@ static void host_reconnect_timer_handler(btstack_timer_source_t *ts) {
         btstack_run_loop_add_timer(&g_host_reconnect_timer);
         return;
     }
+
+    if (host_reconnect_swap()) return;
 
     g_host_reconnect_attempts++;
     char msg[128];
@@ -1397,6 +1439,7 @@ static void start_host_reconnect_impl(const bd_addr_t target, int max_attempts, 
     if (g_host_reconnect_active && !is_null_bd_addr(g_host_reconnect_target) &&
         (is_null_bd_addr(target) || memcmp(g_host_reconnect_target, target, 6) != 0) &&
         !rq_skip_host(g_host_reconnect_target) && rq_push(g_host_reconnect_target)) {
+        host_tries_set(g_host_reconnect_target, g_host_reconnect_attempts);
         char qmsg[128];
         snprintf(qmsg, sizeof(qmsg), "Host reconnect: %s waits, ", bd_addr_to_str(g_host_reconnect_target));
         size_t ql = strlen(qmsg);
@@ -1411,6 +1454,7 @@ static void start_host_reconnect_impl(const bd_addr_t target, int max_attempts, 
         memset(g_host_reconnect_target, 0, 6);
     }
     g_host_reconnect_attempts = 0;
+    s_turn_from = 0;
     g_host_reconnect_active = true;
 
     char msg[128];

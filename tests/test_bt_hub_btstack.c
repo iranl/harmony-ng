@@ -320,6 +320,26 @@ static void test_hosts(void) {
     CHECK(rq_count() == 2, "connect_host during another attempt queues the host (it was dropped)");
     g_host_connecting = false;
 
+    printf("[-] two hosts that do not answer take turns\n");
+    setup_hosts();
+    g_hosts[0].connected = g_hosts[1].connected = false;
+    g_hosts[0].hid_cid = g_hosts[1].hid_cid = 0;
+    start_host_reconnect(ADDR_A, MAX_HOST_RECONNECT_ATTEMPTS);
+    fifo_lines("TARGET 00:11:22:33:44:02\nCONSUMER 0223\n"); /* a key for B, during A's attempt */
+    CHECK(memcmp(g_host_reconnect_target, ADDR_A, 6) == 0 && rq_count() == 1, "a key for B while A is tried: B waits");
+    int ticks = 0, tries_a = 0, tries_b = 0, first_b = 0;
+    for (; ticks < 200 && g_host_reconnect_active; ticks++) {
+        g_host_connecting_start -= 5; /* the attempt had its time */
+        int n = count_calls("hid_device_connect");
+        host_reconnect_timer_handler(&g_host_reconnect_timer);
+        if (count_calls("hid_device_connect") == n) continue;
+        if (memcmp(g_host_reconnect_target, ADDR_A, 6) == 0) tries_a++;
+        else if (tries_b++ == 0) first_b = ticks + 1;
+    }
+    CHECK(first_b == 4, "B gets its turn after three more attempts to A (it was %d; it waited for all 25)", first_b);
+    CHECK(!g_host_reconnect_active && rq_count() == 0, "both give up in the end (%d ticks)", ticks);
+    CHECK(tries_a >= 25 && tries_a <= 35 && tries_b >= 25 && tries_b <= 35, "each host has its 25 attempts (A %d, B %d)", tries_a, tries_b);
+
     printf("[-] pinned BLE remote and default host\n");
     unlink(TARGET_FILE);
     write_file(MAP_FILE, "{\n\t\"remote\":\t{\n\t\t\"bdaddr\":\t\"00:11:22:33:44:05\"\n\t}\n}\n");
