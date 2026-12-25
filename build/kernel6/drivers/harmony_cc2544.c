@@ -75,10 +75,10 @@ static const struct cc2544_variant remote_variant = {
 /* remote only. The CC2544 cannot fetch the next frame from the Hub while its chip select is low,
  * so the time of an exchange limits the transfer speed. The frame goes out as one transfer; the
  * controller driver makes the pause between bytes (kernel6_remote/patches/0008). */
-static unsigned int remote_hz = 2000000;	/* measured: clean at 4 MHz, damaged frames at 8 MHz */
+static unsigned int remote_hz = 4000000;	/* the CC2544's limit: every frame is damaged at 5 MHz */
 module_param(remote_hz, uint, 0644);
 MODULE_PARM_DESC(remote_hz, "remote: SPI clock (0: spi-max-frequency of the device tree)");
-static unsigned int remote_gap_ns = 5000;	/* clean down to 2500 at 4 MHz */
+static unsigned int remote_gap_ns = 2500;	/* clean down to 800 */
 module_param(remote_gap_ns, uint, 0644);
 MODULE_PARM_DESC(remote_gap_ns, "remote: pause between two bytes");
 static unsigned int remote_wake_us = 200;
@@ -307,7 +307,16 @@ static irqreturn_t cc2544_irq_thread(int irq, void *data)
 	struct cc2544 *c = data;
 	int n;
 
-	for (n = 0; n < DRAIN_MAX && gpiod_get_value_cansleep(c->dc); n++) {
+	for (n = 0; gpiod_get_value_cansleep(c->dc); n++) {
+		if (n == DRAIN_MAX) {
+			/* The level interrupt comes again once unmasked. An edge does not, with the line
+			 * still high: a thread that stopped here left the frames of a fast transfer
+			 * unread until the next write. The sleep lets the reader run. */
+			if (c->var->mask_irq_in_handler)
+				break;
+			usleep_range(500, 1000);
+			n = 0;
+		}
 		if (cc2544_xfer(c, NULL, 0) < 0)
 			break;
 	}
