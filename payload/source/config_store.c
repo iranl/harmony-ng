@@ -591,27 +591,34 @@ const char *config_store_save_error(int rc, const char *what) {
     return act ? "Could not save the activities (flash full?)" : "Could not save the devices (flash full?)";
 }
 
-void notify_rf_push_config(void) {
-    write_file_atomic("/data/harmony/rf_sync_pending_details.json",
-                      "{\"slot\":0,\"diff\":\"Devices and activities updated. Push settings to sync remotes.\"}\n");
-    char ts[32];
-    snprintf(ts, sizeof(ts), "%ld\n", (long)time(NULL));
-    write_file_atomic("/data/harmony/rf_sync_pending.flag", ts);
-}
-
-/* The remote the pending notice is for, 0 for all of them */
-static int pending_sync_slot(void) {
+/* The remote the pending notice is for, 0 for all of them, -1 when it cannot be read; *ha_only: only
+ * for those that take HomeAssistant devices */
+static int pending_sync_slot(int *ha_only) {
     char buf[512];
+    *ha_only = 0;
     FILE *f = fopen("/data/harmony/rf_sync_pending_details.json", "r");
-    if (!f) return 0;
+    if (!f) return -1;
     size_t n = fread(buf, 1, sizeof(buf) - 1, f);
     fclose(f);
     buf[n] = '\0';
     cJSON *j = cJSON_Parse(buf);
     const cJSON *js = cJSON_GetObjectItemCaseSensitive(j, "slot");
-    int slot = cJSON_IsNumber(js) ? js->valueint : 0;
+    int slot = cJSON_IsNumber(js) ? js->valueint : -1;
+    *ha_only = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "ha_only"));
     cJSON_Delete(j);
     return slot;
+}
+
+/* A notice for every remote that is pending already is kept: each save would write the same two
+ * files to the flash again. A push that ends compares the configuration before it removes one. */
+void notify_rf_push_config(void) {
+    int ha_only;
+    if (access("/data/harmony/rf_sync_pending.flag", F_OK) == 0 && pending_sync_slot(&ha_only) == 0 && !ha_only) return;
+    write_file_atomic("/data/harmony/rf_sync_pending_details.json",
+                      "{\"slot\":0,\"diff\":\"Devices and activities updated. Push settings to sync remotes.\"}\n");
+    char ts[32];
+    snprintf(ts, sizeof(ts), "%ld\n", (long)time(NULL));
+    write_file_atomic("/data/harmony/rf_sync_pending.flag", ts);
 }
 
 /* Whether a paired remote takes HomeAssistant devices, from the capabilities hub_rf keeps in
@@ -643,7 +650,8 @@ static int a_remote_takes_ha_devices(void) {
  * remote that takes them, there is nothing to add to it. */
 void notify_rf_push_config_ha(void) {
     if (access("/data/harmony/rf_sync_pending.flag", F_OK) == 0) {
-        if (pending_sync_slot() > 0 && a_remote_takes_ha_devices()) notify_rf_push_config();
+        int ha_only;
+        if (pending_sync_slot(&ha_only) > 0 && a_remote_takes_ha_devices()) notify_rf_push_config();
         return;
     }
     write_file_atomic("/data/harmony/rf_sync_pending_details.json",
