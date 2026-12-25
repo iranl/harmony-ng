@@ -228,7 +228,7 @@ void handle_ota_data_frame(const uint8_t *pkt) {
     g_ota_last_packet_ms = get_monotonic_ms();
     g_last_activity_time = time(NULL);
 
-    /* 12-bit index, completed from the chunk expected next (at most 64 in flight either way) */
+    /* 12-bit index, completed from the chunk expected next (at most 112 in flight either way) */
     uint32_t idx12 = (uint32_t)(pkt[4] & 0x0F) | ((uint32_t)pkt[5] << 4);
     uint32_t expect = s_contig_hint;
     uint32_t idx = (expect & ~0xFFFu) | idx12;

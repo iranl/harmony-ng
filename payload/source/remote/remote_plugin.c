@@ -502,6 +502,7 @@ static struct {
     uint32_t received;
     uint64_t last_ms;
     FILE *file;
+    uint32_t pos; /* of file, UINT32_MAX when unknown */
 } s_blob;
 
 /* The answer to the last BLOB_END, for a repeated one (its ACK was lost while installing) */
@@ -559,8 +560,13 @@ static bool blob_write(uint32_t idx, const uint8_t *data, uint32_t len) {
     uint32_t off = idx * s_blob.chunk_bytes;
     if (off >= s_blob.size) return false;
     if (len > s_blob.size - off) len = s_blob.size - off;
-    if (!s_blob.file || fseek(s_blob.file, (long)off, SEEK_SET) != 0 || fwrite(data, 1, len, s_blob.file) != len)
+    /* a seek flushes: one for every chunk costs a write to flash for every 26 bytes */
+    if (!s_blob.file || (off != s_blob.pos && fseek(s_blob.file, (long)off, SEEK_SET) != 0) ||
+        fwrite(data, 1, len, s_blob.file) != len) {
+        s_blob.pos = UINT32_MAX;
         return false;
+    }
+    s_blob.pos = off + len;
     if (!chunk_have(idx)) {
         chunk_mark(idx);
         s_blob.received += len;
@@ -616,6 +622,7 @@ static uint8_t blob_start(const rf_frame_t *f) {
         }
     }
     if (!s_blob.file) return RF_BLOB_NO_SPACE;
+    s_blob.pos = 0;
     s_blob.open = true;
     s_blob.resumable = true;
     s_blob.contig = 0;
