@@ -1165,7 +1165,8 @@ void orch_plan_times(const orch_step_t *steps, size_t count, const orch_bg_step_
     *switched_at_ms = *true_end_ms = switched_ms;
     for (size_t b = 0; b < bg_count; b++) {
         if (bg[b].step.level || bg[b].step.not_taken) continue;
-        uint32_t end = (bg[b].anchor_step == 1 ? stop_ms : switched_ms) + bg[b].relative_offset_ms + bg[b].step.delay_ms;
+        uint32_t end = (bg[b].anchor_step == 1 ? stop_ms : switched_ms) + bg[b].relative_offset_ms +
+                       bg[b].step.delay_ms + bg[b].step.hold_ms;
         if (end > *true_end_ms) *true_end_ms = end;
     }
 }
