@@ -226,6 +226,17 @@ void mqtt_disconnect(void) {
     client_unlock();
 }
 
+void mqtt_end_session(void) {
+    client_lock();
+    /* Only when the packet fits in the send buffer: with a broker that is gone, a stop of the
+     * daemon must not wait for room */
+    struct pollfd pfd = { .fd = g_fd, .events = POLLOUT, .revents = 0 };
+    if (mqtt_is_connected() && g_lwt_topic[0] && poll(&pfd, 1, 0) > 0 && !(pfd.revents & (POLLERR | POLLHUP)))
+        publish_packet(g_lwt_topic, g_lwt_payload, strlen(g_lwt_payload), 0, g_lwt_retain);
+    mqtt_disconnect();
+    client_unlock();
+}
+
 void mqtt_client_id_for_hub(const char *hub_id, char *out, size_t cap) {
     if (!out || cap == 0) return;
     /* 23 characters, the length every MQTT 3.1.1 broker must accept: 12 for "harmony_hub_", 11 left */
