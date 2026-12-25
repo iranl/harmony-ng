@@ -200,7 +200,12 @@ jobs:
           STAGE="$RUNNER_TEMP/rootfs" bash build/build_rootfs6_remote.sh
           ls -l build/output/kernel6_remote/harmony-remote-rootfs.sqfs
       - name: Hub kernel
-        run: WORK="$RUNNER_TEMP/kwork-hub" bash build/build_kernel6.sh
+        # with the static BusyBox, as the release builds it: also the USB stick kernel, which every
+        # release needs (harmony-hub-usb.uImage)
+        run: |
+          LINK=static bash build/build_busybox.sh mips
+          BUSYBOX="$PWD/payload/bin/busybox" WORK="$RUNNER_TEMP/kwork-hub" bash build/build_kernel6.sh
+          test -s build/output/kernel6/harmony-hub-usb.uImage
       - name: U-Boot-NG (Hub; v2026.10 with build/uboot_ng/patches, size checked against its 320 KB slot)
         run: WORK="$RUNNER_TEMP/uboot-ng" bash build/build_uboot_ng.sh
       - name: Modules of the last releases load in these kernels (the fallback root file systems)

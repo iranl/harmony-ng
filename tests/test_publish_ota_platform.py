@@ -107,6 +107,24 @@ class KernelPackages(unittest.TestCase):
         self.assertIn("kernel6/harmony-hub-usb.uImage", files)
         self.assertEqual(files["kernel6/harmony-hub-usb.uImage"]["size"], 1)
 
+    def test_a_missing_usb_stick_kernel_is_named(self):
+        out = io.StringIO()
+        with mock.patch.object(publish_ota, "REPO_ROOT", self.repo), contextlib.redirect_stdout(out), \
+             mock.patch.object(publish_ota, "build_platform", return_value="v4-time64"):
+            publish_ota.package_ota(self.repo / "out", "4.1.0")
+        self.assertIn("harmony-hub-usb.uImage not built", out.getvalue())
+        self.assertNotIn("no Linux 6.18 system image", out.getvalue())
+
+    def test_the_release_workflow_brings_every_image(self):
+        """the OTA job of release.yml copies the images package_ota() reads; one it leaves out would
+        only print a line there"""
+        text = (REPO_DIR / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        copy = next(ln for ln in text.splitlines()
+                    if ln.strip().startswith("cp ") and ln.rstrip().endswith("build/output/kernel6/")
+                    and "artifacts/kernel6-images/harmony-hub-flash.uImage" in ln)
+        for name in ("harmony-hub-flash.uImage", "harmony-hub-usb.uImage", "harmony-hub-rootfs.sqfs"):
+            self.assertIn(f"artifacts/kernel6-images/{name}", copy)
+
     def test_a_missing_or_foreign_package_stops_the_publish(self):
         self.package("usb-wifi", "0123456789abcdef")
         with self.assertRaises(SystemExit):
