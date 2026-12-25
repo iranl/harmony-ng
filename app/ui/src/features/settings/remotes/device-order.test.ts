@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Activity, Device, RemoteSlotMap } from '../../../lib/services/types';
+import { resolveBinding } from './binding-source';
 import {
   activitiesInSlotOrder,
   activityDeviceIds,
@@ -76,6 +77,34 @@ describe('the remote and activity orders in a map', () => {
     });
     const only = withActivityDeviceOrder(emptyMap(), '11', ['1']);
     expect('11' in withActivityDeviceOrder(only, '11', null).activities).toBe(false);
+  });
+
+  it('leaves the keys the other activities inherit as they were', () => {
+    // A map without `-1`: its only activity is the fallback of the others and of Off.
+    const volume = { deviceId: '1', command: 'VolumeUp' };
+    const map: RemoteSlotMap = { ...emptyMap(), activities: { '10': { VolumeUp: volume } } };
+    const inherited = (of: RemoteSlotMap) =>
+      ['11', '12', '-1'].map(
+        (activityId) =>
+          resolveBinding(
+            of,
+            { scope: 'activity', activityId, deviceId: '', layer: '' },
+            'VolumeUp',
+            devices,
+          ).binding,
+      );
+    expect(inherited(map)).toEqual([volume, volume, volume]);
+    const ordered = withActivityDeviceOrder(map, '11', ['2', '1']);
+    expect(inherited(ordered)).toEqual([volume, volume, volume]);
+    expect(inherited(withActivityDeviceOrder(ordered, '11', null))).toEqual([
+      volume,
+      volume,
+      volume,
+    ]);
+    // The order stays the activity's own: it is not copied to the fallback.
+    const own = withActivityDeviceOrder(map, '10', ['2', '1']);
+    const both = withActivityDeviceOrder(own, '11', ['1', '2']);
+    expect(both.activities['-1']).toEqual({ VolumeUp: volume });
   });
 });
 

@@ -4807,9 +4807,9 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   `favoritesIconOnly` (the grid without labels), `numpadDevice` (a device id: the device the
   number keys, `Number0` to `Number9`, `NumberPlus` and `NumberEnter`, go to in this activity).
   A number key looks in this order: the activity's own binding of the key; then, when the
-  activity (or, for an activity with no entry or an entry that holds nothing but `navKeys`, or
-  with no activity running, the fallback entry `"-1"`, `"default"` or the only activity) has a
-  `numpadDevice` and no
+  activity (or, for an activity with no entry or an entry that holds nothing but `navKeys` and
+  `deviceOrder`, or with no activity running, the fallback entry `"-1"`, `"default"` or the only
+  activity) has a `numpadDevice` and no
   `numpadDisabled`, that device's page in the map (`devices.<id>.<key>`), then the device's
   command of the key's name in `devices.json` (case not significant) or of an alias of it
   (`0` to `9` for `Number0` to `Number9`; `-`, `.` or `Dash` for `NumberPlus`; `Enter`, `Ent`
@@ -4836,8 +4836,8 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   role. A key with a role drives the remote's screen while that activity runs and is not sent to
   the Hub there; `PowerOffActivity` (`PwrOff`) and the gestures (`SwipeUp` ... `Tap`) cannot have
   one. The Hub ignores those, and a key named for a second role keeps only the first (in the order
-  `up`, `down`, `left`, `right`, `select`, `back`). An entry that holds nothing but `navKeys`
-  binds no key of its own: its number keys still go to the fallback entry's `numpadDevice`. `navKeys` is not inherited: an activity
+  `up`, `down`, `left`, `right`, `select`, `back`). An entry that holds nothing but `navKeys` and
+  `deviceOrder` binds no key of its own: its number keys still go to the fallback entry's `numpadDevice`. `navKeys` is not inherited: an activity
   without it sends all its keys to the Hub. Sent with `RF_MSG_ACT_FLAGS` (bit `0x20`,
   docs/HARMONY_RF_PROTOCOL.md) to a remote whose software reports `RF_CAP_ACT_UI_OPTS`. With the
   remote's touchscreen off every activity and Off should have all six (the web UI asks for them);
@@ -4866,7 +4866,9 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   - An activity's `"deviceOrder"` (`activities.<id>.deviceOrder`) is the order of the devices its
     card shows on the remote: the ones it names first, then the rest of the activity's `deviceIds`
     in their order. It changes only what the remote shows: `deviceIds` stays the order the devices
-    are powered on and off in.
+    are powered on and off in. An entry that holds nothing else binds no key, as one with only
+    `navKeys`, but it counts as non-empty for the "only activity" rule above: a client that adds it
+    to a map without `"-1"` or `"default"` writes the fallback as `"-1"` first.
   - Ids are strings or numbers. An id that names no device (a deleted one), that the activity does
     not use, or that comes twice is skipped, so a list never has to be complete. An empty list or
     none is the default order. A `deviceOrder` does not count as a use of a device (3.3): a device
