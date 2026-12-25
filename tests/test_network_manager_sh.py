@@ -26,7 +26,8 @@ network commands replaced by shell functions. Checks:
   the address stays on Ethernet; moving to Wi-Fi in DHCP mode stops only the Wi-Fi DHCP client;
 - trial of a fixed address (FixedAddressTrial): on a simulated network, a wrong address goes back
   to the previous settings by itself, on Ethernet and on Wi-Fi, and one the network answers from
-  is kept; two power cuts, at any two steps, always leave whole settings.
+  is kept; two power cuts, at any two steps, always leave whole settings;
+- Wi-Fi monitor: a fixed address without a gateway stays (no DHCP client is started for it).
 """
 
 from __future__ import annotations
@@ -863,6 +864,19 @@ case "$*" in *" -D "*) [ $found -ne 0 ] ;; *" -f "*) [ $found -eq 0 ] ;; esac
         self.go("kill() { return 0; }\ndo_apply\nwait")
         self.assertEqual(self.address("ath0"), "192.168.1.50")
         self.assertFalse((self.root / "dhcp").exists(), "no new lease asked for")
+
+    def test_fixed_address_without_a_gateway_stays_on_wifi(self):
+        # no default route there: the monitor must not ask a DHCP server for another address
+        self.link("ath0", "192.168.1.70")
+        self.conf.write_text(self.NO_GATEWAY)
+        self.go("POLLS=20\nrun_monitor")
+        self.assertEqual(self.address("ath0"), "192.168.1.70")
+        self.assertFalse((self.root / "dhcp").exists(), "a DHCP client was started")
+        # a fixed mode without an address runs DHCP (ensure_wifi): asked again as before
+        self.link("ath0")
+        self.conf.write_text('ETH_MODE="static"\nETH_IP=""\n')
+        self.go("start_udhcpc_wifi() { udhcpc -i ath0; }\nPOLLS=20\nrun_monitor")
+        self.assertTrue((self.root / "dhcp").exists())
 
     # the Hub loses power at step $CUT of its writes to ethernet.conf*: before the write when
     # CUT_BEFORE is set, else right after it

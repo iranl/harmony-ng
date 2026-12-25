@@ -726,7 +726,8 @@ monitor_wifi() {
             if [ "$ETH_MODE" = "static" ] && [ -n "$ETH_GATEWAY" ]; then
               log "Restoring default gateway $ETH_GATEWAY on ath0..."
               route add default gw "$ETH_GATEWAY" dev ath0 2>/dev/null || true
-            else
+            # a fixed address may have no gateway: a DHCP client would take it off ath0
+            elif [ "$ETH_MODE" != "static" ] || [ -z "$ETH_IP" ]; then
               log "ath0 has IP $wifi_ip but no default gateway. Restarting DHCP..."
               kill -9 $(cat /var/run/udhcpc.ath0.pid 2>/dev/null) 2>/dev/null || killall -9 udhcpc 2>/dev/null || true
               rm -f /var/run/udhcpc.ath0.pid
