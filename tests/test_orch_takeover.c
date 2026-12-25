@@ -113,7 +113,9 @@ int stub_send(const char *device, const char *command, int action) {
 /* tv: discrete power, warm-up 3 s. amp: a toggle, warm-up 1.5 s. box: Bluetooth, its power by its own
  * sequences. spk: Bluetooth, always on. lamp: a toggle, no warm-up. menu: always on, its input is
  * reached through its menu. proj, old, cast: warm-up 2 s; proj's power-off sequence has a discrete
- * power off, old's only keys of its menu; cast (discrete) and dong (a toggle) are Bluetooth hosts. */
+ * power off, old's only keys of its menu; cast (discrete) and dong (a toggle) are Bluetooth hosts.
+ * scan: both sequences ask for its state first, then switch it with a discrete command. flip: a toggle
+ * with a name of its own, and in its sequences the power of a device that is not here. */
 static struct ir_command c_tv[] = {{.name = "PowerOn"}, {.name = "PowerOff"}, {.name = "Hdmi1"}, {.name = "Hdmi2"},
                                    {.name = "Source"}, {.name = "Down"}, {.name = "Ok"}};
 static void tv_power_is(const char *name) { snprintf(c_tv[0].name, sizeof(c_tv[0].name), "%s", name); }
@@ -135,6 +137,18 @@ static struct activity_step s_box_off[] = {{.type = "Command", .device_id = "box
 static struct ir_command c_wake[] = {{.name = "Home"}, {.name = "PowerOff"}};
 static struct activity_step s_wake_on[] = {{.type = "Command", .device_id = "wake", .command = "Home", .delay_ms = 400},
                                            {.type = "Command", .device_id = "wake", .command = "Home", .delay_ms = 400}};
+static struct ir_command c_scan[] = {{.name = "CheckPower", .cls = "action"}, {.name = "PowerOn", .cls = "power_on"},
+                                     {.name = "PowerOff", .cls = "power_off"}, {.name = "Hdmi1", .cls = "action"}};
+static struct activity_step s_scan_on[] = {{.type = "Command", .device_id = "scan", .command = "CheckPower", .delay_ms = 100},
+                                           {.type = "Command", .device_id = "scan", .command = "PowerOn", .delay_ms = 100}};
+static struct activity_step s_scan_off[] = {{.type = "Command", .device_id = "scan", .command = "CheckPower", .delay_ms = 100},
+                                            {.type = "Command", .device_id = "scan", .command = "PowerOff", .delay_ms = 100}};
+static struct ir_command c_flip[] = {{.name = "PowerOnOff", .cls = "action"}};
+static struct activity_step s_flip_on[] = {{.type = "Command", .device_id = "flip", .command = "PowerOnOff", .delay_ms = 100},
+                                           {.type = "Delay", .delay_ms = 200},
+                                           {.type = "Command", .device_id = "flip", .command = "PowerOn", .delay_ms = 100}};
+static struct activity_step s_flip_off[] = {{.type = "Command", .device_id = "flip", .command = "PowerOnOff", .delay_ms = 100},
+                                            {.type = "Command", .device_id = "flip", .command = "PowerOff", .delay_ms = 100}};
 #define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
 int load_ir_inventory(struct ir_inventory *inv) {
     struct ir_device d[] = {
@@ -154,6 +168,10 @@ int load_ir_inventory(struct ir_inventory *inv) {
          .power_on_count = 1, .power_on_steps = s_old_on, .power_off_count = 3, .power_off_steps = s_old_off},
         {.id = "cast", .name = "cast", .command_count = N(c_proj), .commands = c_proj, .power_on_delay = 2000, .inter_device_delay = 100},
         {.id = "dong", .name = "dong", .command_count = N(c_lamp), .commands = c_lamp, .power_on_delay = 2000, .inter_device_delay = 100},
+        {.id = "scan", .name = "scan", .command_count = N(c_scan), .commands = c_scan, .power_on_delay = 3000, .inter_device_delay = 100,
+         .power_on_count = N(s_scan_on), .power_on_steps = s_scan_on, .power_off_count = N(s_scan_off), .power_off_steps = s_scan_off},
+        {.id = "flip", .name = "flip", .command_count = N(c_flip), .commands = c_flip, .inter_device_delay = 100,
+         .power_on_count = N(s_flip_on), .power_on_steps = s_flip_on, .power_off_count = N(s_flip_off), .power_off_steps = s_flip_off},
     };
     inv->device_count = N(d);
     memcpy(inv->devices, d, sizeof(d));
@@ -279,7 +297,7 @@ int config_activity_problem(const cJSON *activity, char *why, size_t why_len) { 
 static cJSON *s_inputs, *s_profile, *s_tv_inputs;
 static int s_position; /* the Hub's estimate of the input */
 const cJSON *config_input_profile(const char *id, unsigned *revision, int *position, const cJSON **inputs_out) {
-    if (strcmp(id, "tv") == 0) *inputs_out = s_tv_inputs;
+    if (strcmp(id, "tv") == 0 || strcmp(id, "scan") == 0) *inputs_out = s_tv_inputs;
     if (strcmp(id, s_x_input ? "tv" : "menu") != 0) return NULL;
     *revision = 7;
     *position = s_position;
@@ -2733,6 +2751,28 @@ static void t_discrete(void) {
     go("Y");
     run_out();
     check(at("send tv/Hdmi2") - t0 >= 1990 && at("send tv/Hdmi2") - t0 < 2200, "also for a switch that takes over then");
+
+    printf("[-] 24. a command that both power sequences name\n");
+    x_is("scan", "scan/Hdmi1:100");
+    state("scan", 1);
+    go("X");
+    run_out();
+    check_sends("send scan/CheckPower | send scan/PowerOn | send scan/Hdmi1", "beside PowerOn and PowerOff it is no toggle: on, it goes out too");
+    x_is("scan", "scan/Hdmi1:100");
+    state("scan", 1);
+    go("X");
+    run_to("send scan/PowerOn");
+    run_ms(495);
+    state("scan", 0);
+    run_ms(995);
+    state("scan", 1);
+    run_ms(10000);
+    check(count("send scan/Hdmi1") == 2 && count("send scan/CheckPower") == 1, "a state that was late: the input goes out again, as for the TV");
+    x_is("flip", "");
+    state("flip", 1);
+    go("X");
+    run_out();
+    check(count("send flip/PowerOnOff") == 0, "a toggle whose sequences have another device's PowerOn and PowerOff: on, it is left out");
 
     printf("[-] 24. a state that was late: off, then on within the warm-up\n");
     static const struct { int off, on, again; const char *what; } late_on[] = {

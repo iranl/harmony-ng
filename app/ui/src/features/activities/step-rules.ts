@@ -131,14 +131,36 @@ const CLASSES = [...SAFE_CLASSES, 'power_toggle', 'toggle', 'step', 'action'];
 const NOT_TWICE =
   /^(mute|playpause|record|(volume|channel)(up|down)|direction(up|down|left|right)|fastforward|rewind)$/i;
 
-/** The command's class (docs/API.md 3.5): its own, else by its name and the device's power steps. */
+/** The command's own class, undefined when it has none. */
+function ownClass(command: DeviceCommand): string | undefined {
+  return CLASSES.find((known) => known === command.class);
+}
+
+/** Whether the device's turn-on or turn-off steps have a command of it that does only that. */
+function hasDiscrete(device: Device, does: 'on' | 'off'): boolean {
+  const stored = does === 'on' ? device.powerOnSequence : device.powerOffSequence;
+  return powerStepsOf(device, stored).some((step) => {
+    const command = stepCommand(step, device);
+    if (!command) return false;
+    const own = ownClass(command);
+    return own ? own === `power_${does}` : POWER_NAMES[does].includes(command.name.toLowerCase());
+  });
+}
+
+/**
+ * The command's class (docs/API.md 3.5): its own, else by its name and the device's power steps.
+ * One that both sequences name is the device's toggle, unless it stands beside discrete ones
+ * (orchestrator_queue.c, `cmd_is_power`).
+ */
 function commandClass(device: Device, command: DeviceCommand): string {
-  if (command.class !== undefined && CLASSES.includes(command.class)) return command.class;
+  const own = ownClass(command);
+  if (own) return own;
   const name = command.name.toLowerCase();
   const inBoth = [device.powerOnSequence, device.powerOffSequence].every((stored) =>
     powerStepsOf(device, stored).some((step) => stepUsesCommand(step, device.id, [name])),
   );
-  if (POWER_NAMES.toggle.includes(name) || (inBoth && device.type !== 'HomeAssistant')) {
+  const byUse = inBoth && !(hasDiscrete(device, 'on') && hasDiscrete(device, 'off'));
+  if (POWER_NAMES.toggle.includes(name) || (byUse && device.type !== 'HomeAssistant')) {
     return 'power_toggle';
   }
   if (POWER_NAMES.on.includes(name)) return 'power_on';

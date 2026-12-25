@@ -110,7 +110,7 @@ int orch_build_off_resend(orch_step_t *steps, size_t max, size_t *count_out);
 /* How a step powers its device on (Help, docs/ACTIVITY_FSM_DESIGN.md 10): not at all, with a
  * discrete power on, or with a toggle (ORCH_POWER_*, orchestrator.h). A Home Assistant command by
  * its class; else PowerOn is discrete, PowerToggle, Power and a command that both power sequences
- * of the device name are toggles. */
+ * of the device name are toggles, unless both sequences are discrete (cmd_is_power()). */
 int orch_step_power_on_kind(const struct ir_inventory *inv, const orch_step_t *s);
 
 /* The device's power as its state source sees it (docs/API.md 13.5): "on" or "off" when the

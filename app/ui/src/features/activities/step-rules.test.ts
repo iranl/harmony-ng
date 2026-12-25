@@ -244,6 +244,15 @@ describe('resend', () => {
     const toggled = { ...tv, powerOnSequence: both, powerOffSequence: both };
     expect(of(toggled, 'Menu')).toBe('never');
     expect(of({ ...toggled, stateSource: 'probe' }, 'Menu')).toBe('state');
+    // Not beside its own PowerOn and PowerOff; another device's do not count.
+    const beside: Device = {
+      ...tv,
+      stateSource: 'probe',
+      powerOnSequence: [...both, commandStep('0', 'PowerOn')],
+      powerOffSequence: [...both, commandStep('0', 'PowerOff')],
+    };
+    expect(of(beside, 'Menu')).toBe('never');
+    expect(of({ ...beside, commands: ['Menu'] }, 'Menu')).toBe('state');
     // Not on a Home Assistant device, where only the class says so: there it is what wakes it.
     expect(of({ ...toggled, type: 'HomeAssistant', stateSource: 'ha' }, 'Menu')).toBe('always');
   });

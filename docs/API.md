@@ -2390,7 +2390,7 @@ Capability `activity_restart` (1.2). Open to the `user` role, as a start (11.5).
   steps, the first one with `"Restart: re-running the activity's start sequence"`, and end with
   `Transition completed`.
 - **Power toggles**: a device whose power on is a toggle (`PowerToggle`, `Power`, a command both
-  power sequences name, a Home Assistant `power_toggle`) gets no power step, since it would switch
+  power sequences name (4.11), a Home Assistant `power_toggle`) gets no power step, since it would switch
   a device that is on off; only when its state (13.5) says `off` is the toggle sent. A discrete
   power on (`PowerOn`, `power_on`) is always sent, whatever the state. The steps' Home Assistant
   commands go out with origin `activity` (12.4).
@@ -2554,7 +2554,7 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     source.
 - **What the device state leaves out** (the skip table of `docs/ACTIVITY_FSM_DESIGN.md` 5.3).
   When the device state already shows the result, `on` and asked on or `off` and asked off, the
-  device's own toggle (`PowerToggle`, `Power`, or a command both its power sequences name; for a
+  device's own toggle (`PowerToggle`, `Power`, or a command both its power sequences name (4.11); for a
   `HomeAssistant` device its command of class `power_toggle`), which would turn the device the other way, is left out, and on a power
   on the warm-up (`reason` `already_on` or `already_off`). A discrete `PowerOn` (class `power_on`) or
   `PowerOff` is always sent, whatever the state says: it does no harm, and the state can lag the
@@ -3140,7 +3140,7 @@ Re-sends the running activity's start sequence, as if starting from Power Off. I
 | power toggle | left out (`skipped`) | sent (`sent`) | left out, listed in `toggleDevices` to ask about (`ask`) |
 | discrete power on (`PowerOn`; class `power_on`) | sent | sent | sent |
 
-A power toggle is `PowerToggle`, `Power`, or a command that both the device's `powerOnSequence` and `powerOffSequence` name, as the stock migration writes a toggle with another name; for a `HomeAssistant` device its command of class `power_toggle` (12.2). Only a measured or reported state counts, as for 4.4b: a `bt_link`, `probe`, `ha` or `plugin` source that gives `on` or `off` and can see the device, and only one that counts (4.6b): within 45 s
+A power toggle is `PowerToggle`, `Power`, or a command that both the device's `powerOnSequence` and `powerOffSequence` name, as the stock migration writes a toggle with another name, unless both sequences also have the device's own discrete command (`PowerOn` or class `power_on`, `PowerOff` or class `power_off`): then it is a command like any other, such as one that asks for the power state; for a `HomeAssistant` device its command of class `power_toggle` (12.2). Only a measured or reported state counts, as for 4.4b: a `bt_link`, `probe`, `ha` or `plugin` source that gives `on` or `off` and can see the device, and only one that counts (4.6b): within 45 s
 after the start sent a toggle, the state can still be the old one, and Help asks. So the caller asks "is it on?" only about toggles whose state is not known; without any state source Help asks about every toggle, as before. A discrete power on is always sent: it does no harm, and who asks for Help may do so because the state is wrong. The `Delay` steps after a left-out command and the warm-up stay. A `HomeAssistant` device's commands go out with `origin` `repair` (12.4).
 - **Request Body** (both fields optional; `activity` defaults to the running activity):
   ```json
