@@ -24,6 +24,7 @@ network commands replaced by shell functions. Checks:
 - link monitor (issue #863): one poll without carrier neither moves the address to Wi-Fi nor
   reaches the link pipe, two in a row do; with ETH_FALLBACK_WIFI=0 or no Wi-Fi network stored,
   the address stays on Ethernet; moving to Wi-Fi in DHCP mode stops only the Wi-Fi DHCP client;
+- Ethernet in DHCP mode: one DHCP client, also while no server answers;
 - trial of a fixed address (FixedAddressTrial): on a simulated network, a wrong address goes back
   to the previous settings by itself, on Ethernet and on Wi-Fi, and one the network answers from
   is kept; two power cuts, at any two steps, always leave whole settings.
@@ -63,6 +64,7 @@ class ScriptCase(unittest.TestCase):
         self.lib.write_text(text)
         mon = (SCRIPTS / "network_monitor.sh").read_text()
         mon = mon.replace("/tmp/", f"{self.root}/tmp/").replace("/sys/class/net", f"{self.root}/sys/class/net")
+        mon = mon.replace("/var/run/", f"{self.root}/run/")
         (self.root / "network_monitor.sh").write_text(mon)
         self.conf = self.root / "data" / "harmony" / "ethernet.conf"
 
@@ -616,6 +618,26 @@ class NetworkManagerScript(ScriptCase):
 
     def test_monitor_fallback_off_keeps_ethernet(self):
         self.assert_stays_on_ethernet(self.monitor("0000", 'ETH_FALLBACK_WIFI=0\nETH_MODE="dhcp"\n', ssid=True))
+
+    def monitor_no_lease(self, carriers: str, stubs: str) -> list[str]:
+        """run_monitor on eth1 with no address anywhere and no DHCP answer, a poll per character of
+        carriers; a client of before (PID 4000) still runs."""
+        # only the sleep 3 of a poll takes the next carrier value
+        polls = self.MON_STUBS.replace("sleep() {\n", "sleep() {\n  [ \"$1\" = 3 ] || return 0\n")
+        (self.root / "sys/class/net/eth1").mkdir(parents=True, exist_ok=True)
+        (self.root / "carriers").write_text("".join(c + "\n" for c in carriers))
+        (self.root / "run/udhcpc.eth1.pid").write_text("4000\n")
+        self.conf.write_text('ETH_MODE="dhcp"\n')
+        return self.run_sh(polls + "start_udhcpc_eth() { _n=$((${_n:-4000} + 1)); echo CLIENT $_n; echo $_n > run/udhcpc.eth1.pid; }\n"
+                           "kill() { [ \"$1\" != -9 ] || echo KILL $2; }\n" + stubs + "run_monitor").splitlines()
+
+    def test_monitor_one_dhcp_client_while_nothing_answers(self):
+        # a client stays in the background when nothing answers: each poll added one more
+        self.assertEqual(self.monitor_no_lease("1111", ""), ["KILL 4000", "CLIENT 4001"])
+        # the link comes back: a new one, since the old one may hold a lease and ask for nothing
+        self.assertEqual(self.monitor_no_lease("11011", ""), ["KILL 4000", "CLIENT 4001", "KILL 4001", "CLIENT 4002"])
+        # one that died is started again
+        self.assertEqual(self.monitor_no_lease("11", "kill() { [ \"$1\" = -9 ]; }\n"), ["CLIENT 4001", "CLIENT 4002"])
 
     def migrate_to_wifi(self, conf: str) -> str:
         run = self.root / "run"
