@@ -26,6 +26,8 @@ network commands replaced by shell functions. Checks:
 - link monitor (issue #863): one poll without carrier neither moves the address to Wi-Fi nor
   reaches the link pipe, two in a row do; with ETH_FALLBACK_WIFI=0 or no Wi-Fi network stored,
   the address stays on Ethernet; moving to Wi-Fi in DHCP mode stops only the Wi-Fi DHCP client;
+- Ethernet in DHCP mode: one DHCP client while no server answers; a cable plugged in later gets a
+  lease of its own, and Wi-Fi goes on until it has one;
 - trial of a fixed address (FixedAddressTrial): on a simulated network, a wrong address goes back
   to the previous settings by itself, on Ethernet and on Wi-Fi, and one the network answers from
   is kept; two power cuts, at any two steps, always leave whole settings;
@@ -68,6 +70,7 @@ class ScriptCase(unittest.TestCase):
         self.lib.write_text(text)
         mon = (SCRIPTS / "network_monitor.sh").read_text()
         mon = mon.replace("/tmp/", f"{self.root}/tmp/").replace("/sys/class/net", f"{self.root}/sys/class/net")
+        mon = mon.replace("/var/run/", f"{self.root}/run/")
         (self.root / "network_monitor.sh").write_text(mon)
         self.conf = self.root / "data" / "harmony" / "ethernet.conf"
 
@@ -642,6 +645,26 @@ class NetworkManagerScript(ScriptCase):
     def test_monitor_fallback_off_keeps_ethernet(self):
         self.assert_stays_on_ethernet(self.monitor("0000", 'ETH_FALLBACK_WIFI=0\nETH_MODE="dhcp"\n', ssid=True))
 
+    def monitor_no_lease(self, carriers: str, stubs: str) -> list[str]:
+        """run_monitor on eth1 with no address anywhere and no DHCP answer, a poll per character of
+        carriers; a client of before (PID 4000) still runs."""
+        # only the sleep 3 of a poll takes the next carrier value
+        polls = self.MON_STUBS.replace("sleep() {\n", "sleep() {\n  [ \"$1\" = 3 ] || return 0\n")
+        (self.root / "sys/class/net/eth1").mkdir(parents=True, exist_ok=True)
+        (self.root / "carriers").write_text("".join(c + "\n" for c in carriers))
+        (self.root / "run/udhcpc.eth1.pid").write_text("4000\n")
+        self.conf.write_text('ETH_MODE="dhcp"\n')
+        return self.run_sh(polls + "start_udhcpc_eth() { _n=$((${_n:-4000} + 1)); echo CLIENT $_n; echo $_n > run/udhcpc.eth1.pid; }\n"
+                           "kill() { [ \"$1\" != -9 ] || echo KILL $2; }\n" + stubs + "run_monitor").splitlines()
+
+    def test_monitor_one_dhcp_client_while_nothing_answers(self):
+        # a client stays in the background when nothing answers: each poll added one more
+        self.assertEqual(self.monitor_no_lease("1111", ""), ["KILL 4000", "CLIENT 4001"])
+        # the link comes back: a new one, since the old one may hold a lease and ask for nothing
+        self.assertEqual(self.monitor_no_lease("11011", ""), ["KILL 4000", "CLIENT 4001", "KILL 4001", "CLIENT 4002"])
+        # one that died is started again
+        self.assertEqual(self.monitor_no_lease("11", "kill() { [ \"$1\" = -9 ]; }\n"), ["CLIENT 4001", "CLIENT 4002"])
+
     def migrate_to_wifi(self, conf: str) -> str:
         run = self.root / "run"
         (run / "udhcpc.ath0.pid").write_text("111\n")
@@ -880,6 +903,40 @@ case "$*" in *" -D "*) [ $found -ne 0 ] ;; *" -f "*) [ $found -eq 0 ] ;; esac
         self.go("do_apply\nwait")
         self.assertEqual(self.address("ath0"), "192.168.1.50")
         self.assertEqual((self.root / "gw").read_text(), "", "the old default route is gone")
+
+    def test_cable_plugged_in_gets_a_lease_of_its_own(self):
+        # the lease of Wi-Fi is for another MAC address, and no client renewed it on Ethernet
+        self.link("ath0")
+        (self.root / "sys/class/net/eth1").mkdir(parents=True)
+        (self.root / "sys/class/net/eth1/carrier").write_text("1\n")
+        self.conf.write_text(self.OLD)
+        state = self.root / "tmp/harmony_active_net_state"
+        state.write_text("ath0:wifi:192.168.1.50\n")
+        (self.root / "run/udhcpc.ath0.pid").write_text("111\n")
+        dhcp = ("start_udhcpc_eth() { echo 222 > \"run/udhcpc.$1.pid\"; [ ! -f server ] || echo 192.168.1.80 > \"net_$1\"; }\n"
+                "kill() { [ \"$1\" != -9 ] || echo \"$2\" >> killed; [ -n \"$2\" ]; }\n")
+        # nothing answers on that cable: Wi-Fi keeps its address and its client
+        self.go(dhcp + "POLLS=5\nrun_monitor")
+        self.assertEqual((self.address("ath0"), state.read_text()), ("192.168.1.50", "ath0:wifi:192.168.1.50\n"))
+        self.assertTrue((self.root / "run/udhcpc.ath0.pid").exists())
+        (self.root / "server").write_text("")
+        self.go(dhcp + "POLLS=5\nrun_monitor")
+        self.assertEqual((self.address("eth1"), self.address("ath0")), ("192.168.1.80", ""))
+        self.assertEqual(state.read_text(), "eth1:ethernet:192.168.1.80\n")
+        self.assertIn("111", (self.root / "killed").read_text().split(), "the Wi-Fi client would bring its address back")
+        self.assertEqual((self.root / "run/udhcpc.eth1.pid").read_text(), "222\n", "a client renews the lease of Ethernet")
+
+    def test_address_moved_to_wifi_comes_back_to_ethernet(self):
+        # the link was lost and is back: Ethernet's own lease, whose client still runs
+        self.link("ath0", "192.168.1.80")
+        (self.root / "sys/class/net/eth1").mkdir(parents=True)
+        (self.root / "sys/class/net/eth1/carrier").write_text("1\n")
+        self.conf.write_text(self.OLD)
+        (self.root / "tmp/harmony_active_net_state").write_text("ath0:wifi-fallback:192.168.1.80\n")
+        (self.root / "run/udhcpc.eth1.pid").write_text("222\n")
+        self.go("start_udhcpc_eth() { echo eth1 >> dhcp; }\nkill() { [ -n \"$2\" ]; }\nPOLLS=3\nrun_monitor")
+        self.assertEqual((self.address("eth1"), self.address("ath0")), ("192.168.1.80", ""))
+        self.assertFalse((self.root / "dhcp").exists(), "no new lease asked for")
 
     def test_apply_keeps_a_live_lease(self):
         self.link("ath0")
