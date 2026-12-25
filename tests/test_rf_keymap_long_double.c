@@ -269,7 +269,8 @@ int main(void) {
     assert(s_post_count == 0);
     s_now_ms = 5520;
     enqueue_remote_screen_button(1, "100", 0, 0, "hold");
-    assert(wait_posts(1) >= 1);
+    /* both, the press and the hold: a release drops a hold that is still in the queue */
+    assert(wait_posts(2) == 2);
     assert(strstr(s_posts[0].body, "\"command\":\"LightsDim\"") != NULL);
     enqueue_remote_screen_button(1, "100", 0, 0, "release");
     assert(wait_posts(3) == 3); /* press, hold, release */
