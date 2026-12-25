@@ -24,6 +24,7 @@
   import type { SessionStore } from '../../lib/services/session.svelte';
   import { powerCommands, type PowerAction } from '../../lib/services/devices';
   import type { Device, DeviceCommand } from '../../lib/services/types';
+  import { bluetoothDevice } from '../remote/bt-keys';
   import { useTopBar } from '../shell/top-bar.svelte';
   import { createWindowSize, type WindowSize } from '../shell/window-size.svelte';
   import { CommandSender } from './command-sender.svelte';
@@ -49,7 +50,7 @@
     transportChoices,
     type TransportChoice,
   } from './devices';
-  import { creatableChoices } from './add/add-command';
+  import { addCommandPath, creatableChoices } from './add/add-command';
   import InventoryGate from './InventoryGate.svelte';
   import RemoteLimitNotice from './RemoteLimitNotice.svelte';
   import SendStatus from './SendStatus.svelte';
@@ -95,7 +96,6 @@
     remote: '/devices/:id',
     commands: '/devices/:id/commands',
   };
-  const ADD_PATH = '/devices/:id/commands/add/:transport';
   const POWER_LABELS: Record<PowerAction, MessageKey> = {
     on: 'devices.turn_on',
     off: 'terms.turn_off',
@@ -168,7 +168,7 @@
     const creatable = admin && device ? creatableChoices(device) : [];
     const target =
       (pick && creatable.find((each) => choiceKey(each) === choiceKey(pick))) ?? creatable[0];
-    return target && fillPattern(ADD_PATH, { id, transport: choiceKey(target) });
+    return target && addCommandPath(id, target);
   });
   $effect(() => {
     if (pick === null) picked = null;
@@ -261,6 +261,10 @@
   <Button variant="tonal" href={`#${addTo}`}>{t('command_add.action')}</Button>
 {/snippet}
 
+{#snippet noCommands()}
+  <EmptyState message={t('devices.no_commands')} action={addTo ? addButton : undefined} />
+{/snippet}
+
 {#snippet picker(device: Device)}
   <SelectField
     label={t('terms.device')}
@@ -328,12 +332,16 @@
         <EquipmentPanel {device} {panel} {sender} disabled={unreachable} />
       {/key}
     {:else if view === 'remote'}
-      <!-- The remote of another device starts afresh: its modes, its layout. -->
-      {#key device.id}
-        <DeviceRemote {device} {http} {sender} />
-      {/key}
+      {#if commands.length === 0}{@render noCommands()}{/if}
+      <!-- Without commands no key sends anything, but a Bluetooth device's keyboard and touchpad. -->
+      {#if commands.length > 0 || bluetoothDevice([device])}
+        <!-- The remote of another device starts afresh: its modes, its layout. -->
+        {#key device.id}
+          <DeviceRemote {device} {http} {sender} />
+        {/key}
+      {/if}
     {:else if commands.length === 0}
-      <EmptyState message={t('devices.no_commands')} action={addTo ? addButton : undefined} />
+      {@render noCommands()}
     {:else}
       <RemoteLimitNotice {device} />
       <div class="tools">

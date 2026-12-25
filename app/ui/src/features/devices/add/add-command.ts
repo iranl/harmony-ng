@@ -1,10 +1,12 @@
 import { isMacro, type CommandFields, type MacroDraft } from '../../../lib/services/commands';
+import { fillPattern } from '../../../lib/router/match';
 import { commandOf } from '../../../lib/services/devices';
 import { pluginSteps } from '../../../lib/services/plugins';
 import type { Device, DeviceCommand } from '../../../lib/services/types';
 import { commandCode } from '../command-codes';
 import {
   addChoices,
+  choiceKey,
   commandPlugin,
   devicePlugins,
   nameTaken,
@@ -38,6 +40,29 @@ const CREATED: readonly ChoiceTransport[] = ['ir', 'bt', 'mqtt', 'http', 'tcp', 
 /** The transports a new command of the device can be made for here, in the device's order. */
 export function creatableChoices(device: Device): TransportChoice[] {
   return addChoices(device).filter(({ transport }) => CREATED.includes(transport));
+}
+
+/** Whether a new device came without commands and some can be added here. */
+export function needsCommands(device: Device): boolean {
+  return device.commands.length === 0 && creatableChoices(device).length > 0;
+}
+
+/** The infrared creators, a tab each; the address may name the one to open. */
+export const IR_VIEWS = ['learn', 'paste', 'archive', 'community'] as const;
+export type IrView = (typeof IR_VIEWS)[number];
+
+/** The infrared creator an address names, else the first. */
+export function irViewOf(name: string | undefined): IrView {
+  return IR_VIEWS.find((view) => view === name) ?? IR_VIEWS[0];
+}
+
+/** Where commands are added to the device over the choice, on one of the infrared creators. */
+export function addCommandPath(id: string, choice: TransportChoice, view?: IrView): string {
+  const path = fillPattern('/devices/:id/commands/add/:transport', {
+    id,
+    transport: choiceKey(choice),
+  });
+  return view ? `${path}/${view}` : path;
 }
 
 /** A command not yet named, in the slot a new one of the choice goes to. */

@@ -21,6 +21,7 @@ const screens = [
   '/devices/2001/commands',
   '/devices/2001/settings',
   '/devices/new',
+  '/devices/new/type/commands/2001',
   '/devices/tools/ir-lab',
   '/settings',
   '/settings/app',
