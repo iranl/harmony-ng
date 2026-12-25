@@ -231,7 +231,7 @@ const nl: Catalog = {
     commands_paste_help: 'Een code of een lijst met codes die je al hebt.',
     commands_add: 'Opdrachten via {transport} toevoegen',
     commands_net_help: 'Vul het adres in en daarna de opdrachten.',
-    commands_plugin_help: 'Kies ze uit de lijst van de plug-in.',
+    commands_plugin_help: 'Uit de catalogus van de plug-in, of met een eigen code.',
     commands_later: 'Later',
     kinds: 'Apparaattypen',
     chosen: 'Gekozen',

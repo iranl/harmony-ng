@@ -1,6 +1,7 @@
 import { fireEvent, cleanup, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
 import { createRouter } from '../../../lib/router/router.svelte';
 import { CommandsPartlySaved } from '../../../lib/services/commands';
 import { HubError } from '../../../lib/services/http';
@@ -222,6 +223,14 @@ describe('AddCommandScreen', () => {
     expect(screen.getByRole('tab', { name: 'Learn' })).toHaveAttribute('aria-selected', 'true');
     await userEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(back).toHaveBeenCalledWith('/devices/2001/commands');
+  });
+
+  it('keeps the app snackbar above its Done bar', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(72);
+    renderScreen('2001', 'ir');
+    await screen.findByRole('button', { name: 'Done' });
+
+    expect(appSnackbar().clearance).toBe(72);
   });
 
   describe('learning', () => {

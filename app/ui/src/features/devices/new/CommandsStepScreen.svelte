@@ -12,6 +12,8 @@
   import type { ScreenProps } from '../../../lib/router/routes';
   import { appInventory } from '../../../lib/services/app-hub';
   import type { InventoryStore } from '../../../lib/services/inventory.svelte';
+  import { useTopBar } from '../../shell/top-bar.svelte';
+  import { needsCommands } from '../add/add-command';
   import InventoryGate from '../InventoryGate.svelte';
   import { commandsCards } from './first-commands';
   import { STEP_TITLES, wizardSteps } from './steps';
@@ -19,7 +21,8 @@
   /**
    * The last step of a new device that came without commands (docs/UI_DESIGN.md 10.2), at
    * `/devices/new/<type or template>/commands/<id>`: how to add them, each way on its own screen.
-   * The device exists, so the earlier steps stay closed.
+   * The device exists, so the earlier steps stay closed. An address that names a device with nothing
+   * to add here leads to its Commands tab.
    */
   interface Props extends ScreenProps {
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
@@ -34,6 +37,19 @@
   const device = $derived(inventory.device(params['id'] ?? ''));
   const steps = $derived(wizardSteps(params['start'] === 'template', true));
   const current = $derived(steps.length - 1);
+
+  // The step is a screen of its own: its title, which gets the focus, tells it from the first one.
+  useTopBar(() => ({
+    title: device ? t('command_add.title_device', { device: device.name }) : undefined,
+  }));
+
+  // Asked once, as the step opens: a command added from elsewhere must not move the user later.
+  let opened = false;
+  $effect(() => {
+    if (!device || opened) return;
+    opened = true;
+    if (!needsCommands(device)) void leave(device.id);
+  });
 
   /** The device's Commands tab takes the wizard's place, so Back never returns to it. */
   function leave(id: string): Promise<void> {

@@ -24,7 +24,14 @@ const answers: Record<string, unknown> = {
   '/api/auth/me': { ok: true, auth_enabled: false, authenticated: false },
   '/api/activities': activitiesFixture,
   '/api/activity/help': activityHelpFixture,
-  '/api/inventory': inventoryFixture,
+  '/api/inventory': {
+    ...inventoryFixture,
+    // One without commands, for the last step of the add-a-device wizard.
+    devices: [
+      ...inventoryFixture.devices,
+      { id: '2006', name: 'Soundbar', type: 'IR', commands: [] },
+    ],
+  },
   '/api/status': hubStatusFixture,
   '/api/settings': hubSettingsFixture,
   '/api/network-status': networkStatusFixture,

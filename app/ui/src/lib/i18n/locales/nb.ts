@@ -230,7 +230,7 @@ const nb: Catalog = {
     commands_paste_help: 'En kode eller en liste med koder du allerede har.',
     commands_add: 'Legg til kommandoer over {transport}',
     commands_net_help: 'Skriv inn adressen, og deretter kommandoene.',
-    commands_plugin_help: 'Velg dem fra listen til utvidelsen.',
+    commands_plugin_help: 'Fra katalogen til utvidelsen, eller med en egendefinert kode.',
     commands_later: 'Senere',
     kinds: 'Enhetstyper',
     chosen: 'Valgt',

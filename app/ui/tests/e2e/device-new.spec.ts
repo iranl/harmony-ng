@@ -158,6 +158,7 @@ for (const layout of layouts) {
 
       // The device exists: the last step has its own address, and a reload stays on it.
       await expect(page).toHaveURL(/#\/devices\/new\/type\/commands\/2$/);
+      await expect(page.getByRole('heading', { name: 'Add to Living TV' })).toBeFocused();
       await page.reload();
       await expect(page.getByText('Step 4 of 4')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Icon', exact: true })).toBeDisabled();

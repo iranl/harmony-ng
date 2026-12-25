@@ -401,8 +401,8 @@ sent with that device's "It's off".
 - **Add device** (sheet with choices): Infrared (search the database, learn, paste or import
   a file), Bluetooth (pair the Hub as keyboard and remote), a plugin type (fields from the
   plugin's manifest), Home Assistant (when the integration offers devices). A device created
-  without commands (infrared, HTTP, TCP, a Combined one of such transports) has a last step,
-  "Commands" (10.2); the others open on their page.
+  without commands (infrared, HTTP, TCP, and a Combined device, a template or a plugin that
+  brings none) has a last step, "Commands" (10.2); the others open on their page.
 - **A device without commands** says so on its Remote and Commands tabs, with "Add command" for
   administrators; a Bluetooth one keeps its keyboard and touchpad on the Remote tab.
 - **Add commands** (`/devices/<id>/commands/add/<transport>`, and `/<view>` for one of the infrared
@@ -535,8 +535,10 @@ about unsaved changes; Back leaves the remotes, whatever tabs were opened.
   Hub accepted the save;
 - a new device without commands goes on to step 4, "Commands", once the Hub has created it at the
   end of Icon (or Setup). The step has its own address (`/devices/new/<type or template>/commands/<id>`),
-  so a reload stays on it; the earlier steps cannot be reopened. Its cards open the add screen of
-  7.5: learn from the remote, search the databases, paste a code, or each other transport's form.
+  so a reload stays on it, and its own title ("Add to <device>"); the earlier steps cannot be
+  reopened. Opened for a device that has commands, it goes to the Commands tab. Its cards open the
+  add screen of 7.5: learn from the remote, search the databases, paste a code, or each other
+  transport's form.
   "Later" opens the Commands tab. Either way that tab takes the wizard's place, so Back never
   returns to it.
 

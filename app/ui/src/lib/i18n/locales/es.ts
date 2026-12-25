@@ -229,7 +229,7 @@ const es: Catalog = {
     commands_paste_help: 'Un código o una lista de códigos que ya tiene.',
     commands_add: 'Añadir comandos {transport}',
     commands_net_help: 'Indique su dirección y luego sus comandos.',
-    commands_plugin_help: 'Elíjalos en la lista del plugin.',
+    commands_plugin_help: 'Del catálogo del plugin o con un código personalizado.',
     commands_later: 'Más tarde',
     kinds: 'Tipos de dispositivo',
     chosen: 'Elegido',

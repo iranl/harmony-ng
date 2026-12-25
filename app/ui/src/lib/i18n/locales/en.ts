@@ -239,7 +239,7 @@ const en = {
     commands_paste_help: 'A code or a list of codes you already have.',
     commands_add: 'Add {transport} commands',
     commands_net_help: 'Enter its address, then its commands.',
-    commands_plugin_help: 'Pick them from the plugin’s list.',
+    commands_plugin_help: 'From the plugin’s catalogue, or with a code of your own.',
     commands_later: 'Later',
     kinds: 'Device types',
     chosen: 'Chosen',

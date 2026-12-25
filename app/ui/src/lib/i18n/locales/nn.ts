@@ -231,7 +231,7 @@ const nn: Catalog = {
     commands_paste_help: 'Ein kode eller ei liste med kodar du alt har.',
     commands_add: 'Legg til kommandoar over {transport}',
     commands_net_help: 'Skriv inn adressa, og deretter kommandoane.',
-    commands_plugin_help: 'Vel dei frå lista til utvidinga.',
+    commands_plugin_help: 'Frå katalogen til utvidinga, eller med ein eigendefinert kode.',
     commands_later: 'Seinare',
     kinds: 'Einingstypar',
     chosen: 'Vald',

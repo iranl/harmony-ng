@@ -231,7 +231,7 @@ const it: Catalog = {
     commands_paste_help: 'Un codice o un elenco di codici che hai già.',
     commands_add: 'Aggiungi comandi {transport}',
     commands_net_help: 'Inserisci il suo indirizzo, poi i suoi comandi.',
-    commands_plugin_help: 'Sceglili dall’elenco del plugin.',
+    commands_plugin_help: 'Dal catalogo del plugin o con un codice personalizzato.',
     commands_later: 'Più tardi',
     kinds: 'Tipi di dispositivo',
     chosen: 'Scelto',
