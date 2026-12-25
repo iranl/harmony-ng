@@ -293,7 +293,8 @@ suspends**: the Hub can wake it, push config and update it over RF at any time.
 **A held key keeps the remote awake.** While a hard key or a capacitive key is down (the kernel's
 key state, `EVIOCGKEY`), the screen does not blank at the idle timeout and no suspend starts, also
 not from a Hub sleep request or `SIGUSR2`; the timeout counts from the release. A key down for more
-than 5 minutes no longer counts, so a key pressed in a sofa cushion does not empty the battery.
+than 5 minutes no longer counts, so a key pressed in a sofa cushion does not empty the battery. A
+finger that holds a swipe's key or a screen button counts too, for at most a minute.
 
 `CLOCK_MONOTONIC` stops during suspend and the remote's kernel (2.6.37) has no `CLOCK_BOOTTIME`,
 so `remote_ui` measures each suspend on the wall clock (restored from the MSP430 RTC on resume)

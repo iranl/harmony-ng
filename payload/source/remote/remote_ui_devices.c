@@ -256,6 +256,14 @@ bool screen_btn_held(void) {
     return s_touch_btn.pending && s_touch_btn.hold_sent;
 }
 
+/* A button held longer than this no longer keeps the screen on, as a swipe (remote_ui_gestures.c):
+ * something lying on the glass does not empty the battery */
+#define SCREEN_BTN_AWAKE_MAX_MS (60 * 1000)
+
+bool screen_btn_keeps_awake(void) {
+    return screen_btn_held() && ms_since(get_monotonic_ms(), s_touch_btn.down_ms) <= SCREEN_BTN_AWAKE_MAX_MS;
+}
+
 bool screen_btn_is_held(uint8_t ctype, int idx, bool is_browser, unsigned *pulse_out) {
     if (!s_touch_btn.pending || !s_touch_btn.hold_sent) return false;
     if (s_touch_btn.is_browser != is_browser) return false;

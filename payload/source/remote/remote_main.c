@@ -1243,13 +1243,15 @@ int main(int argc, char **argv) {
                         reset_idle_timer();
                     }
                     /* A lift with the screen off still ends the touch: a swipe's key it held goes
-                     * up (the gesture screen), whatever blanked the screen under the finger */
+                     * up (the gesture screen), or a screen button, whatever blanked the screen
+                     * under the finger */
                     if ((ev.type == EV_KEY && ev.code == 330 && ev.value == 0) ||
                         (ev.type == EV_ABS && ev.code == ABS_PRESSURE && ev.value == 0)) {
                         g_touch_is_down = false;
                         g_touch_need_down_latch = false;
                         ui_press_cancel();
                         ha_slider_touch_cancel();
+                        screen_btn_touch_up();
                         s_touch_swallowed = false;
                         gestures_screen_off_lift();
                     }

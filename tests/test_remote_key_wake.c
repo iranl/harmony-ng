@@ -747,6 +747,34 @@ int main(void) {
         finger(false, 0, 0);
         usleep(200000);
     }
+
+    /* 8c. A screen button still held: as a held swipe (9), it keeps the screen on and the remote
+     *      awake, for a minute at most, and a lift with the screen off releases it */
+    printf("[-] a screen button held when the screen goes off\n");
+    m = mark();
+    finger(true, BTN_X, BTN_Y);
+    wait_for("btn-press", m, 1000);
+    CHECK(remote_suspend_blocked(), "the held button blocks the idle blank and the suspend");
+    screen_off(); /* blanked anyway (past the limit, or by another path) */
+    lift = mark();
+    finger(false, 0, 0);
+    wait_for("btn-rel", lift, 1000);
+    CHECK(!g_screen_on && count("btn-rel", lift) == 1, "the lift with the screen off releases the button (%d)",
+          count("btn-rel", lift));
+    int btn_holds = count("btn-hold", lift);
+    usleep(KEY_HOLD_INTERVAL_MS * 1000 * 2);
+    CHECK(count("btn-hold", lift) == btn_holds && !remote_suspend_blocked(),
+          "after it no hold frame, and the remote may sleep");
+    reset_idle_timer();
+    wait_screen(true, 1500);
+    uint64_t long_ago = get_monotonic_ms();
+    long_ago = long_ago > 61000 ? long_ago - 61000 : 0;
+    screen_btn_touch_down(BTN_X, BTN_Y, long_ago);
+    screen_btn_touch_tick(long_ago + 200);
+    CHECK(screen_btn_held() && (long_ago == 0 || !remote_suspend_blocked()),
+          "a button held for more than a minute no longer keeps the remote awake");
+    screen_btn_touch_up();
+    usleep(200000);
     close_button_page();
     g_current_view = view_covered;
     snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", act_covered);

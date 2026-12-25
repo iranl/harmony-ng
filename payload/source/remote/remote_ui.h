@@ -207,6 +207,8 @@ bool execute_confirmable_btn(uint8_t ctype, int filtered_idx);
 void screen_btn_touch_down(int x, int y, uint64_t now_ms);
 void screen_btn_touch_move(int x, int y);
 bool screen_btn_held(void);
+/* A screen button is held (for at most a minute): as gestures_key_held() */
+bool screen_btn_keeps_awake(void);
 void screen_btn_touch_tick(uint64_t now_ms);
 bool screen_btn_touch_up(void);
 /* A Home Assistant slider's track inside a command row (remote_ui_devices.c). It starts far enough
