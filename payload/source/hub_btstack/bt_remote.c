@@ -1095,70 +1095,50 @@ static void bt_send_binding(bt_input_t *in, const char *btn, const cJSON *btn_ob
 
     char msg[160];
     if (strcmp(action, "passthrough_bt") == 0 && cmd[0]) {
-        if (!g_host_connected || !g_host_hid_cid) {
-            if (!g_host_reconnect_active) {
-                bd_addr_t tgt;
-                if (get_pinned_host_target(tgt)) start_host_reconnect(tgt, 20);
-                else try_connect_host();
-            }
+        /* a press for a target host whose link is down is kept and connects that host (bt_hid.c) */
+        if (is_press == 1 || is_press == 3) {
+            int hold_mode = (is_press == 1 && !in->wake_grace_active && !cmd_class_name_is_fire_once_default(cmd)) ? 1 : 0;
+            send_host_named_key_ex(cmd, hold_mode);
+            snprintf(msg, sizeof(msg), "Dispatched passthrough_bt %s: %s", hold_mode ? "hold" : "tap", cmd);
+            hub_bt_log_debug(msg);
+        } else if (is_press == 0) {
+            send_host_release_all();
+            snprintf(msg, sizeof(msg), "Dispatched passthrough_bt release: %s", cmd);
+            hub_bt_log_debug(msg);
         }
-        if (g_host_connected && g_host_hid_cid) {
-            if (is_press == 1 || is_press == 3) {
-                int hold_mode = (is_press == 1 && !in->wake_grace_active && !cmd_class_name_is_fire_once_default(cmd)) ? 1 : 0;
-                send_host_named_key_ex(cmd, hold_mode);
-                snprintf(msg, sizeof(msg), "Dispatched passthrough_bt %s: %s", hold_mode ? "hold" : "tap", cmd);
-            } else if (is_press == 0) {
-                send_host_release_all();
-                snprintf(msg, sizeof(msg), "Dispatched passthrough_bt release: %s", cmd);
-            }
-        } else {
-            snprintf(msg, sizeof(msg), "passthrough_bt dropped (host connecting/offline): %s", cmd);
-        }
-        hub_bt_log_debug(msg);
     } else if (strcmp(action, "device_cmd") == 0 && target[0] && (cmd[0] || cmd_id[0])) {
         int to_bt = is_bt_device_id(target), rep = 1;
         char code[80] = "", host[32] = "";
         if (to_bt) rep = bt_cmd_is_repeatable(target, cmd_id, cmd, code, sizeof(code), host);
         /* By the request below, hub_daemon runs a saved script (bt_script.c) and sends the key of
-         * a device whose host is not the current target, with its TARGET line. A key sent from
-         * here goes to the current target: it went to the host used last. */
-        if (to_bt && strncmp(code, "BT:SCRIPT:", 10) != 0 && bt_host_is_target(host)) {
+         * a device whose host is not the current target, or whose link is down, with its TARGET
+         * line: that connects the host and keeps the key for it. A key sent from here goes to the
+         * current target. hub_daemon sends nothing for a device without a host address. */
+        bool link_up = get_target_host_hid_cid() != 0;
+        if (to_bt && strncmp(code, "BT:SCRIPT:", 10) != 0 && bt_host_is_target(host) && (link_up || !host[0])) {
             /* hub_daemon gives the command's event (docs/API.md 14.2); a hold gives none */
             if (is_press != 2) bt_req_begin_own(act_name, target, cmd_id, cmd, btn);
-            if (!g_host_connected || !g_host_hid_cid) {
-                if (!g_host_reconnect_active) {
-                    bd_addr_t tgt;
-                    if (get_pinned_host_target(tgt)) start_host_reconnect(tgt, 20);
-                    else try_connect_host();
-                }
-            }
-            if (g_host_connected && g_host_hid_cid) {
-                if (is_press == 1 || is_press == 3) {
-                    int hold_mode = (is_press == 1 && rep && !in->wake_grace_active) ? 1 : 0;
-                    /* the saved code first, as hub_daemon sends it; the name when it is no key */
-                    if (send_host_named_key_ex(code, hold_mode) || send_host_named_key_ex(cmd, hold_mode)) {
-                        snprintf(msg, sizeof(msg), "Dispatched device_cmd %s to BT host: dev=%s cmd=%s", hold_mode ? "hold" : "tap", target, cmd);
-                        hub_bt_log_debug(msg);
-                        bt_req_end(true, true);
-                        return;
-                    }
-                } else if (is_press == 0 && rep) {
-                    send_host_release_all();
-                    snprintf(msg, sizeof(msg), "Dispatched device_cmd release to BT host: dev=%s cmd=%s", target, cmd);
+            bool known = g_active_host_idx != BT_HOST_IDX_NONE;
+            if (is_press == 1 || is_press == 3) {
+                int hold_mode = (is_press == 1 && rep && !in->wake_grace_active) ? 1 : 0;
+                /* the saved code first, as hub_daemon sends it; the name when it is no key */
+                if (send_host_named_key_ex(code, hold_mode) || send_host_named_key_ex(cmd, hold_mode)) {
+                    snprintf(msg, sizeof(msg), "Dispatched device_cmd %s to BT host: dev=%s cmd=%s", hold_mode ? "hold" : "tap", target, cmd);
                     hub_bt_log_debug(msg);
-                    bt_req_end(true, true);
-                    return;
-                } else if (!rep) {
-                    bt_req_end_command(); /* a release that sends nothing */
+                    bt_req_end(known, link_up);
                     return;
                 }
-                if (is_press != 2) bt_req_drop_own();
-            } else {
-                snprintf(msg, sizeof(msg), "device_cmd for BT host dev=%s cmd=%s dropped (host connecting/offline)", target, cmd);
+            } else if (is_press == 0 && rep) {
+                send_host_release_all();
+                snprintf(msg, sizeof(msg), "Dispatched device_cmd release to BT host: dev=%s cmd=%s", target, cmd);
                 hub_bt_log_debug(msg);
-                bt_req_end(true, false);
+                bt_req_end(known, link_up);
+                return;
+            } else if (!rep) {
+                bt_req_end_command(); /* a release that sends nothing */
                 return;
             }
+            if (is_press != 2) bt_req_drop_own();
         }
         /* live: a person's press, dropped by hub_daemon when it is late, as a key from the RF remote.
          * origin and button: the command came from this key of the Bluetooth remote (12.4, 14.2).
