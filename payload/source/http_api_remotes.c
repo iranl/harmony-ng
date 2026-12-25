@@ -470,12 +470,10 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         }
 
         if (!cJSON_GetObjectItemCaseSensitive(st, "bdaddr")) {
-            FILE *mf = fopen(config_store_path("bt_remote_map.json"), "r");
-            if (mf) {
-                char mbuf[2048] = {0};
-                fread(mbuf, 1, sizeof(mbuf) - 1, mf);
-                fclose(mf);
+            char *mbuf = read_file_text_alloc(config_store_path("bt_remote_map.json"), REMOTE_MAP_FILE_MAX - 1, NULL);
+            if (mbuf) {
                 cJSON *mj = cJSON_Parse(mbuf);
+                free(mbuf);
                 if (mj) {
                     cJSON *rem = cJSON_GetObjectItemCaseSensitive(mj, "remote");
                     cJSON *addr = rem ? cJSON_GetObjectItemCaseSensitive(rem, "bdaddr") : cJSON_GetObjectItemCaseSensitive(mj, "bdaddr");

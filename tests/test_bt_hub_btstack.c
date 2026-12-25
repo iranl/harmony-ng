@@ -327,6 +327,18 @@ static void test_hosts(void) {
     CHECK(get_pinned_target(a) == 1 && a[5] == 0x05, "the remote's address is found in bt_remote_map.json");
     write_file(MAP_FILE, "{\"remote\":{}}");
     CHECK(get_pinned_target(a) == 0, "a map without an address pins nothing");
+    /* a map with some keys is longer than 1 KB */
+    char *keys = malloc(20000);
+    int kl = snprintf(keys, 20000, "{\"remote\":{\"bdaddr\":\"00:11:22:33:44:06\"},\"activities\":{\"1\":{\"k0\":{}");
+    for (int i = 1; i < 200; i++)
+        kl += snprintf(keys + kl, 20000 - (size_t)kl, ",\"k%d\":{\"action\":\"device_cmd\",\"deviceId\":\"1\",\"command\":\"Up\"}", i);
+    kl += snprintf(keys + kl, 20000 - (size_t)kl, "}}}");
+    write_file(MAP_FILE, keys);
+    free(keys);
+    CHECK(get_pinned_target(a) == 1 && a[5] == 0x06, "the address in a map of %d bytes is found", kl);
+    CHECK(get_pinned_target(a) == 1 && a[5] == 0x06, "also when asked again (the map is read once)");
+    write_file(MAP_FILE, "{\"remote\":{}}");
+    CHECK(get_pinned_target(a) == 0, "and is gone once the map has none");
 
     unlink(HOST_TARGET_FILE);
     char big[4200];
