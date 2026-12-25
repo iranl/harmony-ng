@@ -1732,6 +1732,8 @@ static int build_device_power_inv(const struct ir_inventory *ir_inv, const char 
         device_view_t v;
         device_state_view(dev->id, &v);
         int matches = use_state && v.power == (on ? 1 : 0);
+        info->state_other = v.power == (on ? 0 : 1);
+        info->power_on_delay = dev->power_on_delay > 0 ? (uint32_t)dev->power_on_delay : 0;
         size_t w = 0, cmds = 0;
         int after_skip = 0;
         for (size_t i = 0; i < count; i++) {
@@ -1746,9 +1748,11 @@ static int build_device_power_inv(const struct ir_inventory *ir_inv, const char 
             if (after_skip && steps[i].type == STEP_ACT_DELAY) continue;
             after_skip = 0;
             if (steps[i].type != STEP_ACT_DELAY) cmds++;
-            if (step_is_power_toggle(ir_inv, &steps[i]) || macro_toggles(ir_inv, &steps[i])) info->toggles = 1;
+            int toggles = step_is_power_toggle(ir_inv, &steps[i]) || macro_toggles(ir_inv, &steps[i]);
+            if (toggles) info->toggles = 1;
             /* which failed step uncounts the device (orch_tick): a power command of this direction */
             steps[i].power_cmd = (uint8_t)step_is_power(ir_inv, &steps[i], on);
+            if (steps[i].power_cmd && !toggles) info->discrete = 1;
             if (steps[i].power_cmd) set_power(ir_inv, &steps[i], dev->id, on ? ORCH_DIR_ON : ORCH_DIR_OFF, 0);
             if (w != i) steps[w] = steps[i];
             w++;

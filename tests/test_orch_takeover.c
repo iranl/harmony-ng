@@ -27,7 +27,8 @@
  *     release included, when another transition has taken over meanwhile
  * 14. a cancel keeps what the interrupted transition had switched: the next start sends no toggle
  *     twice, a power off reaches what is on; so does one of a device-power job, and such a job that ends
- *     by itself: until the next switch its toggle is not sent again, a discrete command is
+ *     by itself: until the next switch its toggle is not sent again, a discrete command is; a second
+ *     toggle for a device that is that way already turns it round, and so it counts
  * 15. a power command whose refusal comes later: the device is as it was before it, whatever was
  *     sent since
  * 16. abort on a tail step: the power steps behind it still go out
@@ -151,6 +152,12 @@ static struct activity_step s_flip_on[] = {{.type = "Command", .device_id = "fli
 static struct activity_step s_flip_off[] = {{.type = "Command", .device_id = "flip", .command = "PowerOnOff", .delay_ms = 100},
                                             {.type = "Command", .device_id = "flip", .command = "PowerOff", .delay_ms = 100}};
 #define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
+/* sequences of two commands for the amp: a key before its toggle, or its input after it */
+static struct activity_step s_mute_first[] = {{.type = "Command", .device_id = "amp", .command = "Mute", .delay_ms = 100},
+                                              {.type = "Command", .device_id = "amp", .command = "PowerToggle", .delay_ms = 100}};
+static struct activity_step s_input_last[] = {{.type = "Command", .device_id = "amp", .command = "PowerToggle", .delay_ms = 100},
+                                              {.type = "Command", .device_id = "amp", .command = "Tuner", .delay_ms = 100}};
+static struct activity_step *s_amp_on, *s_amp_off; /* its power sequences, NULL: none, its toggle alone */
 int load_ir_inventory(struct ir_inventory *inv) {
     struct ir_device d[] = {
         {.id = "tv", .name = "tv", .command_count = N(c_tv), .commands = c_tv, .power_on_delay = 3000, .inter_device_delay = 100},
@@ -174,6 +181,10 @@ int load_ir_inventory(struct ir_inventory *inv) {
         {.id = "flip", .name = "flip", .command_count = N(c_flip), .commands = c_flip, .inter_device_delay = 100,
          .power_on_count = N(s_flip_on), .power_on_steps = s_flip_on, .power_off_count = N(s_flip_off), .power_off_steps = s_flip_off},
     };
+    d[1].power_on_count = s_amp_on ? 2 : 0;
+    d[1].power_on_steps = s_amp_on;
+    d[1].power_off_count = s_amp_off ? 2 : 0;
+    d[1].power_off_steps = s_amp_off;
     inv->device_count = N(d);
     memcpy(inv->devices, d, sizeof(d));
     return 0;
@@ -1478,6 +1489,347 @@ static void t_ended_job(void) {
     go("A");
     run_out();
     check_sends("send tv/Hdmi1", "A takes both over in the warm-up: the discrete power on was just now, not sent again");
+    forget();
+}
+
+/* Two device-power jobs one after the other, both the same way; the record holds what comes after them */
+static void job_twice(const char *in_act, const char *dev, int on) {
+    orch_device_power_info_t info;
+    job_ended(in_act, dev, on);
+    check(orch_power_device(dev, on, 0, &info, NULL) == 0 && !info.running && info.step_count > 0, "asked again: its command goes out");
+    run_out();
+    rec_clear();
+}
+
+static void t_job_twice(void) {
+    printf("[-] 14d. a second device-power job the same way\n");
+    orch_device_power_info_t info;
+    job_twice("-1", "amp", 1);
+    s_now_ms += 60000;
+    go("C");
+    run_out();
+    check_sends("send amp/PowerToggle | send lamp/PowerToggle | send amp/Tuner", "on, on: the second toggle switched it off, C switches it on");
+    check(gap("send amp/PowerToggle", "send amp/Tuner") >= 1500, "with its warm-up");
+    job_twice("-1", "amp", 1);
+    orch_power_device("amp", 1, 0, &info, NULL);
+    run_out();
+    rec_clear();
+    go("C");
+    run_out();
+    check(count("send amp/PowerToggle") == 0, "a third one: on again");
+    job_twice("-1", "amp", 1);
+    orch_power_device("amp", 0, 0, &info, NULL);
+    run_out();
+    rec_clear();
+    go("C");
+    run_out();
+    check(count("send amp/PowerToggle") == 0, "on, on, off: three toggles, it is on");
+    job_twice("A", "amp", 0);
+    go("C"); /* at once */
+    run_out();
+    check(count("send amp/PowerToggle") == 0, "off, off: it is on, C does not send the toggle");
+    check(at("send amp/Tuner") >= 1300, "and waits for the warm-up that the second toggle began");
+    job_twice("A", "amp", 0);
+    go("-1");
+    run_out();
+    check(count("send amp/PowerToggle") == 1, "off, off: a power off switches it off");
+    job_twice("A", "amp", 1);
+    go("-1");
+    run_out();
+    check(count("send amp/PowerToggle") == 0, "on, on in an activity: it is off, a power off leaves it");
+    job_ended("A", "amp", 1);
+    go("-1");
+    run_out();
+    check(count("send amp/PowerToggle") == 1, "the first one in an activity that uses it: who asks for it means it");
+    job_twice("-1", "tv", 1);
+    go("Q");
+    run_out();
+    check(count("send tv/PowerOn") == 1, "a discrete command, twice: as after one");
+
+    job_ended("-1", "box", 1);
+    orch_power_device("box", 1, 0, &info, NULL);
+    run_to("send box/Home");
+    go("B");
+    run_out();
+    check(count("send box/Home") == 1, "nor does a key that wakes it turn it round: B, which takes the second job over, does not send it again");
+
+    /* what says how the device is counts before what the Hub sent */
+    for (int k = 0; k < 2; k++) { /* 0 its state, 1 the user (Help) */
+        job_ended("-1", "amp", 1);
+        if (!k) state("amp", 0);
+        orch_power_device_ex("amp", 1, 0, &info, NULL, !k);
+        dev_silent();
+        run_out();
+        rec_clear();
+        go("C");
+        run_out();
+        check(count("send amp/PowerToggle") == 0, k ? "the user says it is off: the toggle switches it on" : "its state says off: the toggle switches it on");
+    }
+    from("-1");
+    state("amp", 0);
+    orch_power_device("amp", 1, 0, &info, NULL);
+    run_out();
+    orch_power_device("amp", 1, 0, &info, NULL); /* its state is still the one from before the first toggle */
+    run_out();
+    dev_silent();
+    rec_clear();
+    go("C");
+    run_out();
+    check(count("send amp/PowerToggle") == 1, "an old state says nothing: on, on is off");
+    s_macros[0] = "tv/PowerOn PowerToggle -500 Ok";
+    job_twice("-1", "tv", 1);
+    go("Q");
+    run_out();
+    check(count("send tv/PowerToggle") == 1, "a macro with a toggle in it, twice: off");
+    s_macros[0] = NULL;
+    s_xy[0].devs = "flip";
+    s_xy[0].start = s_xy[0].stop = "";
+    job_twice("-1", "flip", 1);
+    go("X");
+    run_out();
+    check(count("send flip/PowerOnOff") == 0, "a sequence with a discrete power on beside the toggle: on");
+    s_xy[0].devs = "";
+
+    /* while the second job runs */
+    job_ended("-1", "amp", 1);
+    orch_power_device("amp", 1, 0, &info, NULL);
+    check(orch_power_device("amp", 1, 0, &info, NULL) == 0 && info.running, "a third request before its toggle is out: running");
+    run_to("send amp/PowerToggle");
+    run_ms(300);
+    uint32_t id = info.job_id;
+    check(orch_power_device("amp", 1, 0, &info, NULL) == 0 && info.running && info.job_id == id, "and in its warm-up");
+    check(orch_power_device("lamp", 1, 0, &info, NULL) == 0 && !info.running && info.duration_ms < 500,
+          "another device takes it over there, and does not wait for a device that is off");
+    check(orch_power_device("amp", 1, 0, &info, NULL) == 0 && info.running, "the amp again, during the lamp's job: running");
+    run_out();
+    go("C");
+    run_out();
+    check_sends("send amp/PowerToggle | send lamp/PowerToggle | send amp/PowerToggle | send amp/Tuner", "one toggle for them all; it is off, C switches it on");
+    job_ended("-1", "amp", 1);
+    orch_power_device("amp", 1, 0, &info, NULL);
+    run_to("send amp/PowerToggle");
+    run_ms(300);
+    check(orch_power_device("amp", 0, 0, &info, NULL) == 0 && !info.running && info.step_count > 0, "asked off in its warm-up: sent");
+    run_out();
+    rec_clear();
+    go("C");
+    run_out();
+    check(count("send amp/PowerToggle") == 0, "and it is on, the third toggle");
+    for (int k = 0; k < 2; k++) { /* 0 right after its toggle, 1 in its warm-up */
+        job_ended("-1", "amp", 1);
+        orch_power_device("amp", 1, 0, &info, NULL);
+        run_to("send amp/PowerToggle");
+        if (k) run_ms(300);
+        go("C");
+        run_out();
+        check(count("send amp/PowerToggle") == 2 && at("send amp/Tuner") - nth("send amp/PowerToggle", 1) >= 1500, "C takes it over: it switches the amp on");
+        job_ended("A", "amp", 1);
+        orch_power_device("amp", 1, 0, &info, NULL);
+        run_to("send amp/PowerToggle");
+        if (k) run_ms(300);
+        go("-1");
+        run_out();
+        check(count("send amp/PowerToggle") == 1, "a power off does: the amp is off, its toggle is not sent");
+        tv_power_is("PowerToggle"); /* on by a toggle, off by PowerOff, over infrared */
+        s_unconfirmed = 1;
+        job_ended("-1", "tv", 1);
+        orch_power_device("tv", 1, 0, &info, NULL);
+        run_to("send tv/PowerToggle");
+        if (k) run_ms(300);
+        go("C");
+        run_out();
+        check(count("send tv/PowerToggle") == 1 && count("send tv/PowerOff") == 0, "the TV is off: no power off at the end of a warm-up it does not have");
+        s_unconfirmed = 0;
+        tv_power_is("PowerOn");
+    }
+
+    /* its toggle does not go out, or not after all */
+    for (int k = 0; k < 5; k++) {
+        static const char *const what[] = {"its toggle fails", "cancelled before its toggle", "cancelled while its toggle goes out",
+                                           "cancelled after its toggle", "its toggle is refused once it has ended"};
+        job_ended("-1", "amp", 1);
+        orch_power_device("amp", 1, 0, &info, NULL);
+        if (k == 0) s_fail_cmd = "amp/PowerToggle";
+        if (k == 1) orch_cancel();
+        if (k == 2) s_cancel_in = "amp/PowerToggle";
+        s_late = k == 4;
+        if (k != 1) run_to("send amp/PowerToggle");
+        if (k == 3) orch_cancel();
+        run_out();
+        orch_tick();
+        s_fail_cmd = "";
+        s_late = 0;
+        if (k == 4) late(s_late_token, "failed");
+        rec_clear();
+        go("C");
+        run_out();
+        check(count("send amp/PowerToggle") == (k == 2 || k == 3), what[k]);
+    }
+    for (int k = 0; k < 2; k++) { /* 0 the second one fails, 1 it is refused once it has ended */
+        job_ended("-1", "amp", 1);
+        s_late = k;
+        if (!k) s_fail_cmd = "amp/PowerToggle";
+        orch_power_device("amp", 1, 0, &info, NULL);
+        run_to("send amp/PowerToggle");
+        s_fail_cmd = "";
+        run_ms(300);
+        if (!k) check(orch_power_device("lamp", 1, 0, &info, NULL) == -2, "a job whose toggle failed has no warm-up to take over");
+        run_out();
+        s_late = 0;
+        if (k) late(s_late_token, "failed");
+        orch_power_device("amp", 1, 0, &info, NULL);
+        run_out();
+        rec_clear();
+        go("C");
+        run_out();
+        check(count("send amp/PowerToggle") == 1, "a third request then: the amp was on by the first one, now it is off");
+    }
+    job_cancelled("-1", "amp", 1, "amp/PowerToggle", 1);
+    orch_power_device("amp", 1, 0, &info, NULL);
+    run_out();
+    rec_clear();
+    go("C");
+    run_out();
+    check(count("send amp/PowerToggle") == 1, "a first one cancelled while its toggle went out counts too");
+    for (int k = 0; k < 4; k++) { /* 0 the second toggle goes out, 1 C comes at once, 2 it fails too, 3 and then off */
+        from("-1");
+        s_late = 1;
+        orch_power_device("amp", 1, 0, &info, NULL);
+        run_out();
+        s_late = 0;
+        unsigned token = s_late_token;
+        orch_power_device("amp", 1, 0, &info, NULL);
+        if (k > 1) s_fail_cmd = "amp/PowerToggle"; /* it goes out in late() */
+        rec_clear();
+        late(token, "failed");
+        if (k != 1) run_out();
+        s_fail_cmd = "";
+        if (k == 3) orch_power_device("amp", 0, 0, &info, NULL);
+        if (k == 3) run_out();
+        go("C");
+        run_out();
+        static const char *const what[] = {"the first toggle is refused while the second job runs: the second one switched it on",
+                                           "C at once: the same", "the first toggle is refused and the second one fails: off",
+                                           "asked off then: off, as after a first request"};
+        check(count("send amp/PowerToggle") == (k == 3 ? 3 : k == 2 ? 2 : 1), what[k]);
+        if (k == 1) check(gap("send amp/PowerToggle", "send amp/Tuner") >= 1500, "and it waits for the warm-up of the second one");
+    }
+    for (int k = 0; k < 3; k++) { /* the first toggle is refused in the warm-up of the second job: 0 C, 1 the lamp, 2 the lamp before it */
+        from("-1");
+        s_late = 1;
+        orch_power_device("amp", 1, 0, &info, NULL);
+        run_out();
+        s_late = 0;
+        unsigned token = s_late_token;
+        orch_power_device("amp", 1, 0, &info, NULL);
+        rec_clear();
+        run_to("send amp/PowerToggle");
+        run_ms(300);
+        if (k == 2) check(orch_power_device("lamp", 1, 0, &info, NULL) == 0, "the lamp's job takes over");
+        late(token, "failed");
+        if (k == 1) check(orch_power_device("lamp", 1, 0, &info, NULL) == 0 && info.duration_ms > 1000, "the lamp's job waits for the amp, which is on");
+        go("C");
+        run_out();
+        check(count("send amp/PowerToggle") == 1 && gap("send amp/PowerToggle", "send amp/Tuner") >= 1500,
+              "refused in the warm-up of the second one: the amp is on and still starts");
+    }
+    job_ended("-1", "lamp", 1); /* the refusal of another device's toggle has nothing to do with it */
+    s_late = 1;
+    orch_power_device("lamp", 1, 0, &info, NULL);
+    run_out();
+    s_late = 0;
+    unsigned lamp = s_late_token;
+    orch_power_device("amp", 1, 0, &info, NULL);
+    run_out();
+    orch_power_device("amp", 1, 0, &info, NULL);
+    late(lamp, "failed");
+    run_out();
+    rec_clear();
+    go("C");
+    run_out();
+    check(count("send amp/PowerToggle") == 1 && count("send lamp/PowerToggle") == 0, "the lamp's second toggle is refused meanwhile: the lamp is on, the amp off");
+    job_ended("-1", "amp", 1);
+    s_late = 1;
+    orch_power_device("amp", 1, 0, &info, NULL);
+    run_to("send amp/PowerToggle");
+    s_late = 0;
+    orch_cancel();
+    late(s_late_token, "failed");
+    rec_clear();
+    go("C");
+    run_out();
+    check(count("send amp/PowerToggle") == 0 && at("send amp/Tuner") < 1000, "the second one refused at once: the amp has been on for long, C does not wait");
+    s_amp_on = s_mute_first; /* the second toggle goes out later than planned */
+    s_mute_first[0].complete = STEP_COMPLETE_ACKED;
+    from("-1");
+    s_late = 1;
+    orch_power_device("amp", 1, 0, &info, NULL);
+    run_to("send amp/Mute");
+    late(s_late_token, "sent");
+    run_out();
+    unsigned one = s_late_token;
+    orch_power_device("amp", 1, 0, &info, NULL);
+    rec_clear();
+    run_to("send amp/Mute");
+    unsigned mute = s_late_token;
+    s_late = 0;
+    run_ms(4000);
+    late(mute, "sent");
+    run_ms(300);
+    late(one, "failed");
+    go("C");
+    run_out();
+    check(count("send amp/PowerToggle") == 1 && gap("send amp/PowerToggle", "send amp/Tuner") >= 1500, "the second one late, then the first one refused: C waits for the whole warm-up");
+    s_mute_first[0].complete = 0;
+    s_amp_on = NULL;
+
+    /* off, off: it starts when the second toggle goes out */
+    job_ended("A", "amp", 0);
+    orch_power_device("amp", 0, 0, &info, NULL);
+    s_cancel_in = "amp/PowerToggle";
+    run_to("send amp/PowerToggle");
+    go("C");
+    run_out();
+    check(count("send amp/PowerToggle") == 1 && gap("send amp/PowerToggle", "send amp/Tuner") >= 1500, "off, off, cancelled while its toggle goes out: C waits");
+    s_amp_off = s_mute_first;
+    s_mute_first[0].complete = STEP_COMPLETE_ACKED;
+    job_ended("A", "amp", 0);
+    s_late = 1;
+    orch_power_device("amp", 0, 0, &info, NULL);
+    run_to("send amp/Mute");
+    s_late = 0;
+    run_ms(4000);
+    late(s_late_token, "sent");
+    if (!count("send amp/PowerToggle")) run_to("send amp/PowerToggle");
+    go("C");
+    run_out();
+    check(count("send amp/PowerToggle") == 1 && gap("send amp/PowerToggle", "send amp/Tuner") >= 1500, "off, off, the toggle later than planned: C waits");
+    s_mute_first[0].complete = 0;
+    s_amp_off = NULL;
+
+    /* a job that ends before its toggle */
+    s_mute_first[0].on_fail = STEP_ON_FAIL_ABORT;
+    for (int k = 0; k < 2; k++) {
+        if (k) job_ended("-1", "amp", 1);
+        else from("-1");
+        s_amp_on = s_mute_first;
+        s_fail_cmd = "amp/Mute";
+        orch_power_device("amp", 1, 0, &info, NULL);
+        run_out();
+        s_fail_cmd = "";
+        check(count("send amp/PowerToggle") == 0, "a key before the toggle fails: the job ends there");
+        s_amp_on = NULL;
+        go("C");
+        run_out();
+        check(count("send amp/PowerToggle") == !k, k ? "the second job: the amp is on, as the first one left it" : "the first one: the amp is off");
+    }
+    s_mute_first[0].on_fail = 0;
+    s_amp_on = s_input_last;
+    job_twice("-1", "amp", 1);
+    go("C");
+    run_out();
+    check(count("send amp/PowerToggle") == 1, "a toggle and an input, twice: off");
+    s_amp_on = NULL;
     forget();
 }
 
@@ -3246,6 +3598,7 @@ int main(void) {
     t_cancel();
     t_cancel_job();
     t_ended_job();
+    t_job_twice();
     t_late();
     t_tail_abort();
     t_left_out();

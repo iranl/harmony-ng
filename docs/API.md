@@ -2584,6 +2584,15 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
   sent again. A macro with a toggle in it counts as a toggle. A device that the next activity does not
   use is left as it is, and from that switch on the Hub no longer counts it as switched. For the switch
   that takes a running job over, see below.
+- **A second request the same way sends its commands again**, once the first one has ended or was
+  cancelled (while it runs: `running`, below). A toggle that goes to a device which already counts, from an
+  earlier request, as this one asks turns it the other way, and the Hub counts it so: after `on` twice it
+  counts as off, and the next activity that uses it sends the toggle and waits its warm-up; after `off` twice
+  it counts as on. So does an `off` after `on` twice: it is the third toggle, and the device is on. Not when
+  a device state that counts, or the user in Help (`POST /api/activity/help/fix`, 4.11), says that the
+  device is not that way: it then counts as asked, as after a first request, also one in an activity that
+  uses the device. A sequence with a discrete `PowerOn` (or `PowerOff`) beside the toggle leaves the device
+  as asked.
 - **The activity does not change.** The steps run in the activity the Hub is in (or in
   PowerOff): `activity` and `state` (4.2) stay as they are, `busy` stays `false`, `sending` is
   `true` while the steps run, and the `activity_state` event (10.8) says so. No
