@@ -1313,6 +1313,9 @@ static void bd_press_device(cJSON *binding, const char *target, const char *cmd)
         cJSON *v = cJSON_GetObjectItemCaseSensitive(binding, fields[i]);
         if (v && (!cJSON_IsString(v) || !cJSON_AddStringToObject(req, fields[i], v->valuestring))) goto fail;
     }
+    /* a slider's step (docs/API.md 12.4): with the hold and the release too, which name the key by it */
+    const cJSON *by = cJSON_GetObjectItemCaseSensitive(binding, "by");
+    if (cJSON_IsNumber(by) && !cJSON_AddNumberToObject(req, "by", by->valuedouble)) goto fail;
     if (!cJSON_PrintPreallocated(req, check, sizeof(check), 0)) goto fail;
     bd_held = req;
     bd_send_device(1);

@@ -7729,11 +7729,12 @@ on the main loop blocks at all:
   - The Hub does no sum: the state it knows can be seconds old. The integration adds `by` to the
     slider's present value and keeps the result within what the entity takes. For 3 s it
     counts from the value it sent last, so quick presses add up while the entity still reports the
-    old one. Less than one step of a fan's speeds or of a target is one step of it (a fan with
-    three speeds goes to the next one). Home Assistant does not tell the steps of a volume, a
-    brightness or a white, so there a small `by` can be less than the device's own step and change
-    nothing. The brightness of a light and the speed of a fan that are off count as 0: more switches
-    it on, less leaves it off. A thermostat that is off only gets the new target. A target outside the
+    old one. It rounds `by` to whole steps of the slider, whole percents where it has none of its
+    own (2.5 changes a brightness by 2). Less than one step of a fan's speeds or of a target is one
+    step of it (a fan with three speeds goes to the next one). Home Assistant does not tell the steps
+    of a volume, a brightness or a white, so there a small `by` can be less than the device's own step
+    and change nothing. The brightness of a light and the speed of a fan that are off count as 0: more
+    switches it on, less leaves it off. A thermostat that is off only gets the new target. A target outside the
     range is never moved the other way: `by` -1 on a frost target of 7 with a range from 15 is an
     error. An entity that tells no present value is not changed, and the result says so.
   - A held key goes on changing the slider, as a `step` command does ("Held keys", below). A slider
@@ -7861,8 +7862,9 @@ The bridge reports the state of the devices it marked `"state": true`, keyed by 
 of 12.2, with the object, the routes and the rules of section 13 (design section 5.1 and 5.2)
 (`"reporter": "ha"`; `level` for brightness, position, speed or a thermostat's target, `color_temp`
 or `hue` for a light's white or colour, `mode`, `fan_mode` and `temperature` for a thermostat). That section is the reference;
-in short: one report for all devices, changes coalesced over 2 s, a heartbeat at least every
-30 s, a device is `unknown` after 90 s without a report, never written to flash.
+in short: one report for all devices, changes coalesced over 2 s (0.2 s for a level a command just
+set, 13.4 rule 6), a heartbeat at least every 30 s, a device is `unknown` after 90 s without a
+report, never written to flash.
 
 - Reports with `"reporter": "ha"` are taken only from the bridge's connection while an instance
   is stored (13.4), so no other client can claim these devices or replace the bridge's reports
@@ -8240,7 +8242,9 @@ Rules (design section 5.2):
    90 s rule handles it.
 5. **RAM only.** Reports are never written to flash and are not part of a backup. After a Hub
    restart every reported device is `unknown` until its next report.
-6. **Changes are coalesced by the reporter** over 2 s; the Hub's 429 is the backstop.
+6. **Changes are coalesced by the reporter** over 2 s; the Hub's 429 is the backstop. A level that
+   a command of the Hub just set or stepped is reported after 0.2 s, so that the remote's screen
+   follows its key; the changes after it wait their 2 s.
 7. **One reporter per device.** The device's `stateSource` names the only reporter it takes
    (13.1). Two Home Assistant instances reporting the same device are not supported; the bridge
    already takes one instance (12.1).

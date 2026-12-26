@@ -447,6 +447,43 @@ def main():
         key(1, "tap", light, "Brightness", by=-5, button="Red")
         got = [f.get("by") for f in frames(br, m, 2, timeout=2)]
         check(got == [5, -5], "a quick other by is another press", str(got))
+        # "+" and "-" held together: each hold and release is its own key's
+        m = br.mark()
+        key(1, "press", light, "Brightness", by=5, button="Light")
+        key(1, "press", light, "Brightness", by=-5, button="Red")
+        frames(br, m, 2)
+        m = br.mark()
+        for _ in range(3):
+            time.sleep(0.35)
+            key(1, "hold", light, "Brightness", by=-5, button="Red")
+        got = [f.get("by") for f in frames(br, m, 3)]
+        check(len(got) >= 2 and set(got) == {-5}, "+ and - held together: a hold of - goes on with -", str(got))
+        key(1, "release", light, "Brightness", by=-5, button="Red")
+        m = br.mark()
+        for _ in range(3):
+            time.sleep(0.35)
+            key(1, "hold", light, "Brightness", by=5, button="Light")
+        got = [f.get("by") for f in frames(br, m, 3)]
+        check(len(got) >= 2 and set(got) == {5}, "+ and - held together: the release of - leaves + held", str(got))
+        key(1, "release", light, "Brightness", by=5, button="Light")
+
+        # the device_command event names the by, and a by never waits behind a running job
+        ws = T.WsCaller(admin_tok)
+        ws.ask({"action": "send_command", "deviceId": light, "command": "Brightness", "by": -5})
+        evs = [e for e in ws.events + ws.collect(0.7) if e.get("type") == "device_command"]
+        check([(e.get("command"), e.get("by"), "value" in e) for e in evs] == [("Brightness", -5, False)],
+              "device_command: the by of the command, no value", str(evs))
+        m = br.mark()
+        job, _ = ws.ask({"action": "send_command", "deviceId": light, "command": ["1", "2"], "delay_secs": 2})
+        br.wait_cmds(m, 1)
+        ack, _ = ws.ask({"action": "send_command", "deviceId": light, "command": "Brightness", "by": 5})
+        got = [(f.get("commandKey"), f.get("by")) for f in br.wait_cmds(m, 3, 4)]
+        check(job and job.get("ok") is True and ack and ack.get("ok") is True and ack.get("state") != "queued"
+              and got == [("one", None), ("brightness", 5), ("two", None)],
+              "a by while a job runs is sent at once", "%s %s %s" % (job, ack, got))
+        wait_idle(session)
+        ws.close()
+
         # a Combined device's command that points at the slider
         st, r = call("POST", "/api/command-save", {"deviceId": combo, "name": "Warmer", "transport": "ha",
                                                    "ha": {"device": heater, "key": "temperature"}}, session)

@@ -79,6 +79,15 @@ describe('B25KeySheet: a Home Assistant value (docs/API.md 12.4)', () => {
     expect(onapply).toHaveBeenCalledWith(binding);
   });
 
+  it('still offers the button a slider replaces to the key that has it', async () => {
+    const binding = { action: 'device_cmd', deviceId: '22', command: 'BrightnessUp' };
+    const onapply = open(binding);
+    expect(screen.getByRole('combobox', { name: 'Command' })).toHaveDisplayValue('BrightnessUp');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(onapply).toHaveBeenCalledWith(binding);
+  });
+
   it('applies a percentage out of range without a value, as the other editors save it', async () => {
     const onapply = open({ action: 'device_cmd', deviceId: '21', command: 'Brightness' });
     await userEvent.type(screen.getByRole('spinbutton', { name: 'Value (%)' }), '140');

@@ -680,6 +680,12 @@ describe('RunningRemote', () => {
 
       await user.click(volumeUp);
       expect(sends()).toEqual([{ ...sent, by: 5 }]);
+      // Enter on the key, or a screen reader's press: a click without a pointer.
+      await fireEvent.click(volumeUp, { detail: 0 });
+      expect(sends()).toEqual([
+        { ...sent, by: 5 },
+        { ...sent, by: 5 },
+      ]);
 
       vi.useFakeTimers();
       await fireEvent.pointerDown(volumeUp, { button: 0 });
@@ -690,7 +696,7 @@ describe('RunningRemote', () => {
       await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS + HOLD_BEAT_MS);
       await fireEvent.keyUp(keypad, { key: 'ArrowUp' });
       await vi.advanceTimersByTimeAsync(0);
-      expect(sends().slice(1)).toEqual(
+      expect(sends().slice(2)).toEqual(
         [5, -5].flatMap((by) =>
           ['press', 'hold', 'release'].map((action) =>
             expect.objectContaining({ ...sent, action, by }),

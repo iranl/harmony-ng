@@ -1,3 +1,4 @@
+import { formatNumber } from '../../lib/i18n/index.svelte';
 import { commandIndex, commandOf } from '../../lib/services/devices';
 import type { Device, DeviceCommand } from '../../lib/services/types';
 import { haCommand, haKind } from './devices';
@@ -32,7 +33,7 @@ export interface FixedValue {
 }
 
 /** What a binding has stored, as it came from the Hub. */
-interface Stored {
+export interface Stored {
   value?: unknown;
   by?: unknown;
 }
@@ -250,6 +251,17 @@ export function boundText(spec: HaValueSpec | null, stored: Stored | null | unde
     : valueText(spec, value);
 }
 
+/**
+ * A command's name with the step a key changes it by: "Brightness +5 %". The unit is left out where
+ * the catalog gives none now; the name alone for a key without a step.
+ */
+export function nameWithStep(name: string, spec: HaValueSpec | null, by: unknown): string {
+  if (typeof by !== 'number') return name;
+  const unit = spec?.kind === 'slider' ? (spec.by?.unit ?? spec.range?.unit) : undefined;
+  const step = formatNumber(by, { signDisplay: 'always', maximumFractionDigits: 3 });
+  return `${name} ${step}${unit ? ` ${unit}` : ''}`;
+}
+
 /** What a binding is saved with, as {@link formValue}: a value or a step, never both. */
 export function boundValue(
   spec: HaValueSpec | null,
@@ -266,15 +278,20 @@ export function boundValue(
   return by === undefined ? {} : { by };
 }
 
-/** Why what the form shows for a binding would not be sent, as {@link valueProblem}. */
+/**
+ * Why what the form shows for a binding would not be sent, as {@link valueProblem}. The step it has
+ * stored is saved as it is ({@link boundValue}) and sent, also when the slider's range is smaller now.
+ */
 export function boundProblem(
   spec: HaValueSpec | null,
   text: string | number | null | undefined,
+  stored?: Stored | null,
 ): 'missing' | 'range' | 'option' | 'by_range' | 'no_by' | null {
   const change = changeOf(spec, text);
   if (!change || spec?.kind !== 'slider') return valueProblem(spec, text);
   if (!spec.by) return 'no_by';
   if (change.amount === '') return 'missing';
+  if (stored?.by && boundText(spec, stored) === changeText(change)) return null;
   return byOf(spec.by, change) === undefined ? 'by_range' : null;
 }
 

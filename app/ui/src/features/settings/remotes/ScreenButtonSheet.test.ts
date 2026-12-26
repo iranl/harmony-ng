@@ -185,4 +185,42 @@ describe('ScreenButtonSheet: command icons and device pages (#741)', () => {
     open(button, vi.fn(), [heater]);
     expect(screen.getByText(text)).toBeInTheDocument();
   });
+
+  // A device page's button may name no device: it is the page's.
+  it.each<[string, ScreenButtonsAt, ScreenButton]>([
+    ['an activity', { scope: 'activity', activityId: '1' }, { deviceId: '21' }],
+    ['a device page', { scope: 'device', deviceId: '21' }, {}],
+  ])('has nothing against the stored step of %s, above the present range', async (_, at, own) => {
+    const heater: Device = {
+      id: '21',
+      name: 'Heater',
+      type: 'HomeAssistant',
+      commands: [
+        {
+          name: 'Level',
+          kind: 'slider',
+          by: true,
+          range: [15, 25],
+          step: 0.5,
+          ha: { key: 'level' },
+        },
+      ],
+    };
+    render(ScreenButtonSheet, {
+      button: { type: 'command', label: 'Up', command: 'Level', by: 12, ...own },
+      isNew: false,
+      at,
+      names: { activities: [], devices: [heater] },
+      deviceId: '21',
+      error: null,
+      onsave: vi.fn(),
+      onclose: vi.fn(),
+    });
+    const field = screen.getByRole('spinbutton');
+    expect(field).toHaveValue(12);
+    expect(screen.queryByText(/saved without a value/)).toBeNull();
+    await userEvent.clear(field);
+    await userEvent.type(field, '13');
+    expect(screen.getByText(/saved without a value/)).toBeInTheDocument();
+  });
 });

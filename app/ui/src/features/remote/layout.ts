@@ -1,6 +1,7 @@
 import { commandOf } from '../../lib/services/devices';
 import type { LayoutButton } from '../../lib/services/remote-layouts';
 import type { Device, DeviceCommand } from '../../lib/services/types';
+import { haValueSpec, nameWithStep } from '../devices/ha-value';
 import {
   commandKeyName,
   bindingRepeats,
@@ -61,7 +62,6 @@ export function savedKey(button: LayoutButton, devices: readonly Device[]): Remo
     named.find(({ id }) => button.commandId !== undefined && String(id) === button.commandId) ??
     named[0];
   if (!command) return null;
-  const label = button.label || command.name;
   // The fixed value of a Home Assistant slider or select (docs/API.md 12.4) goes with a Home
   // Assistant command only, as the legacy remote sends it (engine_views.js
   // `isHomeAssistantCommand`): another command would refuse a text or pass a number to a plugin.
@@ -75,6 +75,9 @@ export function savedKey(button: LayoutButton, devices: readonly Device[]): Remo
     command,
     ...(by !== undefined ? { by } : homeAssistant && fixed !== undefined && { value: fixed }),
   };
+  // "+" and "-" of one slider are told apart by their step.
+  const label =
+    button.label || nameWithStep(command.name, haValueSpec(device, command, devices), by);
   return {
     label,
     binding,

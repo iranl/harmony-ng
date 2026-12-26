@@ -436,11 +436,19 @@ describe('the web remote’s editor', () => {
       expect(await saved()).toEqual({ deviceId: '22', command: 'Scene' });
     });
 
+    const lamp: Device = {
+      ...lounge,
+      commands: [{ name: 'Brightness', kind: 'slider', by: true, ha: { key: 'brightness' } }],
+    };
+
+    it('replaces a step again, without keeping both', async () => {
+      const { user, saved } = await open({ by: 10 }, lamp);
+      await user.selectOptions(screen.getByLabelText('What a press does'), 'Set to');
+      await user.type(level(), '40');
+      expect(await saved()).toEqual({ deviceId: '21', command: 'Brightness', value: 0.4 });
+    });
+
     it('is replaced by a step where the slider takes one', async () => {
-      const lamp: Device = {
-        ...lounge,
-        commands: [{ name: 'Brightness', kind: 'slider', by: true, ha: { key: 'brightness' } }],
-      };
       const { user, saved, sends } = await open({ value: 0.3 }, lamp);
       expect(screen.getByRole('option', { name: /one press/ })).toBeInTheDocument();
       await user.selectOptions(screen.getByLabelText('What a press does'), 'Increase by');

@@ -173,6 +173,10 @@ describe('savedButtons', () => {
       { deviceId: '23', command: 'Temperature', label: 'Volume +', by: 1 },
     ];
     const keys = buttonKeys(grid, [lamp], bindKeys([lamp]));
+    // A step left on another device's command is not sent.
+    const tv: Device = { id: '25', name: 'TV', type: 'IR', commands: [{ name: 'Sleep' }] };
+    const [other] = buttonKeys([{ deviceId: '25', command: 'Sleep', by: 5 }], [tv], bindKeys([tv]));
+    expect(other?.binding).toEqual({ device: tv, command: { name: 'Sleep' } });
     // The same target through a Combined device's command, and a command that sends once per press.
     const room: Device = {
       id: '24',
@@ -204,6 +208,15 @@ describe('savedButtons', () => {
       [undefined, 1],
     ]);
     expect(keys.map(({ repeats }) => repeats)).toEqual([true, false, false, false]);
+    // Without a label of its own, a button is named with its step.
+    const plain = [
+      { deviceId: '23', command: 'Brightness', by: 5 },
+      { deviceId: '23', command: 'Brightness', value: 0.2 },
+    ];
+    expect(buttonKeys(plain, [lamp], bindKeys([lamp])).map(({ label }) => label)).toEqual([
+      'Brightness +5 %',
+      'Brightness',
+    ]);
   });
 
   it('gives none for a layout an older legacy remote saved from every device', () => {

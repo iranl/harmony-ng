@@ -2,7 +2,14 @@
   import SelectField, { type SelectOption } from '../../lib/components/SelectField.svelte';
   import TextField from '../../lib/components/TextField.svelte';
   import { formatNumber, t } from '../../lib/i18n/index.svelte';
-  import { boundProblem, changeOf, changeText, type HaChange, type HaValueSpec } from './ha-value';
+  import {
+    boundProblem,
+    changeOf,
+    changeText,
+    type HaChange,
+    type HaValueSpec,
+    type Stored,
+  } from './ha-value';
 
   /**
    * The fixed value of a Home Assistant slider or select in a binding or a step (docs/API.md
@@ -19,15 +26,17 @@
      * empty for none.
      */
     value: string | number;
+    /** What the binding has stored for this command: its step is sent, whatever the range is now. */
+    stored?: Stored | null;
     /** False where a slider is only ever set to a value: an activity step. */
     changes?: boolean;
     onchange?: (value: string) => void;
   }
 
-  let { spec, value = $bindable(), changes = true, onchange }: Props = $props();
+  let { spec, value = $bindable(), stored, changes = true, onchange }: Props = $props();
 
   const text = $derived(String(value ?? '').trim());
-  const problem = $derived(boundProblem(spec, text));
+  const problem = $derived(boundProblem(spec, text, stored));
   /** The step the key changes the slider by, null for a value it sets. */
   const change = $derived(changeOf(spec, text));
   const steps = $derived(spec?.kind === 'slider' && changes ? spec.by : undefined);

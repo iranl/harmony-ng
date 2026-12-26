@@ -16,6 +16,7 @@
   import {
     commandsOf,
     deviceById,
+    keptValue,
     SLEEP_TIMER_MAX_MINUTES,
     summarizeBinding,
     type Names,
@@ -190,7 +191,18 @@
       current={choiceOf(form)}
       onpick={(match) => Object.assign(form, pickedFields(match))}
     />
-    <HaValueField spec={valueSpec} bind:value={form.value} />
+    <HaValueField
+      spec={valueSpec}
+      stored={keptValue(
+        // A device page's button that names no device is the page's.
+        at.scope === 'device' && !button.targetDevice
+          ? { deviceId: at.deviceId, ...button }
+          : button,
+        form.deviceId,
+        selectedCommand?.name ?? '',
+      )}
+      bind:value={form.value}
+    />
   {/if}
   <div class="icon">
     <span>

@@ -8,7 +8,7 @@
   import { commandIndex, commandOf, commandSlot } from '../../lib/services/devices';
   import CommandPicker from '../devices/CommandPicker.svelte';
   import type { CommandSender } from '../devices/command-sender.svelte';
-  import { haValueSpec } from '../devices/ha-value';
+  import { haValueSpec, nameWithStep } from '../devices/ha-value';
   import SendStatus from '../devices/SendStatus.svelte';
   import { bindingRepeats, KEY_COLOURS, roleLabel, type RemoteKey } from './keys';
   import KeyValue from './KeyValue.svelte';
@@ -92,7 +92,7 @@
   /** Where the command comes from, in the order the remote looks (docs/UI_DESIGN.md 7.3). */
   const source = $derived.by(() => {
     if (!binding) return t(cell?.command ? 'remote_edit.key_gone' : 'remote_edit.key_none');
-    const from = `${binding.device.name} › ${binding.command.name}`;
+    const from = `${binding.device.name} › ${nameWithStep(binding.command.name, valueSpec, binding.by)}`;
     if (!shown?.role || !cell) return from;
     if (cell.command) return `${from} · ${t('remote_edit.key_saved')}`;
     return `${from} · ${t(

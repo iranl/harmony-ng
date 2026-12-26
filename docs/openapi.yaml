@@ -240,7 +240,7 @@ paths:
               started it: one event per tap, press and release, none for the holds between. origin is remote, bt_remote,
               activity, repair, api, mqtt or legacy, with slot, button, activity, step or requestId as it has them.
               result is sent, acked, verified (a verified step of an activity: the device state shows it), skipped or failed
-              (take a value you do not know like sent). reason is for people. Absent when there is nothing to say: commandId, transport, plugin, value, reason, heldMs (a release only).
+              (take a value you do not know like sent). reason is for people. Absent when there is nothing to say: commandId, transport, plugin, value, by, reason, heldMs (a release only).
               MQTT <base>/device_command carries the same object, not retained.
             example: {type: device_command, seq: 120, ts: 1764770100, device: "3", deviceName: TV, command: VolumeUp, commandId: c_1a2b3c4d, transport: ir, action: release, origin: remote, slot: 1, button: VolumeUp, result: sent, heldMs: 1840}
           sleep_timer:

@@ -206,7 +206,8 @@ int main(void) {
     FILE *mf = fopen("/data/harmony/remote_slot2_map.json", "w");
     if (mf) {
         fputs("{\"activities\":{\"a1\":{"
-              "\"screen_buttons\":[{\"label\":\"Up\",\"deviceId\":\"8\",\"command\":\"Up\"}],"
+              "\"screen_buttons\":[{\"label\":\"Up\",\"deviceId\":\"8\",\"command\":\"Up\"},"
+              "{\"label\":\"Dim\",\"deviceId\":\"8\",\"command\":\"Level\",\"by\":-5}],"
               "\"favorites\":[{\"label\":\"Fav\",\"deviceId\":\"9\",\"command\":\"Down\",\"value\":\"HDMI 2\"}]}}}", mf);
         fclose(mf);
     }
@@ -220,6 +221,13 @@ int main(void) {
     CHECK(s_cmds == 1 && s_cmd_slot == 2 && strcmp(s_cmd_dev, "8") == 0 && strcmp(s_cmd_cmd, "Up") == 0,
           "a slot 2 screen button was queued as slot %u device '%s' command '%s' (%d sent)", s_cmd_slot, s_cmd_dev,
           s_cmd_cmd, s_cmds);
+    sb2[10] = 1;
+    s_cmds = 0;
+    s_cmd_value[0] = '\0';
+    frame(2, RF_MSG_DEVICE_CMD_REQUEST, 0x01, sb2, sizeof(sb2));
+    CHECK(s_cmds == 1 && strcmp(s_cmd_cmd, "Level") == 0 && strcmp(s_cmd_value, "{\"by\":-5}") == 0,
+          "a screen button's by was queued as command '%s' value '%s' (%d sent)", s_cmd_cmd, s_cmd_value, s_cmds);
+    sb2[10] = 0;
     sb2[23] = RF_CMD_FLAG_FAVORITE;
     s_cmds = 0;
     s_cmd_slot = 0;
@@ -234,7 +242,8 @@ int main(void) {
     /* ... and a direct mode page button sends its fixed value with slot 2 */
     FILE *df = fopen("/data/harmony/remote_slot2_direct_buttons.json", "w");
     if (df) {
-        fputs("{\"page1\":[{\"deviceId\":\"8\",\"command\":\"Input\",\"value\":\"HDMI 3\"}]}", df);
+        fputs("{\"page1\":[{\"deviceId\":\"8\",\"command\":\"Input\",\"value\":\"HDMI 3\"},"
+              "{\"deviceId\":\"8\",\"command\":\"Level\",\"by\":5}]}", df);
         fclose(df);
     }
     uint8_t dp[25] = {0};
@@ -245,9 +254,15 @@ int main(void) {
     s_cmd_slot = 0;
     s_cmd_value[0] = '\0';
     frame(2, RF_MSG_DEVICE_CMD_REQUEST, 0x01, dp, sizeof(dp));
-    s_direct = 0;
     CHECK(s_cmds == 1 && s_cmd_slot == 2 && strcmp(s_cmd_value, "\"HDMI 3\"") == 0,
           "a direct page button was queued as slot %u value '%s' (%d sent)", s_cmd_slot, s_cmd_value, s_cmds);
+    dp[10] = 1;
+    s_cmds = 0;
+    s_cmd_value[0] = '\0';
+    frame(2, RF_MSG_DEVICE_CMD_REQUEST, 0x01, dp, sizeof(dp));
+    s_direct = 0;
+    CHECK(s_cmds == 1 && strcmp(s_cmd_value, "{\"by\":5}") == 0,
+          "a direct page button's by was queued as '%s' (%d sent)", s_cmd_value, s_cmds);
     unlink("/data/harmony/remote_slot2_direct_buttons.json");
 
     /* 2. Ids and names from frames are escaped in the bodies posted to hub_daemon */

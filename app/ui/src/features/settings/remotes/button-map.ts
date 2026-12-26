@@ -13,6 +13,7 @@ import {
   boundText,
   boundValue,
   firstOffered,
+  nameWithStep,
   type FixedValue,
 } from '../../devices/ha-value';
 import { DOUBLE_PRESS_MS, LONG_PRESS_MS } from './remote-config';
@@ -192,7 +193,11 @@ function describeAction(a: RemoteBindingAction | undefined, names: Names): strin
   if (is(a, 'help')) return t('remotes.action_help');
   if (a.command) {
     const device = deviceById(names.devices, a.deviceId ?? a.targetDevice ?? '');
-    return device ? `${device.name} › ${a.command}` : a.command;
+    if (!device) return a.command;
+    // The Hub ignores a step on any other command.
+    const spec = bindingValueSpec(device, a, names.devices);
+    const by = spec?.kind === 'slider' ? a.by : undefined;
+    return `${device.name} › ${nameWithStep(a.command, spec, by)}`;
   }
   return a.action ?? a.type ?? null;
 }

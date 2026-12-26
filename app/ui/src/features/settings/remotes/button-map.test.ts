@@ -406,6 +406,19 @@ describe('button-map', () => {
     expect(summarizeBinding({ action: 'device_cmd', deviceId: '1', command: 'Mute' }, names)).toBe(
       'TV › Mute',
     );
+    // "+" and "-" of one slider differ by their step, which another command ignores.
+    const lamp: Device = {
+      id: '30',
+      name: 'Lamp',
+      type: 'HomeAssistant',
+      commands: [{ name: 'Brightness', kind: 'slider', by: true, ha: { key: 'brightness' } }],
+    };
+    const dim = { action: 'device_cmd', deviceId: '30', command: 'Brightness', by: 5 };
+    const all = { activities, devices: [...devices, lamp] };
+    expect(summarizeBinding({ ...dim, longPress: { ...dim, by: -5 } }, all)).toBe(
+      'Lamp › Brightness +5 % · Long press: Lamp › Brightness -5 %',
+    );
+    expect(summarizeBinding({ ...dim, deviceId: '1', command: 'Mute' }, all)).toBe('TV › Mute');
   });
 });
 
@@ -438,6 +451,22 @@ describe('emptyButtonMap', () => {
     };
     expect(emptyButtonMap(map as unknown as RemoteSlotMap, true)).toBe(true);
     expect(emptyButtonMap(map as unknown as RemoteSlotMap)).toBe(false);
+  });
+
+  it('keeps the step of a slider the catalog does not mark now, when the key is saved', () => {
+    const lamp: Device = {
+      id: '30',
+      name: 'Lamp',
+      type: 'HomeAssistant',
+      commands: [{ name: 'Brightness', kind: 'slider', ha: { key: 'brightness' } }],
+    };
+    const existing = { action: 'device_cmd', deviceId: '30', command: 'Brightness', by: -5 };
+    const opened = formFor(existing, 'short', [lamp], []);
+    expect(buildAction(opened, { devices: [lamp], existing })).toMatchObject({ by: -5 });
+    // A command that is no slider keeps what was stored too, which the Hub ignores.
+    const plain = { ...lamp, commands: [{ name: 'Brightness', ha: { key: 'brightness' } }] };
+    const same = formFor(existing, 'short', [plain], []);
+    expect(buildAction(same, { devices: [plain], existing })).toMatchObject({ by: -5 });
   });
 
   it('starts a new one on a command its picker offers', () => {

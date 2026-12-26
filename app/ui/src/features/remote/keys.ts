@@ -2,7 +2,7 @@ import { t, type MessageKey } from '../../lib/i18n/index.svelte';
 import { commandOf } from '../../lib/services/devices';
 import type { Activity, Device, DeviceCommand } from '../../lib/services/types';
 import { activityDeviceIds } from '../activities/sequence';
-import { changeRepeats, haValueSpec } from '../devices/ha-value';
+import { changeRepeats, haValueSpec, nameWithStep } from '../devices/ha-value';
 
 /** What a key sends: one command of one device. */
 export interface KeyBinding {
@@ -221,13 +221,13 @@ export function roleKey(role: KeyRole, bindings: KeyBindings): RemoteKey {
 
 /** "OK → Shield · Select": what a key sends, for the status line and the hover preview. */
 export function keyTarget({ label, binding }: RemoteKey): string {
-  return binding
-    ? t('remote.key_target', {
-        key: label,
-        device: binding.device.name,
-        command: binding.command.name,
-      })
-    : t('remote.key_unbound', { key: label });
+  if (!binding) return t('remote.key_unbound', { key: label });
+  const { device, command, by } = binding;
+  return t('remote.key_target', {
+    key: label,
+    device: device.name,
+    command: nameWithStep(command.name, haValueSpec(device, command, [device]), by),
+  });
 }
 
 /** Whether `name` is one of the commands the key of `role` looks for, matched as the legacy remote does. */

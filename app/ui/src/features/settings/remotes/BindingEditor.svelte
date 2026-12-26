@@ -19,6 +19,7 @@
     copyOf,
     deviceById,
     formFor,
+    keptValue,
     NOTHING,
     sameAction,
     sameForm,
@@ -220,7 +221,15 @@
     onpick={({ device, command }) => setLayerCommand(which, String(device.id), command.name)}
     onnone={() => setLayerCommand(which, '', '')}
   />
-  <HaValueField {spec} bind:value={form[`layer${which}Value`]} />
+  <HaValueField
+    {spec}
+    stored={keptValue(
+      stageTarget(draft, stage)?.[which === 'On' ? 'on' : 'off'],
+      current.deviceId,
+      form[`layer${which}Command`],
+    )}
+    bind:value={form[`layer${which}Value`]}
+  />
 {/snippet}
 
 <Sheet open title={`${t('remotes.edit_key')}: ${title}`} closeLabel={t('actions.close')} {onclose}>
@@ -247,7 +256,15 @@
         current={choiceOf(form)}
         onpick={(match) => Object.assign(form, pickedFields(match))}
       />
-      <HaValueField spec={valueSpec} bind:value={form.value} />
+      <HaValueField
+        spec={valueSpec}
+        stored={keptValue(
+          stageTarget(draft, stage),
+          form.deviceId,
+          commands[Number(form.commandIndex)]?.name ?? '',
+        )}
+        bind:value={form.value}
+      />
       {#if selectedCommand && holdInfo}
         <p class="hold-hint">
           {t(

@@ -154,6 +154,8 @@ int main(void) {
                "\"longPressMs\":400},"
                "\"Guide\":{\"action\":\"layer_toggle\",\"on\":{\"deviceId\":\"23\",\"command\":\"Input\",\"value\":\"HDMI 1\"},"
                "\"off\":{\"deviceId\":\"23\",\"command\":\"Input\",\"value\":\"HDMI 2\"}},"
+               "\"Blue\":{\"action\":\"layer_toggle\",\"on\":{\"deviceId\":\"23\",\"command\":\"Level\",\"by\":5},"
+               "\"off\":{\"deviceId\":\"23\",\"command\":\"Level\",\"by\":-5}},"
                "\"numpadDevice\":\"23\","
                "\"Mute\":{\"type\":\"command\",\"deviceId\":\"DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD\",\"command\":\"CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC\","
                "\"commandId\":\"IIIIIIIIIIIIIIIIIIIIIIIIIIIIIII\",\"transport\":\"ttttttttttttttt\",\"plugin\":\"ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\","
@@ -268,6 +270,20 @@ int main(void) {
           "layer toggle on: its command's value (%s)", s_post_count > 0 ? s_posts[0].body : "nothing");
     cJSON_Delete(k7);
     dispatch_remote_button(1, "Guide", "release", NULL);
+
+    /* ... or with its by, as it turns the layer off and on again */
+    for (int i = 0; i < 2; i++) {
+        clear_posts();
+        s_now_ms = 20300 + i * 300;
+        dispatch_remote_button(1, "Blue", "press", NULL);
+        wait_posts(1);
+        cJSON *kl = s_post_count > 0 ? cJSON_Parse(s_posts[0].body) : NULL;
+        CHECK(strcmp(jstr(kl, "command"), "Level") == 0 && !cJSON_GetObjectItemCaseSensitive(kl, "value") &&
+              cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(kl, "by")) == (i ? 5 : -5),
+              "layer toggle %s: its command's by (%s)", i ? "on" : "off", s_post_count > 0 ? s_posts[0].body : "nothing");
+        cJSON_Delete(kl);
+        dispatch_remote_button(1, "Blue", "release", NULL);
+    }
 
     /* 7. A number key of the activity's number pad device sends that device page's value */
     clear_posts();

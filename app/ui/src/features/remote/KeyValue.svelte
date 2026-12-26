@@ -27,4 +27,4 @@
   }
 </script>
 
-<HaValueField {spec} bind:value={() => text, type} />
+<HaValueField {spec} {stored} bind:value={() => text, type} />

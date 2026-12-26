@@ -10,6 +10,7 @@ import {
   formValue,
   haValueSpec,
   heldWith,
+  nameWithStep,
   replacedBySlider,
   valueFromText,
   valueProblem,
@@ -293,6 +294,33 @@ describe('a slider changed by a step (docs/API.md 12.4 `by`)', () => {
   ])('says why %j would not be sent: %s', (text, problem) => {
     expect(boundProblem(level, text)).toBe(problem);
     if (problem) expect(boundValue(level, {}, text)).toEqual({});
+  });
+
+  it('has nothing against the stored step it still shows, which is sent, also above the range', () => {
+    // Stored while the slider's range was wider.
+    const heating: HaValueSpec = {
+      kind: 'slider',
+      range: { low: 15, high: 25, step: 0.5, unit: '°C' },
+      by: { unit: '°C', step: 0.5, max: 10 },
+    };
+    const stored = { by: -12 };
+    expect(boundValue(heating, stored, 'by -12')).toEqual(stored);
+    expect(boundProblem(heating, 'by -12', stored)).toBeNull();
+    expect(boundProblem(heating, 'by +12', stored)).toBe('by_range');
+    expect(boundProblem(heating, 'by -13', stored)).toBe('by_range');
+    expect(boundProblem(heating, 'by -12', { value: 0.5 })).toBe('by_range');
+    // Not offered now is still said: the Hub sends nothing for it.
+    expect(boundProblem(slider, 'by -12', stored)).toBe('no_by');
+  });
+
+  it('names a command with its step', () => {
+    const range = { low: 15, high: 32, step: 0.5, unit: '°C' };
+    expect(nameWithStep('Brightness', level, 5)).toBe('Brightness +5 %');
+    expect(nameWithStep('Temperature', { kind: 'slider', range }, -0.5)).toBe(
+      'Temperature -0.5 °C',
+    );
+    expect(nameWithStep('Brightness', slider, -5)).toBe('Brightness -5');
+    expect(nameWithStep('Brightness', level, undefined)).toBe('Brightness');
   });
 
   it('says that a step is not offered now', () => {

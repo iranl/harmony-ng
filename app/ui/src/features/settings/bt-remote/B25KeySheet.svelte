@@ -8,7 +8,7 @@
   import { boundText, haValueSpec, replacedBySlider } from '../../devices/ha-value';
   import { commandOf } from '../../../lib/services/devices';
   import type { Activity, BtKeyBinding, Device } from '../../../lib/services/types';
-  import { NOTHING } from '../remotes/button-map';
+  import { keptValue, NOTHING } from '../remotes/button-map';
   import {
     bindingActivity,
     bindingDevice,
@@ -244,7 +244,17 @@
       hint={device.commands.length ? undefined : t('b25.no_commands')}
       onchange={() => (choice.value = '')}
     />
-    <HaValueField spec={valueSpecOf(device, choice.command)} bind:value={choice.value} />
+    <HaValueField
+      spec={valueSpecOf(device, choice.command)}
+      stored={choice.command
+        ? keptValue(
+            choice.prev,
+            device.id,
+            commandOf(device.commands[Number(choice.command)]!).name,
+          )
+        : null}
+      bind:value={choice.value}
+    />
   {/if}
 {/snippet}
 
