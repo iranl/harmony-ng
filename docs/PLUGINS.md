@@ -16,6 +16,7 @@ Official plugin repository: [**https://github.com/Harmony-NG/harmony-ng-plugins*
    - [Adding Community Repositories](#adding-community-repositories)
    - [Creating a Plugin Device in Device Studio](#creating-a-plugin-device-in-device-studio)
 4. [Developer Guide](#developer-guide)
+   - [Start from the Template](#start-from-the-template)
    - [Plugin Package Structure](#plugin-package-structure)
    - [Manifest Specification (`manifest.json`)](#manifest-specification-manifestjson)
    - [Process Lifecycle & Supervisor](#process-lifecycle--supervisor)
@@ -156,6 +157,17 @@ Once a plugin is installed (e.g. `roku-ecp`, `android-tv`, or `ps5-wake`):
 ---
 
 ## Developer Guide
+
+### Start from the Template
+Do not start a C plugin from an empty file. The plugins repository has a working one to copy, [`template/`](https://github.com/Harmony-NG/harmony-ng-plugins/blob/main/template/README.md), and shared headers in `common/` for the parts every plugin needs: the socket and the datagrams, events, device state, Wake-on-LAN, TLS and WebSocket. CI builds and tests the template with the other plugins.
+
+1. Fork and clone [harmony-ng-plugins](https://github.com/Harmony-NG/harmony-ng-plugins) and copy `template/` to a folder with your plugin's ID.
+2. Rename `manifest.template.json` to `manifest.json` and describe your plugin in it ([Manifest Specification](#manifest-specification-manifestjson)).
+3. Replace `send_key()` with your device's protocol.
+4. Add the plugin to `build_plugins.sh`, and its test to `scripts/run_host_tests.sh`. The template's test shows how to test against a fake device.
+5. Build with `./build_plugins.sh`, try it on a Hub ([Packaging & Testing](#packaging--testing)) and publish it ([Publishing & Distribution](#publishing--distribution)).
+
+The [template's README](https://github.com/Harmony-NG/harmony-ng-plugins/blob/main/template/README.md) has these steps in detail, the list of the shared headers and the rules a plugin must keep. The rest of this guide is the reference: what the Hub sends, what it expects, and what the manifest can hold. A plugin without the template works too, as long as it follows this guide.
 
 ### Plugin Package Structure
 A plugin distribution is a compressed archive (`.tar.gz` or `.tgz`) containing:
@@ -432,6 +444,8 @@ A plugin that needs to know what happens on the Hub names the events in its mani
 ```json
 "events": ["config_changed", "command_sent", "device_state"]
 ```
+
+In C, `common/events.h` of the plugins repository reads them: `plg_event()` tells an event from a command, `plg_json_has()` looks for a value in a list such as `linkedTo` or `files`, and `plg_event_on()` says whether this Hub sends an event. The [template](#start-from-the-template) shows all three in use.
 
 | Event | When | What a plugin does with it |
 | :--- | :--- | :--- |
@@ -719,7 +733,7 @@ There are two ways to publish your plugin:
 #### Option A: Submit a PR to Official `harmony-ng-plugins` (Recommended)
 To make your plugin visible to all Harmony-NG users out-of-the-box:
 1. Fork [**https://github.com/Harmony-NG/harmony-ng-plugins**](https://github.com/Harmony-NG/harmony-ng-plugins).
-2. Add your plugin folder `<plugin_id>/` at the repository root and its build to `build_plugins.sh`.
+2. Add your plugin folder `<plugin_id>/` at the repository root (a copy of [`template/`](#start-from-the-template)), its build to `build_plugins.sh` and its test to `scripts/run_host_tests.sh`. Commit the binaries that `./build_plugins.sh` made: CI fails when they differ from its own build.
 3. Open a Pull Request: CI builds it for the Hub and runs the host tests. Once merged, the release workflow publishes `<plugin_id>-v<version>` and adds the plugin, with its SHA-256, to `repository.json`. Bump `version` in `manifest.json` to release a change.
 
 #### Checksums and URLs
