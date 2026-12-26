@@ -58,6 +58,15 @@ push "$C"
 check "docs/BIG.md payload/big.c" "a rename lists the old path and the new" push "$B"
 check "" "a push that changes nothing lists nothing" push "$C"
 
+# a name with other letters than ASCII is listed as it is: git would quote it, and no rule knows it then
+accent=build/kernel6/$(printf 'caff\303\250').c
+echo x > "$src/$accent"
+U=$(commit accent)
+push "$U"
+check "$accent" "a name with an accent" push "$C"
+rm "$src/$accent"; commit accent-gone >/dev/null
+C=$(git -C "$src" rev-parse HEAD)
+
 # a pull request: the checkout is the merge into main, main its first parent
 # (main moves on after the branch: its own change is not part of the list)
 git -C "$src" checkout -q -b feature "$C"
@@ -79,10 +88,13 @@ kcheck true  "an empty list builds them (nothing to compare)" ""
 kcheck false "docs and firmware sources do not" docs/GUIDE.md payload/big.c
 for source in build/kernel6/k.c build/kernel6_remote/drivers/d.c build/build_kernel6.sh build/build_kernel6_remote.sh \
     build/build_rootfs6.sh build/build_rootfs6_remote.sh build/build_busybox.sh build/build_minimal_dropbear.sh \
-    build/check_fallback_modules.py build/uboot_ng/patches/0001-x.patch build/build_uboot_ng.sh; do
+    build/build_wpa_supplicant.sh build/build_bluez_tools.sh build/build_e2fsprogs.sh \
+    payload/source/flash_image.c payload/source/flash_image.h build/check_fallback_modules.py \
+    build/uboot_ng/patches/0001-x.patch build/build_uboot_ng.sh remote/boot-logo/harmony-ng-boot-mark.rgb565; do
     kcheck true "$source, among other files" docs/GUIDE.md "$source" payload/big.c
 done
 kcheck false "other files under build/, and the same names elsewhere" build/compile_all.sh build/kernel6.txt docs/build/kernel6/k.c tools/build/build_busybox.sh build/build_busybox.sh.orig
+kcheck false "the files next to the logos, which no build takes" remote/boot-logo/README.md remote/boot-logo/harmony-ng-boot-mark.png
 
 # .github/scripts/last_green.sh: asks for the newest push run of ci.yml on main that succeeded. A
 # stand-in gh records its arguments and answers with $GH_JSON, which it passes through the --jq

@@ -8,12 +8,12 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
 
 jobs:
   update-ca-bundle:
     name: Check & Update Curated CA Bundle
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -40,23 +40,23 @@ jobs:
           assert count > 0, 'No certificates loaded!'
           "
 
-      - name: Commit & Push / Create Pull Request if Changed
+      # The token of a workflow may not open pull requests here, and one it opened would start no
+      # checks. So this run pushes the branch and ends red, with the link that opens the pull request.
+      # (Each release updates the bundle too: release.yml.)
+      - name: Push the update, and ask for the pull request
         if: steps.update.outputs.changed == 'true'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          
-          BRANCH_NAME="chore/update-ca-bundle-$(date +%Y%m%d)"
-          git checkout -b "$BRANCH_NAME"
+
+          branch="chore/update-ca-bundle-$(date +%Y%m%d)"
+          git checkout -b "$branch"
           git add payload/config/cacert.pem payload/config/cmn_crt_authorities.csv
           git commit -m "chore(certs): update curated ca bundle from ESP-IDF upstream"
-          git push origin "$BRANCH_NAME" --force
-          
-          # Create PR using GitHub CLI
-          gh pr create \
-            --title "chore(certs): update curated ca bundle from ESP-IDF upstream" \
-            --body "Automated monthly update of curated CA certificates based on ESP-IDF common certificate authorities.\n\nVerified with OpenSSL/Python SSL context." \
-            --base main \
-            --head "$BRANCH_NAME" || true
+          git push origin "$branch" --force
+          link="$REPO_URL/compare/main...$branch?expand=1"
+          echo "The CA bundle has an update. Open its pull request: $link" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::The CA bundle has an update that needs a pull request: $link"
+          exit 1

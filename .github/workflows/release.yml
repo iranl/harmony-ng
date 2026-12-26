@@ -39,9 +39,15 @@ on:
         required: false
         default: false
         type: boolean
+      release_anyway:
+        description: 'Release although CI is not green on this commit (off: the release stops before it changes anything). A new release started from the version commit of an earlier one needs it: that commit has no CI run'
+        required: false
+        default: false
+        type: boolean
 
+# Only prepare-version and the last job write (version commit and tag; release and OTA branches)
 permissions:
-  contents: write
+  contents: read
 
 # release.yml and release-promote.yml both force-push the OTA branches: one at a time
 concurrency:
@@ -52,9 +58,32 @@ concurrency:
 cache-mode: none
 
 jobs:
+  # The release runs no tests itself. Before the version commit and the tag: a release that stops here
+  # leaves nothing behind
+  check-ci:
+    name: Check That CI Is Green
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # which runs are of commits before this one
+      - name: Check the runs of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ANYWAY: ${{ inputs.release_anyway }}
+        run: sh .github/scripts/release_ci.sh "$REPO" "$ANYWAY"
+
   prepare-version:
     name: Prepare Release Version
+    needs: check-ci
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       version: ${{ steps.ver.outputs.version }}
     steps:
@@ -71,22 +100,27 @@ jobs:
           python scripts/update_ca_bundle.py
       - name: Determine Version
         id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_BUMP: ${{ inputs.bump }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
         run: |
           # This tree builds the Linux 6.18 system (v4, shared uClibc-ng): a 3.x release from it
-          # would reach v3 Hubs (branch ota) with binaries their C library cannot run
+          # would reach v3 Hubs (branch ota) with binaries their C library cannot run. Three plain
+          # numbers and nothing else: the later jobs use the version in their commands
           require_v4() {
-            case "${1#v}" in
-              [4-9].*|[1-9][0-9]*.*) ;;
-              *) echo "::error::v${1#v}: this tree releases v4 or later only"; exit 1 ;;
-            esac
+            if ! [[ $1 =~ ^([4-9]|[1-9][0-9]+)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              echo "::error::v$1: this tree releases v4 or later only, as plain x.y.z"
+              exit 1
+            fi
           }
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            if [ -n "${{ github.event.inputs.version }}" ]; then
-              TARGET_VER="${{ github.event.inputs.version }}"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ -n "$INPUT_VERSION" ]; then
+              TARGET_VER="$INPUT_VERSION"
             else
               # --next only prints: --bump would write the files and raise versionCode, and the
               # --version below raises it again (the repository then had +2, the APK +1)
-              TARGET_VER=$(python scripts/bump_version.py --next ${{ github.event.inputs.bump }})
+              TARGET_VER=$(python scripts/bump_version.py --next "$INPUT_BUMP")
             fi
             # "v4.0.0" typed in the dispatch form: the tag, release and VERSION get one "v" only
             TARGET_VER="${TARGET_VER#v}"
@@ -94,11 +128,17 @@ jobs:
             python scripts/bump_version.py --version "$TARGET_VER"
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
-            git commit -am "chore(release): bump version to v$TARGET_VER" || true
-            git tag "v$TARGET_VER" || true
-            git push origin "v$TARGET_VER" || true
-            git push origin HEAD:${{ github.ref }} || true
-            echo "version=$TARGET_VER" >> $GITHUB_OUTPUT
+            git diff --quiet HEAD || git commit -am "chore(release): bump version to v$TARGET_VER"
+            if git rev-parse -q --verify "refs/tags/v$TARGET_VER" >/dev/null; then
+              echo "::warning::The tag v$TARGET_VER exists already (a second run?): it stays where it is"
+            else
+              # without its tag the release would get one on the newest commit of main: stop here
+              git tag "v$TARGET_VER"
+              git push origin "v$TARGET_VER"
+            fi
+            git push origin "HEAD:$GITHUB_REF" ||
+              echo "::warning::The version commit of v$TARGET_VER is not on ${GITHUB_REF#refs/heads/} (it moved on, or a second run): push it by hand"
+            echo "version=$TARGET_VER" >> "$GITHUB_OUTPUT"
           else
             TAG_VER="${GITHUB_REF#refs/tags/v}"
             require_v4 "$TAG_VER"
@@ -107,10 +147,11 @@ jobs:
               git config user.name "github-actions[bot]"
               git config user.email "github-actions[bot]@users.noreply.github.com"
               git add payload/config/cacert.pem
-              git commit -m "chore(certs): update curated ca bundle [skip ci]" || true
-              git push origin HEAD:${{ github.event.repository.default_branch || 'main' }} || true
+              git commit -m "chore(certs): update curated ca bundle [skip ci]"
+              git push origin "HEAD:$DEFAULT_BRANCH" ||
+                echo "::warning::The updated CA bundle of this release is not on $DEFAULT_BRANCH (it moved on): update-ca-bundle.yml proposes it"
             fi
-            echo "version=$TAG_VER" >> $GITHUB_OUTPUT
+            echo "version=$TAG_VER" >> "$GITHUB_OUTPUT"
           fi
 
   # For the maintainer who writes the release page (scripts/draft_release_notes.py): in the run's
@@ -691,6 +732,8 @@ jobs:
     if: ${{ !cancelled() && needs.package-release.result == 'success' }}
     runs-on: ubuntu-latest
     environment: release
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
         with:
