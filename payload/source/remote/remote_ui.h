@@ -150,6 +150,8 @@ void ui_page_marks(int x, int y, int pages, int pitch, int position, bool more_l
 int activity_pages(int *current);
 int ui_top_nav_pages(ui_view_t *out, int max, int *cur_idx);
 int ui_row_size_extra(void);
+int ui_row_icon_size(int size, int row_h, int room);
+int ui_row_icon_size_beside(int size, int row_h, const char *text, const font_aa_t *font, int w);
 int ui_tile_h(int w, int h);
 bool ui_draw_tile(int x, int y, int w, int h, const char *icon, const char *caption, uint16_t colour);
 int ui_screen_btn_row_h(void);

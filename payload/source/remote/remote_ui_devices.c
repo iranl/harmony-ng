@@ -1255,25 +1255,26 @@ static void device_list_row(int dev, const char *label, const char *row_icon, in
     if (g_theme.glass_rows) fb_glass_card(6, y + 1, FB_WIDTH - 12, card_h - 2, (is_sel || pressed) ? RGB_CARD_SEL : RGB_CARD);
     else ui_row(BROWSER_X, y, FB_WIDTH - 2 * BROWSER_X, card_h, is_sel, pressed, divider);
     bool has_icon = false;
+    if (dev >= 0) label = g_rf_devices[dev].name;
+    int icon_size = ui_row_icon_size_beside(32, card_h, label, ui_device_font(), FB_WIDTH - 22 - 49);
+    int icon_y = y + (card_h - icon_size) / 2;
     if (dev >= 0) {
         char dev_icon_path[128] = {0};
-        int icon_size = 32;
-        label = g_rf_devices[dev].name;
         /* a Home Assistant device the Hub says is off: its icon greyed and faded (5.3) */
         bool off = remote_ha_power(dev) == 0;
         has_icon = resolve_device_icon_ha(g_rf_devices[dev].icon_id, g_rf_devices[dev].icon,
                    label, g_rf_devices[dev].id, remote_ha_group(dev), dev_icon_path, sizeof(dev_icon_path)) &&
-                   (off ? blit_png_file_faded(10, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path)
-                        : blit_png_file(10, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path));
+                   (off ? blit_png_file_faded(10, icon_y, icon_size, icon_size, dev_icon_path)
+                        : blit_png_file(10, icon_y, icon_size, icon_size, dev_icon_path));
     } else if (row_icon && row_icon[0]) {
         /* a Home Assistant level: a group's square icon as a device's; the stock home image
            (108x88) kept in proportion */
         if (strstr(row_icon, "/notification/home.png"))
-            has_icon = blit_png_logo(10, y + (card_h - 32) / 2, 32, 32, row_icon, true, false);
+            has_icon = blit_png_logo(10, icon_y, icon_size, icon_size, row_icon, true, false);
         else
-            has_icon = blit_png_file(10, y + (card_h - 32) / 2, 32, 32, row_icon);
+            has_icon = blit_png_file(10, icon_y, icon_size, icon_size, row_icon);
     }
-    int text_x = has_icon ? 49 : 16;
+    int text_x = has_icon ? 17 + icon_size : 16;
     /* the bridge is away (5.3): its devices and their rows greyed */
     bool greyed = remote_ha_away() && (dev < 0 || remote_ha_is_device(dev));
     ui_label(text_x, y, FB_WIDTH - 22 - text_x, card_h, label, ui_device_font(),
@@ -1525,10 +1526,12 @@ void render_device_browser_view(void) {
 
 /* A command's name in the middle of its row, after its icon (a path, or NULL), or the icon alone */
 static void command_row(int y, int width, int card_h, const char *label, uint16_t col, const char *icon, bool icon_only) {
-    int icon_size = 20, iy = y + (card_h - icon_size) / 2;
+    int icon_size = ui_row_icon_size(20, card_h, width), iy = y + (card_h - icon_size) / 2;
     if (icon && icon_only && blit_png_file(BROWSER_X + (width - icon_size) / 2, iy, icon_size, icon_size, icon)) return;
     /* An icon must never displace a command name. */
     int tw = fb_text_width_aa(label, &g_font_main);
+    icon_size = ui_row_icon_size(20, card_h, width - 12 - 6 - tw);
+    iy = y + (card_h - icon_size) / 2;
     int block = tw + icon_size + 6;
     int bx = BROWSER_X + (width - block) / 2;
     bool rtl = label_is_rtl(label);
