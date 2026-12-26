@@ -207,6 +207,12 @@ static void test_thermostat(void) {
     }
     CHECK(check_rc(thermostat(TARGET, "\"kind\":\"select\",\"stateField\":\"fan_mode\",\"options\":[\"Low\"]")) == 0);
     CHECK(check_rc(thermostat(TARGET, MODE ",\"step\":1")) == 400);
+    /* "by": on any slider but a colour, true or false */
+    CHECK(check_rc(thermostat(TARGET DEGREES ",\"by\":true", MODE ",\"by\":false")) == 0);
+    CHECK(check_rc(thermostat("\"kind\":\"slider\",\"by\":true", MODE ",\"by\":null")) == 0);
+    CHECK(check_rc(thermostat(TARGET ",\"by\":1", MODE)) == 400);
+    CHECK(check_rc(thermostat(TARGET, MODE ",\"by\":true")) == 400);
+    CHECK(check_rc(thermostat("\"kind\":\"slider\",\"stateField\":\"hue\",\"by\":true", MODE)) == 400);
 
     cJSON *root = J(k_plain);
     ha_ids_t ids = {0, cJSON_CreateArray(), NULL};
@@ -226,9 +232,17 @@ static void test_thermostat(void) {
     ha_merge_result_free(&res);
     CHECK(merge(root, thermostat(TARGET ",\"range\":[15,32],\"step\":1,\"unit\":\"C\"", MODE), NULL, &ids, &res) == 0 && res.changed);
     ha_merge_result_free(&res);
-    CHECK(merge(root, thermostat(TARGET, MODE), NULL, &ids, &res) == 0 && res.changed);
+    /* a slider that can be changed by a step now is a change, false is as none */
+    CHECK(merge(root, thermostat(TARGET ",\"by\":true", MODE), NULL, &ids, &res) == 0 && res.changed);
     t = ha_find_command(cJSON_GetArrayItem(cJSON_GetObjectItem(root, "devices"), 2), "temperature");
-    CHECK(t && !cJSON_GetObjectItem(t, "range") && !cJSON_GetObjectItem(t, "step") && !cJSON_GetObjectItem(t, "unit"));
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItem(t, "by")));
+    ha_merge_result_free(&res);
+    CHECK(merge(root, thermostat(TARGET ",\"by\":false", MODE), NULL, &ids, &res) == 0 && res.changed);
+    ha_merge_result_free(&res);
+    CHECK(merge(root, thermostat(TARGET, MODE), NULL, &ids, &res) == 0 && !res.changed);
+    t = ha_find_command(cJSON_GetArrayItem(cJSON_GetObjectItem(root, "devices"), 2), "temperature");
+    CHECK(t && !cJSON_GetObjectItem(t, "range") && !cJSON_GetObjectItem(t, "step") && !cJSON_GetObjectItem(t, "unit") &&
+          !cJSON_GetObjectItem(t, "by"));
     ha_merge_result_free(&res);
     cJSON_Delete(ids.retired);
     cJSON_Delete(root);

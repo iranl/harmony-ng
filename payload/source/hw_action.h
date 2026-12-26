@@ -271,6 +271,10 @@ void hw_bt_events_init(void);
 #define HW_ERR_HA_TOO_MANY (-1020)       /* 503: a fifth REST request would wait for a result */
 /* 400: the caller's "value" is not an integer and the command is not a Home Assistant one */
 #define HW_ERR_VALUE_NOT_INT (-1021)
+#define HW_ERR_HA_BY_RANGE (-1022)       /* 400: "by" is no number other than 0, or came with a value */
+#define HW_ERR_HA_NO_BY (-1023)          /* 400: "by" for a slider the catalog does not mark, or a select */
+/* The largest "by" either way: the whole range of the widest slider, a white's kelvins (12.2) */
+#define HA_BY_MAX 65535
 #define HW_ERR_HA_NOT_EXPORTED_TEXT "not exported by Home Assistant"
 #define HW_ERR_HA_NO_BRIDGE_TEXT "Home Assistant not connected"
 #define HW_ERR_HA_AUTH_OFF_TEXT "Home Assistant devices need authentication"
@@ -324,11 +328,13 @@ int hw_device_command_ha_class_ref(const char *target, int match_mode,
  * command does not take. at_save: checked as a save checks it, where a select option need only be
  * one a catalog could offer (1 to HA_OPTION_MAX bytes, no '<', '>' or control characters), not one
  * of the current catalog's: an option a later catalog drops stays saved, and its press sends
- * nothing until a catalog offers it again. 0: as a send checks it (Test Live). */
+ * nothing until a catalog offers it again. 0: as a send checks it (Test Live). by: the binding's
+ * "by" (NULL for a step, which has none): HW_ERR_HA_BY_RANGE, HW_ERR_HA_NO_BY; at_save the slider
+ * need not be marked in the current catalog. */
 int hw_device_command_value_check_ref(const char *target, int match_mode,
                                       const char *command_id, const char *command,
                                       const char *transport, const char *plugin_id_filter,
-                                      const cJSON *value, int at_save);
+                                      const cJSON *value, const cJSON *by, int at_save);
 /* Every step of a sequence (JSON steps): the first refusal, or 0. own_device: a power sequence,
  * whose steps are all that device's commands (its deviceIds are not read); NULL for an activity's.
  * seq names the sequence in the refusal text written to why ("value out of range: seq[2] (device

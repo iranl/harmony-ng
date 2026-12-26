@@ -258,7 +258,7 @@ static void bind_add(binds_t *b, uint8_t kind, int ctx, uint16_t key, int code) 
     b->binds[b->bind_count++] = (bind_t){ kind, (uint8_t)ctx, key, (uint16_t)code };
 }
 
-/* A binding the remote may send by itself: one device command, no value, no plugin, no other
+/* A binding the remote may send by itself: one device command, no value or "by", no plugin, no other
  * transport than infrared, no long or double press, no action of its own */
 static int plain_command(const cJSON *item) {
     const char *a = jstr(item, "action");
@@ -266,7 +266,8 @@ static int plain_command(const cJSON *item) {
     if (a[0] && strcmp(a, "device_cmd") != 0 && strcmp(a, "command") != 0) return 0;
     if (cJSON_GetObjectItemCaseSensitive(item, "longPress") || cJSON_GetObjectItemCaseSensitive(item, "doublePress"))
         return 0;
-    if (cJSON_GetObjectItemCaseSensitive(item, "value") || jstr(item, "plugin")[0]) return 0;
+    if (cJSON_GetObjectItemCaseSensitive(item, "value") || cJSON_GetObjectItemCaseSensitive(item, "by")) return 0;
+    if (jstr(item, "plugin")[0]) return 0;
     const char *tr = jstr(item, "transport");
     return !tr[0] || strcasecmp(tr, "ir") == 0;
 }

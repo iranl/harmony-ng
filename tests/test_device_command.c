@@ -60,9 +60,15 @@ static void test_cuts(void) {
     CHECK(strlen(text("requestId")) == 63); /* 64 bytes at most, 21 whole characters */
     CHECK(strlen(text("reason")) == 126);   /* 127 at most */
     CHECK(strcmp(text("value"), "HDMI 1") == 0);
+    CHECK(!cJSON_GetObjectItemCaseSensitive(g_ev, "by"));
     char *s = cJSON_PrintUnformatted(g_ev);
     CHECK(s && strlen(s) < 1024);
     free(s);
+    /* a slider changed by a step (12.4) */
+    dcmd_begin("3", "TV", "Brightness", "c_1", HW_BTN_ACTION_TAP);
+    dcmd_set_by(-2.5);
+    dcmd_end(DCMD_SENT, NULL);
+    CHECK(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(g_ev, "by")) == -2.5 && !text("value")[0]);
 }
 
 static void test_held(void) {

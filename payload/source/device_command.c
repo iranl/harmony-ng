@@ -20,6 +20,7 @@ struct dcmd {
     char plugin[64];
     int action;
     cJSON *value;
+    double by; /* 0: none */
     int origin;
     int slot;
     int step;
@@ -247,6 +248,10 @@ void dcmd_set_text(const char *value) {
     set_value(cJSON_CreateString(value));
 }
 
+void dcmd_set_by(double by) {
+    if (t_event) t_event->by = by;
+}
+
 static void note(dcmd_t *ev, const char *result, const char *reason) {
     ev->result = result;
     utf8_copy(ev->reason, sizeof(ev->reason), reason);
@@ -311,6 +316,7 @@ static void event_emit(dcmd_t *ev, const char *result, const char *why) {
             cJSON_AddItemToObject(o, "value", ev->value);
             ev->value = NULL;
         }
+        if (ev->by != 0) cJSON_AddNumberToObject(o, "by", ev->by);
         cJSON_AddStringToObject(o, "origin", ha_origin_name(ev->origin));
         if (ev->slot > 0) cJSON_AddNumberToObject(o, "slot", ev->slot);
         add_text(o, "button", ev->button);

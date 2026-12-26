@@ -455,16 +455,17 @@ int main(void) {
                "{\"label\": \"Dim\", \"deviceId\": \"2\", \"command\": \"Brightness\"},"
                "{\"label\": \"TV play\", \"deviceId\": \"1\", \"command\": \"Play\"},"
                "{\"label\": \"Half\", \"deviceId\": \"2\", \"command\": \"Brightness\", \"value\": 0.5,"
-               " \"confirm\": true, \"icon\": \"bulb_on.png\", \"iconOnly\": true}]}}}");
+               " \"confirm\": true, \"icon\": \"bulb_on.png\", \"iconOnly\": true},"
+               "{\"label\": \"Up\", \"deviceId\": \"2\", \"command\": \"Brightness\", \"by\": 5}]}}}");
     rf_keymap_invalidate_map(1);
     CHECK(value_frame("2", 1, RF_HA_KIND_SLIDER, 600, "Brightness") == RF_HA_VALUE_NO_COMMAND && s_cmds == 0,
           "HA value: the page changed since the push: refused");
     run_push();
     h = nth_type(1, RF_MSG_HA_DEVICE, 0);
     CHECK(h && h->p[1] == RF_HA_DEV_OWN_ORDER, "screen_buttons: the page keeps the order chosen on the Hub");
-    CHECK(h && h->p[2] == 3 && h->p[3] == RF_HA_KIND_SLIDER && h->p[4] == RF_HA_KIND_BUTTON &&
+    CHECK(h && h->p[2] == 4 && h->p[3] == RF_HA_KIND_SLIDER && h->p[4] == RF_HA_KIND_BUTTON &&
           fields_of(h) == RF_HA_FIELD_LEVEL,
-          "screen_buttons: Dim is a slider with its level, another device's entry and one with a fixed value 0");
+          "screen_buttons: Dim is a slider with its level, another device's entry and one with a fixed value or a by 0");
     /* the last run of icons and flags is the HomeAssistant page's: entry 1 has its command's icon,
      * entry 2 its own with both flags */
     const frame_t *own = nth_type(1, RF_MSG_DEVICE_CMD_ICONS, count_type(1, RF_MSG_DEVICE_CMD_ICONS) - 1);

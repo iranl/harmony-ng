@@ -200,6 +200,77 @@ static void test_frame(void) {
     CHECK(ha_origin_from_name("activity") == HA_ORIGIN_API); /* only the two Hub processes name one */
 }
 
+static double last_number(const char *key) {
+    cJSON *f = last_frame();
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(f, key);
+    double v = cJSON_IsNumber(j) ? j->valuedouble : 0;
+    cJSON_Delete(f);
+    return v;
+}
+
+/* "by": a slider changed by a step. A held key goes on with it, a thermostat's target does not. */
+static void test_by(void) {
+    setup();
+    ha_send_ctx_t ctx;
+    ha_ctx_init(&ctx, HA_ORIGIN_REMOTE);
+    ctx.slot = 1;
+    ha_cmd_t c = mk("slider", "action");
+    c.has_by = c.by_repeats = 1;
+    c.by = -2.5;
+    CHECK(send_with(&c, HW_BTN_ACTION_PRESS, &ctx) == 0 && g_frames == 1);
+    CHECK(last_number("by") == -2.5 && !strstr(g_last, "\"value\""));
+    /* a hold beat comes without the number: the held key keeps the press's, one at a time */
+    ha_cmd_t beat = mk("slider", "action");
+    advance(300);
+    CHECK(send_with(&beat, HW_BTN_ACTION_REPEAT, &ctx) == 0 && g_frames == 1);
+    answer_last(1, NULL, g_bridge_fd, g_bridge_gen);
+    CHECK(send_with(&beat, HW_BTN_ACTION_REPEAT, &ctx) == 0 && g_frames == 2 && last_number("by") == -2.5);
+    answer_last(1, NULL, g_bridge_fd, g_bridge_gen);
+    advance(HA_CMD_STEP_MS - 1);
+    CHECK(send_with(&beat, HW_BTN_ACTION_REPEAT, &ctx) == 0 && g_frames == 2);
+    advance(1);
+    CHECK(send_with(&beat, HW_BTN_ACTION_REPEAT, &ctx) == 0 && g_frames == 3);
+    answer_last(1, NULL, g_bridge_fd, g_bridge_gen);
+    CHECK(send_with(&beat, HW_BTN_ACTION_RELEASE, &ctx) == 0);
+    advance(300);
+    CHECK(send_with(&beat, HW_BTN_ACTION_REPEAT, &ctx) == 0 && g_frames == 3);
+
+    /* one that does not repeat, also after a press that did */
+    c.by_repeats = 0;
+    c.by = 1;
+    CHECK(send_with(&c, HW_BTN_ACTION_PRESS, &ctx) == 0 && g_frames == 4 && last_number("by") == 1);
+    answer_last(1, NULL, g_bridge_fd, g_bridge_gen);
+    advance(1000);
+    CHECK(send_with(&beat, HW_BTN_ACTION_REPEAT, &ctx) == 0 && g_frames == 4);
+    /* a fixed value on the same key does not repeat either */
+    c.has_by = 0;
+    c.has_value = 1;
+    c.num = 0.4;
+    CHECK(send_with(&c, HW_BTN_ACTION_PRESS, &ctx) == 0 && g_frames == 5);
+    CHECK(last_number("value") == 0.4 && !strstr(g_last, "\"by\""));
+    answer_last(1, NULL, g_bridge_fd, g_bridge_gen);
+    advance(1000);
+    CHECK(send_with(&beat, HW_BTN_ACTION_REPEAT, &ctx) == 0 && g_frames == 5);
+    CHECK(send_with(&beat, HW_BTN_ACTION_RELEASE, &ctx) == 0);
+
+    /* "+" and "-" of one slider held together are two keys: each beat and release is its own */
+    ha_cmd_t up = mk("slider", "action"), down = mk("slider", "action");
+    up.has_by = up.by_repeats = down.has_by = down.by_repeats = 1;
+    up.by = 5;
+    down.by = -5;
+    CHECK(send_with(&up, HW_BTN_ACTION_PRESS, &ctx) == 0 && last_number("by") == 5);
+    answer_last(1, NULL, g_bridge_fd, g_bridge_gen);
+    CHECK(send_with(&down, HW_BTN_ACTION_PRESS, &ctx) == 0 && last_number("by") == -5);
+    answer_last(1, NULL, g_bridge_fd, g_bridge_gen);
+    advance(300);
+    CHECK(send_with(&up, HW_BTN_ACTION_REPEAT, &ctx) == 0 && g_frames == 8 && last_number("by") == 5);
+    answer_last(1, NULL, g_bridge_fd, g_bridge_gen);
+    CHECK(send_with(&up, HW_BTN_ACTION_RELEASE, &ctx) == 0);
+    advance(300);
+    CHECK(send_with(&up, HW_BTN_ACTION_REPEAT, &ctx) == 0 && g_frames == 8);
+    CHECK(send_with(&down, HW_BTN_ACTION_REPEAT, &ctx) == 0 && g_frames == 9 && last_number("by") == -5);
+}
+
 static uint64_t g_xs = 88172645463325252ULL;
 static void f_random_xs(uint8_t *b, size_t n) {
     for (size_t i = 0; i < n; i++) {
@@ -853,6 +924,7 @@ int main(void) {
     test_rest_waiters();
     test_rest_wait();
     test_held_keys();
+    test_by();
     test_send_fails_and_dry_run();
     test_left_during_send();
     test_error_text();

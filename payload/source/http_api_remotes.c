@@ -2169,6 +2169,13 @@ static void key_channel_handle(const char *msg) {
      * kept until the send is done */
     j = cJSON_GetObjectItemCaseSensitive(o, "value");
     cJSON *key_value = (j && (cJSON_IsNumber(j) || cJSON_IsString(j))) ? cJSON_Duplicate(j, 1) : NULL;
+    /* or how much the binding changes a slider */
+    j = cJSON_GetObjectItemCaseSensitive(o, "by");
+    cJSON key_by;
+    memset(&key_by, 0, sizeof(key_by));
+    key_by.type = cJSON_Number;
+    int has_by = cJSON_IsNumber(j);
+    if (has_by) key_by.valuedouble = j->valuedouble;
     cJSON_Delete(o);
     if (!button[0] || !action[0]) {
         cJSON_Delete(key_value);
@@ -2190,6 +2197,7 @@ static void key_channel_handle(const char *msg) {
     hctx.slot = slot;
     hctx.button = button;
     hctx.value = key_value;
+    hctx.by = has_by ? &key_by : NULL;
     if (!is_release && age > HUB_KEY_STALE_MS) {
         printf("[*] Key channel: #%u %s %s skipped, %llu ms old\n", seq, button, action, (unsigned long long)age);
         if (starts) key_latency_note_stale();

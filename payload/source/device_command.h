@@ -34,6 +34,7 @@ void dcmd_begin(const char *device, const char *device_name, const char *command
 void dcmd_set_transport(const char *transport, const char *plugin);
 void dcmd_set_number(double value);
 void dcmd_set_text(const char *value);
+void dcmd_set_by(double by); /* a slider changed by this much (12.4), instead of a value */
 /* The result when it says more than the return code of the send */
 void dcmd_note(const char *result, const char *reason);
 const char *dcmd_noted(void);     /* the noted result, NULL */

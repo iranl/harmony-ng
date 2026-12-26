@@ -209,8 +209,7 @@ cJSON *rf_api_key_run(const char *buf) {
         if (res.cmd_id[0]) cJSON_AddStringToObject(o, "commandId", res.cmd_id);
         if (res.tr[0]) cJSON_AddStringToObject(o, "transport", res.tr);
         if (res.plug[0]) cJSON_AddStringToObject(o, "plugin", res.plug);
-        cJSON *v = res.value[0] ? cJSON_Parse(res.value) : NULL;
-        if (v) cJSON_AddItemToObject(o, "value", v);
+        rf_value_to_json(o, res.value);
     } else if (res.kind == RF_KEY_ACTIVITY_START) {
         cJSON_AddStringToObject(o, "activity", res.activity);
     } else if (res.kind == RF_KEY_SLEEP_TIMER) {

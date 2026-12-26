@@ -53,11 +53,13 @@ typedef struct {
     char key[72];
     uint64_t last_ms;        /* when its last ha_command went out */
     uint32_t pending;        /* seq of that ha_command while it waits for its result, 0 */
-    /* the press's value (a slider or select with class step): every tick carries it, as a hold
-     * beat is not checked again (12.4) */
+    /* the press's value (a slider or select with class step) or "by": every tick carries it, as a
+     * hold beat is not checked again (12.4) */
     int has_value;
     double num;
     char str[32];
+    int has_by, by_repeats;
+    double by;
 } held_t;
 static held_t g_held[HA_CMD_HELD_MAX];
 
@@ -275,7 +277,8 @@ static void drain_done(void) {
     }
 }
 
-/* call with g_lock held */
+/* c's held key: of its device and command and, with a "by", of that same step: "+" and "-" of one
+ * slider are two keys. Call with g_lock held */
 static held_t *held_find(const ha_cmd_t *c, int create, uint64_t now) {
     held_t *free_slot = NULL, *oldest = NULL;
     for (int i = 0; i < HA_CMD_HELD_MAX; i++) {
@@ -284,7 +287,9 @@ static held_t *held_find(const ha_cmd_t *c, int create, uint64_t now) {
             if (!free_slot) free_slot = h;
             continue;
         }
-        if (strcmp(h->device, c->device) == 0 && strcmp(h->key, c->command_key) == 0) return h;
+        if (strcmp(h->device, c->device) == 0 && strcmp(h->key, c->command_key) == 0 &&
+            (!c->has_by || (h->has_by && h->by == c->by)))
+            return h;
         if (!oldest || h->last_ms < oldest->last_ms) oldest = h;
     }
     if (!create) return NULL;
@@ -316,7 +321,9 @@ static char *frame_text(const entry_t *e, int slot, long ts) {
              cJSON_AddStringToObject(o, "deviceKey", e->cmd.device_key) &&
              cJSON_AddStringToObject(o, "command", e->cmd.command) &&
              cJSON_AddStringToObject(o, "commandKey", e->cmd.command_key);
-    if (ok && e->cmd.has_value) {
+    if (ok && e->cmd.has_by) {
+        ok = cJSON_AddNumberToObject(o, "by", e->cmd.by) != NULL;
+    } else if (ok && e->cmd.has_value) {
         if (strcmp(e->cmd.kind, "select") == 0) ok = cJSON_AddStringToObject(o, "value", e->cmd.str) != NULL;
         else ok = cJSON_AddNumberToObject(o, "value", e->cmd.num) != NULL;
     }
@@ -348,13 +355,12 @@ int ha_command_send(const ha_cmd_t *cmd, int action) {
         return 0;
     }
     if (action == HW_BTN_ACTION_REPEAT) {
-        /* a hold sends again only a step command of a held key, one at a time, at most about
-         * every 300 ms (HA_CMD_STEP_MS) */
-        if (!is_step) return 0;
+        /* a hold sends again only a step command of a held key, or a "by" that repeats, one at a
+         * time, at most about every 300 ms (HA_CMD_STEP_MS) */
         pthread_mutex_lock(&g_lock);
         held_t *h = held_find(cmd, 0, now);
         /* no held key (no press before it, or the release came first): nothing to step */
-        int skip = !h || seq_waiting(h->pending) || now - h->last_ms < HA_CMD_STEP_MS;
+        int skip = !h || !(is_step || h->by_repeats) || seq_waiting(h->pending) || now - h->last_ms < HA_CMD_STEP_MS;
         pthread_mutex_unlock(&g_lock);
         if (skip) return 0;
     }
@@ -426,6 +432,12 @@ int ha_command_send(const ha_cmd_t *cmd, int action) {
             h->has_value = cmd->has_value;
             h->num = cmd->num;
             snprintf(h->str, sizeof(h->str), "%s", cmd->str);
+            h->has_by = cmd->has_by;
+            h->by = cmd->by;
+            h->by_repeats = cmd->has_by && cmd->by_repeats;
+        } else if (h->has_by) {
+            e->cmd.has_by = 1;
+            e->cmd.by = h->by;
         } else if (h->has_value) {
             e->cmd.has_value = 1;
             e->cmd.num = h->num;

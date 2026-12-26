@@ -1156,9 +1156,12 @@ static void bt_send_binding(bt_input_t *in, const char *btn, const cJSON *btn_ob
             cJSON_AddBoolToObject(jb, "live", 1);
             cJSON_AddStringToObject(jb, "origin", "bt_remote");
             cJSON_AddStringToObject(jb, "button", btn);
-            /* the binding's fixed value of a Home Assistant slider or select (12.4) */
+            /* the binding's fixed value of a Home Assistant slider or select (12.4), or how much it
+             * changes a slider */
             cJSON *jv = cJSON_GetObjectItemCaseSensitive(btn_obj, "value");
             if (jv && (cJSON_IsNumber(jv) || cJSON_IsString(jv))) cJSON_AddItemToObject(jb, "value", cJSON_Duplicate(jv, 1));
+            const cJSON *jby = cJSON_GetObjectItemCaseSensitive(btn_obj, "by");
+            if (cJSON_IsNumber(jby)) cJSON_AddNumberToObject(jb, "by", jby->valuedouble);
             body = cJSON_PrintUnformatted(jb);
             cJSON_Delete(jb);
         }

@@ -285,13 +285,9 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
                             cJSON *jcid = cJSON_GetObjectItem(item, "commandId");
                             cJSON *jtr = cJSON_GetObjectItem(item, "transport");
                             cJSON *jplug = cJSON_GetObjectItem(item, "plugin");
-                            /* the button's fixed value (12.4), as JSON text */
-                            cJSON *jval = cJSON_GetObjectItem(item, "value");
-                            char *val_txt = (jval && (cJSON_IsNumber(jval) || cJSON_IsString(jval))) ? cJSON_PrintUnformatted(jval) : NULL;
-                            if (val_txt && strlen(val_txt) >= RF_VALUE_MAX) {
-                                free(val_txt);
-                                val_txt = NULL;
-                            }
+                            /* the button's fixed value or "by" (12.4), as JSON text */
+                            char val_txt[RF_VALUE_MAX];
+                            rf_binding_value(item, val_txt, sizeof(val_txt));
                             if (jdev && jcmd && jdev->valuestring && jcmd->valuestring) {
                                 RF_LOG(LOG_LEVEL_DEV, "[*] Direct Screen button dispatch: slot=%d page=%s idx=%d -> dev=%s cmd=%s\n",
                                        slot, page_key, btn_idx, jdev->valuestring, jcmd->valuestring);
@@ -302,7 +298,6 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
                                                                val_txt);
                                 handled = true;
                             }
-                            free(val_txt);
                         }
                     }
                     cJSON_Delete(dmap);

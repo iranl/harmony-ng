@@ -56,12 +56,14 @@ cmd = T.cmd
 LIGHTS = {"key": "light.values", "name": "Values light", "group": "light", "state": True, "commands": [
     cmd("on", "PowerOn", cls="power_on"),
     cmd("off", "PowerOff", cls="power_off"),
-    cmd("brightness", "Brightness", "slider", stateField="level"),
+    cmd("brightness", "Brightness", "slider", stateField="level", by=True),
     cmd("dim", "Dim", "slider", "step"),
     cmd("scene", "Scene"),
-    cmd("one", "1"), cmd("two", "2")]}
+    cmd("one", "1"), cmd("two", "2"), cmd("bright_up", "BrightnessUp", cls="step")]}
 MEDIA = {"key": "media_player.values_tv", "name": "Values TV", "group": "media_player", "state": False,
          "commands": [cmd("source", "Source", "select", "input", options=["HDMI 1", "HDMI 2", "1080"])]}
+HEATER = {"key": "climate.values", "name": "Values heater", "group": "climate", "state": False, "commands": [
+    cmd("temperature", "Temperature", "slider", stateField="level", range=[15, 32], step=0.5, unit="C", by=True)]}
 
 
 def wait_idle(session, act=None, timeout=8.0):
@@ -104,8 +106,11 @@ def main():
         admin_tok = r.get("token") if isinstance(r, dict) else None
         check(session and admin_tok, "session and admin token", str(r))
 
+        st, r = call("GET", "/api/status", None, session)
+        check("ha_value_by" in (r or {}).get("capabilities", []), "capability ha_value_by in GET /api/status", str(r))
+
         br = T.FakeBridge(admin_tok)
-        ack = br.catalog([LIGHTS, MEDIA])
+        ack = br.catalog([LIGHTS, MEDIA, HEATER])
         ids = {d["key"]: d["deviceId"] for d in (ack or {}).get("devices") or []}
         light, tv = ids.get(LIGHTS["key"]), ids.get(MEDIA["key"])
         check(ack and ack.get("ok") is True and light and tv, "catalog accepted", str(ack)[:300])
@@ -197,6 +202,42 @@ def main():
         st, r = call("POST", "/api/ui-remote-layout", {"buttons": [dict(b_bad, label="TV")]}, session)
         check(refused(st, r, "buttons[0]"), "screen layout save: a value no catalog could offer is refused",
               "%s %s" % (st, r))
+
+        # ---- "by": a slider changed by a step, instead of a value
+        heater = ids.get(HEATER["key"])
+
+        def by_error(st, r, text, where="activities.-1.VolumeUp"):
+            err = (r or {}).get("error") or ""
+            return st == 400 and err.startswith(text + ": ") and where in err
+
+        b_by = {"action": "device_cmd", "deviceId": light, "command": "Brightness", "by": -5}
+        for where in ("key", "long", "screen", "favorite"):
+            st, r = call("POST", "/api/rf-mapping-save?slot=1", kmap(b_by, where), session)
+            check(st == 200, "key map save, %s: a slider's by is saved" % where, "%s %s" % (st, r))
+        st, r = call("GET", "/api/rf-mapping?slot=1", None, session)
+        check('"by": -5' in json.dumps(r), "the key map keeps the by", json.dumps(r)[:300])
+        for bad in (0, "1", True, 65536, -65536):
+            st, r = call("POST", "/api/rf-mapping-save?slot=1", kmap(dict(b_by, by=bad)), session)
+            check(by_error(st, r, "by out of range"), "key map save: by %r is refused" % (bad,), "%s %s" % (st, r))
+        st, r = call("POST", "/api/rf-mapping-save?slot=1", kmap(dict(b_by, value=0.5)), session)
+        check(by_error(st, r, "by out of range"), "key map save: by and a value together are refused", "%s %s" % (st, r))
+        st, r = call("POST", "/api/rf-mapping-save?slot=1", kmap(dict(b_none, by=1)), session)
+        check(by_error(st, r, "the command cannot be changed by a step"), "key map save: a select has no by",
+              "%s %s" % (st, r))
+        # a slider the catalog does not mark now may be marked again: saved, and refused at a press
+        st, r = call("POST", "/api/rf-mapping-save?slot=1", kmap(dict(b_by, command="Dim")), session)
+        check(st == 200, "key map save: a by on a slider the catalog does not mark now is saved", "%s %s" % (st, r))
+        m = br.mark()
+        st, r = call("POST", "/api/ir-send", {"deviceId": light, "command": "Dim", "by": 1}, session)
+        check(st == 400 and r.get("error") == "the command cannot be changed by a step" and not br.since(m),
+              "a send: a by on a slider the catalog does not mark is refused", "%s %s" % (st, r))
+        st, r = call("POST", "/api/ir-send", {"deviceId": light, "command": "Brightness", "by": 0}, session)
+        check(st == 400 and r.get("error") == "by out of range", "a send: by 0 is refused", "%s %s" % (st, r))
+        m = br.mark()
+        st, r = call("POST", "/api/ir-send", {"deviceId": light, "command": "Brightness", "by": 2.5}, session)
+        got = frames(br, m, 1)
+        check(st == 200 and len(got) == 1 and got[0].get("by") == 2.5 and "value" not in got[0],
+              "a send: the by reaches Home Assistant, without a value", "%s %s %s" % (st, r, got))
 
         # ---- activity saves: JSON steps and the text form
         def act_body(steps, aid="61", devs=None):
@@ -319,12 +360,14 @@ def main():
               "Test Live: the step's value is sent", "%s %s %s" % (st, r, got))
 
         # ---- a remote key's fixed value through the key channel (hub_rf sends it with the key)
-        def key(slot, action, dev, command, value=None, button="VolumeUp"):
+        def key(slot, action, dev, command, value=None, button="VolumeUp", by=None):
             key.seq += 1
             d = {"seq": key.seq, "ts": int(time.monotonic() * 1000), "slot": slot, "button": button,
                  "action": action, "deviceId": dev, "command": command}
             if value is not None:
                 d["value"] = value
+            if by is not None:
+                d["by"] = by
             k = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
             k.sendto(json.dumps(d).encode(), sock)
             k.close()
@@ -377,6 +420,41 @@ def main():
         dims = [f.get("value") for f in got if f.get("commandKey") == "dim"]
         check(len(dims) >= 2 and all(v == 0.3 for v in dims),
               "a held step slider: every tick carries the press's value", str(dims))
+
+        # a held key goes on changing a light; a thermostat's target changes once for each press; a
+        # button ignores the by, held or not
+        for dev, command, by in ((light, "Brightness", -5), (heater, "Temperature", 1), (light, "BrightnessUp", 5)):
+            m = br.mark()
+            key(1, "press", dev, command, by=by, button="Light")
+            br.wait_cmds(m, 1, 3)
+            for _ in range(3):
+                time.sleep(0.35)
+                key(1, "hold", dev, command, by=by, button="Light")
+            time.sleep(0.4)
+            key(1, "release", dev, command, by=by, button="Light")
+            steps = [f.get("by") for f in frames(br, m, 1)]
+            check(set(steps) == {None if command == "BrightnessUp" else by} and (len(steps) >= 3 if dev == light else len(steps) == 1),
+                  "a held key with a by on %s: %s" % (command, "it goes on" if dev == light else "once"), str(steps))
+        # the same press twice within 90 ms is a remote's duplicate, not two steps
+        m = br.mark()
+        key(1, "tap", light, "Brightness", by=5, button="Light")
+        key(1, "tap", light, "Brightness", by=5, button="Light")
+        got = frames(br, m, 2, timeout=0.8)
+        check(len(got) == 1, "a doubled press of a by counts once", str(got))
+        # "+" and then "-" of the same slider are two keys, however quick
+        m = br.mark()
+        key(1, "tap", light, "Brightness", by=5, button="Light")
+        key(1, "tap", light, "Brightness", by=-5, button="Red")
+        got = [f.get("by") for f in frames(br, m, 2, timeout=2)]
+        check(got == [5, -5], "a quick other by is another press", str(got))
+        # a Combined device's command that points at the slider
+        st, r = call("POST", "/api/command-save", {"deviceId": combo, "name": "Warmer", "transport": "ha",
+                                                   "ha": {"device": heater, "key": "temperature"}}, session)
+        m = br.mark()
+        key(1, "tap", combo, "Warmer", by=0.5, button="Red")
+        got = frames(br, m, 1)
+        check(st == 200 and len(got) == 1 and got[0].get("by") == 0.5 and got[0].get("commandKey") == "temperature",
+              "a Combined device's command changes the slider it points at", "%s %s %s" % (st, r, got))
 
         # ---- a remote's binding value on a command that takes none (decision 5): hub_rf's and
         # hub_btstack's HTTP posts send the key as without it, as the key channel does

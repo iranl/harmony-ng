@@ -694,6 +694,7 @@ static cJSON *activity_key_run(const cJSON *req, const char *action, int role, i
                 key_copy(sreq, res, "transport");
                 key_copy(sreq, res, "plugin");
                 key_copy(sreq, res, "value");
+                key_copy(sreq, res, "by");
                 cJSON_AddStringToObject(sreq, "cmdAction", ka);
             } else if (strcmp(run, "start_activity") == 0) {
                 key_copy(sreq, res, "activity");
@@ -995,6 +996,11 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
                       j_val->valueint != HW_VALUE_NONE;
         if (j_val && (cmd_count != 1 || num_repeats > 1 || hold_secs > 0.0))
             return ack(req, action, 0, 400, val_int ? "value takes a single command" : "value must be an integer");
+        /* "by" (12.4): how much a Home Assistant slider changes, instead of a value; one command too */
+        const cJSON *j_by = cJSON_GetObjectItemCaseSensitive(req, "by");
+        if (j_by && cJSON_IsNull(j_by)) j_by = NULL;
+        if (j_by && (cmd_count != 1 || num_repeats > 1 || hold_secs > 0.0))
+            return ack(req, action, 0, 400, "by takes a single command");
 
         /* a Home Assistant command learns its origin and the broker login from the context */
         ha_send_ctx_t hctx;
@@ -1007,7 +1013,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         int ha_hold = btn_action == HW_BTN_ACTION_REPEAT && cmd_count == 1 && num_repeats <= 1 && hold_secs <= 0.0 &&
                       hw_device_command_ha_class_ref(dev_buf, 0, req_cmd_id, cmd_list[0][0] ? cmd_list[0] : NULL, req_tr,
                                                      req_plug, NULL, 0);
-        if (cmd_count == 1 && num_repeats <= 1 && hold_secs <= 0.0 && (j_val || ha_hold || !hub_mqtt_queue_busy())) {
+        if (cmd_count == 1 && num_repeats <= 1 && hold_secs <= 0.0 && (j_val || j_by || ha_hold || !hub_mqtt_queue_busy())) {
             /* a single tap waits for the integration's result (12.4), delivered later by the main
              * loop as update_check's reply is; a press, a live tap or a caller that waits inline
              * (HUB_CMD_ORIGIN_NONE) is answered when the command is handed over. The caller's own
@@ -1030,6 +1036,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
                 }
             }
             hctx.value = j_val;
+            hctx.by = j_by;
             hctx.value_not_int = j_val && !val_int;
             if (d) {
                 hctx.wait = HA_WAIT_CALLBACK;

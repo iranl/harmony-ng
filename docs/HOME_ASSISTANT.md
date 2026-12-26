@@ -104,6 +104,16 @@ sends each command back to Home Assistant, which runs it as a service call. From
   nothing says so: 22 °C between 17 and 30 becomes 17.7 °C between 10 and 30. So set an air
   conditioner to each of its modes once **before** you bind a fixed temperature, and check every key,
   button and step that has one after the limits change.
+- **A key that changes a level by a step.** In the web app's key and button editors, a level is "Set
+  to" a value, or "Increase by" or "Decrease by" an amount you choose: 5 % of brightness or volume,
+  half a degree of a thermostat's target, 200 K of a light's white. A held key goes on, except for a
+  target, which changes once for each press. Home Assistant counts from the value the entity has at
+  that moment, so press again once a moving cover has stopped. Home Assistant does not tell how fine
+  a player's volume or a lamp's white is: when a small amount changes nothing, choose a larger one.
+  For a new key the editors no longer list Brightness + and - and Speed + and - when the device has the
+  level: pick the level and "Increase by" or "Decrease by" instead. Keys that use them keep them. A media
+  player's Volume + and - are still listed. Activity steps set a value only, and a light's Color has no steps. This needs a Hub and an
+  integration that know it (the Hub announces the `ha_value_by` capability).
 - The scenes, scripts and buttons of a Home Assistant area become one Hub device together, named
   "Actions" and the area ("Actions Living room"), or "Actions" for those without an area.
 - Names and areas follow Home Assistant. A Hub device takes the name set on the entity alone: a

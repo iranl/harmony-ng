@@ -70,6 +70,7 @@ static const char *const k_capabilities[] = {
     "ha_light_color",      /* a light's white temperature and colour: stateField color_temp and hue (API.md 12.2, 13.4) */
     "ha_climate",          /* a thermostat: a slider with range, step and unit, stateField mode and fan_mode, the
                             * state's mode, fan_mode and temperature (API.md 12.2, 13.4) */
+    "ha_value_by",         /* a slider's "by" in the catalog, "by" in ha_command (API.md 12.2, 12.4) */
     NULL
 };
 

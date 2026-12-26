@@ -160,7 +160,9 @@ use it to decide whether an install or update fits.
     `ha_light_color` (a light's white temperature and colour: `stateField` `color_temp` and `hue` with
     `range`, 12.2, and the fields `color_temp` and `hue` on `device_state` entries, 13.4 and 13.5),
     `ha_climate` (thermostats: `stateField` `mode` and `fan_mode`, a target's `range`, `step` and `unit`,
-    12.2, and the fields `mode`, `fan_mode` and `temperature` on `device_state` entries, 13.4 and 13.5), `backup_secrets` (exports leave the
+    12.2, and the fields `mode`, `fan_mode` and `temperature` on `device_state` entries, 13.4 and 13.5),
+    `ha_value_by` (a binding or a send may change a slider by a step: `by` instead of `value`, 12.4, for
+    the sliders a catalog marks with `by`, 12.2), `backup_secrets` (exports leave the
     passwords and keys out unless `?secrets=1` asks for them, and an import keeps the Hub's, 9.1 and 9.2),
     `fsm` (the steps of a sequence take `complete`, `verify` and `on_fail`, 4.6, and a command `class`, 3.5;
     the device state leaves steps out, 4.6b;
@@ -3749,7 +3751,9 @@ line that is no TEXT, KEY or WAIT step"`; WebSocket `send_command` answers the s
   anything is sent: `409` "not exported by Home Assistant", `403` "Home Assistant devices need
   authentication" while authentication is off, `400` "value required" and "value out of range".
   `value` is not the integer above: a number from 0 to 1 for a `slider` command, one of the
-  `options` for a `select` command, ignored for a `button` or `switch`. `origin` (`remote` with
+  `options` for a `select` command, ignored for a `button` or `switch`. A `slider` may take `by`
+  instead, how much it changes (12.4 "Steps"): `400` "by out of range" and "the command cannot be
+  changed by a step". `origin` (`remote` with
   `slot`, or `bt_remote`) names the sender in the `ha_command`; it is taken only from the Hub
   itself (`hub_rf`, `hub_btstack`), any other client is `api`. A request with an `origin` is a
   remote's key: it is answered at once, never after the result.
@@ -4237,7 +4241,7 @@ the answer is `{"ok": true, "remote": {"name": "Homatics B25", "bdaddr": ""}, "a
 A stored map of 262144 bytes or more answers `500` with `{"ok": false, "error": "..."}`, not that empty map: `hub_btstack` does not load it either, and an editor must not save over it.
 
 #### `POST /api/remote-mapping-save`
-Saves BLE remote button mapping JSON. The body is stored as the file itself, so it must be one JSON object of less than 262144 bytes (256 KB, what the readers load): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command carries its fixed `value` (12.4 "Fixed values in bindings"); a value the command does not take answers `400` "value out of range: <binding> (device <id>, command <name>)", naming the binding (`activities.-1.Up`). A `select` option the current catalog does not offer is saved when a catalog could offer it (12.4). A binding without a value is saved.
+Saves BLE remote button mapping JSON. The body is stored as the file itself, so it must be one JSON object of less than 262144 bytes (256 KB, what the readers load): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command carries its fixed `value` (12.4 "Fixed values in bindings"); a value the command does not take answers `400` "value out of range: <binding> (device <id>, command <name>)", naming the binding (`activities.-1.Up`). A `select` option the current catalog does not offer is saved when a catalog could offer it (12.4). A slider's binding may carry `by` instead (12.4 "Steps"); a wrong one answers `400` "by out of range", as above. A binding without a value is saved.
 - **Response `200 OK`**: `{"ok": true}`; `500` when the file could not be written.
 
 #### The map
@@ -5043,7 +5047,7 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
     in it can still be deleted.
 
 #### `POST /api/rf-mapping-save?slot={1..6}`
-Saves button assignments for the specified slot. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command (a key, its long or double press, a layer, a screen button, a favourite, at any depth) carries its fixed `value` next to the command (12.4 "Fixed values in bindings"): `{"action": "device_cmd", "deviceId": "23", "command": "Input", "value": "HDMI 2"}`. A device page's bindings (`devices.<id>.<key>`, `devices.<id>.screen_buttons[]`) take the device from the section key when they name none, as `hub_rf` reads them. A value the command does not take answers `400` "value out of range: <binding> (device <id>, command <name>)", naming the binding (`activities.100.screen_buttons[2]`); a `select` option the current catalog does not offer is saved when a catalog could offer it (12.4); a binding without a value is saved.
+Saves button assignments for the specified slot. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command (a key, its long or double press, a layer, a screen button, a favourite, at any depth) carries its fixed `value` next to the command (12.4 "Fixed values in bindings"): `{"action": "device_cmd", "deviceId": "23", "command": "Input", "value": "HDMI 2"}`. A device page's bindings (`devices.<id>.<key>`, `devices.<id>.screen_buttons[]`) take the device from the section key when they name none, as `hub_rf` reads them. A value the command does not take answers `400` "value out of range: <binding> (device <id>, command <name>)", naming the binding (`activities.100.screen_buttons[2]`); a `select` option the current catalog does not offer is saved when a catalog could offer it (12.4); a binding without a value is saved. A slider's binding may carry `by` instead of `value`, how much a press changes it (12.4 "Steps"): `{"action": "device_cmd", "deviceId": "23", "command": "Brightness", "by": -5}`; a wrong one answers `400` "by out of range", as above.
 - **Query Parameter**: `slot` (`1` or `2`, defaults to `1`).
 
 #### Key layers: other keys within one activity
@@ -6051,12 +6055,13 @@ by id` when `device` is the name of a `HomeAssistant` device (12.3), 404 unknown
 command, 409 queue full (and `not exported by Home Assistant`, and `The command has no code to
 send` for an infrared command without a code sent at once, 5.1), 500 `IR transmit failed` for a
 single command that could not be sent. A single tap to a `HomeAssistant` device (12.4) sent at
-once (no job running, or with a `value`) is acked when the integration's result comes, within 2 s, by the main loop: `200`, `502` with its `error`,
+once (no job running, or with a `value` or a `by`) is acked when the integration's result comes, within 2 s, by the main loop: `200`, `502` with its `error`,
 `504` "Home Assistant did not answer", `503` "Home Assistant not connected"; `value` (for a
 `slider` a number from 0 to 1, for a `select` one of its `options`) is checked first (`400`
-"value required", "value out of range"). A list, repeats and holds are acked at once; a list that
-names a `slider` or `select` command is refused (`400` "value required"). A single tap without
-a `value` while a job runs is queued behind it and acked at once (`"state": "queued"`).
+"value required", "value out of range"), and a `slider` may take `by` instead (12.4 "Steps"). A list, repeats and holds are acked at once; a list that
+names a `slider` or `select` command is refused (`400` "value required"), and so is a list,
+repeats or a hold with a `by` (`400` "by takes a single command"). A single tap without
+a `value` or a `by` while a job runs is queued behind it and acked at once (`"state": "queued"`).
 
 #### 10.4 Start Activity
 ```json
@@ -6696,7 +6701,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "device_state_commands", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_command", "device_state_media", "fsm", "step_conditions", "ha_light_color", "ha_climate"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "device_state_commands", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_command", "device_state_media", "fsm", "step_conditions", "ha_light_color", "ha_climate", "ha_value_by"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "update_available": false, "remote_version": "v2.2.0",
           "last_check": 1762380000, "auth_enabled": false, "uptime_sec": 34821},
@@ -7297,16 +7302,18 @@ always the whole catalog: what it does not list is no longer exported.
        {"key": "bright_up", "name": "BrightnessUp", "label": "Dim +", "kind": "button",
         "class": "step"},
        {"key": "brightness", "name": "Brightness", "label": "Brightness", "kind": "slider",
-        "class": "action", "stateField": "level"},
+        "class": "action", "stateField": "level", "by": true},
        {"key": "color_temp", "name": "ColorTemperature", "label": "White", "kind": "slider",
-        "class": "action", "stateField": "color_temp", "range": [2000, 6535]},
+        "class": "action", "stateField": "color_temp", "range": [2000, 6535],
+        "by": true},
        {"key": "hue", "name": "Hue", "label": "Color", "kind": "slider",
         "class": "action", "stateField": "hue"}]},
     {"key": "7d1f0a5c2b6e4c3f9a8e7d6c5b4a3f21", "name": "Bedroom heating", "group": "climate",
      "area": "Bedroom", "state": true,
      "commands": [
        {"key": "temperature", "name": "Temperature", "label": "Temperature", "kind": "slider",
-        "class": "action", "stateField": "level", "range": [15, 32], "step": 0.5, "unit": "°C"},
+        "class": "action", "stateField": "level", "range": [15, 32], "step": 0.5, "unit": "°C",
+        "by": true},
        {"key": "mode", "name": "Mode", "label": "Mode", "kind": "select", "class": "action",
         "stateField": "mode", "options": ["Off", "Heat", "Auto"]}]},
     {"key": "area:living_room:run", "name": "Actions Living room", "group": "scene",
@@ -7430,7 +7437,11 @@ always the whole catalog: what it does not list is no longer exported.
       from -999 to 9999, the lower one first, such as `[15, 32]`; `step` is what one press of a
       "+" adds, from a thousandth of the range to all of it, such as `0.5`; `unit` is 1 to 15
       bytes of text, such as `"°C"`. A `level` slider without them is a percentage.
-    The steps count from the start of the range: a value sent stands for the nearest one.
+      The steps count from the start of the range: a value sent stands for the nearest one.
+  - `by` (optional, capability `ha_value_by`): `true` for a `slider` that a key may change by a step
+    (12.4 "Steps"). The integration marks every slider but a light's colour. Refused (`400`) when it
+    is not a boolean, and when it is `true` for another `kind` or for `stateField` `hue`. The
+    integration sends it only to a Hub that announces `ha_value_by`.
 - Names, labels, `options`, `unit`, `area` and the top-level `name` with `<`, `>` or control characters
   are refused (`400`), so what is stored is what was sent (3.2 would clean them).
 - **Size.** A catalog is at most 65535 bytes as sent; that frame limit is the binding rule, not
@@ -7468,7 +7479,7 @@ always the whole catalog: what it does not list is no longer exported.
 - `changed`: `false` when nothing was written. The catalog is compared with the stored exported
   devices: the same entries by `key` (their order does not count), and for each the same
   `name`, `group`, `area`, `state` and the same commands in the same order with the same `key`,
-  `name`, `label`, `kind`, `options`, `class`, `stateField`, `range`, `step` and `unit`; plus the
+  `name`, `label`, `kind`, `options`, `class`, `stateField`, `range`, `step`, `unit` and `by`; plus the
   same top-level `name`.
   A command name the Hub keeps instead of the one sent (`keptNames`) does not count as a change.
   Devices and commands with `exported: false` are not compared. An unchanged catalog writes
@@ -7551,8 +7562,8 @@ it. Only its name still matters to a catalog, through `clashes` (12.2). In
   64, required `group`, valid `source`, `area` and `stateSource`, names and ids distinct from the
   other devices, `powerOnSequence` and `powerOffSequence` naming only the device's own keyed
   commands, and each keyed command with distinct valid `ha.key`, distinct valid `name`, required
-  `label` and `kind`, valid `transport`, `options`, `class`, `stateField`, `range`, `step` and
-  `unit`, without the 1–24 command cap: a file that breaks one is refused with `400`, naming the
+  `label` and `kind`, valid `transport`, `options`, `class`, `stateField`, `range`, `step`,
+  `unit` and `by`, without the 1–24 command cap: a file that breaks one is refused with `400`, naming the
   device or the count for the limit of 64, and nothing is changed; a `level` with a `range` alone, as
   4.1.0 and older keep it, loses it until the next catalog); `type`, `source`, `transport` and `ha` are normalised
   (`"HomeAssistant"`, `"ha"`, `"ha"`, `{"key", "exported": false}`), `area` defaults to `null`,
@@ -7622,6 +7633,8 @@ the bridge's connection only. It is not a bus event: it has no `seq`, and no oth
 - `requestId`: chosen by the Hub at random, unique on the connection, 8 to 16 characters.
 - `value`: for a `slider` command a number from 0 to 1; for a `select` command one of its
   `options`. Absent for `button` and `switch` (the integration toggles a switch).
+- `by`, instead of `value`, for a `slider` marked with `by` (12.2): how much to change it, below 0
+  for less, in the slider's own unit ("Steps", below).
 - `origin`: `remote` (an RF remote's key or screen button, with `slot`), `bt_remote` (the
   Bluetooth remote), `activity` (a step), `repair` (Help, 4.11), `api` (REST and WebSocket: the
   web UIs, test sequences 4.8, other clients), `mqtt`, `legacy` (the Logitech protocol on port
@@ -7642,8 +7655,9 @@ The integration answers each one, once, on the same connection:
   call that hangs does not block every later press of that device.
 - It answers each command within 1.5 s of the command's arrival (not of the start of its call).
   A call that has started and is still running then is answered `ok: false` "still running"
-  and allowed to finish. A `step` command that has not started within those 1.5 s (it waits
-  behind a slower call) is answered `ok: false`, `"error": "device busy"`, and is not run: the
+  and allowed to finish. A `step` command, or a `by` of a slider without a `unit`, that has not
+  started within those 1.5 s (it waits behind a slower call) is answered `ok: false`,
+  `"error": "device busy"`, and is not run: the
   Hub sends a held key's next tick as soon as the previous one is answered (**Held keys**,
   below), so a tick run later could step after the release.
 - Error texts, for information: `value out of range`, `device <key> is not exported`,
@@ -7703,6 +7717,33 @@ on the main loop blocks at all:
   input step: the activity engine sends the input command with the activity's chosen option as the
   value. The integration may still export each input as its own `button` with class `input`
   instead.
+- **Steps** (capability `ha_value_by`). A binding of a `slider` may carry `by` instead of `value`:
+  how much each press changes it, `{"action": "device_cmd", "deviceId": "23", "command":
+  "Brightness", "by": -5}`. It is in the slider's own unit: percent, or, for a slider with a `range`,
+  the unit of that range (kelvin for a light's white, degrees for a thermostat's target). A number
+  from -65535 to 65535, not 0. `POST /api/ir-send` and a single-command `send_command` take it too.
+  Both `value` and `by`, or a `by` that is no such number, answer `400` "by out of range"; at a send,
+  a command whose catalog does not mark it with `by` answers `400` "the command cannot be changed by a
+  step". A save does not ask for the mark, as with an option a later catalog drops. An activity step, a
+  power sequence and a macro take no `by`: they set a value.
+  - The Hub does no sum: the state it knows can be seconds old. The integration adds `by` to the
+    slider's present value and keeps the result within what the entity takes. For 3 s it
+    counts from the value it sent last, so quick presses add up while the entity still reports the
+    old one. Less than one step of a fan's speeds or of a target is one step of it (a fan with
+    three speeds goes to the next one). Home Assistant does not tell the steps of a volume, a
+    brightness or a white, so there a small `by` can be less than the device's own step and change
+    nothing. The brightness of a light and the speed of a fan that are off count as 0: more switches
+    it on, less leaves it off. A thermostat that is off only gets the new target. A target outside the
+    range is never moved the other way: `by` -1 on a frost target of 7 with a range from 15 is an
+    error. An entity that tells no present value is not changed, and the result says so.
+  - A held key goes on changing the slider, as a `step` command does ("Held keys", below). A slider
+    with a `unit`, a thermostat's target, changes once for each press. Two `by` of one slider are two
+    keys: each has its own hold, and only the same `by` twice within 90 ms is one press.
+  - The app's editors offer "Set to", "Increase by" and "Decrease by" for a slider marked with `by`,
+    with the amount in its unit, on its steps. For a new key the pickers leave out the commands that did
+    this with a fixed amount (`bright_up`, `bright_down`, `speed_up`, `speed_down`) when the device has
+    the marked slider. A key that has one keeps it, and activity steps still offer them. `volume_up` and
+    `volume_down` stay on offer: they are standard commands of a media device.
 - **Select options a later catalog drops.** A save takes a `select` value that a catalog could
   offer as an option, whether the current catalog offers it or not: a slider value of the wrong
   type or outside 0 to 1, or a `select` value that is not a text of 1 to 31 bytes without `<`,
@@ -7713,13 +7754,14 @@ on the main loop blocks at all:
   it. Test Live (4.8) sends at once, so it checks a `select` option against the current
   catalog: one it does not offer is refused (`400`).
 - **Held keys.** `press` (or a tap) sends one `ha_command`. `hold` sends another one only for a
-  `step` command, at most every 300 ms, and only when the previous `ha_command` of that held key
-  has its result (or its 2 s are over; "still running" and "device busy" are results): a hold
-  tick while one is pending is skipped. So a held key has at most one command in flight, a slow
-  device steps as fast as it answers, and nothing is queued that could keep stepping after the
-  release: a `hold` is never queued behind a command job (10.3), on the WebSocket, MQTT
-  `<base>/cmd` or the MQTT topic `<base>/send_command` (`"action": "repeat"`). `release` sends
-  nothing. The 90 ms duplicate filter of `hw_action.c` applies as to any other command.
+  `step` command or a `by` of a slider without a `unit`, at most every 300 ms, and only when the
+  previous `ha_command` of that held key has its result (or its 2 s are over; "still running" and
+  "device busy" are results): a hold tick while one is pending is skipped. So a held key has at
+  most one command in flight, a slow device steps as fast as it answers, and nothing is queued that
+  could keep stepping after the release: a `hold` is never queued behind a command job (10.3), on
+  the WebSocket, MQTT `<base>/cmd` or the MQTT topic `<base>/send_command` (`"action": "repeat"`).
+  `release` sends nothing. The 90 ms duplicate filter of `hw_action.c` applies as to any other
+  command.
 - **Remote keys and screen buttons** are sent and the remote moves on. A failure is logged by
   `hub_daemon` (one line: device, command, origin, the integration's error) and shows in the
   `result` of its `device_command` event (section 14).
@@ -7759,13 +7801,15 @@ on the main loop blocks at all:
   refused with `503` before it went out does not count as the first), `interKeyDelay` and
   `interDeviceDelay` for senders that are not live, and one send at a time, so the commands of a
   device reach the bridge in the order they were sent.
-- `hold` of a command whose class is not `step` sends nothing, and so does a `hold` with no held
+- `hold` of a command that neither has the class `step` nor was pressed with a `by` that repeats
+  ("Steps", above) sends nothing, and so does a `hold` with no held
   key (no `press` before it, or after the `release`). A held key the bridge never answers sends
   no tick until its entry's 2 s are over. A tick goes when 250 ms have passed since the last
   one: the senders beat every 300 ms, and a beat that comes a few ms early must not cost a tick
   (600 ms).
 - The 90 ms duplicate filter does not apply to a `slider` or `select` command with a value: two
-  values in a row are two requests.
+  values in a row are two requests. It does apply to a `by`: the same press seen twice would change
+  the slider twice.
 - An activity step never sends a command of a `HomeAssistant` device, or a Combined device's
   `ha` command, as an infrared code: not when it is refused, and not when the device has no such
   command (the fallback that sends a step's command name as a code when it starts with `F` or
@@ -7903,6 +7947,8 @@ Done with 12.5: section 13 (the reports of the `ha` source).
 
 Done with the fixed values of 12.4: 4.6 and 4.8 (the steps), 6.7 and 7.6 (the bindings), 8.1
 (the alias topic's payload), 1.12 (`changeChannel` `403`).
+
+Done with the steps of 12.4 (`by`): 5.1, 6.7, 7.6 and 10.3 (where it is taken), 14.1 (the event).
 
 Done with the capability: 1.2 and 10.14 (`ha_bridge` in `capabilities`).
 
@@ -8323,6 +8369,7 @@ or failed.
 | `plugin` | the plugin id, with `transport` `plugin` only |
 | `action` | `tap`, `press` or `release`, as the sender asked (5.1, 10.3). Never `hold` (14.4) |
 | `value` | the value sent: an integer for a plugin command with a range (5.1), a number from 0 to 1 or an option for a `HomeAssistant` command (12.4); absent when none was sent |
+| `by` | instead of `value`: how much a `HomeAssistant` slider was asked to change, in its own unit (12.4 "Steps") |
 | `origin` | where the command came from (14.2), with the fields of that origin |
 | `result` | `sent`, `acked`, `verified`, `skipped` or `failed` (14.3) |
 | `reason` | a text for people, up to 127 bytes: why it was skipped or failed, or what is known beyond the result; absent when there is nothing to add |
@@ -8484,7 +8531,7 @@ texts of a Bluetooth `NACK` with its reason word (`no_host`, `link_closed`, `que
   the web UI's repeating buttons send one every 180 ms, 5.1), not for the frames the infrared
   repeat player sends (about 9 per second for an NEC code, 5.1), not for the hold ticks of a
   timed hold (one every 300 ms, `HW_HOLD_BEAT_MS`), not for the ticks a held `HomeAssistant`
-  `step` command sends (12.4). They would add 3 to 9 events per second for each held key, to
+  `step` command or a held `by` sends (12.4). They would add 3 to 9 events per second for each held key, to
   every WebSocket client and to MQTT, with nothing new in them. The `heldMs` of the release
   tells a long press from a short one.
 - A timed hold (an activity step with `hold`, `send_command` with `hold_secs`, Test Live) gives

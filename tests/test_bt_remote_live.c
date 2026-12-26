@@ -134,7 +134,8 @@ int main(void) {
                "\"b_hid\":{\"action\":\"device_cmd\",\"deviceId\":\"70\",\"command\":\"Go to Home\"},"
                "\"b_stock\":{\"action\":\"device_cmd\",\"deviceId\":\"70\",\"command\":\"Play\"},"
                "\"b_script\":{\"action\":\"device_cmd\",\"deviceId\":\"70\",\"command\":\"Mute\"},"
-               "\"left\":{\"action\":\"device_cmd\",\"deviceId\":\"65\",\"command\":\"Input\",\"value\":\"HDMI 2\"}}}}\n");
+               "\"left\":{\"action\":\"device_cmd\",\"deviceId\":\"65\",\"command\":\"Input\",\"value\":\"HDMI 2\"},"
+               "\"menu\":{\"action\":\"device_cmd\",\"deviceId\":\"65\",\"command\":\"Level\",\"by\":-5}}}}\n");
     fclose(f);
     unlink(CURRENT_ACT_FILE);
     f = fopen(DEVICES_FILE, "w");
@@ -194,6 +195,19 @@ int main(void) {
     CHECK(cJSON_IsString(jv) && strcmp(jv->valuestring, "HDMI 2") == 0,
           "the binding's value goes with the command: %s", valued ? valued : "(none)");
     cJSON_Delete(jvb);
+
+    /* a slider's "by" (12.4) goes with the press and the release, which ends the key of that "by" */
+    dispatch_button_event(&s_inputs[0], "menu", 1);
+    dispatch_button_event(&s_inputs[0], "menu", 0);
+    wait_requests(12);
+    for (int i = 4; i < 6; i++) {
+        const char *stepped = find_body("/api/ir-send", i);
+        cJSON *jsb = stepped ? cJSON_Parse(stepped) : NULL;
+        CHECK(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(jsb, "by")) == -5 &&
+              !cJSON_GetObjectItemCaseSensitive(jsb, "value"),
+              "the binding's by goes with the %s: %s", i == 4 ? "press" : "release", stepped ? stepped : "(none)");
+        cJSON_Delete(jsb);
+    }
 
     /* Scoped Classic HID bindings (classic:<btn>), fallback to shared map, activity start/stop,
      * unassigned key, and classic:* passthrough (keyCode "PS3:<code>", press/hold/release). */
