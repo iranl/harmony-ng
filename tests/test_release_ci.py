@@ -17,19 +17,22 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 SCRIPT = ROOT / ".github" / "scripts" / "release_ci.sh"
 CHECKS = ("ci", "app-ui", "app-rust", "app-mcp", "c-checks", "host-tools", "installer", "installer-app")
-# answers with $GH_RUNS/<workflow>.json, keeps its arguments; no file: gh fails
+# answers with the first --limit runs (20, as gh does) of $GH_RUNS/<workflow>.json, keeps its
+# arguments; no file: gh fails
 GH = """#!/bin/sh
 echo "$*" >> "$GH_RUNS/log"
+limit=20
 while [ $# -gt 0 ]; do
-    case "$1" in --workflow) file=$2;; --jq) prog=$2;; esac
+    case "$1" in --limit) limit=$2;; --workflow) file=$2;; --jq) prog=$2;; esac
     shift
 done
 [ -f "$GH_RUNS/$file.json" ] || { echo "HTTP 502" >&2; exit 1; }
-jq -r "$prog" "$GH_RUNS/$file.json"
+jq ".[:$limit]" "$GH_RUNS/$file.json" | jq -r "$prog"
 """
 
 
-@unittest.skipUnless(shutil.which("jq"), "no jq on this machine")
+# on a runner a missing jq fails: skipped tests would pass unseen
+@unittest.skipUnless(shutil.which("jq") or os.environ.get("CI"), "no jq on this machine")
 class ReleaseCi(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -119,6 +122,11 @@ class ReleaseCi(unittest.TestCase):
         self.runs("app-ui", (self.later, "failure"), (gone, "failure"), (self.before, "success"))
         self.assertEqual(self.release()[0], 0)
 
+    def test_many_merges_after_the_commit(self):
+        # a release re-run days later: the runs of 49 newer merges come first
+        self.runs("app-ui", *[(self.later, "failure")] * 49, (self.before, "success"))
+        self.assertEqual(self.release()[0], 0)
+
     def test_ci_must_have_run_on_the_commit(self):
         self.runs("ci", (self.later, "success"), (self.before, "success"))
         self.stops("ci", "unknown")
@@ -143,6 +151,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(jobs["check-ci"]["permissions"], {"contents": "read", "actions": "read"})
         self.assertNotIn("continue-on-error", jobs["check-ci"])
         checkout, step = jobs["check-ci"]["steps"]
+        self.assertEqual(set(step), {"name", "env", "run"})   # no "if", no "continue-on-error"
         self.assertEqual(checkout["with"]["fetch-depth"], 0)
         self.assertEqual(step["run"], 'sh .github/scripts/release_ci.sh "$REPO" "$ANYWAY"')
         self.assertEqual(step["env"]["ANYWAY"], "${{ inputs.release_anyway }}")

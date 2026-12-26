@@ -40,7 +40,7 @@ on:
         default: false
         type: boolean
       release_anyway:
-        description: 'Release although CI is not green on this commit (off: the release stops before it changes anything)'
+        description: 'Release although CI is not green on this commit (off: the release stops before it changes anything). A new release started from the version commit of an earlier one needs it: that commit has no CI run'
         required: false
         default: false
         type: boolean

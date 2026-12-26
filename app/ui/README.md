@@ -163,7 +163,9 @@ from.
 
 ## Continuous integration
 
-`.github/workflows/app-ui.yml` runs only when `app/ui/**` or the workflow itself changes:
-`npm ci`, format check, lint, translation check, type check, component tests, build, size
-budget, then the Playwright smoke test. A `ui-v*` tag runs the same checks, then publishes the built
-app as a release: [`docs/APP_RELEASES.md`](../../docs/APP_RELEASES.md).
+`.github/workflows/app-ui.yml` runs only when `app/ui/**`, the workflow itself or a file its tests
+compare the app with changes (the recorded contracts in `tests/fixtures/ha/`, firmware sources such
+as `payload/source/rf_proto.h`; the list is at the top of the workflow): `npm ci`, format check,
+lint, translation check, type check, component tests, build, size budget, then the Playwright smoke
+test. A `ui-v*` tag runs the same checks, then publishes the built app as a release:
+[`docs/APP_RELEASES.md`](../../docs/APP_RELEASES.md).
