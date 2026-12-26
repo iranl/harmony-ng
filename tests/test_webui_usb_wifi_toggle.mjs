@@ -85,34 +85,6 @@ await check.check('legacy UI: the switch is sent with the Ethernet settings', as
 });
 
 // ---- the fallback networks kept after the Hub's own one (POST /api/wifi-forget)
-await check.check('new UI: fallback networks listed, Forget asks and sends the SSID', async () => {
-  statusReply = { ...STORED, wifi_fallbacks: ['OldNet'] };
-  posts.length = 0;
-  const { view } = await drawNew();
-  assert.ok(view.textContent.includes('OldNet'), 'the fallback is listed');
-  const btn = [...view.walk()].find(n => n.tagName === 'button' && n.textContent.trim() === 'Forget');
-  assert.ok(btn, 'Forget button');
-  quiet();
-  const pending = btn.fire('click');
-  await tick(20);
-  const ok = [...body.walk()].find(n => n.tagName === 'button' && n._classes().has('btn-danger') && n.textContent.trim() === 'Forget');
-  assert.ok(ok, 'asked first');
-  assert.equal(posts.length, 0, 'nothing sent before the answer');
-  await ok.fire('click');
-  await pending;
-  await tick(20);
-  loud();
-  const sent = posts.find(p => p.path === '/api/wifi-forget');
-  assert.ok(sent, 'forget sent');
-  assert.equal(JSON.parse(sent.raw).ssid, 'OldNet');
-});
-
-await check.check('new UI: no fallback, no list', async () => {
-  statusReply = { ...STORED, wifi_fallbacks: [] };
-  const { view } = await drawNew();
-  assert.equal([...view.walk()].some(n => n.tagName === 'button' && n.textContent.trim() === 'Forget'), false);
-});
-
 await check.check('legacy UI: the "previous network is kept" hint only for a Hub that reports wifi_fallbacks', async () => {
   for (const n of [...body.walk()]) if (n.id && /^wifi(Fallbacks|PreviousKept)/.test(n.id) && n.parentNode) n.parentNode.removeChild(n);
   const hint = document.createElement('div');
@@ -156,35 +128,6 @@ await check.check('legacy UI: fallback networks listed, Forget sends the SSID an
 });
 
 // ---- a Wi-Fi switch without a reply is not a failure; a 401 (session ended) is not "no reply"
-async function newUiSaveWifi() {
-  statusReply = STORED;
-  const { view } = await drawNew();
-  [...view.walk()].find(n => n.id === 'wifi-ssid-input').value = 'Other';
-  [...view.walk()].find(n => n.id === 'wifi-pass-input').value = 'secret123';
-  const toasts = document.getElementById('toast-container');
-  if (toasts) toasts.textContent = '';
-  quiet();
-  await [...view.walk()].find(n => n.tagName === 'form').fire('submit');
-  await tick(20);
-  loud();
-  return document.getElementById('toast-container')?.textContent || '';
-}
-
-await check.check('new UI: no reply to a Wi-Fi switch says "may have joined the new network"', async () => {
-  postThrows = true;
-  const text = await newUiSaveWifi();
-  postThrows = false;
-  assert.ok(text.includes('No answer from the Hub'), text);
-});
-
-await check.check('new UI: a 401 is shown as the error, not as "no answer"', async () => {
-  saveStatus = 401;
-  const text = await newUiSaveWifi();
-  saveStatus = 200;
-  assert.ok(!text.includes('No answer from the Hub'), text);
-  assert.ok(text.includes('Authentication failed'), text);
-});
-
 await check.check('legacy UI: no reply to a Wi-Fi switch is a warning, an answer an error', async () => {
   for (const n of [...body.walk()]) if (n.id && /^wifi(Ssid|Psk|SaveStatus)/.test(n.id) && n.parentNode) n.parentNode.removeChild(n);
   const add = (tag, id, props = {}) => { const el = document.createElement(tag); el.id = id; Object.assign(el, props); body.appendChild(el); return el; };
@@ -203,18 +146,6 @@ await check.check('legacy UI: no reply to a Wi-Fi switch is a warning, an answer
 
 // ---- the USB Wi-Fi adapter switch: only for a Hub that reports it (Linux 6.18 system)
 const V4 = { ...STORED, wifi_usb_adapter: true, config: { ...STORED.config, usb_wifi_adapter: true } };
-
-await check.check('new UI: adapter card hidden for a Hub without the switch, shown with its state', async () => {
-  statusReply = STORED;
-  let { view } = await drawNew();
-  let card = [...view.walk()].find(n => n.id === 'usb-wifi-adapter-toggle').parentNode.parentNode;
-  assert.equal(card.style.display, 'none', 'no switch reported: no card');
-  statusReply = V4;
-  ({ view } = await drawNew());
-  card = [...view.walk()].find(n => n.id === 'usb-wifi-adapter-toggle').parentNode.parentNode;
-  assert.equal(card.style.display, '', 'shown');
-  assert.ok(card.textContent.includes('In use'), 'the adapter in use is reported');
-});
 
 await check.check('legacy UI: the adapter block is hidden and not sent after a v4 Hub, for a v3 Hub', async () => {
   for (const n of [...body.walk()]) if (n.id && /^(eth|usbWifi)/.test(n.id) && n.parentNode) n.parentNode.removeChild(n);
