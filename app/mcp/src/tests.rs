@@ -2146,17 +2146,25 @@ fn virtual_layouts_are_saved_as_the_file_the_apps_read() {
 }
 
 #[test]
-fn gemini_gets_an_object_schema_for_json_arrays() {
-    let steps = serde_json::to_value(schemars::schema_for!(TestSequenceParams)).unwrap();
-    assert_eq!(steps["properties"]["steps"]["type"], "array");
-    assert_eq!(steps["properties"]["steps"]["items"]["type"], "object");
-    assert_ne!(steps["properties"]["steps"]["items"], true);
-
-    let commands = serde_json::to_value(schemars::schema_for!(CommandsBatchParams)).unwrap();
-    assert_eq!(commands["properties"]["commands"]["type"], "array");
-    assert_eq!(
-        commands["properties"]["commands"]["items"]["type"],
-        "object"
-    );
-    assert_ne!(commands["properties"]["commands"]["items"], true);
+fn sequence_and_batch_items_describe_optional_hub_fields() {
+    for (schema, field, fields) in [
+        (
+            schemars::schema_for!(TestSequenceParams),
+            "steps",
+            ["type", "deviceId", "command", "delay", "hold", "value"],
+        ),
+        (
+            schemars::schema_for!(CommandsBatchParams),
+            "commands",
+            ["name", "raw", "code", "port", "repeats", "transport"],
+        ),
+    ] {
+        let items = &schema.as_value()["properties"][field]["items"];
+        assert_eq!(items["type"], "object");
+        assert_eq!(items["additionalProperties"], true);
+        assert!(items.get("required").is_none());
+        for name in fields {
+            assert!(items["properties"][name].is_object(), "{field}.{name}");
+        }
+    }
 }
