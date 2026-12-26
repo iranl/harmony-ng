@@ -20,6 +20,7 @@
 #include "ws_server.h"
 #include "hub_info.h"
 #include "bt_common.h"
+#include "bt_route.h"
 #include "remote_slots.h"
 #include "device_state.h"
 #include "ha_bridge.h"
@@ -38,6 +39,16 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+
+/* line to the key pipe of the hub_btstack of host tgt's adapter (bt_route.h): the device with that
+ * address decides; no target: the HID host role's */
+static int bt_pipe_to_host(const char *tgt, const char *line) {
+    bt_inst_id_t inst;
+    cfg_snap_t *snap = NULL;
+    bt_route_addr(config_store_devices_acquire(&snap), tgt, BT_ROLE_HID_HOST, inst);
+    config_store_release(&snap);
+    return hub_bt_pipe_send_to(inst, tgt, line);
+}
 
 #define RF_API_PORT 8092
 
@@ -1166,7 +1177,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         } else {
             snprintf(line, sizeof(line), "KEY %s\n", k);
         }
-        int ok = hub_bt_pipe_send(tgt, line);
+        int ok = bt_pipe_to_host(tgt, line);
         return ok ? ack(req, action, 1, 200, NULL) : ack(req, action, 0, 503, "Bluetooth stack not running");
     }
     if (strcmp(action, "bt_text") == 0) {
@@ -1180,7 +1191,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         sprintf(line, "TEXT %s\n", t);
         /* one pipe line per command: a line break in the text would start another command */
         for (char *c = line + 5; *c && c[1]; c++) if (*c == '\n' || *c == '\r') *c = ' ';
-        int ok = hub_bt_pipe_send(tgt, line);
+        int ok = bt_pipe_to_host(tgt, line);
         free(line);
         return ok ? ack(req, action, 1, 200, NULL) : ack(req, action, 0, 503, "Bluetooth stack not running");
     }
@@ -1206,7 +1217,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         else if (strcasecmp(act, "up") == 0) snprintf(pipe_cmd, sizeof(pipe_cmd), "MOUSE_UP %s\n", bname);
         else if (strcasecmp(act, "wheel") == 0) snprintf(pipe_cmd, sizeof(pipe_cmd), "MOUSE_WHEEL %d\n", wheel);
         else snprintf(pipe_cmd, sizeof(pipe_cmd), "MOUSE %d %d %d %d\n", buttons, dx, dy, wheel);
-        int ok = hub_bt_pipe_send(tgt, pipe_cmd);
+        int ok = bt_pipe_to_host(tgt, pipe_cmd);
         return ok ? ack(req, action, 1, 200, NULL) : ack(req, action, 0, 503, "Bluetooth stack not running");
     }
     if (strcmp(action, "activity_key") == 0 || strcmp(action, "favorite") == 0)

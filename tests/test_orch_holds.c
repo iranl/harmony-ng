@@ -35,6 +35,10 @@ int hw_device_bt_host(const char *device_id, char *out, size_t outlen) {
     snprintf(out, outlen, "AA:BB:CC:DD:EE:FF");
     return 1;
 }
+int hw_device_bt_host_inst(const char *device_id, char *out, size_t outlen, char *inst) {
+    if (inst) strcpy(inst, "default"); /* one adapter (bt_route.h) */
+    return hw_device_bt_host(device_id, out, outlen);
+}
 /* what goes to hub_btstack, per command: the commands of "bt" devices, but for "ir..." ones (a
  * combined device's infrared commands); tvlinked's commands are infrared */
 int hw_device_command_is_bt(const char *target, int match_mode, const char *command) {

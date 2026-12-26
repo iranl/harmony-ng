@@ -1424,6 +1424,11 @@ read while pairing: after changing them, pair the host again (or make it read th
 The per-host identity is registered when the Hub connects to the host; when the host starts the
 connection itself (a reconnect after the Hub's link dropped), it reads the records registered at
 that moment, which are the defaults.
+`btAdapter`: the Bluetooth adapter whose `hub_btstack` serves the device's host when the Hub has
+more than one (6.10), the id of an adapter in `bt_adapters.json`; left out, `null` or `""`: the
+adapter with the `hid_host` role. Anything else answers `400`. When the save moves a device with a
+host to another adapter the answer has `"repair": true`: the link key belongs to the old adapter's
+address, so the host has to be paired again with the new one.
 `btName` is not used while pairing (the host's address is not known yet): the name in
 `POST /api/bt-pairing` is advertised then (`btVendorId` and `btProductId` are the defaults during
 pairing). Other aliases of this route: `POST /api/new-device`, `/ir/new-device`, `/ir/device-mqtt`,
@@ -4446,6 +4451,10 @@ of them. `/data/harmony/config/bt_adapters.json` lists the adapters:
   adapter has it, unless that `hciN` has another address. A named adapter that is not found is
   never opened on a guess: its `hub_btstack` exits (code 3) and is started again later.
   `BT_HCI_DEV` in the environment still wins over both.
+  `default` alone may leave out both: it then takes the controller on the UART (the Hub's own
+  CSR chip, which `btusb` may have numbered after a USB adapter that was plugged in at boot), else
+  a controller no other adapter claims, else it waits as a missing adapter does; one adapter alone
+  stays on `hci0`. The file and `GET` show no `hci` for it.
 - `roles`: the adapter of each job. `ble_remote`: the Bluetooth LE remote (scan, pairing, its
   keys). `hid_host`: the Hub as the keyboard, mouse or PS3 remote of hosts. `page`: `bt_page`,
   waking a console with its controller's address (it needs a CSR, Broadcom, Cypress or Infineon
@@ -4468,6 +4477,63 @@ one `hub_btstack`, on `hci0`, exactly as before.
 with the BLE remote looks for it. With more than one adapter the status file (6.1) also has
 `instance`, `hci`, `addr` (the controller's address), `manufacturer` (its company id, `-1` before
 the controller is up) and `roles` (a list), and the replies say whose they are (6.9).
+
+**Where hub_daemon sends each job.** With one adapter, everything goes to `default` as before.
+With more:
+
+| Job | Instance |
+|-----|----------|
+| a device's keys, text, mouse, scripts, `connect_host`/`disconnect_host`, its reconnect | the device's `btAdapter`, else `hid_host` |
+| a key, text or mouse with a host address (`/api/bt-key`, `/api/bt-mouse`, `bt_key` command, `/api/bt-connect`) | the adapter of the device with that `bdaddr`, else `hid_host` |
+| `POST /api/bt-pairing` (enable) | the `targetDev` device's adapter, else `hid_host`; the answer names it (`"adapter"`) |
+| `POST /api/bt-pairing-pin` | the instance whose PIN request waits |
+| BLE remote scan, pair, unpair, its status (6.6) | `ble_remote` |
+| `POST /api/bt-classic-input` (6.2b) | `pair`: `hid_host`; `forget`: every instance |
+| a device's `adv` command (BLE advertising) | the device's `btAdapter`, else `adv` |
+| `pair_host_off`, `reload_map`, `stop_reconnect`, `disconnect_host` / `connect_host` without an address, `host_forget` | every instance |
+
+Plugins keep sending `adv`, `adv_listen` and `bt_page` to `/tmp/hub_btstack.sock` (PLUGINS.md):
+the `default` instance hands each one it does not have the role for to the instance that has it
+(its log says so). `bt_reconnect.sh <target> [duration] [delay] [instance]` takes the instance as
+its fourth argument.
+
+`GET /api/bt-status` (6.1) and the `bt_status` event are every instance's status in one object:
+the top level is the `hid_host` instance's (the first one with a status file when it has none),
+`state`, `target`, `last_button`, `last_seen` and `remote` (the Bluetooth LE remote) are the
+`ble_remote` instance's when it has a status file, `classic_input` is the one of the instance that
+has a Classic HID input (a connected or pairing one first),
+`hosts[]` holds the hosts of all of them, each with `"adapter": "<id>"` (a host paired with two
+adapters is listed once), `pairing` is `true` while any instance pairs, `pin` is the one of an
+instance waiting for a PIN, and `adapters[]` has, per configured adapter, `id`, `label`, `addr`
+(configured), `running`, and from its status file `state`, `hci`, `local_addr` (the controller's
+address), `manufacturer` and `roles`.
+
+**GET `/api/bt/adapters`**: the configuration in use, every role named, and what the kernel has:
+
+```json
+{"ok": true, "multi": true, "configured": true,
+ "adapters": [
+   {"id": "default", "hci": "hci0", "label": "Internal", "roles": ["ble_remote", "adv"],
+    "running": true, "state": "listening", "manufacturer": 10, "local_addr": "00:1A:7D:DA:71:13", "hci_in_use": 0},
+   {"id": "usb1", "addr": "00:1B:DC:0F:AA:01", "label": "CSR dongle", "roles": ["hid_host", "page"], "running": false}],
+ "roles": {"ble_remote": "default", "hid_host": "usb1", "page": "usb1", "adv": "default"},
+ "present": [
+   {"hci": "hci0", "addr": "00:1A:7D:DA:71:13", "bus": "uart", "up": true, "adapter": "default"},
+   {"hci": "hci1", "addr": "00:1B:DC:0F:AA:01", "bus": "usb", "up": false, "adapter": "usb1"}]}
+```
+
+`configured`: the file exists. `running`, `state`, `manufacturer` (the controller's company id;
+`page` needs 10 CSR, 15 Broadcom, 305 Cypress or 9 Infineon), `local_addr` and `hci_in_use` come
+from each instance's status file. `present` lists every `hciN` (bus `usb`, `uart`, `sdio`, ...),
+with the adapter it is (by address, else by `hci`) or `null`.
+
+**POST `/api/bt/adapters`** (admin): the object of `bt_adapters.json` (`adapters`, `roles`). It is
+checked as `hub_btstack` checks the file (`400` with the reason otherwise), saved normalized
+(addresses in upper case, every role named) and answered as saved. hub_daemon routes by it at
+once; each adapter's `hub_btstack` is started or stopped by the supervisor.
+
+A backup (9) holds the link keys of the `default` instance only: hosts paired with another
+adapter are paired again after a restore.
 
 ---
 

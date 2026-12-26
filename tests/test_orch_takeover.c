@@ -356,6 +356,10 @@ int hw_device_bt_host(const char *id, char *out, size_t len) {
     snprintf(out, len, "00:11:22:33:44:55");
     return 1;
 }
+int hw_device_bt_host_inst(const char *id, char *out, size_t len, char *inst) {
+    if (inst) strcpy(inst, "default"); /* one adapter (bt_route.h) */
+    return hw_device_bt_host(id, out, len);
+}
 int hw_device_bt_disconnect(const char *id) { rec("send %s/close", id); return 0; }
 
 cJSON *device_state_entries(const char *device) {

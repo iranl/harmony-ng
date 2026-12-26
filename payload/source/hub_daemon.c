@@ -40,6 +40,7 @@
 #include "key_latency.h"
 #include "net_action.h"
 #include "bt_ack.h"
+#include "bt_route.h"
 #include "harmony_version.h"
 #include "wifi_config.h"
 #include "http_util.h"
@@ -339,7 +340,7 @@ int main(int argc, char **argv) {
     hub_events_init();
     orch_init();
     hw_set_macro_handler(hw_macro_start);
-    hw_set_bt_script_handler(bt_script_start);
+    hw_set_bt_script_handler(bt_script_start_to);
     hw_set_remote_ir_handler(hub_cmd_remote_ir_send); /* "RF remote" commands (IR_PORT_REMOTE) */
     hw_macro_set_mqtt_login(hub_mqtt_broker_has_login);
     orch_set_mqtt_login(hub_mqtt_broker_has_login);
@@ -378,6 +379,10 @@ int main(int argc, char **argv) {
     /* hub_btstack's replies and link events (bt_ack.h, roadmap 3.3): its links drive the
      * bt_link device state from here on; without it the state watcher reads its status file */
     bt_ack_set_links_listener(device_state_feed_bt_links);
+    /* one hub_btstack per Bluetooth adapter (bt_route.h, docs/API.md 6.10): link_sync to each
+     * configured instance, before the reader starts asking */
+    bt_route_set_instances_listener(bt_ack_set_instances);
+    bt_route_reload();
     hw_bt_events_init();
     if (bt_reply_sock && bt_ack_start(bt_reply_sock) != 0) {
         fprintf(stderr, "[-] Bluetooth reply socket not started: Bluetooth commands go unacknowledged\n");
