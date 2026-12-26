@@ -1,17 +1,16 @@
 # Translating the web UIs
 
-All three web UIs show their texts in English, German, French, Dutch, Spanish, Italian and
+Both web UIs show their texts in English, German, French, Dutch, Spanish, Italian and
 Norwegian (Bokmål and Nynorsk). This page is for translators and
 for contributors who add or change a text.
 
 | UI | Language files | Look-up functions |
 |---|---|---|
 | Legacy UI (at `/index.html` on the Hub, also the Android app) | `android-app/src/i18n/<lang>.js` | `t()`, `tf()`, `tfHtml()` in `android-app/src/i18n.js` |
-| New UI (frozen; a Hub has it only after a deploy with `--ui new`) | `frontend/src/i18n/<lang>.js` | `t()` in `frontend/src/i18n/index.js` |
 | Unified app (the web app the Hub opens by default, at `/app/`) | `app/ui/src/lib/i18n/locales/<lang>.ts` | `t()` in `app/ui/src/lib/i18n/index.svelte.ts` |
 
 `<lang>` is `en`, `de`, `fr`, `nl`, `es`, `it`, `nb` or `nn`. In
-the legacy and new UIs each file is a flat object of `"key": "text"`; in the unified app each catalogue is a TypeScript module with nested
+the legacy UI each file is a flat object of `"key": "text"`; in the unified app each catalogue is a TypeScript module with nested
 keys (`nav.settings`) and plural forms (`{ one, other }`), typed by the English one, and
 [`app/ui/src/lib/i18n/README.md`](../app/ui/src/lib/i18n/README.md) describes it. English is the
 reference: every key in it must exist in the other files of that UI.
@@ -74,10 +73,7 @@ where it reaches the screen. When a text must stay as it is:
   `KEY_CAPS`. Units (kB, GHz), two- or three-letter abbreviations (AP, UTC), codes with an
   underscore or a digit (KEY_ENTER), MAC addresses, host names and texts in lower case only
   (CSS values, class names) need no marker.
-- `tests/test_frontend_views_translated.mjs` builds the new UI's setup pages in English and in
-  German and fails on a heading, label or button that reads the same in both; a word that is the
-  same in German ("Name", "Status", "Port") goes into its `SAME_OK` list.
-- `tests/test_webui_rows_translated.mjs` draws pages of both UIs from sample Hub data (users,
+- `tests/test_webui_rows_translated.mjs` draws pages of the legacy UI from sample Hub data (users,
   tokens, Bluetooth hosts, the lists of a refused device delete) in a second language and fails
   when an English text of a translated key is left on the page, or when a name holding `$&` or
   `{name}` is not shown as typed.
@@ -105,9 +101,8 @@ languages you did not check.
 ## Checking
 
 ```bash
-node frontend/scripts/i18n-check.js frontend      # new UI
-node frontend/scripts/i18n-check.js android-app   # legacy UI
-(cd app/ui && npm run i18n:check)                 # unified app
+node android-app/scripts/i18n-check.js android-app   # legacy UI
+(cd app/ui && npm run i18n:check)                    # unified app
 ```
 
 The unified app's checker compares every catalogue with English (keys, placeholders, plural
@@ -127,15 +122,14 @@ together with the tests named above.
 
 ## Adding a language
 
-1. Copy `en.js` to `<code>.js` in both `i18n` folders and translate the texts.
-2. Import it and add it to `SUPPORTED_LANGUAGES` and `TRANSLATIONS` in
-   `android-app/src/i18n.js` and `frontend/src/i18n/index.js`.
-3. Add an `<option>` for it to every language select (`class="lang-select"`): two in
-   `android-app/index.html`, one in `frontend/index.html`.
-4. Nothing to do for the checker: `frontend/scripts/i18n-check.js` checks every `<code>.js` it finds
-   in the UI's `i18n` folder.
-5. If the texts were translated by machine, add a list for the language to each UI's
-   `machine-translated.json`.
+1. Copy `en.js` to `<code>.js` in `android-app/src/i18n` and translate the texts.
+2. Import it and add it to `SUPPORTED_LANGUAGES` and `TRANSLATIONS` in `android-app/src/i18n.js`.
+3. Add an `<option>` for it to both language selects (`class="lang-select"`) in
+   `android-app/index.html`.
+4. Nothing to do for the checker: `android-app/scripts/i18n-check.js` checks every `<code>.js` it
+   finds in `android-app/src/i18n`.
+5. If the texts were translated by machine, add a list for the language to
+   `android-app/src/i18n/machine-translated.json`.
 6. Unified app: add `locales/<code>.ts` typed as `Catalog`, add the code to `Locale`, `LOCALES`
    and the loaders in `app/ui/src/lib/i18n/index.svelte.ts` and to `LOCALES` in
    `app/ui/scripts/i18n-check.mjs`, and a list in its `machine-translated.json` (see its README).

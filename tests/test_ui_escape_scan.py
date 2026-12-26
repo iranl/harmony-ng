@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-Both web UIs build HTML strings for innerHTML. A device, command, activity, button, host or
+The legacy web UI builds HTML strings for innerHTML. A device, command, activity, button, host or
 token name put into such a string without escaping becomes markup (stored XSS). This scan
 fails when a template interpolation of a name-like value sits in an HTML line and is not
 wrapped in escapeHtml(). It is a guard against new sites, not a full HTML parser: when a
 value is known to be safe (a number, a fixed string), name it differently or wrap it anyway.
 
 A translated text is safe as it is (t('key')), but a value put into it is not: t('key') with
-.replace(...), the legacy tf('key', { name }) and the new UI t('key', 'text', { name }) are checked
-like any other expression. tfHtml() escapes its values.
+.replace(...), and the legacy tf('key', { name }) are checked like any other expression.
+tfHtml() escapes its values.
 """
 
 import os
@@ -16,7 +16,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DIRS = [os.path.join(ROOT, "android-app", "src"), os.path.join(ROOT, "frontend", "src")]
+DIRS = [os.path.join(ROOT, "android-app", "src")]
 NAMEISH = re.compile(r"\b(name|names|label|model|manufacturer|title|path|alias|desc|description|command|cmd|text|username|devName|devLabel|addr|host|message)\b")
 SAFE = re.compile(r"^\s*(escapeHtml|this\.escapeHtml|tfHtml|encodeURIComponent|Number|parseInt|String\(\s*\w+\s*\)\.length)\s*\(")
 # a translated text without values: t('key') or t('key', 'fallback')

@@ -1,4 +1,4 @@
-# Web UIs (legacy android-app/ and new frontend/): Node tests with a stand-in DOM and a stubbed
+# Legacy web UI (android-app/): Node tests with a stand-in DOM and a stubbed
 # fetch, no browser and no Hub. Skipped when node is not installed.
 webui_node_test() {
     if command -v node >/dev/null 2>&1; then
@@ -8,8 +8,6 @@ webui_node_test() {
     fi
 }
 echo "[-] Running web UI tests..."
-webui_node_test test_frontend_auth.mjs
-webui_node_test test_frontend_connection.mjs
 webui_node_test test_webui_keymap_load.mjs
 webui_node_test test_webui_numpad.mjs
 webui_node_test test_webui_gestures.mjs
@@ -33,7 +31,6 @@ webui_node_test test_webui_idle_activities.mjs
 webui_node_test test_webui_new_app_link.mjs
 # Neither web UI loads the Hub's root, which opens the new app (/app/)
 python3 "$SCRIPT_DIR/test_webui_root_links.py"
-webui_node_test test_frontend_b25.mjs
 webui_node_test test_webui_dead_routes.mjs
 # Every Hub path the two UIs call has a handler in payload/source
 python3 "$SCRIPT_DIR/test_webui_routes.py"

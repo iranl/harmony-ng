@@ -3,7 +3,7 @@
 // the names hub_rf gives the remote's gesture keys. The section shows for an activity of a
 // touchscreen remote only (hidden in Off / Idle, where a binding would act unseen in every
 // activity), and for a remote that reported no gesture screen (older software) it shows a note
-// instead of the keys. The new UI (frontend/) has no section: it is being rewritten.
+// instead of the keys.
 // Runs in Node with a stand-in DOM: no browser, no Hub.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

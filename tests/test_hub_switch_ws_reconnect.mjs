@@ -2,10 +2,7 @@
 // and drop pending WebSocket requests for the old hub.
 import assert from 'node:assert/strict';
 import { HarmonyClientCore as AndroidClientCore } from '../android-app/src/api/api_core.js';
-import { HarmonyClientCore as FrontendClientCore } from '../frontend/src/api/client.js';
 import { HarmonyClientActivitiesDevices } from '../android-app/src/api/api_activities_devices.js';
-import { createActivitiesApi } from '../frontend/src/api/activities.js';
-import { createDevicesApi } from '../frontend/src/api/devices.js';
 
 let failures = 0;
 async function check(name, fn) {
@@ -59,7 +56,6 @@ function installFakeWebSocket() {
 
 for (const [label, ClientCore] of [
   ['android-app', AndroidClientCore],
-  ['frontend', FrontendClientCore],
 ]) {
   console.log(`[-] ${label} WebSocket hub-switch reconnect`);
 
@@ -134,13 +130,8 @@ for (const [label, ClientCore] of [
 }
 
 // The commands try HTTP when the WebSocket fails: not after a hub switch, where HTTP is the new hub
-const frontendApi = (hub) => {
-  const client = new FrontendClientCore(hub);
-  return Object.assign(client, createActivitiesApi(client), createDevicesApi(client));
-};
 for (const [label, makeClient] of [
   ['android-app', (hub) => new HarmonyClientActivitiesDevices(hub)],
-  ['frontend', frontendApi],
 ]) {
   for (const [name, send] of [
     ['startActivity', (c) => c.startActivity('1')],

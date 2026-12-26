@@ -5,7 +5,6 @@ import { allowJsonImports, installFakeDom } from './webui_fake_dom.mjs';
 const html = readFileSync(new URL('../android-app/index.html', import.meta.url), 'utf8');
 const deviceAssignment = html.slice(html.indexOf('id="curDevPortSelect"'), html.indexOf('</select>', html.indexOf('id="curDevPortSelect"')));
 const commandAssignment = html.slice(html.indexOf('id="editCmdPort"'), html.indexOf('</select>', html.indexOf('id="editCmdPort"')));
-const frontend = readFileSync(new URL('../frontend/src/views/setup/devices-studio.js', import.meta.url), 'utf8');
 
 function optionValue(source, key) {
   const option = source.match(new RegExp(`<option value="(\\d+)" data-i18n="${key}"`));
@@ -27,10 +26,6 @@ assert.deepEqual({
   port1: optionValue(commandAssignment, 'opt_precision_blaster_1'),
   port2: optionValue(commandAssignment, 'opt_precision_blaster_2'),
 }, { hub: 1, port1: 2, port2: 4 });
-
-assert.match(frontend, /value: 1, text: t\('ir_port_internal'/);
-assert.match(frontend, /value: 2, text: t\('ir_port_blaster1'/);
-assert.match(frontend, /value: 4, text: t\('ir_port_blaster2'/);
 
 const { body } = installFakeDom();
 await allowJsonImports();

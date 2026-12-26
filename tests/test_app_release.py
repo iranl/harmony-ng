@@ -81,11 +81,10 @@ class FirmwareUnaffected(unittest.TestCase):
         """The full list of releases has the pre-releases too"""
         found = subprocess.run(
             ["git", "-C", str(REPO_DIR), "grep", "-oE", r"api\.github\.com/repos/[^ \"'`]*/releases[^ \"'`]*", "--",
-             "payload", "android-app/src", "frontend/src", "app", "tools", "remote", ":!*.test.ts"],
+             "payload", "android-app/src", "app", "tools", "remote", ":!*.test.ts"],
             capture_output=True, text=True).stdout.splitlines()
         readers = dict(line.split(":", 1) for line in found)
-        self.assertLessEqual({"payload/scripts/update.sh", "android-app/src/update_source.js",
-                              "frontend/src/utils/update_source.js"}, set(readers))
+        self.assertLessEqual({"payload/scripts/update.sh", "android-app/src/update_source.js"}, set(readers))
         self.assertEqual([r for r in readers.items() if not r[1].endswith("/releases/latest")], [])
 
     def test_ci_checks_the_fallback_of_firmware_releases_only(self):

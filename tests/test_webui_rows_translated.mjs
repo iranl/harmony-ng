@@ -65,48 +65,12 @@ const realError = console.error, realWarn = console.warn;
 const quiet = () => { console.error = console.warn = () => {}; };
 const loud = () => { console.error = realError; console.warn = realWarn; };
 
-// ---- new web UI (frontend/)
-const ni18n = await import('../frontend/src/i18n/index.js');
-const nen = ni18n.TRANSLATIONS.en;
-
-async function newView(name, lang) {
-  ni18n.setLanguage(lang);
-  quiet();
-  const mod = await import(`../frontend/src/views/setup/${name}.js`);
-  const made = (mod.createView || mod.default)();
-  const view = made.element || made;
-  await tick(20);
-  loud();
-  return view;
-}
-
-for (const [name, mustShow] of [['users', ['kino', 'Home Assistant']], ['bt-hosts', ['Shield', '00:11:22:33:44:02']]]) {
-  await t.check(`new UI ${name}: the rows are drawn and read in German`, async () => {
-    const text = shownText(await newView(name, 'de'));
-    for (const s of mustShow) assert.ok(text.includes(s), `row "${s}" not drawn: the sample data did not reach the page`);
-    assert.ok(!/\bundefined\b/.test(text), 'a text shows "undefined"');
-    assert.ok(!/\{[a-z_]+\}/.test(text), 'a text shows an unfilled {placeholder}');
-    const left = leftovers(text, nen, ni18n.TRANSLATIONS.de);
-    assert.deepEqual(left, [], `still English: ${left.slice(0, 6).join(' | ')}`);
-  });
-}
-
 const USERS_409 = [
   { type: 'activity', id: '2', name: ODD_NAME, fields: ['startSequence'] },
   { type: 'device', id: '5', name: ODD_NAME },
   { type: 'remote_map', slot: 1, groups: [{ type: 'activity', id: '2', name: ODD_NAME, count: 3 }, { type: 'device_page', id: '5', name: ODD_NAME, count: 1 }] },
   { type: 'bt_remote_map', count: 2 },
 ];
-
-await t.check('new UI: the lists of a refused device delete read in Italian, names shown as typed', async () => {
-  ni18n.setLanguage('it');
-  const { deviceUsersLines } = await import('../frontend/src/components/hub-decisions.js');
-  const text = deviceUsersLines(USERS_409).join('\n');
-  assert.equal(text.split(ODD_NAME).length - 1, 4, `a name is not shown as typed:\n${text}`);
-  const left = leftovers(text.split(ODD_NAME).join(''), nen, ni18n.TRANSLATIONS.it);
-  assert.deepEqual(left, [], `still English: ${left.join(' | ')}`);
-  ni18n.setLanguage('en');
-});
 
 // ---- legacy web UI (android-app/)
 const li18n = await import('../android-app/src/i18n.js');

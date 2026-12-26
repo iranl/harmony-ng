@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { allowJsonImports } from './webui_fake_dom.mjs';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -60,7 +61,7 @@ const DOCS = {
   'LIGHT.md': '## Ikea\n| Code | Supported Models | Controller |\n| [1120](../codes/light/1120.json) | Tradfri | Broadlink |\n',
 };
 
-for (const relPath of ['android-app/src/irdb.js', 'frontend/src/utils/irdb.js']) {
+for (const relPath of ['android-app/src/irdb.js']) {
   console.log(`Testing ${relPath}...`);
   const mod = loadIrdbModule(relPath);
 
@@ -224,12 +225,9 @@ for (const relPath of ['android-app/src/irdb.js', 'frontend/src/utils/irdb.js'])
   }
 }
 
-// 7. Batch save in pieces under 64 KB (both clients carry the same helper)
-const { postBatchPieces } = await import('../frontend/src/api/devices.js');
-const legacy = fs.readFileSync(path.join(rootDir, 'android-app/src/api/api_system_remotes.js'), 'utf-8');
-const helperSrc = s => s.slice(s.indexOf('export async function postBatchPieces'), s.indexOf('\n}\n', s.indexOf('export async function postBatchPieces')));
-assert.strictEqual(helperSrc(legacy.replace(/\r\n/g, '\n')),
-  helperSrc(fs.readFileSync(path.join(rootDir, 'frontend/src/api/devices.js'), 'utf-8').replace(/\r\n/g, '\n')));
+// 7. Batch save in pieces under 64 KB
+await allowJsonImports();
+const { postBatchPieces } = await import('../android-app/src/api/api_system_remotes.js');
 const cmds = Array.from({ length: 144 }, (_, i) => ({ name: `Cool Auto ${i}`, raw: 'F9470' + 'P2336S119B'.repeat(100), repeats: 3 }));
 const bodies = [];
 const res = await postBatchPieces(cmds, async piece => {
@@ -247,4 +245,4 @@ assert.strictEqual(failed.error, 'Request body too large');
 assert.ok(failed.count > 0 && failed.count < 144, 'count says what was saved before the refusal');
 assert.strictEqual(calls, 2, 'stops at the first refusal');
 
-console.log('✓ SmartIR import, Broadlink decoding, catalog and batch pieces pass for both UIs.');
+console.log('✓ SmartIR import, Broadlink decoding, catalog and batch pieces pass for android-app.');

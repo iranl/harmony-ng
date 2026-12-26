@@ -1,8 +1,7 @@
-// The Test buttons of both web UIs send a Pronto code as a tap of the saved command sends it: the
-// device's pressMinRepeats as the press's N in POST /api/ir-send (API.md 5.1), 0 included, and
-// nothing when the device has none (the Hub then uses 3). The legacy buttons send on the device's
-// controlPort, as the new UI's do (none: all ports).
-// - new UI: sendDirectPronto()
+// The Test buttons of the legacy web UI send a Pronto code as a tap of the saved command sends it:
+// the device's pressMinRepeats as the press's N in POST /api/ir-send (API.md 5.1), 0 included, and
+// nothing when the device has none (the Hub then uses 3). They send on the device's controlPort
+// (none: all ports).
 // - legacy UI (also the Android app): sendDirectPronto(), the IR database's "Test pasted
 //   Pronto" and the command editor's Test
 // Runs in Node with a stand-in DOM and a stubbed fetch: no browser, no Hub.
@@ -30,17 +29,6 @@ const sent = () => {
 };
 
 const t = makeChecker('Web UI Test Blast: the device\'s pressMinRepeats');
-
-const { api } = await import('../frontend/src/api/index.js');
-for (const [given, want] of [[0, 0], [1, 1], [3, 3], [undefined, undefined], [null, undefined], ['', undefined]]) {
-  await t.check(`new UI: pressMinRepeats ${JSON.stringify(given)} sends repeats ${want}`, async () => {
-    calls.length = 0;
-    await api.sendDirectPronto(PRONTO, 4, given);
-    const b = sent();
-    assert.equal(b.repeats, want, JSON.stringify(b));
-    assert.equal(b.port, 4);
-  });
-}
 
 const { HarmonyClient } = await import('../android-app/src/api.js');
 for (const [given, want] of [[0, 0], [2, 2], [undefined, undefined], ['', undefined]]) {

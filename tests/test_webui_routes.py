@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Every Hub path the two web UIs call has a handler in the Hub sources.
+"""Every Hub path the legacy web UI calls has a handler in the Hub sources.
 
-The UIs had pages whose buttons always failed with 404 because the route they posted to never
+The UI had pages whose buttons always failed with 404 because the route they posted to never
 existed (Harmony DB search and import, IR Lab import and batch run, Bluetooth macro script).
 This collects each path literal of the form /api/..., /ir/..., /bt/..., /wifi, /export, /import
-from android-app/src and frontend/src and looks for it in payload/source: as a quoted path
+from android-app/src and looks for it in payload/source: as a quoted path
 ("/api/x", or a prefix "/api/x/ for routes matched with strncmp) or after a method in hub_rf's
 request line match ("POST /api/rf/x").
 """
@@ -13,7 +13,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-UI_DIRS = [ROOT / "android-app" / "src", ROOT / "frontend" / "src"]
+UI_DIRS = [ROOT / "android-app" / "src"]
 PATH_RE = re.compile(r"""['"`](/(?:api|ir|bt|wifi|export|import)(?:[/-][A-Za-z0-9_\-]+|[A-Za-z0-9_\-]*)*)""")
 
 

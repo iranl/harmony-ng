@@ -5,7 +5,7 @@
 // values a call passes (tf('key', { name })) match the {placeholders} of the English text, and reads
 // src/i18n/machine-translated.json: the keys whose texts were translated by machine and not yet
 // checked by a person, per language (each listed key must exist; the count is printed).
-// Usage: node scripts/i18n-check.js [app dir]   (default: this frontend; ../android-app works too)
+// Usage: node scripts/i18n-check.js [app dir]   (default: android-app)
 // Exit code 1 when a used key is missing, a placeholder differs (between languages, or between a
 // call's values and the text), or the list names an unknown key.
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';

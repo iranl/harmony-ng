@@ -462,27 +462,4 @@ await check.check('a release for the bundle only: the time64 branches count as o
   }
 });
 
-await check.check('new UI: the System view sets the Hub platform branch, and a Hub without one resets it', async () => {
-  const { api } = await import('../frontend/src/api/index.js');
-  const { createView } = await import('../frontend/src/views/setup/system.js');
-  const { setOtaSource, officialSource } = await import('../frontend/src/utils/update_source.js');
-  const T64 = 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4-time64';
-  const V4 = 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4';
-  const prev = api.getSettings;
-  try {
-    setOtaSource('', V4);
-    api.getSettings = async () => ({ update_repo: '', update_repo_default: T64 });
-    createView();
-    await tick(10);
-    assert.equal(officialSource(), T64, 'a v4-time64 Hub: its branch');
-    api.getSettings = async () => ({ update_repo: '' });
-    createView();
-    await tick(10);
-    assert.equal(officialSource(), V4, 'a Hub without update_repo_default: ota4, not the last Hub branch');
-  } finally {
-    api.getSettings = prev;
-    setOtaSource('', V4);
-  }
-});
-
 check.finish();

@@ -3,7 +3,7 @@ AGENTS.md
 # agent working files; the shared rules in .agents/rules/ are tracked
 .agents/*
 !.agents/rules/
-# web UI build output (android-app/dist, frontend/dist)
+# web UI build output (android-app/dist)
 dist/
 # Rust workspace build output
 app/target/

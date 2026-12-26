@@ -68,7 +68,7 @@ def main():
         spec.loader.exec_module(dh)
         for name in dh.REQUIRED_HUB_BINARIES:
             (b / "bin" / name).write_bytes(b"")
-        d = dh.HubDeployer(hub_host="hub.invalid", ssh_key="/nonexistent", ui_choice="legacy", no_backup=True, dry_run=True)
+        d = dh.HubDeployer(hub_host="hub.invalid", ssh_key="/nonexistent", no_backup=True, dry_run=True)
 
         def fake_ssh(cmd):
             if cmd == "uname -m":

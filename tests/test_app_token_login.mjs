@@ -546,18 +546,6 @@ await t.check('legacy Users list with an operator account, token list with owner
   assert.match(toks.textContent, /Owner: guest/);
 });
 
-await t.check('new UI token list shows the owner', async () => {
-  native(false);
-  const { createView } = await import('../frontend/src/views/setup/users.js');
-  const view = createView();
-  body.appendChild(view);
-  await tick(50);
-  const mount = view.querySelector('#tokens-list-mount');
-  assert.ok(mount, 'no token list');
-  assert.match(mount.textContent, /Owner: alice/);
-  view.remove();
-});
-
 await t.check('an account at its token limit can log in again (old token deleted first)', async () => {
   native(true);
   resetHub({ limit: 1 });
@@ -632,15 +620,6 @@ await t.check('legacy dialog says when the token file could not be read at the s
   const keep = [...body.walk()].find(n => n.tagName === 'button' && n.textContent === 'Keep all');
   await keep.click();
   await done;
-});
-
-await t.check('new UI dialog says when the token file could not be read at the switch', async () => {
-  const { showSwitchCheck } = await import('../frontend/src/components/hub-decisions.js');
-  const api = { deleteUser: async () => {}, deleteToken: async () => {} };
-  const modal = showSwitchCheck(api, { users: [], tokens: [], tokens_unreadable: true });
-  assert.ok(modal, 'no dialog for an unreadable token file');
-  assert.match(textOf(body), /cannot read its access token file/);
-  if (modal && typeof modal.close === 'function') modal.close();
 });
 
 t.finish();

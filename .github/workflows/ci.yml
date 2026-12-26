@@ -166,7 +166,7 @@ jobs:
       - name: Install dependencies
         working-directory: android-app
         run: npm ci
-      - name: Compile frontend bundle
+      - name: Compile web UI bundle
         working-directory: android-app
         run: npm run build
       - name: Check the packed translations in a real build

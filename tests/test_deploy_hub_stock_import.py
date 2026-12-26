@@ -128,7 +128,7 @@ class StockImportInDeploy(unittest.TestCase):
     def run_deploy(self, push_ok: bool = True, pull_ok: bool = True, convert_ok: bool = True,
                    script: bool = True, dropped: list[dict] | None = None,
                    mig_stdout: str = "") -> tuple[object, str]:
-        d = deploy_hub.HubDeployer(hub_host="hub.invalid", ssh_key="/nonexistent", ui_choice="legacy", no_backup=True)
+        d = deploy_hub.HubDeployer(hub_host="hub.invalid", ssh_key="/nonexistent", no_backup=True)
         d.www_dir = REPO_DIR / "nonexistent_www"
         restarted = [False]
 

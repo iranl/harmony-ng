@@ -116,22 +116,6 @@ await t.check('legacy UI: a Smart Control slot hides the per-device scope and le
   wrap.remove(); aW.remove(); dW.remove();
 });
 
-// ── New UI ──
-const { createButtonEditor } = await import('../frontend/src/views/setup/remote-buttons.js');
-
-await t.check('new UI: no device bindings for a remote without a screen', async () => {
-  const editor = createButtonEditor();
-  body.appendChild(editor.element);
-  await editor.load(3);
-  const ctxValues = () => [...editor.element.querySelectorAll('option')].map(o => o.value).filter(v => /^[ad]:/.test(v));
-  assert.ok(ctxValues().includes('d:7'), 'the touchscreen editor lists the device');
-  editor.setScreenless(true);
-  assert.ok(!ctxValues().some(v => v.startsWith('d:')), `device contexts left: ${ctxValues()}`);
-  editor.setScreenless(false);
-  assert.ok(ctxValues().includes('d:7'));
-  editor.element.remove();
-});
-
 await t.check('legacy UI: Clear Map empties the editor copy only, Save All writes it', async () => {
   const html = readFileSync(new URL('../android-app/index.html', import.meta.url), 'utf8');
   assert.match(html, /id="remoteClearMapBtn"/);
@@ -167,66 +151,6 @@ await t.check('legacy UI: Clear Map empties the editor copy only, Save All write
     assert.deepEqual(app.b25MapData, { remote: { name: 'B25', bdaddr: 'AA', extra: 1 }, activities: {} });
   } finally {
     globalThis.fetch = realFetch;
-  }
-});
-
-await t.check('new UI: Clear Map is a draft edit, Revert brings the map back', async () => {
-  const { confirm } = await import('../frontend/src/components/confirm.js');
-  const realAsk = confirm.ask;
-  confirm.ask = async () => true;
-  const realFetch = globalThis.fetch;
-  const posts = [];
-  globalThis.fetch = async (url, opts = {}) => {
-    const path = String(url).replace(/^https?:\/\/[^/]+/, '');
-    if ((opts.method || 'GET') !== 'GET') posts.push(path);
-    if (path.startsWith('/api/rf-mapping?')) {
-      return new Response(JSON.stringify({ activities: { '-1': { VolumeUp: { action: 'command', deviceId: '7', command: 'VolumeUp' } } }, devices: {} }), { status: 200 });
-    }
-    return realFetch(url, opts);
-  };
-  const editor = createButtonEditor();
-  body.appendChild(editor.element);
-  try {
-    await editor.load(1);
-    const badge = [...editor.element.querySelectorAll('.badge')].find(b => /Unsaved/.test(b.textContent));
-    const button = text => [...editor.element.querySelectorAll('button')].find(b => b.textContent === text);
-    const hereKeys = () => editor.element.querySelectorAll('.eb-key.eb-here').length;
-    assert.ok(hereKeys() > 0, 'the loaded map binds a key');
-    assert.equal(badge.style.display, 'none');
-    await button('Clear Map').click();
-    assert.equal(posts.length, 0, `clear sent ${posts}`);
-    assert.equal(hereKeys(), 0, 'no key bound after the clear');
-    assert.equal(badge.style.display, '', 'the clear is an unsaved change');
-    await button('Revert').click();
-    assert.equal(hereKeys() > 0, true, 'Revert loads the Hub map again');
-    assert.equal(badge.style.display, 'none');
-  } finally {
-    editor.element.remove();
-    confirm.ask = realAsk;
-    globalThis.fetch = realFetch;
-  }
-});
-
-await t.check('new UI: Smart Keyboard shows its custom button layout and binds Media / PlayPause', async () => {
-  const editor = createButtonEditor();
-  body.appendChild(editor.element);
-  try {
-    await editor.load(3);
-    editor.setScreenless(true);
-    editor.setModel('smart_keyboard');
-    const kbWrap = editor.element.querySelector('.eb-smart-keyboard');
-    assert.ok(kbWrap, 'smart keyboard layout container exists');
-    assert.equal(kbWrap.style.display, '', 'smart keyboard layout is shown');
-    const mediaBtn = kbWrap.querySelector('[data-key="Media"]');
-    const playPauseBtn = kbWrap.querySelector('[data-key="PlayPause"]');
-    const keyABtn = kbWrap.querySelector('[data-key="KeyA"]');
-    const f1Btn = kbWrap.querySelector('[data-key="F1"]');
-    const spaceBtn = kbWrap.querySelector('[data-key="Space"]');
-    assert.ok(mediaBtn && playPauseBtn && keyABtn && f1Btn && spaceBtn, 'Smart Keyboard media and QWERTY hotspots are present');
-    editor.setModel('smart_control');
-    assert.equal(kbWrap.style.display, 'none', 'Smart Keyboard layout hides for non-keyboard remotes');
-  } finally {
-    editor.element.remove();
   }
 });
 

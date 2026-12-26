@@ -18,10 +18,8 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # (path, ignored?)
 CASES = [
     ("android-app/src/data/x.json", False),
-    ("frontend/src/data/x.json", False),
     ("tests/fixtures/data/x", False),
     ("docs/release/x.md", False),
-    ("frontend/src/artifacts/x", False),
     ("payload/firmware/x", False),
     ("android-app/src/background/x.js", False),
     ("tools/backups/x.py", False),
@@ -33,7 +31,6 @@ CASES = [
     ("artifacts/x", True),
     ("background/x", True),
     ("android-app/dist/index.html", True),
-    ("frontend/dist/index.html", True),
     (".agents/notes.md", True),
     ("build/toolchains", True),
 ]

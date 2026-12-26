@@ -6,7 +6,7 @@ import type { Device, DeviceCommand } from '../../../lib/services/types';
 import { errorMessage } from '../../../lib/util/errors';
 import { unsentReason } from '../devices';
 
-/** The gap between two commands: the IR lab of `frontend/` used 800 ms, up to 10 s. */
+/** The gap between two commands: default 800 ms, up to 10 s. */
 export const DEFAULT_GAP_MS = 800;
 export const MAX_GAP_MS = 10000;
 

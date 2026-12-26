@@ -12,7 +12,7 @@
   import CommandRunPanel from './CommandRunPanel.svelte';
 
   /**
-   * The IR lab (docs/UI_DESIGN.md 7.5, Tools; `frontend/`'s `views/setup/ir-lab.js`): ticks some
+   * The IR lab (docs/UI_DESIGN.md 7.5, Tools): ticks some
    * commands of a device and sends them one after another with a gap, to find its discrete codes
    * (power, inputs, picture modes) while watching it.
    */
