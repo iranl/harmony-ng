@@ -6,6 +6,7 @@
  - no echo of a command that went to the plugin, nor of a state only its own report changed
  - command_sent: its fields; none for a command that failed, was skipped or was not sent
  - command_sent comes when the command goes out, not with the reply of the plugin or of hub_btstack
+ - a verified step that is sent again (on_fail retry) gives one for each send
  - a plugin that reads nothing loses events, not commands (the sender itself: test_plugin_events.c)
  - links: both ways, the refused saves, delete, combine, a devices file with half a link
 """
@@ -406,6 +407,40 @@ def test_state(hub, own, other, bridge, tv, bar):
           "its own plugin learns it from config_changed, the linked one not at all", (mine, linked))
 
 
+def test_retry(hub, own):
+    """The device misses the first command: the plugin reports the unchanged state (PLUGINS.md, rule 6)"""
+    print("[-] a verified step that is sent again")
+    dev = add_device(hub, "Events Set", type="Combined", transports=["ir", "plugin"], plugin="ev-own", config={"host": "h"},
+                     isPowerAlwaysOn=True, commands=json.dumps([
+                         {"name": "PowerOn", "transport": "ir", "keyCode": IR % "9966"},
+                         {"name": "Home", "transport": "plugin", "keyCode": "PLUGIN:ev-own:Home"}]))
+    st, res = save(hub, dev, stateSource="plugin", isPowerAlwaysOn=True)
+    check(st == 200, "a device whose plugin reports", (st, res))
+    st, res = hub.http_post("/api/activity-save", {"id": "41", "name": "Verified", "deviceIds": [dev], "stopSequence": [], "startSequence": [
+        {"type": "Command", "deviceId": dev, "command": "PowerOn", "complete": "verified", "on_fail": "retry",
+         "verify": {"condition": "on", "timeout_ms": 2500}}]})
+    check(st == 200, "an activity with such a step", (st, res))
+    time.sleep(1.1)  # one report a second
+    own.report(dev, power="off")
+    own.drain()
+    hub.http_post("/api/activity", {"activity": "41"})
+    first = own.event("command_sent", timeout=10)
+    check(first is not None and first.get("command") == "PowerOn" and first.get("power") == "on", "the first send", first)
+    time.sleep(1.1)
+    own.report(dev, power="off")
+    second = own.event("command_sent", timeout=10)
+    check(second is not None and second.get("command") == "PowerOn" and second.get("power") == "on", "sent again: its own event", second)
+    own.report(dev, power="on")
+    ev = own.event("activity_state", timeout=10, where=lambda d: d.get("state") == 2)
+    rest = [m for m in own.drain() if m.get("event") == "command_sent"]
+    check(ev is not None and not rest, "verified: no third one", (ev, rest))
+    hub.http_post("/api/activity", {"activity": "-1"})
+    own.event("activity_state", timeout=30, where=lambda d: d.get("state") == 0)
+    hub.http_post("/api/activity-delete", {"id": "41", "activityId": "41"})
+    hub.http_post("/api/device-delete", {"deviceId": dev})
+    own.drain()
+
+
 def test_target(hub, own):
     print("[-] the activity state's target")
     acts = hub.http_get("/api/activities")[1]["activities"]
@@ -569,6 +604,7 @@ def main():
         test_wait_reply(hub, own, other, tv)
         test_not_sent(hub, own, bridge, tv, bar)
         test_state(hub, own, other, bridge, tv, bar)
+        test_retry(hub, own)
         test_target(hub, own)
         test_bluetooth(hub, bridge, fake)
         test_room(hub, own, tv)

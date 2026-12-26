@@ -486,9 +486,10 @@ When it comes:
 | :--- | :--- |
 | `ir`, `ble`, `mqtt`, `plugin` | When the send returns. |
 | `bt` | When `hub_btstack` has the key, without waiting for its reply. The key can go out up to 12.5 s later, or not at all (`docs/API.md` 6.9). For a key of the Bluetooth remote that `hub_btstack` sends itself (14.2): when it tells `hub_daemon` that the key went out. |
-| `http`, `tcp`, `ha` | When the result is known, together with `device_command` (14.3). |
+| `ha` | When the bridge has the command, without waiting for its result (`docs/API.md` 12.4): a call that Home Assistant is still running counts as failed there, and one it refuses gives an event too. |
+| `http`, `tcp` | When the result is known, together with `device_command` (14.3). |
 
-- **It does not say that the device received the command,** only that the Hub passed it on. A command that failed or was skipped gives no event, and what gives no `device_command` (14.5) gives none here either.
+- **It does not say that the device received the command,** only that the Hub passed it on. A command the Hub could not send or skipped gives no event, and what gives no `device_command` (14.5) gives none here either. For `bt`, `plugin` and `ha`, a failure the other side reports later does not take the event back.
 - A `verified` step gives it when the command goes out, not when the wait is over: this is the difference to `device_command`. A step that is sent again gives one for each send.
 - **Do not wait for a `release`.** It can get lost, so end a "key is held" state by a time limit too.
 - It goes to plugins only, not to WebSocket or MQTT clients. It has no `seq`.
@@ -499,11 +500,12 @@ When it comes:
 3. **Events are not repeated.** What happened while the plugin did not run is gone. At its start a plugin reads what it needs over HTTP from `127.0.0.1:8089`, without a token: `GET /api/inventory`, `GET /api/activity`, `GET /api/device-state`.
 4. **After an event of a linked device, read; do not send.** A plugin that answers such an event with a command can start a loop with the other plugin, and switches a device nobody asked it to switch. What belongs together at power on is the activity's job.
 5. **Answer an event with one short burst of polling, not with a permanent one.** A new event starts the burst again instead of adding a second one.
+6. **After a power command, report the state also when it stayed the same.** A device can miss an infrared command. Then nothing changes, and a plugin that reports only changes says nothing: a `verified` step has no new report to go by and ends with "device state unknown" (`docs/API.md` 4.6) instead of sending the command again (`on_fail` `retry`). So after a `command_sent` with `power`, report a change at once, and an unchanged state once, 2 to 3 s after the event. Not sooner: the device may still be switching, and the Hub takes one report a second, so an early "off" holds up the "on" that follows. A command sent again gives a new event, and all of this starts again.
 
 ##### Example: a TV switched by infrared
 1. The manifest has `"events": ["config_changed", "command_sent"]`, and the plugin polls the TV every 30 s.
 2. `command_sent` with `power` `on` arrives for its device `3`.
-3. The plugin reads the TV every 0.5 s, for 15 s at most, and reports the new state as soon as the TV shows it.
+3. The plugin reads the TV every 0.5 s, for 15 s at most, and reports the new state as soon as the TV shows it. When the TV shows no change after 2 to 3 s, it reports the old state once more (rule 6) and goes on reading.
 4. A step with `"complete": "verified"` that waits for this state ends then, not at the next slow poll.
 
 ##### Example: a TV wakes its soundbar over HDMI
