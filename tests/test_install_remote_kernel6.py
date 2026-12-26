@@ -94,11 +94,8 @@ class FakeRemote:
             return self.files.get(m.group(1), b"")[32:32 + int(m.group(2))].replace(b"\0", b"").decode(errors="replace")
         if m := re.match(r"(?:\S+ )?dd if=(\S+) bs=(\d+) count=1 2>/dev/null \| (?:\S+ )?md5sum", cmd):
             return f"{md5(self.files.get(m.group(1), b'')[:int(m.group(2))])}  -\n"
-        if m := re.fullmatch(r"rm -f '?([^' ]+)'?; (?:true|sync)", cmd):
-            self.files.pop(m.group(1), None)
-            return ""
-        if m := re.fullmatch(r"rm -f ((?:'[^']+' ?)+); true", cmd):   # several files
-            for f in re.findall(r"'([^']+)'", m.group(1)):
+        if m := re.fullmatch(r"rm -f ((?:'[^']+'|[^' ]+)(?: (?:'[^']+'|[^' ]+))*); (?:true|sync)", cmd):
+            for f in shlex.split(m.group(1)):   # one file or several, quoted or not
                 self.files.pop(f, None)
             return ""
         if cmd == irk.ED25519_USER_KEY_CHECK:
