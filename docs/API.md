@@ -5091,7 +5091,8 @@ Every client sends back all of `layouts`, with the records it does not know as i
     "web_activity_1": {
       "block": {
         "hidden": false,
-        "keys": { "mute": { "deviceId": "3", "command": "NightMode", "label": "Night" } }
+        "keys": { "mute": { "deviceId": "3", "command": "NightMode", "label": "Night" } },
+        "below": [{ "key": "home" }, { "key": "back" }, null]
       },
       "sections": [
         { "preset": "playback", "keys": [{ "key": "rewind" }, { "key": "play" }, null, { "key": "stop" }] },
@@ -5102,13 +5103,18 @@ Every client sends back all of `layouts`, with the records it does not know as i
 }
 ```
 
-`block` is the arrows with OK, then the volume keys, which `hidden` leaves out; its `keys` are the
-ones given another command or name (`up`, `left`, `select`, `right`, `down`, `volumeDown`, `mute`,
-`volumeUp`). `sections` have four slots a row, `null` for an empty one. A slot is a key of the app
-(`key`), which sends what the paired remotes' maps say, else a guess by name, or a button with the
-fields above; with both, that key sends the button's command. `preset` (`playback`, `navigation`,
-`other`, `colours`, `buttons`) gives a section the app's title in the user's language, `title` the
-user's own; without either it has none. A missing `block` or `sections` is the default's.
+`block` is the volume keys, the arrows with OK, then three places below them, all of which `hidden`
+leaves out; its `keys` are the ones given another command or name (`up`, `left`, `select`, `right`,
+`down`, `volumeDown`, `mute`, `volumeUp`). Its `below` is the three places from left to right, with
+the same entries as a slot of a section. `sections` have four slots a row, `null` for an empty one.
+A slot is a key of the app (`key`), which sends what the paired remotes' maps say, else a guess by
+name, or a button with the fields above; with both, that key sends the button's command. `preset`
+(`playback`, `navigation`, `other`, `colours`, `buttons`) gives a section the app's title in the
+user's language, `title` the user's own; without either it has none. A missing `block` or `sections`
+is the default's. A missing `below` is Home, Back and Exit (`home`, `back`, `exit`) in a record
+without `sections`, and three empty places in one with `sections`, which an app from before `below`
+saved. A `key` that is both in a section and in `below` counts in the section only: its place is
+empty.
 
 Answers of the mapping routes of this section: `GET /api/rf-mapping` returns the stored file as it
 is, or `{"ok": true, "mappings": []}` when the slot has none, and `500` with

@@ -5357,7 +5357,7 @@ paths:
       tags:
         - UI Remote Layout
       summary: Get customized web and touch UI remote button layouts
-      description: 'Retrieves layout definitions stored in /data/harmony/web_remote_layouts.json: activity_<id> and device_<id> (legacy, 40 places) and web_activity_<id> (the new web app: a block and sections; web_device_<id> is reserved). Their format is in docs/API.md 7.6.'
+      description: 'Retrieves layout definitions stored in /data/harmony/web_remote_layouts.json: activity_<id> and device_<id> (legacy, 40 places) and web_activity_<id> (the new web app: a block, with three places below its arrows, and sections; web_device_<id> is reserved). Their format is in docs/API.md 7.6.'
       responses:
         '200':
           description: 'The stored file, as it was saved (no ok field is added). While no file is stored: {"ok": true, "layouts": {}}.'
@@ -5385,7 +5385,9 @@ paths:
                 activity_123456:
                   grid: []
                 web_activity_123456:
-                  block: {hidden: false}
+                  block:
+                    hidden: false
+                    below: [{key: home}, {key: back}, null]
                   sections:
                     - preset: playback
                       keys: [{key: rewind}, {key: play}, null, {key: stop}]

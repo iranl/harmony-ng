@@ -2,7 +2,8 @@
   import type { Snippet } from 'svelte';
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import type { KeySnippet } from './Dpad.svelte';
-  import type { Slot } from './web-edit';
+  import KeySlots from './KeySlots.svelte';
+  import { ROW, type Slot } from './web-edit';
   import type { ShownSection } from './web-layout';
 
   /** The sections of a remote's keys (docs/UI_DESIGN.md 7.3), four slots a row. */
@@ -27,14 +28,7 @@
     {:else if title !== null}
       <SectionLabel {id} label={title} />
     {/if}
-    <div class="slots">
-      {#each keys as shown, slot (slot)}
-        {@const place: Slot = { kind: 'slot', section, slot }}
-        {#if shown}{@render key(shown, undefined, place)}{:else if empty}{@render empty(
-            place,
-          )}{:else}<span></span>{/if}
-      {/each}
-    </div>
+    <KeySlots {section} {keys} columns={ROW} {key} {empty} />
   </section>
 {/each}
 
@@ -43,12 +37,5 @@
     display: flex;
     margin: 0;
     font: inherit;
-  }
-
-  /* Four on every window, so that an empty slot stays where it was left. */
-  .slots {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--space-2);
   }
 </style>

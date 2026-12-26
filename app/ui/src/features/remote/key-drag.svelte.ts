@@ -14,7 +14,7 @@ const LONGEST_FRAME_MS = 50;
 /** A key off its slot, under the pointer. */
 export interface Dragged {
   readonly from: Slot;
-  /** The slot under it; null outside the grid. */
+  /** The slot under it; null where there is none. */
   readonly over: Slot | null;
   /** Where it is in the window, and its size. */
   readonly left: number;
@@ -24,7 +24,7 @@ export interface Dragged {
 }
 
 /**
- * Dragging a key of the grid to another slot (docs/BUTTON_EDITING_DESIGN.md 2.4), with the mouse
+ * Dragging a key from a slot to another, below the arrows too (docs/BUTTON_EDITING_DESIGN.md 2.4), with the mouse
  * or a finger. A slot is known by its `data-place`. `drop` runs when the key is let go on a slot,
  * its own included; Escape, or letting go elsewhere, leaves it where it was.
  */
