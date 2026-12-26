@@ -49,6 +49,7 @@ function setup({
   btStatus = null as BtStatusEvent | null,
   expanded = false,
   layouts = {} as Record<string, unknown> | Error,
+  inventory = { devices, error: null } as { devices: Device[] | null; error: unknown },
 } = {}) {
   // What the Hub stores: a test changes it to what a save or a copy writes.
   const hubMap = { current: map };
@@ -91,7 +92,7 @@ function setup({
       params: { slot, ...(activity && { activity }) },
       http: http as unknown as HubHttpClient,
       hub,
-      inventory: { devices, follow: () => undefined },
+      inventory: { ...inventory, follow: () => undefined },
       snackbar,
       loadRenderer,
       expanded: { current: expanded },
@@ -937,6 +938,41 @@ describe('RemoteButtonsScreen', () => {
       await userEvent.click(sheet.getByRole('button', { name: 'Copy' }));
       expect(key('Mute')).toHaveAccessibleName('Mute: Amp › Mute (Inherited)');
       await userEvent.selectOptions(sheet.getByLabelText('Copy from'), '2');
+      expect(sheet.queryByRole('alert')).toBeNull();
+    });
+
+    it('copies nothing when the map of another paired remote cannot be read', async () => {
+      const { http } = setup({ activity: '100', map, layouts });
+      await ready();
+      const get = http.get.getMockImplementation()!;
+      http.get.mockImplementation(async (path) => {
+        if (path === '/api/rf-mapping?slot=2') throw new Error('offline');
+        return get(path);
+      });
+      const sheet = await fromWeb();
+      expect(await sheet.findByRole('alert')).toHaveTextContent(/offline/);
+      expect(sheet.queryByText(/will change/)).toBeNull();
+    });
+
+    it('says why when the devices could not be read', async () => {
+      const inventory = { devices: null, error: new Error('offline') };
+      setup({ activity: '100', map, layouts, inventory });
+      const sheet = await fromWeb();
+      expect(await sheet.findByRole('alert')).toHaveTextContent(
+        'The devices could not be read from the Hub: offline',
+      );
+    });
+
+    it('drops the read of an earlier opening', async () => {
+      const { http } = setup({ activity: '100', map, layouts });
+      await ready();
+      const fail = holdNextCall(http.get, new Error('offline'));
+      const first = await fromWeb();
+      await userEvent.click(first.getByRole('button', { name: 'Close' }));
+      const sheet = await fromWeb();
+      expect(await sheet.findByText(/keys? will change:/)).toBeVisible();
+      fail();
+      await new Promise((resolve) => setTimeout(resolve, 0));
       expect(sheet.queryByRole('alert')).toBeNull();
     });
 

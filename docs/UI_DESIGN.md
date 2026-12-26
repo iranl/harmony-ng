@@ -311,8 +311,9 @@ below. A key of the grid, or of the three places below the arrows, can be dragge
 either, with a finger once held for 300 ms; the panel moves it without dragging. The three places
 always show there, an empty one with its "+", unless the block is hidden, which hides them too. The
 panel says what the key sends and where that comes from ("changed here", "Buttons step", "found by
-name"). Ctrl/Cmd+Z in the label field undoes the whole label, as one change of the remote. "Copy from", after the sections, takes the
-commands of a paired remote's keys (`BUTTON_EDITING_DESIGN.md` 4.5).
+name"). Ctrl/Cmd+Z in the label field undoes the whole label, as one change of the remote. "Copy
+from", after the sections, takes the commands of a paired remote's keys (`BUTTON_EDITING_DESIGN.md`
+4.5).
 
 A key says what it sends. It may get a label of its own. Without one, it keeps its name and icon
 while it sends one of its own commands (any device's `Menu` on Menu); given another command (a

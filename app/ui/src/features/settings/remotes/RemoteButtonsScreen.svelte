@@ -86,7 +86,7 @@
     http?: Pick<HubHttpClient, 'get' | 'post' | 'baseUrl'>;
     hub?: Pick<HubStore, 'rfStatus' | 'configChanged' | 'staleFiles' | 'markFresh'> &
       Partial<Pick<HubStore, 'lastButton' | 'btStatus'>>;
-    inventory?: Pick<InventoryStore, 'devices' | 'follow'>;
+    inventory?: Pick<InventoryStore, 'devices' | 'error' | 'follow'>;
     snackbar?: Pick<SnackbarService, 'show'>;
     loadRenderer?: typeof loadRemoteRenderer;
     /** The settings under the keys, from 840 px; keys and settings are two tabs below. */
@@ -384,6 +384,11 @@
   /** What the web remote's keys are found with, read as the sheet opens; null until then. */
   let web = $state.raw<{ layouts: RemoteLayouts['layouts']; remotes: PairedRemote[] } | null>(null);
   let webError = $state<string | null>(null);
+  /** Why the web remote's keys cannot be found: a read of the sheet failed, or the devices' did. */
+  const webProblem = $derived.by(() => {
+    if (webError || inventory.devices || !inventory.error) return webError;
+    return t('devices.load_failed', { error: errorMessage(inventory.error) });
+  });
   let webReads = 0;
 
   async function readWeb(): Promise<void> {
@@ -626,7 +631,7 @@
       {dirty}
       busy={busy === 'copy'}
       error={copyError}
-      keysError={webError}
+      keysError={webProblem}
       web={webActivity?.name}
       keyCopy={webCopy}
       onkeys={copyWeb}

@@ -73,6 +73,29 @@ const cellOf = (layout: WebLayout, role: KeyRole) => {
   return place && cellAt(layout, place);
 };
 
+it('names the very command of a plugin, in both directions', () => {
+  const plugins: Device = {
+    ...combined,
+    commands: ['kodi', 'cec'].map((plugin, i) => ({
+      id: `p_${i}`,
+      name: 'Play',
+      transport: 'plugin',
+      plugin,
+    })),
+  };
+  const cec = { transport: 'plugin', plugin: 'cec' };
+  const keys = activityKeys(movieActivity, [plugins], []);
+  const remote = paired({ [ID]: { Play: bind(plugins, 'Play', cec) } });
+  const toWeb = copyToWeb(layoutOf(), keys, remote, ID);
+  expect(cellOf(toWeb.result, 'play')).toMatchObject({ commandId: 'p_1', plugin: 'cec' });
+
+  const layout = layoutOf({}, [{ key: 'play', ...own(plugins, 'Play', cec) }]);
+  const toRemote = copyToRemote(paired({}), ID, layout, keys);
+  expect(toRemote.result.activities[ID]).toMatchObject({
+    Play: { commandId: 'p_1', plugin: 'cec' },
+  });
+});
+
 describe('from a physical remote to the web remote', () => {
   const toWeb = (layout: WebLayout, remote: PairedRemote, ...others: PairedRemote[]) =>
     copyToWeb(layout, keysWith(...others), remote, ID);

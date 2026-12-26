@@ -1,4 +1,4 @@
-import { commandOf } from '../../lib/services/devices';
+import { commandIndex, commandOf } from '../../lib/services/devices';
 import type { LayoutButton } from '../../lib/services/remote-layouts';
 import type { Device, DeviceCommand } from '../../lib/services/types';
 import {
@@ -46,21 +46,18 @@ const TINTS: ReadonlyMap<unknown, KeyColour> = new Map([
 export const tintOf = (variant: unknown): KeyColour | undefined => TINTS.get(variant);
 
 /**
- * A saved button as a key, or null when its device or its command is no longer on the Hub. Names
- * match as the legacy engine matched them; among one name on several transports of a combined
- * device, the command the button names by id, else by transport.
+ * A saved button as a key, or null when its device or its command is no longer on the Hub. The
+ * command is found as the Hub finds it (`commandIndex`), else by its name as the legacy engine
+ * matched names; one with no letter or digit that engine knows matches no other.
  */
 export function savedKey(button: LayoutButton, devices: readonly Device[]): RemoteKey | null {
   const device = devices.find(({ id }) => id === String(button.deviceId));
   if (!device || typeof button.command !== 'string') return null;
-  const name = commandKeyName(button.command);
-  const named = device.commands
-    .map(commandOf)
-    .filter((command) => commandKeyName(command.name) === name);
+  const commands = device.commands.map(commandOf);
+  const folded = commandKeyName(button.command);
   const command =
-    named.find(({ id }) => button.commandId !== undefined && String(id) === button.commandId) ??
-    named.find(({ transport }) => !!transport && transport === button.transport) ??
-    named[0];
+    commands[commandIndex(commands, button)] ??
+    commands.find(({ name }) => folded !== '' && commandKeyName(name) === folded);
   if (!command) return null;
   const label = button.label || command.name;
   // The fixed value of a Home Assistant slider or select (docs/API.md 12.4) goes with a Home

@@ -44,7 +44,7 @@
   import KeyGrid from './KeyGrid.svelte';
   import KeyPanel from './KeyPanel.svelte';
   import type { RemoteKey } from './keys';
-  import { activityKeys, readRemotes, type PairedRemote } from './mapped-keys';
+  import { activityKeys, readEveryRemote, readRemotes, type PairedRemote } from './mapped-keys';
   import RemoteFrame from './RemoteFrame.svelte';
   import VolumeKeys from './VolumeKeys.svelte';
   import {
@@ -211,8 +211,31 @@
   /** The paired remotes with keys to copy from. */
   const sources = $derived((remotes ?? []).filter(({ map }) => !emptyButtonMap(map)));
   let copying = $state(false);
+  /** Every map is read as the sheet opens: a copy made without one could leave out a key it sets. */
+  let mapsRead = $state(false);
+  let mapsError = $state<string | null>(null);
+  let mapReads = 0;
+
+  async function openCopy(): Promise<void> {
+    const run = ++mapReads;
+    mapsRead = false;
+    mapsError = null;
+    copying = true;
+    try {
+      const read = await readEveryRemote(http);
+      if (run !== mapReads) return;
+      remotes = read;
+      mapsRead = true;
+      if (sources.length === 0) mapsError = t('remote_map.copy_empty');
+    } catch (error) {
+      if (run === mapReads) {
+        mapsError = t('activity_editor.remotes_unreadable', { reason: errorMessage(error) });
+      }
+    }
+  }
 
   function keyCopy(from: number | null): KeyCopy<WebLayout> | null {
+    if (!mapsRead) return null;
     const source = sources.find(({ slot }) => slot.slot === from);
     return source && keys ? copyToWeb(editor.layout, keys, source, editor.activityId) : null;
   }
@@ -237,7 +260,7 @@
     const key = event.key.toLowerCase();
     // Ctrl+Y is Redo on Windows; Cmd+Y is the browser's on a Mac.
     const redoKey = key === 'y' && event.ctrlKey;
-    if ((key !== 'z' && !redoKey) || confirmingReplace || router.leavePending) return;
+    if ((key !== 'z' && !redoKey) || confirmingReplace || copying || router.leavePending) return;
     // The text of the command search is not of the remote: its own undo.
     if ((event.target as Element).matches?.('input[type="search"]')) return;
     event.preventDefault();
@@ -357,7 +380,7 @@
                   {t('remote_edit.add_section')}
                 </Button>
                 {#if sources.length > 0}
-                  <Button size="small" variant="tonal" onclick={() => (copying = true)}>
+                  <Button size="small" variant="tonal" onclick={() => void openCopy()}>
                     {t('remote_map.copy_from')}
                   </Button>
                 {/if}
@@ -405,6 +428,7 @@
   <CopySlotSheet
     slot={null}
     slots={sources.map(({ slot }) => slot)}
+    keysError={mapsError}
     {keyCopy}
     onkeys={copyKeys}
     onclose={() => (copying = false)}

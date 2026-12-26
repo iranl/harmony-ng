@@ -412,8 +412,8 @@ Back and Exit are copied wherever they are, in the three places or in a section.
 the three places is one of the web remote's own, and is left alone.
 
 "Copy from" is on a remote's page, where the web remote of the activity shown is one more source, and
-in the web remote's editor, where the sources are the paired remotes whose map binds something. In
-detail:
+in the web remote's editor, where the sources are the paired remotes whose map binds something. The
+Bluetooth remote (B25), which has a tab on the same page, is no source. In detail:
 
 - **What a key sends is copied,** also when the command is not set on the key itself: a remote's key
   may take it from the Off entry, a web key from the map it follows or the guess by name.
@@ -426,7 +426,12 @@ detail:
   device command stays, also when that comes from the Off entry, and so does a navigation key, which is
   never sent. A key that took its press from the Off entry keeps the long and double press it had there.
 - **A command that is gone** is not copied, and is replaced on the target. On a combined device the
-  very command is named, by its id and transport.
+  very command is named, by its id, transport and plugin. A command is found as the Hub finds it, by
+  its id first, so a renamed one is copied.
+- **An activity without keys of its own keeps its number pad:** the one it had from the Off entry is
+  written with its first key, by a copy or by hand, as the Hub then reads the activity's entry only.
+- **The maps are read as the sheet opens.** When one cannot be read, nothing is copied either way, and
+  the sheet says why: the web remote's keys follow all of them.
 - **Off has no web remote,** so its page offers the other remotes only.
 - **It fills the editor:** Undo in the web remote's, Revert on the remote's page, and nothing reaches
   the Hub before Save. Pushing to a touch remote stays a step of its own. From one physical remote to
@@ -449,7 +454,7 @@ In order, each useful alone. Sizes are estimates, compressed, for the app with i
 | 5 | The block and the grid with its sections, made by default; reads the new record (`API.md`); the release notes and the test of 4.3 | +2 KiB | #1082 |
 | 6 | "Edit web remote": select, panel, sections, empty slots, hide the block, move without dragging, undo, Save closes; the list goes away | +5 KiB | #1085 |
 | 7 | Dragging, with mouse and touch | +2 KiB | #1092 |
-| 8 | Copying between the web remote and a physical one | +3.4 KiB | #1217 |
+| 8 | Copying between the web remote and a physical one | +3.6 KiB | #1217 |
 | 9 | The volume keys above the arrows and the three places below them: default, record (`API.md`, `openapi.yaml`), editor, dragging; `UI_DESIGN.md` 7.3; the release notes | +0.7 KiB | #1205 |
 
 Step 9 does not need step 8 and went first. It changes no Hub code. Its tests start from each row of
@@ -457,7 +462,7 @@ the table in 4.3 and check that no key is lost, shown twice or moved from its sl
 app's key in a section and in `below`.
 
 The app measures 801.6 KiB of its 850 KiB budget on `main` (30d5286e4, 2026-12-26), step 9 included,
-and 805.0 KiB with step 8. Each pull request states its measured size.
+and 805.2 KiB with step 8. Each pull request states its measured size.
 
 The legacy interface gets none of this. Tests cover each step with a mouse, with touch, with the
 keyboard alone, and with axe in the light and dark themes.

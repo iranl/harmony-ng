@@ -96,12 +96,23 @@ function withExplicitFallback(activities: Activities): Activities {
   return { ...activities, [OFF_ID]: JSON.parse(JSON.stringify(keys)) as Entry };
 }
 
+/** The number pad's fields, which the Hub reads together from one entry (numpadDeviceOf()). */
+const NUMPAD_FIELDS = ['numpadDevice', 'numpadDisabled'];
+
+/** The fallback entry's number pad fields, for an activity that gets its first field of its own. */
+function inheritedNumpad(activities: Activities): Entry {
+  const fallback = fallbackEntry(activities) ?? {};
+  return Object.fromEntries(
+    NUMPAD_FIELDS.flatMap((field) => (field in fallback ? [[field, fallback[field]]] : [])),
+  );
+}
+
 /**
  * Sets (or, with null, removes) a field of an activity's entry: a key's binding, or an option
  * such as `numpadDevice`. The Off context edits the fallback entry. When the edit would change
  * which entry is the fallback (an activity left empty, a second one filled, Off bound in a map
  * without `-1`), the fallback is first made explicit, so the keys of the other activities keep
- * resolving as they did.
+ * resolving as they did. An activity that took its number pad from the fallback keeps it.
  */
 export function withActivityKey(
   map: RemoteSlotMap,
@@ -112,9 +123,13 @@ export function withActivityKey(
   const edit = (activities: Activities): Activities => {
     const id = fallbackId(activities);
     const target = activityId === OFF_ID && explicitFallback(id) ? id! : activityId;
-    const entry: Entry = { ...activities[target] };
+    const own = activities[target];
+    const inherits = !NUMPAD_FIELDS.includes(key) && (!isEntry(own) || navOnly(own));
+    let entry: Entry = { ...own };
     if (value === null) delete entry[key];
     else entry[key] = value;
+    if (inherits && Object.keys(entry).length > 0 && !navOnly(entry))
+      entry = { ...inheritedNumpad(activities), ...entry };
     const next = { ...activities, [target]: entry };
     if (Object.keys(entry).length === 0 && !explicitFallback(target)) delete next[target];
     return next;
