@@ -19,6 +19,8 @@
  *     after it and the host's turn in the queue; a new key starts them again. Without them there is
  *     no limit
  *   - BLE: forget cancels a connection being set up; the key store gets a record only on change
+ *   - hosts that do not answer take turns, on a radio that pages one host at a time: a turn ends with
+ *     its page, so the next host is not refused; who gets a turn, and when nobody does
  *   - link ends for hub_daemon's device state (docs/API.md 13.2): a connection attempt that gets
  *     no answer is "timeout", one the Hub cancelled or a link it closed itself (disconnect_host,
  *     pairing mode) is "hub", another failure "failed", each with the time; a connected host
@@ -28,6 +30,14 @@
  *     is left alone */
 #include "bt_fake_btstack.h"
 #define ACTIVITIES_FILE TEST_DIR "/activities.json"
+
+/* Each read of the activities' file by the code below, counted */
+static int s_config_reads;
+static FILE *counted_fopen(const char *path, const char *mode) {
+    if (strcmp(path, ACTIVITIES_FILE) == 0 && mode[0] == 'r') s_config_reads++;
+    return fopen(path, mode);
+}
+#define fopen counted_fopen
 
 /* ---- the code ---- */
 #include "../payload/source/hub_btstack/bt_state.c"
@@ -67,11 +77,22 @@ unsigned int sleep(unsigned int s) {
     return syscall(SYS_nanosleep, &ts, NULL) == 0 ? 0 : s;
 }
 
+/* The clock: the real one, or the one of the simulated radio (sim_begin()) while it runs */
+static uint64_t s_sim_ms;
+time_t time(time_t *out) {
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    time_t now = s_sim_ms ? (time_t)(s_sim_ms / 1000) : ts.tv_sec;
+    if (out) *out = now;
+    return now;
+}
+
 static int s_fail;
 #define CHECK(cond, ...) do { if (!(cond)) { printf("[-] FAIL: " __VA_ARGS__); printf("\n"); s_fail = 1; } else { printf("  ok  " __VA_ARGS__); printf("\n"); } } while (0)
 
 static const uint8_t ADDR_A[6] = {0x00, 0x11, 0x22, 0x33, 0x44, 0x01};
 static const uint8_t ADDR_B[6] = {0x00, 0x11, 0x22, 0x33, 0x44, 0x02};
+static const uint8_t ADDR_C[6] = {0x00, 0x11, 0x22, 0x33, 0x44, 0x03};
 
 static void fire(btstack_timer_source_t *ts) {
     if (!ts->armed) return;
@@ -311,73 +332,212 @@ static void test_files(void) {
     tlv_impl = NULL;
 }
 
-/* The loop for A runs until nothing is tried any more, B waits; how often each is tried, and the
- * tick of B's first attempt */
-static int s_tries_a, s_tries_b, s_first_b, s_ticks;
-static void run_turns(void) {
-    s_tries_a = s_tries_b = s_first_b = 0;
-    for (s_ticks = 0; s_ticks < 200 && g_host_reconnect_active; s_ticks++) {
-        g_host_connecting_start -= 5; /* the attempt had its time */
-        int n = count_calls("hid_device_connect");
-        host_reconnect_timer_handler(&g_host_reconnect_timer);
-        if (count_calls("hid_device_connect") == n) continue;
-        if (memcmp(g_host_reconnect_target, ADDR_A, 6) == 0) s_tries_a++;
-        else if (s_tries_b++ == 0) s_first_b = s_ticks + 1;
-    }
+/* The reconnect loop runs for this host */
+static bool loop_for(const uint8_t addr[6]) {
+    return g_host_reconnect_active && memcmp(g_host_reconnect_target, addr, 6) == 0;
 }
 
-static void setup_turns(const char *activity) {
+/* A radio as the Hub's, with hosts A, B and C that are off: it pages one host at a time. A page ends
+ * after 15.36 s (0x04); a request for another host during it is refused at once (0x0c); one more for
+ * the host being paged changes nothing. The reconnect loop's timer runs on the same clock. */
+#define SIM_START 1700000000000ull
+#define SIM_PAGE_MS 15360
+typedef struct {
+    int pages, refused;
+    uint64_t first, last; /* ms from the start to its first and last page */
+    bool setting_up;
+    uint64_t fails_at;
+    uint8_t status;
+} sim_host_t;
+static sim_host_t s_sim[3];
+#define SIM_A s_sim[0]
+#define SIM_B s_sim[1]
+#define SIM_C s_sim[2]
+static uint64_t s_sim_page_end, s_sim_timer_at;
+static bool s_sim_silent; /* the event that ends an attempt never comes */
+
+static void sim_connect(const uint8_t *addr) {
+    sim_host_t *h = &s_sim[addr[5] - 1];
+    if (h->setting_up) return;
+    h->setting_up = true;
+    if (s_sim_ms < s_sim_page_end) {
+        h->refused++;
+        h->status = 0x0c;
+        h->fails_at = s_sim_ms + 20;
+        return;
+    }
+    h->last = s_sim_ms - SIM_START;
+    if (h->pages++ == 0) h->first = h->last;
+    h->status = 0x04;
+    h->fails_at = s_sim_page_end = s_sim_ms + SIM_PAGE_MS;
+}
+
+static void sim_timer(btstack_timer_source_t *ts) {
+    if (ts == &g_host_reconnect_timer) s_sim_timer_at = s_sim_ms + ts->timeout;
+}
+
+/* Until so many seconds after the start, or until the loop ended */
+static void sim_run(unsigned int until_s) {
+    static const uint8_t *const addrs[3] = { ADDR_A, ADDR_B, ADDR_C };
+    while (g_host_reconnect_active && s_sim_ms < SIM_START + until_s * 1000ull) {
+        s_sim_ms += 20;
+        for (int i = 0; i < 3; i++) {
+            if (!s_sim[i].setting_up || s_sim_silent || s_sim_ms < s_sim[i].fails_at) continue;
+            s_sim[i].setting_up = false;
+            bt_host_sdp_done(addrs[i]);
+            host_open_failed(addrs[i], 0, s_sim[i].status);
+        }
+        if (s_sim_ms >= s_sim_timer_at) fire(&g_host_reconnect_timer);
+    }
+}
+#define SIM_ALL 2000 /* s: longer than any loop here */
+
+/* The activity runs, no host is connected and the loop for A starts */
+static void sim_begin(const char *activity) {
     setup_hosts();
     g_hosts[0].connected = g_hosts[1].connected = false;
     g_hosts[0].hid_cid = g_hosts[1].hid_cid = 0;
+    register_host_target(ADDR_C, NULL);
     snprintf(s_activity, sizeof(s_activity), "%s", activity);
+    memset(s_sim, 0, sizeof(s_sim));
+    s_sim_ms = SIM_START;
+    s_sim_page_end = 0;
+    s_sim_silent = false;
+    s_config_reads = 0;
+    s_fake_on_connect = sim_connect;
+    s_fake_on_add_timer = sim_timer;
     start_host_reconnect(ADDR_A, MAX_HOST_RECONNECT_ATTEMPTS);
 }
+
+static void sim_end(void) {
+    stop_host_reconnect();
+    s_fake_on_connect = NULL;
+    s_fake_on_add_timer = NULL;
+    s_sim_ms = 0;
+}
+
+/* Its first page began right after page n of the hosts before it (the loop looks every 1 or 2 s) */
+static bool after_page(const sim_host_t *h, int n) {
+    return h->pages && h->first >= (uint64_t)n * SIM_PAGE_MS && h->first <= (uint64_t)n * (SIM_PAGE_MS + 2000);
+}
+#define KEY_FOR_A "TARGET 00:11:22:33:44:01\nCONSUMER 0223\n"
+#define KEY_FOR_B "TARGET 00:11:22:33:44:02\nCONSUMER 0223\n"
 
 static void link_ends(int i, uint8_t reason, unsigned int ms_between);
 
 static void test_turns(void) {
-    printf("[-] two hosts that do not answer take turns\n");
+    printf("[-] hosts that do not answer take turns\n");
     write_file(DEVICES_FILE, "{\"devices\":[{\"id\":\"1\",\"type\":\"BT\",\"bdaddr\":\"00:11:22:33:44:01\"},"
-                             "{\"id\":\"2\",\"type\":\"BT\",\"bdaddr\":\"00:11:22:33:44:02\"}]}");
-    write_file(ACTIVITIES_FILE, "{\"activities\":[{\"id\":\"1\",\"deviceIds\":[\"1\",\"2\"]},{\"id\":\"2\",\"deviceIds\":[\"1\"]}]}");
-    setup_turns("1");
-    rq_push(ADDR_B);
-    run_turns();
-    CHECK(s_first_b == 4, "both of the activity: B's turn comes after three more attempts to A (it was %d; it waited for all 25)", s_first_b);
-    CHECK(!g_host_reconnect_active && rq_count() == 0, "both give up in the end (%d ticks)", s_ticks);
-    CHECK(s_tries_a >= 24 && s_tries_a <= 26 && s_tries_b >= 24 && s_tries_b <= 26, "each host has its 25 attempts (A %d, B %d)", s_tries_a, s_tries_b);
+                             "{\"id\":\"2\",\"type\":\"BT\",\"bdaddr\":\"00:11:22:33:44:02\",\"btAutoReconnect\":0},"
+                             "{\"id\":\"3\",\"type\":\"BT\",\"bdaddr\":\"00:11:22:33:44:03\"}]}");
+    write_file(ACTIVITIES_FILE, "{\"activities\":[{\"id\":\"1\",\"deviceIds\":[\"1\",\"2\"]},{\"id\":\"2\",\"deviceIds\":[\"1\"]},"
+                                "{\"id\":\"3\",\"deviceIds\":[\"1\",\"3\"]}]}");
+    sim_begin("1");
+    host_waits(ADDR_B, 0);
+    sim_run(SIM_ALL);
+    CHECK(after_page(&SIM_B, 1), "both of the activity: B's turn comes when A's page ended (%d ms)", (int)SIM_B.first);
+    CHECK(!g_host_reconnect_active && rq_count() == 0, "both give up in the end");
+    CHECK(SIM_A.pages >= 6 && SIM_B.pages >= 6, "each host is really paged (A %d, B %d times; B was twice)", SIM_A.pages, SIM_B.pages);
+    CHECK(SIM_A.refused + SIM_B.refused <= 1, "and no turn goes to refused attempts (%d; it was 22)", SIM_A.refused + SIM_B.refused);
 
-    setup_turns("2");
-    rq_push(ADDR_B); /* connected before a restart, for example */
-    run_turns();
-    CHECK(s_first_b > 25, "the activity uses only A: B waits until A gave up (%d)", s_first_b);
+    sim_begin("2");
+    host_waits(ADDR_B, 0); /* connected before a restart, for example */
+    sim_run(SIM_ALL);
+    CHECK(SIM_A.pages >= 6 && SIM_B.pages && SIM_B.first > SIM_A.last, "the activity uses only A: B waits until A gave up (A's last page at %d ms, B's first at %d ms)",
+          (int)SIM_A.last, (int)SIM_B.first);
+    CHECK(s_config_reads <= SIM_A.pages, "the config is read once a turn (%d times)", s_config_reads);
 
-    setup_turns("2");
-    fifo_lines("TARGET 00:11:22:33:44:02\nCONSUMER 0223\n"); /* during A's attempt */
+    sim_begin("1");
+    sim_run(40); /* the third page of A */
+    host_waits(ADDR_B, 0);
+    sim_run(60);
+    CHECK(after_page(&SIM_B, 3) && SIM_B.refused == 0, "B asked for when A was tried for long: it too waits for the end of the page (%d ms, %d refused)",
+          (int)SIM_B.first, SIM_B.refused);
+
+    sim_begin("1");
+    s_sim_silent = true;
+    host_waits(ADDR_B, 0);
+    sim_run(40);
+    CHECK(count_calls("hid_device_connect 02") > 0, "an attempt whose end is never reported does not keep the turn for ever");
+
+    sim_begin("2");
+    sim_run(2);
+    fifo_lines(KEY_FOR_B); /* 10 s old before the page of A ends */
     CHECK(memcmp(g_host_reconnect_target, ADDR_A, 6) == 0 && rq_count() == 1, "a key for B while A is tried: B waits");
-    run_turns();
-    CHECK(s_first_b == 4, "a kept key is for B: its turn comes, though the activity does not use it (%d)", s_first_b);
+    sim_run(60);
+    CHECK(after_page(&SIM_B, 1), "its turn comes, though the activity does not use it and the key is too old by then (%d ms)", (int)SIM_B.first);
 
-    setup_turns("1");
-    fifo_lines("TARGET 00:11:22:33:44:01\nCONSUMER 0223\n"); /* for the loop's own host */
-    rq_push(ADDR_B);
-    run_turns();
-    CHECK(s_first_b > 25, "a key is kept for A: A keeps the turn (%d)", s_first_b);
+    sim_begin("2");
+    host_waits(ADDR_C, 0);
+    sim_run(8);
+    fifo_lines(KEY_FOR_B);
+    sim_run(SIM_ALL);
+    CHECK(after_page(&SIM_B, 1) && SIM_C.pages && SIM_C.first > SIM_A.last, "a key gives a turn only to its own host: C, which waits longer, gets none");
 
-    setup_turns("1");
-    host_tries_set(ADDR_B, 21); /* from the turns before it connected */
-    g_hosts[1].connected = true;
-    g_hosts[1].hid_cid = 0x42;
-    g_hosts[1].acl_handle = 0x4d;
-    link_ends(1, 0x08, 0);
-    CHECK(rq_count() == 1 && host_tries(ADDR_B) == 0, "a host that connected and lost its link waits with no attempts (%d)", host_tries(ADDR_B));
+    sim_begin("3");
+    host_waits(ADDR_C, 0);
+    sim_run(8);
+    fifo_lines(KEY_FOR_B);
+    sim_run(60);
+    CHECK(after_page(&SIM_B, 1) && after_page(&SIM_C, 2), "the host of a fresh key goes before one of the activity (B %d, C %d ms)", (int)SIM_B.first, (int)SIM_C.first);
 
-    setup_turns("1");
+    sim_begin("3");
+    host_waits(ADDR_C, 0);
+    sim_run(2);
+    fifo_lines(KEY_FOR_B);
+    sim_run(60);
+    CHECK(after_page(&SIM_C, 1) && after_page(&SIM_B, 2), "that of a key too old to be sent takes its place in the queue (C %d, B %d ms)", (int)SIM_C.first, (int)SIM_B.first);
+
+    sim_begin("1");
+    host_waits(ADDR_B, 0);
+    sim_run(8);
+    fifo_lines(KEY_FOR_A); /* for the loop's own host */
+    sim_run(60);
+    CHECK(after_page(&SIM_B, 2), "a fresh key is kept for A: A has another turn (%d ms)", (int)SIM_B.first);
+
+    sim_begin("1");
+    host_waits(ADDR_B, 0);
+    sim_run(2);
+    fifo_lines(KEY_FOR_A);
+    sim_run(60);
+    CHECK(after_page(&SIM_B, 1), "a key too old to be sent keeps no turn (%d ms)", (int)SIM_B.first);
+
+    sim_begin("1");
+    host_waits(ADDR_B, 0);
+    g_host_pairing = true;
+    sim_run(60);
+    CHECK(loop_for(ADDR_A) && SIM_B.pages + SIM_B.refused == 0 && rq_count() == 1, "pairing mode: no turns");
+    g_host_pairing = false;
+
+    sim_begin("1");
+    sim_run(8);
+    fifo_lines(KEY_FOR_B);
+    snprintf(s_activity, sizeof(s_activity), "-1");
+    sim_run(60);
+    CHECK(loop_for(ADDR_A) && SIM_B.pages + SIM_B.refused == 0 && rq_count() == 1, "Hub off: no turns, also with a key kept, and B is not lost");
+
+    sim_begin("1");
+    host_waits(ADDR_B, 0);
+    sim_run(35); /* A's second turn */
+    int tries = host_tries(ADDR_B);
+    execute_btstack_cmd("connect_host 00:11:22:33:44:02");
+    CHECK(loop_for(ADDR_A) && tries >= 3 && host_tries(ADDR_B) == 0, "asked for again while it waits: B's attempts start anew (%d, then %d)", tries, host_tries(ADDR_B));
+    sim_end();
+
+    sim_begin("3");
+    host_tries_set(ADDR_C, 21); /* from the turns before it connected */
+    g_hosts[2].connected = true;
+    g_hosts[2].hid_cid = 0x43;
+    g_hosts[2].acl_handle = 0x4e;
+    link_ends(2, 0x08, 0);
+    CHECK(rq_count() == 1 && host_tries(ADDR_C) == 0, "a host that connected and lost its link waits with no attempts (%d)", host_tries(ADDR_C));
+
+    sim_begin("1");
     host_tries_set(ADDR_B, 20);
     execute_btstack_cmd("host_forget 00:11:22:33:44:02");
     register_host_target(ADDR_B, NULL);
     CHECK(host_tries(ADDR_B) == 0, "a host in the slot of a forgotten one starts its attempts anew (%d)", host_tries(ADDR_B));
+    sim_end();
     unlink(DEVICES_FILE);
     unlink(ACTIVITIES_FILE);
 }
@@ -635,10 +795,6 @@ static void setup_two_links(void) {
     g_hosts[1].hid_cid = 0x42;
     g_hosts[1].acl_handle = 0x4d;
     g_active_host_idx = 1;
-}
-
-static bool loop_for(const uint8_t addr[6]) {
-    return g_host_reconnect_active && memcmp(g_host_reconnect_target, addr, 6) == 0;
 }
 
 static void test_link_lost(void) {
