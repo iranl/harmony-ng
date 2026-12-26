@@ -1973,6 +1973,7 @@ const fr: Catalog = {
     keypad_hint:
       'Les flèches déplacent, Entrée vaut OK, Retour arrière vaut Retour ; les touches multimédia lisent, mettent en pause et avancent.',
     volume_overline: 'Vol',
+    below_arrows: 'Sous les flèches',
     modes: 'Mode de la télécommande',
     mode_buttons: 'Boutons',
     mode_keyboard: 'Clavier',

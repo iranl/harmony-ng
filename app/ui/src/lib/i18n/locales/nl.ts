@@ -1964,6 +1964,7 @@ const nl: Catalog = {
     keypad_hint:
       'Pijltjestoetsen bewegen, Enter is OK, Backspace is Terug; mediatoetsen spelen, pauzeren en spoelen.',
     volume_overline: 'Vol',
+    below_arrows: 'Onder de pijlen',
     modes: 'Afstandsbedieningsmodus',
     mode_buttons: 'Knoppen',
     mode_keyboard: 'Toetsenbord',

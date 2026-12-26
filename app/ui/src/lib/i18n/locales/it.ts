@@ -1948,6 +1948,7 @@ const it: Catalog = {
     keypad_hint:
       'Le frecce spostano, Invio è OK, Backspace è Indietro; i tasti multimediali riproducono, mettono in pausa e scorrono.',
     volume_overline: 'Vol',
+    below_arrows: 'Sotto le frecce',
     modes: 'Modalità del telecomando',
     mode_buttons: 'Pulsanti',
     mode_keyboard: 'Tastiera',

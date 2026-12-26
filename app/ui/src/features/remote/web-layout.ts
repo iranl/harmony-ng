@@ -30,8 +30,9 @@ import { legacyCaption } from './legacy-layout';
 
 /**
  * The web remote's own layout (docs/BUTTON_EDITING_DESIGN.md 2.1 and 4.3, docs/API.md 7.6): the
- * block of arrows and volume, then sections of four slots a row. It has its own record beside the
- * legacy one, which this app reads for a remote that has none yet, and never writes.
+ * block of volume and arrows with three places below it, then sections of four slots a row. It has
+ * its own record beside the legacy one, which this app reads for a remote that has none yet, and
+ * never writes.
  */
 
 /** The keys of the block, which keep their place. */
@@ -47,6 +48,9 @@ export const BLOCK_KEYS = [
 ] as const satisfies readonly KeyRole[];
 export type BlockKey = (typeof BLOCK_KEYS)[number];
 
+/** The keys of the three places below the arrows, by default. */
+const BELOW_KEYS = ['home', 'back', 'exit'] as const satisfies readonly KeyRole[];
+
 /** A key as stored: one of the app's (`key`), a button of the user's, or the first sending a command given to it. */
 export type WebKey = Partial<LayoutButton> & { key?: string };
 
@@ -58,7 +62,7 @@ const PRESETS = {
   ],
   navigation: [
     'remote.navigation_page',
-    ['back', 'home', 'exit', 'menu', 'channelUp', 'channelDown', 'pageUp', 'pageDown'],
+    ['menu', 'channelUp', 'channelDown', 'pageUp', 'pageDown'],
   ],
   other: ['remote.other_keys', ['guide', 'info', 'dvr']],
   colours: ['remote.colour_keys', KEY_COLOURS],
@@ -69,8 +73,11 @@ const PRESETS = {
 } as const satisfies Record<string, readonly [MessageKey, readonly KeyRole[]]>;
 type Preset = keyof typeof PRESETS;
 
-/** The app's keys of the grid, in the order of the default. */
-export const GRID_ROLES: readonly KeyRole[] = Object.values(PRESETS).flatMap(([, roles]) => roles);
+/** The app's keys outside the block, in the order of the default. */
+export const FREE_ROLES: readonly KeyRole[] = [
+  ...BELOW_KEYS,
+  ...Object.values(PRESETS).flatMap(([, roles]) => roles),
+];
 
 export interface WebSection {
   preset?: string;
@@ -81,7 +88,12 @@ export interface WebSection {
 
 /** A layout as stored; the fields this app does not know go back as they were. */
 export interface WebLayout {
-  block: { hidden?: boolean; keys?: Partial<Record<BlockKey, WebKey>> };
+  block: {
+    hidden?: boolean;
+    keys?: Partial<Record<BlockKey, WebKey>>;
+    /** The three places below the arrows; an empty one is null. */
+    below: (WebKey | null)[];
+  };
   sections: WebSection[];
 }
 
@@ -108,23 +120,39 @@ export function webLayout(
 ): WebLayout {
   const record: unknown = layouts?.[webLayoutKey(key)];
   if (!isRecord(record)) return madeLayout(source, layouts?.[key]);
-  const { block, sections } = record;
-  return {
-    ...record,
-    block: isRecord(block) ? block : {},
-    sections: Array.isArray(sections)
-      ? sections.filter(isRecord).map((section) => ({
-          ...section,
-          keys: Array.isArray(section.keys)
-            ? section.keys.map((cell: unknown) => (isRecord(cell) ? cell : null))
-            : [],
-        }))
-      : madeLayout(source).sections,
-  };
+  const block = isRecord(record.block) ? record.block : {};
+  // Sections saved before there were places below the arrows have all the keys the user kept.
+  const { block: usual, sections }: WebLayout = Array.isArray(record.sections)
+    ? {
+        block: { below: [] },
+        sections: record.sections
+          .filter(isRecord)
+          .map((section) => ({ ...section, keys: cells(section.keys) })),
+      }
+    : madeLayout(source);
+  const below = Array.isArray(block.below) ? cells(block.below) : usual.below;
+  return { ...record, block: { ...block, below: placesBelow(below, sections) }, sections };
+}
+
+/** Stored keys; what is none is an empty slot. */
+const cells = (keys: unknown): (WebKey | null)[] =>
+  Array.isArray(keys) ? keys.map((cell: unknown) => (isRecord(cell) ? cell : null)) : [];
+
+/**
+ * The three places, without the app's keys that a section has: an app that does not know the places,
+ * or an edit with the block hidden, put them there last.
+ */
+function placesBelow(below: WebLayout['block']['below'], sections: readonly WebSection[]) {
+  const inSections = new Set(sections.flatMap(({ keys }) => keys.map((cell) => cell?.key)));
+  return BELOW_KEYS.map((_, slot) => {
+    const cell = below[slot] ?? null;
+    return isKeyRole(cell?.key) && inSections.has(cell.key) ? null : cell;
+  });
 }
 
 /**
- * The layout made for the user: the keys the devices have a command for, in the app's sections.
+ * The layout made for the user: Home, Back and Exit below the arrows, and the other keys the
+ * devices have a command for in the app's sections.
  * From a legacy layout, a key it changed keeps its command, name and colour, and its on-screen
  * buttons take the place of the default ones, and of an unchanged key that sends the same.
  */
@@ -139,26 +167,25 @@ function madeLayout(
   const sent = buttons.flatMap((button) => savedKey(button, devices)?.binding ?? []);
   const cell = (role: KeyRole): WebKey =>
     changed[role] ? changedKey(role, grid[EDITABLE_KEYS.get(role)!]!) : { key: role };
+  /** Whether a button of the user's takes the place of a key. */
+  const replaced = (role: KeyRole): boolean => {
+    const binding = keys[role];
+    return !changed[role] && !!binding && sent.some((other) => sameCommand(other, binding));
+  };
 
   const sections = Object.entries(PRESETS).map(([preset, [, roles]]) => ({
     preset,
     keys:
       preset === 'buttons' && buttons.length > 0
         ? buttons
-        : roles
-            .filter((role) => {
-              const binding = keys[role];
-              return (
-                binding && (changed[role] || !sent.some((other) => sameCommand(other, binding)))
-              );
-            })
-            .map(cell),
+        : roles.filter((role) => keys[role] && !replaced(role)).map(cell),
   }));
   return {
     block: {
       keys: Object.fromEntries(
         BLOCK_KEYS.filter((role) => changed[role]).map((role) => [role, cell(role)]),
       ),
+      below: BELOW_KEYS.map((role) => (replaced(role) ? null : cell(role))),
     },
     sections: sections.filter((section) => section.keys.length > 0),
   };
@@ -184,6 +211,8 @@ export interface ShownSection {
 export interface WebRemote {
   /** Null when hidden. */
   block: Record<BlockKey, RemoteKey> | null;
+  /** The three places below the arrows; none with the block hidden. */
+  below: (RemoteKey | null)[];
   sections: ShownSection[];
   /** The key a keyboard key presses: the one shown for the role, else the app's own. */
   key: (role: KeyRole) => RemoteKey | null;
@@ -204,13 +233,17 @@ export function webRemote(
           return [role, webKey(key, bindings, devices)];
         }),
       ) as Record<BlockKey, RemoteKey>);
+  const shown = (keys: readonly (WebKey | null)[]) =>
+    keys.map((cell) => cell && webKey(cell, bindings, devices));
+  const below = block ? shown(layout.block.below) : [];
   const sections = layout.sections.map((section) => ({
     title: sectionTitle(section),
-    keys: section.keys.map((cell) => cell && webKey(cell, bindings, devices)),
+    keys: shown(section.keys),
   }));
-  const placed = [...Object.values(block ?? {}), ...sections.flatMap(({ keys }) => keys)];
+  const placed = [...Object.values(block ?? {}), ...below, ...sections.flatMap(({ keys }) => keys)];
   return {
     block,
+    below,
     sections,
     key: (role) =>
       placed.find((key) => key?.role === role) ??
@@ -266,13 +299,17 @@ function webKey(stored: WebKey, bindings: KeyBindings, devices: readonly Device[
   };
 }
 
+/** Keys as the running remote shows them: one that sends nothing is an empty slot. */
+export const usableKeys = (keys: readonly (RemoteKey | null)[]): (RemoteKey | null)[] =>
+  keys.map((key) => (key?.binding ? key : null));
+
 /**
- * The sections as the running remote shows them: a key that sends nothing is an empty slot, so the
- * others stay where they are; a section with none left is not shown.
+ * The sections as the running remote shows them: their keys stay where they are; a section with none
+ * left is not shown.
  */
 export function usableSections(sections: readonly ShownSection[]): ShownSection[] {
   return sections.flatMap(({ title, keys }) => {
-    const usable = keys.map((key) => (key?.binding ? key : null));
+    const usable = usableKeys(keys);
     const last = usable.findLastIndex(Boolean);
     return last < 0 ? [] : [{ title, keys: usable.slice(0, last + 1) }];
   });

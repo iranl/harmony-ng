@@ -3,7 +3,7 @@ import { commandSlot } from '../../lib/services/devices';
 import type { KeyRole } from './keys';
 import {
   BLOCK_KEYS,
-  GRID_ROLES,
+  FREE_ROLES,
   type BlockKey,
   type WebKey,
   type WebLayout,
@@ -19,10 +19,13 @@ import {
 export type Place =
   { kind: 'block' } | { kind: 'key'; role: BlockKey } | { kind: 'section'; section: number } | Slot;
 
-/** A slot of the grid; one past a section's keys is empty. */
+/** The three places below the arrows, as the section of their slots. */
+export const BELOW = 'below';
+
+/** A slot of the grid, or a place below the arrows; one past a section's keys is empty. */
 export interface Slot {
   kind: 'slot';
-  section: number;
+  section: number | typeof BELOW;
   slot: number;
 }
 
@@ -31,9 +34,13 @@ export const placeId = (place: Place | null): string => Object.values(place ?? {
 
 /** The slot such a word names; null for any other place. */
 export function slotOf(id: string | undefined): Slot | null {
-  const [, section, slot] = /^slot-(\d+)-(\d+)$/.exec(id ?? '') ?? [];
-  return slot === undefined ? null : { kind: 'slot', section: Number(section), slot: Number(slot) };
+  const [, section, slot] = /^slot-(\d+|below)-(\d+)$/.exec(id ?? '') ?? [];
+  if (section === undefined) return null;
+  return { kind: 'slot', section: sectionOf(section), slot: Number(slot) };
 }
+
+/** The section of a slot, from its text. */
+export const sectionOf = (text: string): Slot['section'] => (text === BELOW ? BELOW : Number(text));
 
 export const samePlace = (a: Place | null, b: Place | null): boolean => placeId(a) === placeId(b);
 
@@ -44,13 +51,27 @@ export const ROW = 4;
 export const slotCount = (keys: readonly unknown[]): number =>
   Math.max(1, Math.ceil(keys.length / ROW)) * ROW;
 
+/** What the slots of a section, or the places below the arrows, hold. */
+const keysOf = ({ block, sections }: WebLayout, section: Slot['section']): WebSection['keys'] =>
+  section === BELOW ? block.below : (sections[section]?.keys ?? []);
+
+/** The last slot a key can move later to. */
+export const lastSlot = (layout: WebLayout, section: Slot['section']): number => {
+  const keys = keysOf(layout, section);
+  return (section === BELOW ? keys.length : slotCount(keys)) - 1;
+};
+
+/** Whether a key can go below the arrows: a place is empty there, and shown. */
+export const hasFreeBelow = ({ block }: WebLayout): boolean =>
+  !block.hidden && block.below.includes(null);
+
 /** The colours a button can be given, as stored (`BUTTON_VARIANTS` of the legacy editor). */
 export const BUTTON_VARIANTS = ['', 'primary', 'accent', 'warning', 'danger'] as const;
 
 /** The key stored at a place; null for an empty slot, or a place that has none. */
 export function cellAt(layout: WebLayout, place: Place): WebKey | null {
   if (place.kind === 'key') return { ...layout.block.keys?.[place.role], key: place.role };
-  if (place.kind === 'slot') return layout.sections[place.section]?.keys[place.slot] ?? null;
+  if (place.kind === 'slot') return keysOf(layout, place.section)[place.slot] ?? null;
   return null;
 }
 
@@ -76,6 +97,10 @@ export function withCell(layout: WebLayout, place: Place, cell: WebKey | null): 
     return { ...layout, block: { ...layout.block, keys } };
   }
   if (place.kind !== 'slot') return layout;
+  if (place.section === BELOW) {
+    const below = layout.block.below.with(place.slot, cell);
+    return { ...layout, block: { ...layout.block, below } };
+  }
   return withSection(layout, place.section, (section) => ({
     ...section,
     keys: filled(section.keys, place.slot + 1).with(place.slot, cell),
@@ -103,8 +128,8 @@ export const trimmed = (layout: WebLayout): WebLayout => ({
 });
 
 /** The first empty slot of a section, in a new row when it is full. */
-export function freeSlot(layout: WebLayout, section: number): Slot {
-  const { keys } = layout.sections[section]!;
+export function freeSlot(layout: WebLayout, section: Slot['section']): Slot {
+  const keys = keysOf(layout, section);
   const empty = keys.indexOf(null);
   return { kind: 'slot', section, slot: empty < 0 ? keys.length : empty };
 }
@@ -171,10 +196,9 @@ export function withFields(cell: WebKey, fields: Partial<WebKey>): WebKey {
 export const isChanged = (cell: WebKey): boolean =>
   Object.keys(cell).some((name) => name !== 'key');
 
-/** The app's keys that no slot of the grid has, with those of a hidden block. */
-export function unplacedRoles(layout: WebLayout): KeyRole[] {
-  const placed = new Set(layout.sections.flatMap(({ keys }) => keys.map((cell) => cell?.key)));
-  return [...(layout.block.hidden ? BLOCK_KEYS : []), ...GRID_ROLES].filter(
-    (role) => !placed.has(role),
-  );
+/** The app's keys that no slot shows, with those of a hidden block. */
+export function unplacedRoles({ block, sections }: WebLayout): KeyRole[] {
+  const cells = [...(block.hidden ? [] : block.below), ...sections.flatMap(({ keys }) => keys)];
+  const placed = new Set(cells.map((cell) => cell?.key));
+  return [...(block.hidden ? BLOCK_KEYS : []), ...FREE_ROLES].filter((role) => !placed.has(role));
 }

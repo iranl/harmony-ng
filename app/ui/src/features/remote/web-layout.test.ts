@@ -11,10 +11,10 @@ import {
   tv,
 } from '../../test/fixtures/remote';
 import { asKey } from '../../test/legacy-key';
-import { bindKeys } from './keys';
+import { bindKeys, type KeyRole } from './keys';
 import { EDITABLE_KEYS, legacyKeypadCell } from './layout';
 import { legacyDefaultGrid } from './legacy-layout';
-import { usableSections, webLayout, webRemote, type LayoutSource } from './web-layout';
+import { usableKeys, usableSections, webLayout, webRemote, type LayoutSource } from './web-layout';
 
 const scope = [receiver, streamer, tv];
 const source: LayoutSource = {
@@ -34,9 +34,14 @@ const shown = (remote: ReturnType<typeof remoteOf>) =>
     ({ title, keys }) => `${title}: ${keys.map((key) => key?.label ?? '-').join(', ')}`,
   );
 
+/** The captions of the three places below the arrows, an empty one as `-`. */
+const places = (remote: ReturnType<typeof remoteOf>) =>
+  usableKeys(remote.below).map((key) => key?.label ?? '-');
+const DEFAULT_PLACES = ['Home', 'Back', 'Exit'];
+
 const DEFAULT = [
   'Playback: Rewind, Play, Fast forward, Replay',
-  'Navigation: Back, Home, Exit, Menu, Channel up, Channel down',
+  'Navigation: Menu, Channel up, Channel down',
   'Other keys: Guide, Info',
   'Colour keys: Red, Green, Yellow, Blue',
   'On-screen buttons: Input',
@@ -46,7 +51,7 @@ const DEFAULT = [
 const legacy = (cells: Record<number, LayoutButton>) => ({
   grid: legacyDefaultGrid(scope).map((cell, slot) => cells[slot] ?? cell),
 });
-const slotOf = (role: 'guide' | 'mute') => EDITABLE_KEYS.get(role)!;
+const slotOf = (role: KeyRole) => EDITABLE_KEYS.get(role)!;
 
 describe('the web remote’s layout', () => {
   beforeEach(async () => {
@@ -57,6 +62,7 @@ describe('the web remote’s layout', () => {
     const remote = remoteOf({});
 
     expect(shown(remote)).toEqual(DEFAULT);
+    expect(places(remote)).toEqual(DEFAULT_PLACES);
     expect(Object.values(remote.block!).map(({ label }) => label)).toEqual([
       'Up',
       'Left',
@@ -161,6 +167,8 @@ describe('the web remote’s layout', () => {
         }))
         .filter((_, slot) => slot !== guide),
     );
+    // Their legacy slots have other buttons, so these keys are the app's own.
+    expect(places(remote)).toEqual(DEFAULT_PLACES);
     // The renamed key is in its section, among the app's own; the legacy layout is as it was.
     expect(shown(remote).slice(0, -1)).toEqual(
       DEFAULT.slice(0, -1).map((section) => section.replace('Guide', `Name ${guide}`)),
@@ -239,11 +247,120 @@ describe('the web remote’s layout', () => {
     });
   });
 
+  describe('the three places below the arrows (BUTTON_EDITING_DESIGN 4.3)', () => {
+    const own = { ...lampToggle, label: 'Lights', variant: 'danger', holdRepeat: true };
+    const back = { deviceId: streamer.id, command: 'Back' };
+    /** Every key shown outside the block, in its order. */
+    const all = (remote: ReturnType<typeof remoteOf>) =>
+      [...remote.below, ...remote.sections.flatMap(({ keys }) => keys)].flatMap((key) =>
+        key ? [key.role ?? key.label] : [],
+      );
+
+    it('are Home, Back and Exit with nothing stored, or neither sections nor places', () => {
+      for (const web_activity_1 of [undefined, {}, { block: { keys: { mute: own } } }]) {
+        const remote = remoteOf({ web_activity_1 });
+        expect(places(remote)).toEqual(DEFAULT_PLACES);
+        expect(shown(remote)).toEqual(DEFAULT);
+        expect(new Set(all(remote)).size).toBe(all(remote).length);
+      }
+    });
+
+    it('have the command, name and colour a legacy layout gave these keys', () => {
+      const remote = remoteOf({ activity_1: legacy({ [slotOf('home')]: asKey(own, 'home') }) });
+
+      expect(places(remote)).toEqual(['Lights', 'Back', 'Exit']);
+      expect(remote.below[0]).toMatchObject({
+        role: 'home',
+        tint: 'red',
+        repeats: true,
+        binding: { device: lamp },
+      });
+      expect(shown(remote)).toContain(DEFAULT[1]);
+      expect(new Set(all(remote)).size).toBe(all(remote).length);
+    });
+
+    it('leave out a key that a button of a legacy layout replaces, and keep its place', () => {
+      const button = { ...back, label: 'Return', variant: 'accent' };
+      const remote = remoteOf({ activity_1: legacy({ 9: button }) });
+
+      expect(places(remote)).toEqual(['Home', '-', 'Exit']);
+      expect(remote.below[1]).toBeNull();
+      expect(shown(remote).at(-1)).toContain('Return');
+      expect(all(remote)).not.toContain('back');
+    });
+
+    it('are empty for sections saved before there were places, which stay as they are', () => {
+      const keys = [{ key: 'back' }, null, { key: 'home', ...own }, { key: 'menu' }];
+      const web_activity_1 = { sections: [{ preset: 'navigation', keys }] };
+      const layout = webLayout({ web_activity_1 } as never, 'activity_1', source);
+
+      expect(layout.block.below).toEqual([null, null, null]);
+      expect(layout.sections).toEqual(web_activity_1.sections);
+      expect(shown(remoteOf({ web_activity_1 }))).toEqual(['Navigation: Back, -, Lights, Menu']);
+    });
+
+    it('are as saved, also without sections', () => {
+      const block = { below: [{ key: 'play' }, null, own] };
+      const sections = [{ title: 'A', keys: [null, { key: 'exit' }] }];
+
+      const remote = remoteOf({ web_activity_1: { block, sections } });
+      expect(places(remote)).toEqual(['Play', '-', 'Lights']);
+      expect(shown(remote)).toEqual(['A: -, Exit']);
+      expect(remote.key('play')).toBe(remote.below[0]);
+
+      const only = remoteOf({ web_activity_1: { block: { below: [null, { key: 'back' }] } } });
+      expect(places(only)).toEqual(['-', 'Back', '-']);
+      expect(shown(only)).toEqual(DEFAULT);
+    });
+
+    it('leave a key of the app’s to the section that has it too, but no button of the user’s', () => {
+      const web_activity_1 = {
+        block: { below: [{ key: 'home' }, { key: 'back', ...own }, lampToggle] },
+        sections: [{ title: 'A', keys: [{ key: 'back' }, lampToggle] }],
+      };
+      const remote = remoteOf({ web_activity_1 });
+
+      expect(places(remote)).toEqual(['Home', '-', 'Toggle']);
+      expect(shown(remote)).toEqual(['A: Back, Toggle']);
+      expect(remote.key('back')?.binding?.device).toBe(streamer);
+      // What the next save stores.
+      expect(webLayout({ web_activity_1 } as never, 'activity_1', source).block.below).toEqual([
+        { key: 'home' },
+        null,
+        lampToggle,
+      ]);
+    });
+
+    it('keep the place of a key that no device has, to be given a command', () => {
+      const devices = [receiver, tv];
+      const remote = remoteOf({}, { bindings: bindKeys(devices), devices });
+
+      // The TV has Exit but no Back: Back sends it, and Exit has nothing left to send.
+      expect(places(remote)).toEqual(['-', 'Back', '-']);
+      expect(remote.below.map((key) => [key?.role, key?.binding?.command.name])).toEqual([
+        ['home', undefined],
+        ['back', 'Exit'],
+        ['exit', undefined],
+      ]);
+    });
+
+    it('are hidden with the block, which keeps them', () => {
+      const web_activity_1 = { block: { hidden: true, below: [{ key: 'home' }, null, own] } };
+
+      expect(remoteOf({ web_activity_1 }).below).toEqual([]);
+      expect(webLayout({ web_activity_1 } as never, 'activity_1', source).block).toEqual(
+        web_activity_1.block,
+      );
+    });
+  });
+
   it('does not fail on a record it cannot read', () => {
     const records = [
       null,
       'text',
       { block: 3, sections: 'x' },
+      { block: { below: 'x' } },
+      { block: { below: [3, { key: 'warp' }, 'a', {}] }, sections: [] },
       { block: { keys: { mute: 'x' } }, sections: [1, null, {}, { keys: 5 }] },
       { sections: [{ preset: 'constructor', title: 4, keys: [7, 'a', {}, { key: 'warp' }] }] },
     ];
