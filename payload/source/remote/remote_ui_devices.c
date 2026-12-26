@@ -1226,10 +1226,11 @@ static void device_list_row(int dev, const char *label, const char *row_icon, in
     if (g_theme.glass_rows) fb_glass_card(6, y + 1, FB_WIDTH - 12, card_h - 2, (is_sel || pressed) ? RGB_CARD_SEL : RGB_CARD);
     else ui_row(BROWSER_X, y, FB_WIDTH - 2 * BROWSER_X, card_h, is_sel, pressed, divider);
     bool has_icon = false;
-    int icon_size = ui_row_icon_size(32, card_h), icon_y = y + (card_h - icon_size) / 2;
+    if (dev >= 0) label = g_rf_devices[dev].name;
+    int icon_size = ui_row_icon_size_beside(32, card_h, label, ui_device_font(), FB_WIDTH - 22 - 49);
+    int icon_y = y + (card_h - icon_size) / 2;
     if (dev >= 0) {
         char dev_icon_path[128] = {0};
-        label = g_rf_devices[dev].name;
         /* a Home Assistant device the Hub says is off: its icon greyed and faded (5.3) */
         bool off = remote_ha_power(dev) == 0;
         has_icon = resolve_device_icon_ha(g_rf_devices[dev].icon_id, g_rf_devices[dev].icon,
@@ -1496,11 +1497,11 @@ void render_device_browser_view(void) {
 
 /* A command's name in the middle of its row, after its icon (a path, or NULL), or the icon alone */
 static void command_row(int y, int width, int card_h, const char *label, uint16_t col, const char *icon, bool icon_only) {
-    int icon_size = ui_row_icon_size(20, card_h), iy = y + (card_h - icon_size) / 2;
+    int icon_size = ui_row_icon_size(20, card_h, width), iy = y + (card_h - icon_size) / 2;
     if (icon && icon_only && blit_png_file(BROWSER_X + (width - icon_size) / 2, iy, icon_size, icon_size, icon)) return;
-    /* An icon must never displace a command name: next to a long one it is smaller, down to 20 px */
+    /* An icon must never displace a command name. */
     int tw = fb_text_width_aa(label, &g_font_main);
-    if (icon_size > width - 12 - 6 - tw) icon_size = width - 12 - 6 - tw < 20 ? 20 : width - 12 - 6 - tw;
+    icon_size = ui_row_icon_size(20, card_h, width - 12 - 6 - tw);
     iy = y + (card_h - icon_size) / 2;
     int block = tw + icon_size + 6;
     int bx = BROWSER_X + (width - block) / 2;

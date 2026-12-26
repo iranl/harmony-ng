@@ -16,6 +16,7 @@
 #include <fcntl.h>
 
 #include "remote/remote_state.h"
+#include "remote/remote_ha.h"
 #include "remote/remote_ui.h"
 #include "remote/remote_input.h"
 #include "remote/remote_rf.h"
@@ -29,18 +30,40 @@
 
 static int s_rx_fd = -1;
 static int s_failures = 0;
-static int s_icon_w = 0;
+static int s_icon_w = 0, s_icon_y = 0, s_icon_h = 0;
+static char s_icon_by = 0; /* what drew the last icon: 'p' plain, 'f' faded, 'l' logo */
+static void icon_drawn(char by, int y, int w, int h) {
+    s_icon_by = by;
+    s_icon_y = y;
+    s_icon_w = w;
+    s_icon_h = h;
+}
 
 bool __real_blit_png_file(int x, int y, int w, int h, const char *path);
 bool __wrap_blit_png_file(int x, int y, int w, int h, const char *path) {
-    s_icon_w = w;
+    icon_drawn('p', y, w, h);
     return __real_blit_png_file(x, y, w, h, path);
 }
 
-static int s_name_x = 0; /* where the name of the first device was written */
+bool __real_blit_png_file_faded(int x, int y, int w, int h, const char *path);
+bool __wrap_blit_png_file_faded(int x, int y, int w, int h, const char *path) {
+    icon_drawn('f', y, w, h);
+    return __real_blit_png_file_faded(x, y, w, h, path);
+}
+
+bool __real_blit_png_logo(int x, int y, int w, int h, const char *path, bool fit, bool outline);
+bool __wrap_blit_png_logo(int x, int y, int w, int h, const char *path, bool fit, bool outline) {
+    icon_drawn('l', y, w, h);
+    return __real_blit_png_logo(x, y, w, h, path, fit, outline);
+}
+
+static int s_name_x = 0, s_name_w = 0; /* where the name of the first device was written, and its room */
 void __real_ui_label(int x, int y, int w, int h, const char *text, const font_aa_t *font, uint16_t color, bool center);
 void __wrap_ui_label(int x, int y, int w, int h, const char *text, const font_aa_t *font, uint16_t color, bool center) {
-    if (text == g_rf_devices[0].name) s_name_x = x;
+    if (text == g_rf_devices[0].name) {
+        s_name_x = x;
+        s_name_w = w;
+    }
     __real_ui_label(x, y, w, h, text, font, color, center);
 }
 
@@ -122,14 +145,42 @@ static void send_act_devices_chunk(uint8_t act_idx, bool continuation, uint8_t c
     handle_hub_frame_remote(&f);
 }
 
-/* Draws the device list (page false) or the page of its first device; the size of the icon drawn, 0 for none */
-static int device_icon_drawn(bool page) {
-    g_browse_dev = page ? 0 : -1;
-    g_browse_sel = 0;
+static int s_row_h = 0; /* the rows of the list browser_icon() drew */
+/* Draws the device browser from its top; the size of the last icon drawn, 0 for none or one not in the middle of the first row */
+static int browser_icon(int dev, int ha_level) {
+    list_geom_t g;
+    g_browse_dev = dev;
+    g_browse_ha = ha_level;
+    g_browse_ha_group = g_browse_sel = 0;
     list_scroll_to(0);
-    s_icon_w = 0;
+    s_icon_w = s_icon_by = 0;
     render_device_browser_view();
-    return s_icon_w;
+    if (!list_geometry(&g) || s_icon_h != s_icon_w) return 0;
+    s_row_h = g.row_pitch - LIST_ROW_GAP;
+    return s_icon_y == g.y + (s_row_h - s_icon_h) / 2 ? s_icon_w : 0;
+}
+
+/* The device list (page false) or the page of its first device */
+static int device_icon_drawn(bool page) {
+    return browser_icon(page ? 0 : -1, 0);
+}
+
+/* What a 32 px icon is with Row Height X-Large in the list drawn last */
+static int tall_row_icon(void) {
+    return s_row_h - 6 < 48 ? s_row_h - 6 : 48;
+}
+
+/* The first device as a light of Home Assistant that is off */
+static void ha_light_off(void) {
+    uint8_t dev[25] = {0}, group[25] = { RF_HA_TEXT_GROUP }, state[25] = { '7', 0, 0, 0, 1, 0 }, bridge[25] = { 1 };
+    int light = rf_ha_icon_index("light");
+    memcpy(&group[5], "light", 5);
+    bridge[1 + 2 * light] = 0x01;
+    bridge[2 + 2 * light] = 0x80;
+    remote_ha_device_frame(dev);
+    remote_ha_text_frame(group);
+    remote_ha_state_frame(state);
+    remote_ha_bridge_frame(bridge);
 }
 
 /* Row Height grows the icons of the device list and of a device's page */
@@ -140,8 +191,9 @@ static void test_device_icons(void) {
     ui_view_t view = g_current_view;
     g_rf_device_count = g_rf_dev_cmd_count = 1;
     g_current_view = VIEW_DEVICE_BROWSER;
+    char *name = g_rf_devices[0].name, *label = g_rf_dev_cmds[0].name;
     snprintf(g_rf_devices[0].id, sizeof(g_rf_devices[0].id), "7");
-    snprintf(g_rf_devices[0].name, sizeof(g_rf_devices[0].name), "BR TV");
+    snprintf(name, sizeof(g_rf_devices[0].name), "TV");
     g_rf_devices[0].icon_id = 0x8001;
     g_rf_dev_cmds[0] = (rf_dev_cmd_t){ .icon_id = 0x8001, .name = "HDMI" };
     CHECK(device_icon_drawn(false) == 32 && s_name_x == 49 && device_icon_drawn(true) == 20,
@@ -149,23 +201,70 @@ static void test_device_icons(void) {
     for (g_row_size = ROW_SIZE_LARGE; g_row_size <= ROW_SIZE_XLARGE; g_row_size++) {
         int icon = device_icon_drawn(false), room = ui_list_row_h() - 6;
         CHECK(icon > 32 && icon <= room && s_name_x == 49 + icon - 32,
-              "with a larger Row Height the icon of the device list is larger, fits its row and keeps its distance to the name");
+              "with a larger Row Height the icon of the device list is larger, in the middle of its row, and keeps its distance to the name");
         CHECK(device_icon_drawn(true) == 20 + ui_row_size_extra(), "... and so is the icon of a command");
+        g_rf_dev_cmds[0].flags = RF_BTN_FLAG_ICON_ONLY;
+        CHECK(device_icon_drawn(true) == 20 + ui_row_size_extra(), "... and an icon without its name");
+        g_rf_dev_cmds[0].flags = 0;
+
+        /* names that get longer px by px: the last character is that much wider */
+        glyph_aa_t *last = (glyph_aa_t *)&g_font_main.glyphs['~' - 32], *last_dev = (glyph_aa_t *)&ui_device_font()->glyphs['~' - 32];
+        int adv = last->adv, big = icon, least = icon, normal_w = FB_WIDTH - 22 - 49;
+        bool keeps_room = true;
+        /* a smaller type to fall back to, as the themes have */
+        const font_aa_t *base = g_theme.font_main_base;
+        font_aa_t small = *base;
+        glyph_aa_t narrow[95];
+        for (int c = 0; c < 95; c++) narrow[c] = (glyph_aa_t){ .w = 4, .h = 8, .adv = 5 };
+        small.height = 8;
+        small.glyphs = narrow;
+        g_theme.font_main_base = &small;
+        for (int words = 1; words <= 2; words++) {
+            snprintf(name, sizeof(g_rf_devices[0].name), words == 1 ? "WWWWWWWWWW~" : "WWWWW WWWW~");
+            least = big;
+            for (int px = 1; px < 120; px++) {
+                last_dev->adv = px;
+                int tw = fb_text_width_aa(name, ui_device_font());
+                icon = device_icon_drawn(false);
+                if (tw <= normal_w && s_name_w < tw) keeps_room = false;
+                if (icon < least) least = icon;
+            }
+            CHECK(keeps_room && least == 32 && big > least,
+                  words == 1 ? "a larger icon does not make a long device name smaller: next to it it is smaller, down to 32 px"
+                             : "... nor does it break the name onto a second line");
+        }
+        last_dev->adv = adv;
+        g_theme.font_main_base = base;
+        snprintf(name, sizeof(g_rf_devices[0].name), "WWWWWWWWWW WWWWWWWWWW");
+        CHECK(device_icon_drawn(false) == big, "... but not next to a name that has two lines either way");
+        snprintf(name, sizeof(g_rf_devices[0].name), "TV");
+
+        big = 20 + ui_row_size_extra();
+        least = big;
+        bool left_out = false;
+        snprintf(label, sizeof(g_rf_dev_cmds[0].name), "WWWWWWWWWW~");
+        for (int px = 1; px < 120; px++) {
+            last->adv = px;
+            icon = device_icon_drawn(true);
+            left_out = !s_icon_by;
+            if (s_icon_by && icon < least) least = icon;
+        }
+        CHECK(least == 20 && left_out, "next to a long command name the icon is smaller, down to 20 px, then left out");
+        last_dev->adv = last->adv = adv;
+        snprintf(label, sizeof(g_rf_dev_cmds[0].name), "HDMI");
     }
     g_row_size = ROW_SIZE_XLARGE;
-    int width = FB_WIDTH - 2 * 10 - 12 - 6, big = device_icon_drawn(true), n = 0, small = big;
-    while (small == big && n < 21) {
-        g_rf_dev_cmds[0].name[n++] = 'W';
-        g_rf_dev_cmds[0].name[n] = '\0';
-        small = device_icon_drawn(true);
-    }
-    int text = fb_text_width_aa(g_rf_dev_cmds[0].name, &g_font_main);
-    CHECK(small >= 20 && small < big && text + small <= width + 4, "next to a long command name the icon is smaller, not left out");
     bool footer = g_theme.footer_navigation;
     g_theme.footer_navigation = true;
-    snprintf(g_rf_dev_cmds[0].name, sizeof(g_rf_dev_cmds[0].name), "HDMI");
     CHECK(device_icon_drawn(false) == 32 && device_icon_drawn(true) == 20, "the Original themes keep their icons");
     g_theme.footer_navigation = footer;
+
+    ha_light_off();
+    CHECK(browser_icon(-1, 0) == tall_row_icon() && s_icon_by == 'l', "the image of the Home Assistant row grows with the row");
+    CHECK(browser_icon(-1, 1) == tall_row_icon() && s_icon_by == 'p', "... and the icon of a Home Assistant group");
+    CHECK(browser_icon(-1, 2) == tall_row_icon() && s_icon_by == 'f', "... and the icon of a Home Assistant device that is off");
+    remote_ha_clear();
+    g_ha_bridge = -1;
     g_row_size = ROW_SIZE_NORMAL;
     g_rf_devices[0] = dev;
     g_rf_dev_cmds[0] = cmd;
@@ -173,6 +272,7 @@ static void test_device_icons(void) {
     g_rf_dev_cmd_count = cmds;
     g_current_view = view;
     g_browse_dev = -1;
+    g_browse_ha = 0;
 }
 
 static void tap_at(int x, int y) {
