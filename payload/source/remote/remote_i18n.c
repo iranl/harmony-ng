@@ -367,7 +367,7 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_DETAIL_AND_RESTORES_OFFICIAL_LOGITECH_UI */
     { "restores the Logitech interface.", "stellt Logitech-Oberflaeche her.", "restaure l'interface Logitech.", "herstelt de Logitech-interface.", "restaura la interfaz Logitech.", "ripristina l'interfaccia Logitech.", "ומחזיר את ממשק Logitech." },
     /* STR_DETAIL_DELETES_SETTINGS_HUB_NAMES */
-    { "Erases settings, Hub names,", "Loescht Einstellungen, Hub-Namen,", "Efface reglages, noms du Hub,", "Wist instellingen, Hub-namen,", "Borra ajustes, nombres Hub,", "Cancella impostazioni, Hub,", "מוחק הגדרות ושמות מהרכזת," },
+    { "Erases settings, Hub names,", "Loescht Config, Hub-Namen,", "Efface reglages, noms du Hub,", "Wist instellingen, Hub-namen,", "Borra ajustes, nombres Hub,", "Cancella impostazioni, Hub,", "מוחק הגדרות ושמות מהרכזת," },
     /* STR_DETAIL_LOGS_AND_SSH_KEYS */
     { "logs and SSH keys.", "Logs und SSH-Schluessel.", "journaux et cles SSH.", "logs en SSH-sleutels.", "registros y claves SSH.", "log e chiavi SSH.", "יומנים ומפתחות SSH." },
     /* STR_DETAIL_ARE_YOU_ABSOLUTELY_SURE */
