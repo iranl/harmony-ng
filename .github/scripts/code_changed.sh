@@ -2,9 +2,10 @@
 # Does a change need the builds and the firmware tests? Reads the changed paths, one per line,
 # on stdin (run from the repository root) and prints "true" or "false".
 # "false" only when every changed file is either
-# - a document: a Markdown file or docs/openapi.yaml. The tests that read it run on their own, in
-#   the job "docs-tests" of ci.yml (.github/scripts/docs_tests.sh finds them). Only when one of
-#   them cannot run alone, the firmware suite runs too. Markdown files under build/, scripts/ and tools/ are
+# - a document: a Markdown file, docs/openapi.yaml, docs/index.html or a picture in docs/images.
+#   The tests that read it run on their own, in the job "docs-tests" of ci.yml
+#   (.github/scripts/docs_tests.sh finds them). Only when one of them cannot run alone, the
+#   firmware suite runs too. Markdown files under build/, scripts/ and tools/ are
 #   no documents: tests scan the text of those folders. Or
 # - a file of the new app that has its own workflow: app/ui (app-ui.yml), the Rust workspace
 #   app/Cargo.toml, app/Cargo.lock, app/core, app/cli, app/hub-account, app/plugins, app/remotes
@@ -44,7 +45,7 @@ while IFS= read -r path; do
             echo "tests needed: $path (tests scan this folder)" >&2
             run=true
             ;;
-        docs/openapi.yaml|*.md)
+        docs/openapi.yaml|docs/index.html|docs/images/*|*.md)
             if needs_suite "$path"; then
                 echo "tests needed: $path (read by a test that does not run alone)" >&2
                 run=true

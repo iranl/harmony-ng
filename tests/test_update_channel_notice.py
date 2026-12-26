@@ -649,8 +649,9 @@ class PublishOta(unittest.TestCase):
                 os.environ.clear()
                 os.environ.update(old)
 
-    def test_release_version_input_with_a_v(self):
-        # the dispatch form's version "v4.0.0" must give tag v4.0.0 and VERSION 4.0.0, not vv4.0.0
+    def determine_version(self, version, git_cases=""):
+        """The step "Determine Version" of release.yml with stand-ins for python and git, which log
+        their arguments; git_cases: lines of a shell case on them. (exit status, output, calls, log)"""
         text = (REPO_DIR / ".github" / "workflows" / "release.yml").read_text()
         step = text[text.index("- name: Determine Version"):]
         lines = step.split("\n")
@@ -661,26 +662,47 @@ class PublishOta(unittest.TestCase):
             if ln.strip() and len(ln) - len(ln.lstrip()) < indent:
                 break
             body.append(ln[indent:])
-        script = "\n".join(body)
-        for expr, value in (("${{ github.event_name }}", "workflow_dispatch"),
-                            ("${{ github.event.inputs.version }}", "v4.0.0"),
-                            ("${{ github.event.inputs.bump }}", "patch"),
-                            ("${{ github.ref }}", "refs/heads/main")):
-            script = script.replace(expr, value)
+        # what is typed into the form reaches the script as a variable, never as a part of it
+        self.assertNotIn("${{", "\n".join(body))
         with tempfile.TemporaryDirectory() as tmp:
             t = pathlib.Path(tmp)
             calls = t / "calls"
-            for tool in ("python", "git"):
-                (t / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >> "{calls}"\n')
+            for tool, answer in (("python", ""), ("git", f'case "$*" in {git_cases}\nesac\n')):
+                (t / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >> "{calls}"\n{answer}')
                 (t / tool).chmod(0o755)
             out = t / "out"
-            subprocess.run(["bash", "-e", "-c", script], check=True, cwd=t,
-                           env={**os.environ, "PATH": f"{t}:{os.environ['PATH']}", "GITHUB_OUTPUT": str(out)})
-            self.assertEqual(out.read_text().strip(), "version=4.0.0")
-            log = calls.read_text()
-            self.assertIn("python scripts/bump_version.py --version 4.0.0\n", log)
-            self.assertIn("git tag v4.0.0\n", log)
-            self.assertNotIn("vv4", log)
+            res = subprocess.run(["bash", "-e", "-c", "\n".join(body)], cwd=t, capture_output=True, text=True,
+                                 env={**os.environ, "PATH": f"{t}:{os.environ['PATH']}", "GITHUB_OUTPUT": str(out),
+                                      "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/main",
+                                      "INPUT_VERSION": version, "INPUT_BUMP": "patch", "DEFAULT_BRANCH": "main"})
+            return (res.returncode, out.read_text().strip() if out.exists() else "", calls.read_text(),
+                    res.stdout + res.stderr)
+
+    NEW_TAG = '\n"diff "*|"rev-parse "*) exit 1;;'
+
+    def test_release_version_input_with_a_v(self):
+        # the dispatch form's version "v4.0.0" must give tag v4.0.0 and VERSION 4.0.0, not vv4.0.0
+        rc, out, calls, log = self.determine_version("v4.0.0", self.NEW_TAG)
+        self.assertEqual((rc, out), (0, "version=4.0.0"), log)
+        self.assertIn("python scripts/bump_version.py --version 4.0.0\n", calls)
+        self.assertIn("git tag v4.0.0\ngit push origin v4.0.0\ngit push origin HEAD:refs/heads/main\n", calls)
+        self.assertNotIn("vv4", calls)
+        self.assertNotIn("::warning::", log)
+
+    def test_release_pushes_that_fail(self):
+        # without its tag the release would get one on the newest commit of main: it stops
+        rc, out, _, _ = self.determine_version("4.0.0", self.NEW_TAG + '\n"push origin v"*) exit 1;;')
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(out, "")
+        # the version commit alone does not stop it, but is not hidden either
+        rc, out, _, log = self.determine_version("4.0.0", self.NEW_TAG + '\n"push origin HEAD:"*) exit 1;;')
+        self.assertEqual((rc, out), (0, "version=4.0.0"), log)
+        self.assertIn("::warning::", log)
+        # a second run keeps the tag of the first
+        rc, out, calls, log = self.determine_version("4.0.0")
+        self.assertEqual((rc, out), (0, "version=4.0.0"), log)
+        self.assertNotIn("git tag", calls)
+        self.assertNotIn("git push origin v4.0.0", calls)
 
     def test_release_rerun_replaces_the_assets(self):
         # a re-run keeps the release; sha256sums.txt of the new run must not list the old archives

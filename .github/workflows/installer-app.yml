@@ -11,7 +11,7 @@ name: Installer app
 on:
   push:
     branches: [ main ]
-    paths:
+    paths: &paths
       - 'app/installer/**'
       - 'app/Cargo.toml'
       - 'app/Cargo.lock'
@@ -28,31 +28,16 @@ on:
       - 'tools/diagnose.py'
       - 'tools/progress.py'
       - 'docs/INSTALL_HUB_EVENTS.md'
+      # the logos the window shows
+      - 'docs/images/logo.png'
+      - 'docs/images/logo_dark.png'
       - 'scripts/package_installer.py'
       - '.github/workflows/installer-app.yml'
   pull_request:
-    branches: [ main ]
+    branches: [ '**' ]
     # the default types, and a draft that becomes ready: only then the macOS jobs run
     types: [ opened, synchronize, reopened, ready_for_review ]
-    paths:
-      - 'app/installer/**'
-      - 'app/Cargo.toml'
-      - 'app/Cargo.lock'
-      # the scripts it runs and their contract
-      - 'tools/install_hub.py'
-      - 'tools/install_remote.py'
-      - 'tools/install_core.py'
-      - 'tools/install_kernel6.py'
-      - 'tools/install_remote_kernel6.py'
-      - 'tools/uncut.py'
-      - 'tools/ssh_session.py'
-      - 'tools/link_speed.py'
-      - 'tools/backup_skip.py'
-      - 'tools/diagnose.py'
-      - 'tools/progress.py'
-      - 'docs/INSTALL_HUB_EVENTS.md'
-      - 'scripts/package_installer.py'
-      - '.github/workflows/installer-app.yml'
+    paths: *paths
   workflow_call:
     inputs:
       version:

@@ -6,7 +6,7 @@ name: App Rust
 on:
   push:
     branches: [ main ]
-    paths:
+    paths: &paths
       - 'app/Cargo.toml'
       - 'app/Cargo.lock'
       - 'app/core/**'
@@ -18,20 +18,10 @@ on:
       - 'payload/source/ota_keys.h'
       - '.github/workflows/app-rust.yml'
   pull_request:
-    branches: [ main ]
+    branches: [ '**' ]
     # the default types, and a draft that becomes ready: only then the macOS jobs run
     types: [ opened, synchronize, reopened, ready_for_review ]
-    paths:
-      - 'app/Cargo.toml'
-      - 'app/Cargo.lock'
-      - 'app/core/**'
-      - 'app/cli/**'
-      - 'app/hub-account/**'
-      - 'app/plugins/**'
-      - 'app/remotes/**'
-      # the release keys, which the release module's test compares with its own
-      - 'payload/source/ota_keys.h'
-      - '.github/workflows/app-rust.yml'
+    paths: *paths
   workflow_call:
 
 # A new push to a pull request cancels the run of its older head, which nobody reads any more.
@@ -42,6 +32,9 @@ on:
 concurrency:
   group: app-rust-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   test-app:

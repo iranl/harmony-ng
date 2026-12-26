@@ -6,20 +6,16 @@ name: App MCP
 on:
   push:
     branches: [ main ]
-    paths:
+    paths: &paths
       - 'app/Cargo.toml'
       - 'app/mcp/**'
       - 'app/core/**'
       - '.github/workflows/app-mcp.yml'
   pull_request:
-    branches: [ main ]
+    branches: [ '**' ]
     # the default types, and a draft that becomes ready: only then the macOS jobs run
     types: [ opened, synchronize, reopened, ready_for_review ]
-    paths:
-      - 'app/Cargo.toml'
-      - 'app/mcp/**'
-      - 'app/core/**'
-      - '.github/workflows/app-mcp.yml'
+    paths: *paths
 
 # A new push to a pull request cancels the run of its older head, which nobody reads any more.
 # On main one run goes at a time and only the newest merge waits: a replaced run loses no check,
@@ -29,6 +25,9 @@ on:
 concurrency:
   group: app-mcp-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   test-mcp:
