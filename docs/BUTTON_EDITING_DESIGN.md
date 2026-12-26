@@ -1,7 +1,7 @@
 # Editing the buttons in place
 
 Design document, version 0.3 (2026-12-26). Status: **steps 1 to 7 and 9 of section 5 are on
-`main`**; the copy (step 8), the last one, is in this pull request. It covers two requests:
+`main`**; the copy (step 8), the last one, is #1217. It covers two requests:
 change a button where it is, on the remote itself (discussion #997), and reach the physical remotes'
 buttons quickly (discussions #997 and #848). What the app and the Hub do today is always introduced by
 "today"; sections 1, 4.1 and 4.2 describe them before step 1. The layout of the pages belongs to
@@ -449,7 +449,7 @@ In order, each useful alone. Sizes are estimates, compressed, for the app with i
 | 5 | The block and the grid with its sections, made by default; reads the new record (`API.md`); the release notes and the test of 4.3 | +2 KiB | #1082 |
 | 6 | "Edit web remote": select, panel, sections, empty slots, hide the block, move without dragging, undo, Save closes; the list goes away | +5 KiB | #1085 |
 | 7 | Dragging, with mouse and touch | +2 KiB | #1092 |
-| 8 | Copying between the web remote and a physical one | +3.4 KiB | this pull request |
+| 8 | Copying between the web remote and a physical one | +3.4 KiB | #1217 |
 | 9 | The volume keys above the arrows and the three places below them: default, record (`API.md`, `openapi.yaml`), editor, dragging; `UI_DESIGN.md` 7.3; the release notes | +0.7 KiB | #1205 |
 
 Step 9 does not need step 8 and went first. It changes no Hub code. Its tests start from each row of
