@@ -136,6 +136,8 @@ test('copies in both directions with the keyboard alone', async ({ page }) => {
   await expect(copy).toBeFocused();
 
   await page.keyboard.press('Enter');
+  // The remotes' maps are read as the sheet opens.
+  await expect(page.getByRole('dialog').getByText(/will change/)).toBeVisible();
   await page.keyboard.press('Tab');
   await expect(submit).toBeFocused();
   await page.keyboard.press('Enter');
