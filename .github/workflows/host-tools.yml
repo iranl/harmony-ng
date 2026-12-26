@@ -31,6 +31,7 @@ on:
       - 'android-app/src/app/app_icons_ui.js'
       - 'payload/source/config_sanitize.c'
       - 'payload/source/harmony_version.h'
+      - 'payload/source/icon_trim.c'
       - 'payload/source/ota_channel.h'
       - 'payload/source/ota_keys.h'
       - 'payload/source/remote/remote_state.h'
