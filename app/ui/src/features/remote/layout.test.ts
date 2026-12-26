@@ -115,6 +115,33 @@ describe('savedButtons', () => {
     expect(keypad.play?.command.id).toBe('c_1');
     const [key] = buttonKeys(grid, [combined], keypad);
     expect(key?.binding?.command).toEqual({ id: 'c_2', name: 'Play', transport: 'ir' });
+
+    // A binding made without the id still names the transport, as the Hub reads it.
+    const byTransport = { deviceId: '50', command: 'Play', transport: 'ir' };
+    expect(savedKey(byTransport, [combined])?.binding?.command.id).toBe('c_2');
+  });
+
+  it('finds the command as the Hub does before it folds names as the legacy remote', () => {
+    const device: Device = {
+      ...tv,
+      commands: [
+        { id: 'c_9', name: 'Quiet' },
+        { name: 'Volume+' },
+        { name: 'VolumeUp' },
+        '電源',
+        '消音',
+      ],
+    };
+    const sent = (command: string, more = {}) =>
+      savedKey({ deviceId: tv.id, command, ...more }, [device])?.binding?.command.name;
+
+    // Renamed since the key was bound.
+    expect(sent('Mute', { commandId: 'c_9' })).toBe('Quiet');
+    expect(sent('VolumeUp')).toBe('VolumeUp');
+    expect(sent('消音')).toBe('消音');
+    expect(sent('volume up')).toBe('Volume+');
+    // Names without a letter the legacy remote knows are not all the same one.
+    expect(sent('音量')).toBeUndefined();
   });
 
   it('keeps the fixed value of a Home Assistant command only, as the legacy remote sends it', () => {

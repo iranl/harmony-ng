@@ -1039,7 +1039,6 @@ const nn: Catalog = {
     changed_elsewhere:
       'Tastetilordninga er endra på huben. Last ho inn på nytt for å sjå endringa; endringane du ikkje har lagra, går då tapt.',
     reload: 'Last inn på nytt',
-    copy: 'Kopier frå ein plass',
     copy_title: 'Kopier til plass {slot}',
     copy_message:
       'Huben erstattar den lagra tastetilordninga for denne plassen med den frå den andre plassen.',
@@ -1060,6 +1059,27 @@ const nn: Catalog = {
     copy_empty:
       'Ingenting vart kopiert. Kjelda har ingen knappetildelingar som denne fjernkontrollen kan bruke.',
     copy_failed: 'Huben kopierte ikkje plassen: {error}',
+    copy_web: 'Nettfjernkontroll · {activity}',
+    copy_web_title: 'Kopier til nettfjernkontrollen',
+    copy_keys_message:
+      'Kopierer einingskommandoane til tastane som begge fjernkontrollane har, berre i denne aktiviteten. Ingenting blir sendt til huben før du lagrar.',
+    copy_keys_none: 'Ingenting å kopiere: ingen tastar ville blitt endra.',
+    copy_keys_changed: {
+      one: '{count} tast blir endra: {keys}',
+      other: '{count} tastar blir endra: {keys}',
+    },
+    copy_keys_same: {
+      one: '{count} tast sender allereie det same: {keys}',
+      other: '{count} tastar sender allereie det same: {keys}',
+    },
+    copy_skipped_source: 'Hoppa over, ingen einingskommando i kjelda: {keys}',
+    copy_skipped_kept: 'Hoppa over, brukt til noko anna på denne fjernkontrollen: {keys}',
+    copy_skipped_absent: 'Hoppa over, ikkje vist på nettfjernkontrollen: {keys}',
+    keys_copied: {
+      one: '{count} tast kopiert. Lagre for å behalde han.',
+      other: '{count} tastar kopierte. Lagre for å behalde dei.',
+    },
+    copy_web_failed: 'Nettfjernkontrollen kunne ikkje lesast: {error}',
     picture_label: 'Tastar på fjernkontrollen',
     live_hint: 'Trykk på ein tast på fjernkontrollen for å finne han her.',
     live_last: 'Sist trykt på fjernkontrollen: {key}',

@@ -303,6 +303,39 @@ describe('binding-source', () => {
     });
   });
 
+  it('keeps the number pad an activity took from the fallback when it gets its first key', () => {
+    const pad = { numpadDevice: '1', numpadDisabled: false };
+    const five = (edited: RemoteSlotMap) =>
+      resolveBinding(edited, inActivity('10'), 'Number5', devices).binding?.command;
+    const before = map({ '-1': { Back: tv, ...pad } });
+    const after = withActivityKey(before, '10', 'Menu', amp);
+    expect(after.activities['10']).toEqual({ Menu: amp, ...pad });
+    expect([five(before), five(after)]).toEqual(['5', '5']);
+
+    // An entry of navigation keys alone took it from there too; navigation keys alone need no copy.
+    const nav = withActivityKey(before, '10', 'navKeys', { up: 'DirectionUp' });
+    expect(nav.activities['10']).toEqual({ navKeys: { up: 'DirectionUp' } });
+    expect(five(withActivityKey(nav, '10', 'Menu', amp))).toBe('5');
+
+    // From the only other activity, whose keys become the fallback.
+    const only = withActivityKey(map({ '11': { numpadDevice: '1' } }), '10', 'Menu', amp);
+    expect(five(only)).toBe('5');
+
+    // Nothing set, nothing written.
+    expect(withStartPage(before, '10', 'commands').activities).toEqual(before.activities);
+
+    // An entry with keys had none, and a number pad set by hand is the activity's own.
+    const filled = map({ '-1': pad, '10': { Back: tv } });
+    expect(withActivityKey(filled, '10', 'Menu', amp).activities['10']).toEqual({
+      Back: tv,
+      Menu: amp,
+    });
+    const off = map({ '-1': { numpadDisabled: true } });
+    expect(withActivityKey(off, '10', 'numpadDevice', '1').activities['10']).toEqual({
+      numpadDevice: '1',
+    });
+  });
+
   it('reads and sets the page an activity opens on', () => {
     expect(startPageOf(map({ '10': { Back: tv } }), '10')).toBe('commands');
     expect(startPageOf(map({}), '10')).toBe('commands');

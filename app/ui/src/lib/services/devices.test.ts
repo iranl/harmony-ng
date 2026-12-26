@@ -199,6 +199,19 @@ describe('commandIndex', () => {
     expect(commandIndex(commands, { command: 'Stop' })).toBe(-1);
     expect(commandIndex(commands, {})).toBe(-1);
   });
+
+  it('tells one name of two plugins apart', () => {
+    const plugins = ['kodi', 'cec'].map((plugin) => ({
+      name: 'Play',
+      transport: 'plugin',
+      plugin,
+    }));
+    const play = { command: 'Play', transport: 'plugin' };
+    expect(commandIndex(plugins, { ...play, plugin: 'cec' })).toBe(1);
+    expect(commandIndex(plugins, { ...play, command: 'play', plugin: 'cec' })).toBe(1);
+    // A plugin that is gone leaves the name.
+    expect(commandIndex(plugins, { ...play, plugin: 'other' })).toBe(0);
+  });
 });
 
 describe('deviceTransports', () => {

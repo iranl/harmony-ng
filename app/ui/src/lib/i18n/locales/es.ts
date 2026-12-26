@@ -1035,7 +1035,6 @@ const es: Catalog = {
     changed_elsewhere:
       'El mapa de teclas cambió en el Hub. Recárguelo para ver el cambio; sus cambios sin guardar se perderán.',
     reload: 'Recargar',
-    copy: 'Copiar de una ranura',
     copy_title: 'Copiar a la ranura {slot}',
     copy_message: 'El Hub sustituye el mapa de teclas guardado de esta ranura por el de la otra.',
     copy_drops_changes:
@@ -1054,6 +1053,27 @@ const es: Catalog = {
     copy_empty:
       'No se ha copiado nada. El origen no tiene asignaciones de botones compatibles con este mando.',
     copy_failed: 'El Hub no copió la ranura: {error}',
+    copy_web: 'Mando web · {activity}',
+    copy_web_title: 'Copiar al mando web',
+    copy_keys_message:
+      'Copia los comandos de dispositivo de las teclas que tienen ambos mandos, solo en esta actividad. No se envía nada al Hub antes de guardar.',
+    copy_keys_none: 'Nada que copiar: ninguna tecla cambiaría.',
+    copy_keys_changed: {
+      one: '{count} tecla cambiará: {keys}',
+      other: '{count} teclas cambiarán: {keys}',
+    },
+    copy_keys_same: {
+      one: '{count} tecla ya envía lo mismo: {keys}',
+      other: '{count} teclas ya envían lo mismo: {keys}',
+    },
+    copy_skipped_source: 'Omitidas, sin comando de dispositivo en el origen: {keys}',
+    copy_skipped_kept: 'Omitidas, usadas para otra cosa en este mando: {keys}',
+    copy_skipped_absent: 'Omitidas, no se muestran en el mando web: {keys}',
+    keys_copied: {
+      one: '{count} tecla copiada. Guarde para conservarla.',
+      other: '{count} teclas copiadas. Guarde para conservarlas.',
+    },
+    copy_web_failed: 'No se pudo leer el mando web: {error}',
     picture_label: 'Teclas del mando',
     live_hint: 'Pulsa una tecla del mando para encontrarla aquí.',
     live_last: 'Última tecla pulsada en el mando: {key}',

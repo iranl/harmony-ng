@@ -40,6 +40,8 @@ export const overlays: { screen: string; button: string; name: string; role?: 'a
   { screen: '/activities/1001/edit', button: 'More icons', name: 'Icon' },
   { screen: '/settings/remotes/1', button: 'Lights Kodi', name: 'Lights' },
   { screen: '/settings/users', button: 'Add an account', name: 'Add an account' },
+  { screen: '/remote/edit/1001', button: 'Copy from', name: 'Copy to the web remote' },
+  { screen: '/settings/remotes/1/buttons/1001', button: 'Copy from', name: 'Copy to slot 1' },
   {
     screen: '/settings/remotes/1/buttons/1001',
     button: 'Import channels',

@@ -75,6 +75,21 @@ export function cellAt(layout: WebLayout, place: Place): WebKey | null {
   return null;
 }
 
+/** Where the remote shows one of the app's keys; null when it does not, as with a hidden block. */
+export function placeOf({ block, sections }: WebLayout, role: KeyRole): Place | null {
+  const blockKey = BLOCK_KEYS.find((key) => key === role);
+  if (blockKey && !block.hidden) return { kind: 'key', role: blockKey };
+  const rows: [Slot['section'], WebSection['keys']][] = [
+    [BELOW, block.hidden ? [] : block.below],
+    ...sections.map(({ keys }, index): [number, WebSection['keys']] => [index, keys]),
+  ];
+  for (const [section, keys] of rows) {
+    const slot = keys.findIndex((cell) => cell?.key === role);
+    if (slot >= 0) return { kind: 'slot', section, slot };
+  }
+  return null;
+}
+
 const withSection = (
   layout: WebLayout,
   index: number,
@@ -178,7 +193,10 @@ export function withoutCommand(cell: WebKey): WebKey {
 }
 
 /** A key that sends the command picked; its fixed value was the other command's. */
-export const withCommand = (cell: WebKey | null, { device, command }: CommandMatch): WebKey => ({
+export const withCommand = (
+  cell: WebKey | null,
+  { device, command }: Pick<CommandMatch, 'device' | 'command'>,
+): WebKey => ({
   ...withoutCommand(cell ?? {}),
   deviceId: device.id,
   command: command.name,

@@ -27,7 +27,7 @@
   import ActivityStates from './ActivityStates.svelte';
   import EditRemotes from './EditRemotes.svelte';
   import FixIt from './FixIt.svelte';
-  import { activityKeys, readRemoteMaps } from './mapped-keys';
+  import { activityKeys, readRemotes } from './mapped-keys';
   import RemoteControls from './RemoteControls.svelte';
   import SwitchActivitySheet from './SwitchActivitySheet.svelte';
   import { activityBarWindow, expandedWindow } from './wide-window.svelte';
@@ -100,7 +100,7 @@
   // 7.4) over the devices' guess, which is all there is when they cannot be read.
   let maps = $state.raw<readonly RemoteSlotMap[] | null>(null);
   async function loadMaps(): Promise<void> {
-    maps = await readRemoteMaps(http);
+    maps = (await readRemotes(http)).map(({ map }) => map);
   }
   void loadMaps();
   const keys = $derived(activityKeys(activity, inventory, maps ?? []));

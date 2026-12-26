@@ -127,7 +127,7 @@ test('copies a slot, then previews a preset before it binds the activity only', 
 
   await page.getByRole('tab', { name: 'Elite' }).click();
   await expect(page).toHaveURL(/#\/settings\/remotes\/1\/buttons$/);
-  await page.getByRole('button', { name: 'Copy from a slot' }).click();
+  await page.getByRole('button', { name: 'Copy from' }).click();
   const copy = page.getByRole('dialog', { name: 'Copy to slot 1' });
   await copy.getByLabel('Copy from').selectOption('2');
   await copy.getByRole('button', { name: 'Copy', exact: true }).click();

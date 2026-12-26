@@ -56,7 +56,7 @@ function setup({
         staleFiles: [],
         markFresh: vi.fn(),
       },
-      inventory: { devices, follow: () => undefined },
+      inventory: { devices, error: null, follow: () => undefined },
       snackbar,
       expanded: { current: true },
     },

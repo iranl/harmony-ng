@@ -3,7 +3,7 @@ import type { HubHttpClient } from '../../lib/services/http';
 import type { Device, RemoteSlotMap, RfStatus } from '../../lib/services/types';
 import { ROLE_KEYS } from '../activities/editor/control-roles';
 import { bindKeys } from './keys';
-import { MAPPED_KEYS, mappedKeys, readRemoteMaps } from './mapped-keys';
+import { MAPPED_KEYS, mappedKeys, readRemotes } from './mapped-keys';
 
 const named = (...names: string[]) => names.map((name) => ({ name }));
 
@@ -130,18 +130,20 @@ describe('reading the paired remotes’ maps', () => {
           : { activities: { '7': { slot: path } } },
     );
 
-    const maps = await readRemoteMaps(http);
+    const maps = await readRemotes(http);
 
     expect(http.get.mock.calls.map(([path]) => path)).toEqual([
       '/api/rf/status',
       '/api/rf-mapping?slot=1',
       '/api/rf-mapping?slot=3',
     ]);
-    expect(maps.map((map) => map.activities['7']?.['slot'])).toEqual(['/api/rf-mapping?slot=3']);
+    expect(maps.map(({ map }) => map.activities['7']?.['slot'])).toEqual([
+      '/api/rf-mapping?slot=3',
+    ]);
   });
 
   it('reads no map when the RF status cannot be read, or is not one', async () => {
-    expect(await readRemoteMaps(httpOf(() => new Error('rf off')))).toEqual([]);
-    expect(await readRemoteMaps(httpOf(() => ({ activities: [] })))).toEqual([]);
+    expect(await readRemotes(httpOf(() => new Error('rf off')))).toEqual([]);
+    expect(await readRemotes(httpOf(() => ({ activities: [] })))).toEqual([]);
   });
 });

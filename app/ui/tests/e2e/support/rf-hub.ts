@@ -193,7 +193,14 @@ export async function fakeHub(
     maps = {} as Record<string, unknown>,
     preview = false,
     status: initial = rfStatus(),
-  }: { maps?: Record<string, unknown>; preview?: boolean; status?: RfStatus } = {},
+    layouts: stored = {} as Record<string, unknown>,
+  }: {
+    maps?: Record<string, unknown>;
+    preview?: boolean;
+    status?: RfStatus;
+    /** The web remotes, by name (docs/API.md 7.6). */
+    layouts?: Record<string, unknown>;
+  } = {},
 ): Promise<FakeHub> {
   let status = initial;
   let config: Record<string, unknown> = remoteConfig;
@@ -272,6 +279,13 @@ export async function fakeHub(
       return route.fulfill({ json: { ok: true, copiedMappings: true, copiedSettings: false } });
     },
   );
+  let layouts: unknown = { layouts: stored };
+  await page.route('**/api/ui-remote-layout', (route) => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: layouts });
+    layouts = route.request().postDataJSON() as unknown;
+    posts.push({ path: '/api/ui-remote-layout', body: layouts });
+    return route.fulfill({ json: { ok: true } });
+  });
   await page.route('**/assets/remote_preview.js*', (route) => {
     previews.push(route.request().url());
     return preview

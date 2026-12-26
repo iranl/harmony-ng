@@ -1048,7 +1048,6 @@ const fr: Catalog = {
     changed_elsewhere:
       'La carte des touches a changé sur le Hub. Rechargez-la pour voir le changement ; vos modifications non enregistrées seront alors perdues.',
     reload: 'Recharger',
-    copy: "Copier d'un emplacement",
     copy_title: "Copier vers l'emplacement {slot}",
     copy_message:
       "Le Hub remplace la carte des touches enregistrée de cet emplacement par celle de l'autre.",
@@ -1069,6 +1068,27 @@ const fr: Catalog = {
     copy_empty:
       'Aucune copie. La source ne contient aucune affectation de touche utilisable par cette télécommande.',
     copy_failed: "Le Hub n'a pas copié l'emplacement : {error}",
+    copy_web: 'Télécommande web · {activity}',
+    copy_web_title: 'Copier vers la télécommande web',
+    copy_keys_message:
+      'Copie les commandes d’appareil des touches que les deux télécommandes ont en commun, dans cette activité seulement. Rien n’est envoyé au Hub avant l’enregistrement.',
+    copy_keys_none: 'Rien à copier : aucune touche ne changerait.',
+    copy_keys_changed: {
+      one: '{count} touche va changer : {keys}',
+      other: '{count} touches vont changer : {keys}',
+    },
+    copy_keys_same: {
+      one: '{count} touche envoie déjà la même commande : {keys}',
+      other: '{count} touches envoient déjà la même commande : {keys}',
+    },
+    copy_skipped_source: 'Ignorées, aucune commande d’appareil sur la source : {keys}',
+    copy_skipped_kept: 'Ignorées, utilisées pour autre chose sur cette télécommande : {keys}',
+    copy_skipped_absent: 'Ignorées, absentes de la télécommande web : {keys}',
+    keys_copied: {
+      one: '{count} touche copiée. Enregistrez pour la conserver.',
+      other: '{count} touches copiées. Enregistrez pour les conserver.',
+    },
+    copy_web_failed: 'La télécommande web n’a pas pu être lue : {error}',
     picture_label: 'Touches de la télécommande',
     live_hint: 'Appuyez sur une touche de la télécommande pour la trouver ici.',
     live_last: 'Dernière touche pressée sur la télécommande : {key}',

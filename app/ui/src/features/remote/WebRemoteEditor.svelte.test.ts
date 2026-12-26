@@ -1,5 +1,5 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
-import userEvent from '@testing-library/user-event';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../lib/i18n/index.svelte';
 import { routerContext } from '../../lib/router/context';
@@ -14,6 +14,7 @@ import {
   radioActivity,
   receiver,
   remoteDevicesFixture,
+  tv,
 } from '../../test/fixtures/remote';
 import { activityHarness } from '../../test/harness/activity-hub.svelte';
 import { holdNextCall } from '../../test/mock-hub-http';
@@ -31,11 +32,14 @@ async function setup({
   devices = remoteDevicesFixture,
   width = 1440,
   id = movieActivity.id,
+  maps = {},
 }: {
   layouts?: Record<string, unknown>;
   devices?: Device[];
   width?: number;
   id?: string;
+  /** The button maps of the paired remotes, by slot. */
+  maps?: Record<string, unknown>;
 } = {}) {
   vi.stubGlobal('matchMedia', (query: string) =>
     Object.assign(new EventTarget(), {
@@ -48,7 +52,20 @@ async function setup({
   harness.http.get.mockImplementation(async (path: string) => {
     if (path === '/api/inventory') return { devices: structuredClone(devices) };
     if (path === '/api/ui-remote-layout') return structuredClone(file);
-    if (path === '/api/rf/status') return { slots: [] };
+    if (path === '/api/rf/status') {
+      const slots = Object.keys(maps).map((slot) => ({
+        slot: Number(slot),
+        active: true,
+        model: 'elite',
+        model_name: 'Harmony Elite',
+      }));
+      return { slots };
+    }
+    if (path.startsWith('/api/rf-mapping')) {
+      const map = maps[path.split('=')[1]!];
+      if (map instanceof Error) throw map;
+      return structuredClone(map);
+    }
     return { activities: [movieActivity, radioActivity], currentId: '-1', state: 0 };
   });
   harness.http.post.mockImplementation(async (path: string, body?: unknown) => {
@@ -135,6 +152,143 @@ describe('the web remote’s editor', () => {
       label: 'Light',
       variant: 'accent',
     });
+  });
+
+  it('copies the keys of a paired remote as one change, to undo and to save', async () => {
+    const bind = (command: string) => ({ action: 'device_cmd', deviceId: tv.id, command });
+    const { user, show, saves, stored } = await setup({
+      maps: {
+        '1': { activities: { '1101': { VolumeMute: bind('Red'), Back: bind('Yellow') } } },
+        '3': { activities: { '1101': { VolumeMute: bind('Blue'), Back: bind('Green') } } },
+        // Nothing to copy from.
+        '4': { activities: {} },
+      },
+    });
+    expect(nameAt('key-mute')).toBe('Mute, Living Room TV, Red');
+    await user.click(button('Copy from'));
+    const sheet = within(screen.getByRole('dialog', { name: 'Copy to the web remote' }));
+    expect(sheet.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Slot 1 · Harmony Elite',
+      'Slot 3 · Harmony Elite',
+    ]);
+    // The first one is followed already.
+    expect(await sheet.findByRole('alert')).toHaveTextContent('Nothing to copy');
+    await user.click(sheet.getByRole('button', { name: 'Copy' }));
+    expect(show).not.toHaveBeenCalled();
+
+    await user.selectOptions(sheet.getByLabelText('Copy from'), '3');
+    expect(sheet.getByText(/will change/)).toHaveTextContent('2 keys will change: Mute, Back');
+    await user.click(sheet.getByRole('button', { name: 'Copy' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(nameAt('key-mute')).toBe('Blue, Living Room TV, Blue');
+    expect(nameAt('slot-below-1')).toBe('Green, Living Room TV, Green');
+    expect(saves()).toEqual([]);
+
+    await user.click(button('Undo'));
+    expect(nameAt('key-mute')).toBe('Mute, Living Room TV, Red');
+    expect(button('Undo')).toBeDisabled();
+    await user.click(button('Redo'));
+    await user.click(button('Save'));
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    const { block } = stored()[MOVIE] as unknown as WebLayout;
+    expect(block.keys).toEqual({ mute: { deviceId: tv.id, command: 'Blue' } });
+    expect(block.below[1]).toEqual({ key: 'back', deviceId: tv.id, command: 'Green' });
+  });
+
+  describe('with the copy sheet open', () => {
+    const mute = (command: string) => ({
+      activities: { '1101': { VolumeMute: { action: 'device_cmd', deviceId: tv.id, command } } },
+    });
+    const open = async (user: UserEvent) => {
+      await user.click(button('Copy from'));
+      return within(screen.getByRole('dialog', { name: 'Copy to the web remote' }));
+    };
+
+    it('copies nothing while the map of a paired remote cannot be read, and says why', async () => {
+      const maps: Record<string, unknown> = { '1': new Error('offline'), '3': mute('Blue') };
+      const { user, show } = await setup({ maps });
+      const sheet = await open(user);
+      expect(await sheet.findByRole('alert')).toHaveTextContent(
+        'The paired remotes could not be read: offline',
+      );
+      await user.click(sheet.getByRole('button', { name: 'Copy' }));
+      expect(show).not.toHaveBeenCalled();
+
+      // Read again as it opens: slot 1 comes first, so slot 3's key is one to copy.
+      await user.click(sheet.getByRole('button', { name: 'Close' }));
+      maps['1'] = mute('Red');
+      const again = await open(user);
+      await user.selectOptions(await again.findByLabelText('Copy from'), '3');
+      expect(await again.findByText(/will change/)).toHaveTextContent('1 key will change: Mute');
+    });
+
+    it('says so when the only map was emptied since', async () => {
+      const maps: Record<string, unknown> = { '1': mute('Red') };
+      const { user } = await setup({ maps });
+      maps['1'] = { activities: {} };
+      const sheet = await open(user);
+      expect(await sheet.findByRole('alert')).toHaveTextContent('Nothing copied');
+    });
+
+    it('drops the read of an earlier opening', async () => {
+      const { user, http } = await setup({ maps: { '1': mute('Red'), '3': mute('Blue') } });
+      const fail = holdNextCall(http.get, new Error('offline'));
+      const first = await open(user);
+      await user.click(first.getByRole('button', { name: 'Close' }));
+      const sheet = await open(user);
+      await user.selectOptions(sheet.getByLabelText('Copy from'), '3');
+      expect(await sheet.findByText(/will change/)).toBeVisible();
+      fail();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(sheet.queryByRole('alert')).toBeNull();
+    });
+
+    it('drops the late answer of an earlier opening', async () => {
+      const { user, http } = await setup({ maps: { '1': mute('Red'), '3': mute('Blue') } });
+      let answer: (value: unknown) => void = () => {};
+      http.get.mockImplementationOnce(() => new Promise((done) => (answer = done)) as never);
+      const first = await open(user);
+      await user.click(first.getByRole('button', { name: 'Close' }));
+      const sheet = await open(user);
+      await user.selectOptions(sheet.getByLabelText('Copy from'), '3');
+      expect(await sheet.findByText(/will change/)).toBeVisible();
+      // No remote was paired when the first opening asked.
+      answer({ slots: [] });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(sheet.getByText(/will change/)).toBeVisible();
+      expect(sheet.queryByRole('alert')).toBeNull();
+    });
+
+    it('waits for the maps again at the next opening', async () => {
+      const { user, http } = await setup({ maps: { '1': mute('Red'), '3': mute('Blue') } });
+      const first = await open(user);
+      await user.selectOptions(first.getByLabelText('Copy from'), '3');
+      expect(await first.findByText(/will change/)).toBeVisible();
+      await user.click(first.getByRole('button', { name: 'Close' }));
+      const answer = holdNextCall(http.get);
+      const sheet = await open(user);
+      await user.selectOptions(sheet.getByLabelText('Copy from'), '3');
+      expect(sheet.queryByText(/will change/)).toBeNull();
+      answer();
+      expect(await sheet.findByText(/will change/)).toBeVisible();
+    });
+
+    it('leaves the remote behind it alone on Ctrl+Z', async () => {
+      const { user } = await setup({ maps: { '1': mute('Red') } });
+      await user.click(button('Add a section'));
+      const sheet = await open(user);
+      await user.click(sheet.getByLabelText('Copy from'));
+      await user.keyboard('{Control>}z{/Control}');
+      await user.click(sheet.getByRole('button', { name: 'Close' }));
+      expect(button('Undo')).toBeEnabled();
+      await user.keyboard('{Control>}z{/Control}');
+      expect(button('Undo')).toBeDisabled();
+    });
+  });
+
+  it('offers no copy without a paired remote that has a map', async () => {
+    await setup({ maps: { '1': { activities: {} } } });
+    expect(screen.queryByRole('button', { name: 'Copy from' })).toBeNull();
   });
 
   it('undoes and redoes each change, a typed label as one, and says what came back', async () => {
