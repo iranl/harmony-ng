@@ -12,7 +12,7 @@
    1020 file /tmp/activity_state: starting
    1020 file /tmp/activity_target: game
    1020 file /tmp/activity_switches: 1
-   1020 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+   1020 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"game"}
    1020 progress game state=1 0/8 error=0 failed=-1 "Starting switch..."
    1020   -> 0
    1020   status -1 target=game state=1 busy=1 sending=1 queued=
@@ -51,7 +51,7 @@
    1000 file /tmp/activity_state: starting
    1000 file /tmp/activity_target: game
    1000 file /tmp/activity_switches: 1
-   1000 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+   1000 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"game"}
    1000 progress game state=1 0/8 error=0 failed=-1 "Starting switch..."
    1000   -> 0
    1000   status -1 target=game state=1 busy=1 sending=1 queued=

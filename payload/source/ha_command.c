@@ -415,6 +415,7 @@ int ha_command_send(const ha_cmd_t *cmd, int action) {
     e->done_arg = wait == HA_WAIT_CALLBACK ? ctx->done_arg : NULL;
     e->held = -1;
     e->event = dcmd_take();
+    cJSON *said = dcmd_sent_begin(e->event); /* device_command waits for the result, command_sent does not */
     e->cmd = *cmd;
     if (w >= 0) g_wait[w].deadline_ms = e->deadline_ms;
     if (action == HW_BTN_ACTION_PRESS || action == HW_BTN_ACTION_REPEAT) {
@@ -441,6 +442,7 @@ int ha_command_send(const ha_cmd_t *cmd, int action) {
     int oom = !txt;
     int sent = txt && g_h.send && g_h.send(fd, gen, txt) == 0;
     free(txt);
+    dcmd_sent_tell(said, sent);
     if (!sent) {
         /* the connection cannot take the frame: it goes (ws_server.c drops a client that cannot
          * keep up), and the command is answered as without a bridge, nothing waits for it */

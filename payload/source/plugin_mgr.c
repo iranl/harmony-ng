@@ -231,7 +231,10 @@ static struct {
     char id[64];
     pid_t pid;
     time_t started;
+    unsigned events; /* 1 << PLUGIN_EV_*: the manifest's "events", read at the start */
+    unsigned all;    /* those of them with ":all" */
 } s_kids[MAX_CHILDREN];
+static unsigned s_events_wanted; /* the events of all running plugins (atomic) */
 static pthread_mutex_t s_kids_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* Plugins with a start or stop under way: a second one for the same id answers busy. Two
@@ -509,6 +512,32 @@ static int kid_find_locked(const char *id) {
     return -1;
 }
 
+/* After every change of a slot of s_kids */
+static void events_wanted_locked(void) {
+    unsigned any = 0;
+    for (int i = 0; i < MAX_CHILDREN; i++)
+        if (s_kids[i].pid > 0) any |= s_kids[i].events;
+    __atomic_store_n(&s_events_wanted, any, __ATOMIC_RELEASE);
+}
+
+int plugin_mgr_event_wanted(plugin_event_t ev) {
+    return (__atomic_load_n(&s_events_wanted, __ATOMIC_ACQUIRE) >> ev) & 1u;
+}
+
+_Static_assert(PLUGIN_TAKERS_MAX == MAX_CHILDREN, "plugin_mgr_event_takers() has room for every plugin");
+int plugin_mgr_event_takers(plugin_event_t ev, plugin_taker_t *out) {
+    int n = 0;
+    if (!plugin_mgr_event_wanted(ev)) return 0;
+    pthread_mutex_lock(&s_kids_lock);
+    for (int i = 0; i < MAX_CHILDREN; i++) {
+        if (s_kids[i].pid <= 0 || !((s_kids[i].events >> ev) & 1u)) continue;
+        memcpy(out[n].id, s_kids[i].id, sizeof(out[n].id));
+        out[n++].all = (s_kids[i].all >> ev) & 1u;
+    }
+    pthread_mutex_unlock(&s_kids_lock);
+    return n;
+}
+
 /* 1 while the child of slot i runs; reaps it and frees the slot once it has exited */
 static int kid_alive_locked(int i) {
     int status = 0;
@@ -526,6 +555,7 @@ static int kid_alive_locked(int i) {
     }
     s_kids[i].pid = 0;
     s_kids[i].id[0] = '\0';
+    events_wanted_locked();
     return 0;
 }
 
@@ -775,15 +805,62 @@ static int is_known_need(const char *what) {
     return 0;
 }
 
-/* Whether the manifest in a plugin directory "needs" `what` */
-static int dir_needs(const char *plug_dir, const char *what) {
+/* The manifest in a plugin directory, NULL when it cannot be read; the caller deletes it */
+static cJSON *dir_manifest(const char *plug_dir) {
     char mpath[300];
     snprintf(mpath, sizeof(mpath), "%s/manifest.json", plug_dir);
     size_t flen = 0;
     char *mtxt = read_file_text_alloc(mpath, 32768, &flen);
-    if (!mtxt) return 0;
-    cJSON *root = cJSON_Parse(mtxt);
+    cJSON *root = mtxt ? cJSON_Parse(mtxt) : NULL;
     free(mtxt);
+    return root;
+}
+
+static const char *const s_event_names[PLUGIN_EV_COUNT] = {
+    [PLUGIN_EV_CONFIG_CHANGED] = "config_changed",
+    [PLUGIN_EV_ACTIVITY_STATE] = "activity_state",
+    [PLUGIN_EV_DEVICE_STATE] = "device_state",
+    [PLUGIN_EV_COMMAND_SENT] = "command_sent",
+};
+
+const char *plugin_mgr_event_name(plugin_event_t ev) {
+    return s_event_names[ev];
+}
+
+/* The events a starting plugin asks for: the masks of s_kids, and text for HARMONY_EVENTS (each name once,
+ * as the manifest writes it). One this Hub does not know is left out and logged: the plugin was made
+ * for a newer one, and sees in HARMONY_EVENTS that it has to go without. */
+static void dir_events(const char *plug_dir, const char *plugin_id, unsigned *events, unsigned *all, char *text, size_t text_sz) {
+    cJSON *root = dir_manifest(plug_dir);
+    const cJSON *list = cJSON_GetObjectItemCaseSensitive(root, "events"), *e = NULL;
+    unsigned bare = 0;
+    size_t len = 0;
+    *events = *all = 0;
+    text[0] = '\0';
+    if (!cJSON_IsArray(list)) list = NULL;
+    cJSON_ArrayForEach(e, list) {
+        const char *name = cJSON_GetStringValue(e);
+        if (!name) continue;
+        const char *colon = strchr(name, ':');
+        size_t n = colon ? (size_t)(colon - name) : strlen(name);
+        int ev = 0;
+        while (ev < PLUGIN_EV_COUNT && (strlen(s_event_names[ev]) != n || strncmp(s_event_names[ev], name, n) != 0)) ev++;
+        if (ev == PLUGIN_EV_COUNT || (colon && strcmp(colon, ":all") != 0)) {
+            printf("[!] Plugin '%s': this Hub has no event \"%.63s\"\n", plugin_id, name);
+            continue;
+        }
+        unsigned *seen = colon ? all : &bare;
+        if (*seen & (1u << ev)) continue;
+        *seen |= 1u << ev;
+        *events |= 1u << ev;
+        len += (size_t)snprintf(text + len, text_sz - len, "%s%s", len ? "," : "", name);
+    }
+    cJSON_Delete(root);
+}
+
+/* Whether the manifest in a plugin directory "needs" `what` */
+static int dir_needs(const char *plug_dir, const char *what) {
+    cJSON *root = dir_manifest(plug_dir);
     if (!root) return 0;
     int found = 0;
     const cJSON *needs = cJSON_GetObjectItemCaseSensitive(root, "needs"), *n = NULL;
@@ -1053,11 +1130,15 @@ static int do_start(const char *plugin_id) {
     snprintf(e_sock, sizeof(e_sock), "HARMONY_SOCKET=%s", sock_path);
     snprintf(e_hub_sock, sizeof(e_hub_sock), "HARMONY_HUB_SOCKET=%s/hub.sock", HARMONY_PLUGINS_RUN_DIR);
     snprintf(e_data, sizeof(e_data), "HARMONY_PLUGIN_DATA=%s", data_dir);
+    unsigned events, all;
+    char ev_names[192], e_events[sizeof(ev_names) + 16]; /* 8 names of at most 18 characters */
+    dir_events(plug_dir, plugin_id, &events, &all, ev_names, sizeof(ev_names));
+    snprintf(e_events, sizeof(e_events), "HARMONY_EVENTS=%s", ev_names);
     snapshot_env();
     if (!s_env_path || !s_env_ldpath) return -1;
     size_t n_env = 0;
     while (s_base_env && s_base_env[n_env]) n_env++;
-    char **envp = calloc(n_env + 7, sizeof(char *));
+    char **envp = calloc(n_env + 8, sizeof(char *));
     if (!envp) return -1;
     size_t k = 0;
     for (size_t i = 0; i < n_env; i++) envp[k++] = s_base_env[i];
@@ -1067,6 +1148,7 @@ static int do_start(const char *plugin_id) {
     envp[k++] = e_sock;
     envp[k++] = e_hub_sock;
     envp[k++] = e_data;
+    if (events) envp[k++] = e_events;
     envp[k] = NULL;
     char *argv[] = { exe, sock_path, NULL };
     /* hub_daemon ignores SIGPIPE: a plugin inherited that, and a shell plugin whose pipe
@@ -1118,6 +1200,9 @@ static int do_start(const char *plugin_id) {
             snprintf(s_kids[slot].id, sizeof(s_kids[slot].id), "%s", plugin_id);
             s_kids[slot].pid = pid;
             s_kids[slot].started = time(NULL);
+            s_kids[slot].events = events;
+            s_kids[slot].all = all;
+            events_wanted_locked();
         }
     }
     pthread_mutex_unlock(&s_kids_lock);
@@ -1169,6 +1254,7 @@ static pid_t take_kid(const char *plugin_id) {
         pid = s_kids[i].pid;
         s_kids[i].pid = 0;
         s_kids[i].id[0] = '\0';
+        events_wanted_locked();
     }
     pthread_mutex_unlock(&s_kids_lock);
     return pid;
@@ -1584,6 +1670,7 @@ void plugin_mgr_shutdown(void) {
         s_kids[i].pid = 0;
         s_kids[i].id[0] = '\0';
     }
+    events_wanted_locked();
     pthread_mutex_unlock(&s_kids_lock);
     for (int i = 0; i < n; i++) write_stopped_marker(ids[i]);
     stop_pids(pids, n);
@@ -2091,6 +2178,21 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
                                       n->valuestring);
                 return -1;
             }
+        }
+    }
+    /* Events from the Hub: a name this Hub does not know is no error, the plugin runs without it */
+    const cJSON *events = cJSON_GetObjectItemCaseSensitive(m, "events");
+    if (events) {
+        const cJSON *e = NULL;
+        int n = cJSON_IsArray(events) ? cJSON_GetArraySize(events) : 0, ok = n >= 1 && n <= 16;
+        if (!ok) events = NULL;
+        cJSON_ArrayForEach(e, events) {
+            const char *name = cJSON_GetStringValue(e);
+            if (!name || !name[0] || strlen(name) > 63) ok = 0;
+        }
+        if (!ok) {
+            if (err_msg) snprintf(err_msg, err_msg_sz, "Manifest events must be an array of 1 to 16 names of at most 63 bytes");
+            return -1;
         }
     }
     const cJSON *dd = cJSON_GetObjectItemCaseSensitive(m, "device_definition");

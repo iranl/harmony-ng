@@ -153,6 +153,7 @@ void hub_events_dispatch(void) {
         cJSON_AddStringToObject(msg, "type", k_type_names[ev.type]);
         cJSON_AddNumberToObject(msg, "seq", (double)seq);
         cJSON_AddNumberToObject(msg, "ts", (double)ev.ts);
+        cJSON *note = cJSON_DetachItemFromObjectCaseSensitive(ev.payload, HUB_EVENT_NOTE);
         cJSON *child;
         while ((child = ev.payload->child) != NULL) {
             cJSON_DetachItemViaPointer(ev.payload, child);
@@ -172,10 +173,12 @@ void hub_events_dispatch(void) {
         out.seq = seq;
         out.ts = ev.ts;
         out.payload = msg;
+        out.hub = note;
 
         for (int i = 0; i < nsinks; i++) {
             fns[i](&out, users[i]);
         }
+        cJSON_Delete(note);
 
         cJSON_Delete(g_last[ev.type]);
         g_last[ev.type] = out.payload;

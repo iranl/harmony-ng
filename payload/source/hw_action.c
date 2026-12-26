@@ -1433,6 +1433,17 @@ static sr_kind_t command_does(const cJSON *dev, const char *dev_id, const cJSON 
     return (sr_kind_t)does;
 }
 
+/* The input command_does() found, by name: as the device's "inputs" spell it, else as the select says it */
+static const char *input_name(const cJSON *dev, uint32_t key, const ha_cmd_t *ha) {
+    const cJSON *e;
+    if (!key) return NULL;
+    cJSON_ArrayForEach(e, cJSON_GetObjectItemCaseSensitive(dev, "inputs")) {
+        const char *name = json_text(e, "name");
+        if (name[0] && sr_input_key(name) == key) return name;
+    }
+    return ha && strcmp(ha->kind, "select") == 0 && sr_input_key(ha->str) == key ? ha->str : NULL;
+}
+
 static __thread unsigned t_noted_seq;
 
 /* The command goes out now: device_state.c counts it when it switches the power or the input */
@@ -1440,10 +1451,12 @@ static void command_noted(const cJSON *dev, const cJSON *cmd, const char *comman
     char dev_id[32];
     uint32_t input = 0;
     t_noted_seq = 0;
-    if (!s_state_hooks.sent) return;
     device_id_text(dev, dev_id, sizeof(dev_id));
     sr_kind_t kind = command_does(dev, dev_id, cmd, command, ha, &input);
     if (kind == SR_CMD_NONE) return;
+    dcmd_set_does(kind == SR_CMD_ON ? "on" : kind == SR_CMD_OFF ? "off" : kind == SR_CMD_TOGGLE ? "toggle" : NULL,
+                  kind == SR_CMD_INPUT ? input_name(dev, input, ha) : NULL);
+    if (!s_state_hooks.sent) return;
     t_noted_seq = s_state_hooks.sent(dev_id, ha && strcmp(ha->device, dev_id) != 0 ? ha->device : NULL, kind, input,
                                      g_ha_ctx ? g_ha_ctx->macro_seq : 0);
     dcmd_set_seq(t_noted_seq);
@@ -1464,7 +1477,7 @@ static void event_end(int rc) {
     if (!tr) return;
     const char *noted = dcmd_noted();
     if (g_dry_run && (noted ? strcmp(noted, DCMD_SENT) == 0 : rc == 0)) {
-        dcmd_note(DCMD_SENT, "dry run, not sent");
+        dcmd_note(DCMD_SENT, DCMD_DRY_RUN);
     }
     const char *why = rc ? ha_refusal_why(rc) : NULL;
     if (why && !why[0]) {
@@ -2085,6 +2098,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
                 snprintf(label, sizeof(label), "'%.24s' (%.30s)", command, dev_name[0] ? dev_name : actual_dev_id);
                 uint32_t req = bt_ack_begin_to(bt_inst, label, action != HW_BTN_ACTION_RELEASE);
                 dcmd_t *ev = req && !g_dry_run ? dcmd_take() : NULL;
+                cJSON *said = dcmd_sent_begin(ev); /* device_command waits for the reply, command_sent does not */
                 if (ev) bt_ack_on_done(req, bt_event_done, ev);
                 char req_txt[24] = "";
                 if (req) snprintf(req_txt, sizeof(req_txt), " req=%u", (unsigned)req);
@@ -2105,6 +2119,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
                 /* the key went to hub_btstack: its start, for a press or tap (GET /api/latency) */
                 if (ret == 0 && (action == HW_BTN_ACTION_PRESS || action == HW_BTN_ACTION_TAP))
                     key_trace_started(&g_key_trace, KEY_TRANSPORT_BT, 0);
+                dcmd_sent_tell(said, ret == 0);
                 if (ret != 0 && bt_ack_cancel(req)) dcmd_give(ev);
                 if (ret != 0) {
                     printf("[!] Bluetooth key not handed to hub_btstack (%s): %.*s\n", w < 0 ? strerror(werr) : "short write",
@@ -3053,6 +3068,7 @@ int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char
     }
     if (want_reply || step) plugin_ipc_track_end();
     dcmd_t *ev = want_reply && req_id[0] ? dcmd_take() : NULL;
+    cJSON *said = dcmd_sent_begin(ev); /* device_command waits for the reply, command_sent does not */
     if (ev && plugin_ipc_on_reply(req_id, plugin_event_done, ev) != 0) {
         dcmd_give(ev);
         ev = NULL;
@@ -3110,6 +3126,7 @@ int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char
         if (ev && plugin_ipc_take_back(req_id)) dcmd_give(ev);
         if (step && plugin_ipc_take_back(req_id)) dcmd_give_step(step);
     }
+    dcmd_sent_tell(said, sent > 0);
     if (msg) cJSON_Delete(msg);
     close(s);
     return (sent > 0) ? 0 : -1;

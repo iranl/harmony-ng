@@ -248,7 +248,8 @@ static int device_key_reserved(const char *key) {
         "btTriggerDeviceId", "btTriggerCommandName", "btVendorId", "btProductId", "btName", "btAdapter",
         "powerOnSequence", "powerOffSequence",
         "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs", "tcpCloseDelayMs", "httpHeaders",
-        "httpAuthType", "httpUser", "httpPassword", "httpToken", "stateSource", "stateProbe", "inputs", NULL
+        "httpAuthType", "httpUser", "httpPassword", "httpToken", "stateSource", "stateProbe", "inputs",
+        "linkedDevices", NULL
     };
     for (int k = 0; reserved_dev_keys[k]; k++) {
         if (strcasecmp(key, reserved_dev_keys[k]) == 0) return 1;
@@ -2110,7 +2111,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                             goto device_save_done;
                         }
                     }
+                    const cJSON *ha_links = cJSON_GetObjectItemCaseSensitive(p, "linkedDevices");
                     if (ha_device_save_apply(found_dev, p, bad_msg, sizeof(bad_msg)) == 0 &&
+                        (!ha_links || device_links_set(devs, found_dev, ha_links, bad_msg, sizeof(bad_msg)) == 0) &&
                         (save_failed = config_store_save_devices_ha(root)) == 0) {
                         root = NULL;
                         success = 1;
@@ -2785,6 +2788,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "stateProbe");
                     if (!cJSON_IsNull(j_sp)) cJSON_AddItemToObject(found_dev, "stateProbe", cJSON_Duplicate(j_sp, 1));
                 }
+                /* Linked devices (3.12): the whole list; the other devices' lists follow. Left out: kept */
+                const cJSON *j_links = cJSON_GetObjectItemCaseSensitive(p, "linkedDevices");
+                if (j_links && !bad_msg[0]) device_links_set(devs, found_dev, j_links, bad_msg, sizeof(bad_msg));
                 /* checked on the device as it will be saved (after the merge) when this save names
                  * stateSource or stateProbe, or when the stored settings were usable and this save
                  * makes them unusable (it removes the bdaddr or the netHost the source needs) (13.1).
@@ -3048,6 +3054,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                                     break;
                                 }
                                 cJSON_DeleteItemFromArray(devs, di);
+                                device_links_drop(devs, dev_id); /* its links go with it (3.12) */
                                 save_rc = was_ha ? config_store_save_devices_ha(root) : config_store_save_devices(root);
                                 if (save_rc == 0) {
                                     root = NULL;

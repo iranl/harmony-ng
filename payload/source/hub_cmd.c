@@ -915,6 +915,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         cJSON_AddBoolToObject(r, "sending", os.sending ? 1 : 0);
         if (os.queued[0]) cJSON_AddStringToObject(r, "queued", os.queued);
         else cJSON_AddNullToObject(r, "queued");
+        if (os.state == ORCH_STATE_STARTING || os.state == ORCH_STATE_STOPPING) cJSON_AddStringToObject(r, "target", os.target);
         orch_problem_json(&os.problem, r);
         return r;
     }

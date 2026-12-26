@@ -7,7 +7,7 @@
       0 file /tmp/activity_state: starting
       0 file /tmp/activity_target: movie
       0 file /tmp/activity_switches: 1
-      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"movie"}
       0 progress movie state=1 0/8 error=0 failed=-1 "Starting switch..."
       0   -> 0
       0   status -1 target=movie state=1 busy=1 sending=1 queued=
@@ -32,7 +32,7 @@
    5642 progress movie state=2 0/0 error=0 failed=0 "Transition completed"
    5802 > switch movie
    5802 file /tmp/activity_state: starting
-   5802 event activity_state {"activity":"movie","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+   5802 event activity_state {"activity":"movie","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"movie"}
    5802 file /tmp/activity_target: movie
    5802 file /tmp/activity_target: (none)
    5802 file /tmp/activity_state: running
@@ -60,7 +60,7 @@
       0 file /tmp/activity_state: starting
       0 file /tmp/activity_target: movie
       0 file /tmp/activity_switches: 1
-      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"movie"}
       0 progress movie state=1 0/8 error=0 failed=-1 "Starting switch..."
       0   -> 0
       0   status -1 target=movie state=1 busy=1 sending=1 queued=
@@ -85,7 +85,7 @@
    5493 progress movie state=2 0/0 error=0 failed=0 "Transition completed"
    5800 > switch movie
    5800 file /tmp/activity_state: starting
-   5800 event activity_state {"activity":"movie","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+   5800 event activity_state {"activity":"movie","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"movie"}
    5800 file /tmp/activity_target: movie
    5800 file /tmp/activity_target: (none)
    5800 file /tmp/activity_state: running
