@@ -434,7 +434,6 @@ cap_log() {
   _started_btstack=0; _delay_btstack=0; _backoff_btstack=5; _pid_btstack=""
   _started_rf=0;      _delay_rf=0;      _backoff_rf=5;      _pid_rf=""
   _cap_tick=0
-
   _lock_wait=0
 
   while true; do
