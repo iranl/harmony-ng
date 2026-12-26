@@ -2,6 +2,9 @@ import type { InstallerCatalog } from './en';
 
 const nb: InstallerCatalog = {
   start: {
+    repair: 'En Hub som ikke starter lenger',
+    repair_hint:
+      'En Hub med USB-gjenoppretting (U-Boot-NG): skriv systemet på nytt, over USB eller, for en Hub Pro 2400, over nettverket.',
     title: 'Hva vil du installere?',
     intro:
       'Harmony-NG erstatter programvaren i Logitech Harmony Hub og i fjernkontrollene med skjerm. De opprinnelige filene tas vare på og kontrolleres før Harmony-NG installeres.',
@@ -23,6 +26,9 @@ const nb: InstallerCatalog = {
     fresh: 'Brukt Hub: start uten enheter eller aktiviteter',
     fresh_hint:
       'Holder den forrige eierens Logitech-oppsett utenfor Harmony-NG. Velg dette før den første installasjonen: det kan ikke angres fra denne appen.',
+    uboot_ng: 'Installer også USB-gjenoppretting (U-Boot-NG)',
+    uboot_ng_hint:
+      'Legger til en oppstartslaster som lar en Hub som ikke lenger starter, repareres over USB, uten seriekabel. Bare Harmony Hub, ikke Pro 2400. Valgfritt: Huben virker likt uten. Med den starter Pair holdt inne ved oppstart USB-gjenoppretting i stedet for tilbakestilling til fabrikkinnstillinger.',
     stopped: 'Installasjonen ble stoppet.',
     network: 'Huber på nettverket ditt',
     searching: 'Ser etter huber på nettverket ditt…',
@@ -80,6 +86,7 @@ const nb: InstallerCatalog = {
     waited: '{elapsed} av høyst {limit}',
   },
   run: {
+    title_recovery: 'Huben repareres',
     title: 'Installerer Harmony-NG',
     writing: 'Det skrives til Huben: la den være tilkoblet.',
     stopping:
@@ -124,6 +131,11 @@ const nb: InstallerCatalog = {
     confirm_uncut: 'Stopp etter denne delen',
   },
   done: {
+    recovery_title: 'Huben er reparert',
+    recovery_hint:
+      'Huben kjører Linux 6.18-systemet i denne utgaven, med innstillingene sine. En Hub der installasjonen eller tilbakeføringen ble avbrutt, må kjøre det verktøyet på nytt. Webgrensesnittet kan bruke et minutt på å svare.',
+    recovery_remote_title: 'Fjernkontrollen er reparert',
+    recovery_remote_hint: 'Fjernkontrollen kjører Harmony-NG igjen, med innstillingene sine.',
     title: 'Harmony-NG er installert',
     address: 'Adressen til Huben',
     open_web_ui: 'Åpne nettgrensesnittet',
@@ -172,6 +184,24 @@ const nb: InstallerCatalog = {
     stopped: 'Installasjonen av fjernkontrollen ble stoppet.',
     plug_direct:
       'I en port på selve datamaskinen: en hub, dokk eller skjerm kan gjøre sikkerhetskopieringen svært treg',
+  },
+  recovery: {
+    open: 'Reparer',
+    title: 'Reparer en Hub i USB-gjenoppretting',
+    intro:
+      'For en Hub med USB-gjenoppretting (U-Boot-NG) som ikke starter lenger. Linux 6.18-systemet i denne utgivelsen skrives på nytt; innstillinger, enheter og aktiviteter blir værende.',
+    before: 'Før du begynner',
+    enter:
+      'Koble fra Huben. Hold inne Pair mens du kobler den til denne datamaskinen med en USB-datakabel, til lampen blir gul.',
+    auto: 'En Hub som stadig starter på nytt av seg selv, går i USB-gjenoppretting etter sju forsøk: lampen er gul. En Hub som henger eller ble koblet fra, gjør ikke det: bruk Pair.',
+    pro: 'En Hub Pro 2400 repareres over nettverket: koble den til dette nettverket med Ethernet.',
+    remote:
+      'En fjernkontroll med skjerm og USB-gjenoppretting repareres over USB: koble den til denne datamaskinen og hold OK og Demp mens den starter, til skjermen viser fastboot-båndet. En fjernkontroll der systemet ikke starter, viser det av seg selv.',
+    steps: 'Trinn',
+    kernel6_hint: 'Kjernen og rotfilsystemet i denne utgivelsen.',
+    verify_hint: 'Huben starter systemet sitt igjen.',
+    start: 'Reparer denne Huben',
+    stopped: 'Reparasjonen ble stoppet.',
   },
   failed: {
     title: 'Installasjonen stoppet',
@@ -286,6 +316,10 @@ const nb: InstallerCatalog = {
       speed: 'Forbindelse: {up} KB/s opp, {down} KB/s ned',
     },
     detect: {
+      recovery_searching: 'Ser etter en Hub i USB-gjenoppretting, over USB og på nettverket',
+      recovery_usb: 'Fant en Hub i USB-gjenoppretting over USB ({version})',
+      recovery_udp: 'Fant en Hub Pro 2400 i gjenoppretting på {address} ({version})',
+      recovery_remote: 'Fant en fjernkontroll i USB-gjenoppretting på USB ({version})',
       looking: 'Leter etter Huben',
       ssh_system: 'Huben på {ip} svarer over SSH (Linux 6.18-systemet)',
       ssh_ng3: 'Huben på {ip} svarer over SSH (opprinnelig kjerne, Harmony-NG 3.x)',
@@ -337,12 +371,21 @@ const nb: InstallerCatalog = {
       skipped_none: 'Hoppet over: ingen sikkerhetskopi på denne datamaskinen å gå tilbake til',
     },
     kernel6: {
+      recovery_writing: 'Skriver Linux 6.18-systemet i denne utgivelsen',
+      recovery_kernel: 'Skriver kjernen',
+      recovery_root: 'Skriver rotfilsystemet',
+      recovery_linux: 'Skriver kjernen til fjernkontrollen',
+      recovery_remote_done: 'Kjernen til fjernkontrollen er skrevet',
+      recovery_done: 'Kjernen og rotfilsystemet er skrevet',
       kept: 'Huben beholder Linux 6.18-systemet sitt',
       moved: 'Huben kjører Linux 6.18-systemet (flyttet fra {old} til {new})',
       switching: 'Bytter til Linux 6.18-systemet',
       updating: 'Oppdaterer Linux 6.18-systemet',
       unchanged: 'Huben har allerede denne kjernen og dette rotfilsystemet',
       done: 'Huben kjører Linux 6.18-systemet',
+      uboot_ng: 'Huben kjører Linux 6.18-systemet, med USB-gjenoppretting (U-Boot-NG)',
+      uboot_ng_refused:
+        'Huben kjører Linux 6.18-systemet; USB-gjenoppretting (U-Boot-NG) ble ikke installert, ingenting ble skrevet',
       remote_kept: 'Fjernkontrollen beholder Linux 6.18-systemet sitt',
       remote_preparing: 'Installerer det byttet trenger på den opprinnelige kjernen',
       remote_done: 'Fjernkontrollen kjører Linux 6.18-systemet',
@@ -353,6 +396,10 @@ const nb: InstallerCatalog = {
       done: 'Harmony-NG er installert',
     },
     verify: {
+      recovery_starting: 'Starter Huben',
+      recovery_done: 'Huben startet systemet sitt',
+      recovery_remote_starting: 'Starter fjernkontrollen',
+      recovery_remote_done: 'Fjernkontrollen startet systemet sitt',
       checking: 'Sjekker tjenestene og nettgrensesnittet',
       moved: 'Huben flyttet fra {old} til {new} etter installasjonen',
       done: 'Tjenestene kjører og nettgrensesnittet svarer',
@@ -402,6 +449,16 @@ const nb: InstallerCatalog = {
         'Fjernkontrollen starter på nytt med Linux 6.18-systemet. Hold den ladet og koblet til USB-kabelen til den er tilbake (10 til 40 minutter med sikkerhetskopien). Fortsette?',
     },
     error: {
+      recovery_not_found: 'Fant ingen Hub i USB-gjenoppretting innen {limit} s.',
+      recovery_several: 'Fant {count} Huber i USB-gjenoppretting.',
+      recovery_images: 'Linux 6.18-systemet i denne utgivelsen kan ikke brukes: {detail}',
+      recovery_usb_access: 'Huben i USB-gjenoppretting kan ikke åpnes: {detail}',
+      recovery_not_hub:
+        'Enheten i fastboot-modus er ikke en Hub i USB-gjenoppretting ({version}): ingenting ble skrevet.',
+      recovery_device: 'Huben i USB-gjenoppretting sluttet å svare: {detail}',
+      recovery_write: 'Skriving av {part} mislyktes: {detail}',
+      recovery_no_start: 'Huben startet ikke systemet sitt innen {limit} s.',
+      recovery_remote_no_start: 'Fjernkontrollen startet ikke systemet sitt innen {limit} s.',
       host_key_changed: 'SSH-vertsnøkkelen til {ip} er endret.',
       unknown_kernel: '{ip} kjører kjernen {release}: ikke en Harmony Hub.',
       no_address: 'Ingen adresse til Huben ble oppgitt.',
@@ -468,6 +525,22 @@ const nb: InstallerCatalog = {
       remote_hub_on_usb: 'En Harmony Hub er på USB, ikke en fjernkontroll.',
     },
     hint: {
+      recovery_not_found:
+        'Hold inne Pair mens du kobler til Huben, til lampen blir gul, og start på nytt. En Hub Pro 2400 må være på dette nettverket via Ethernet.',
+      recovery_several: 'Koble til bare Huben som skal repareres, og start på nytt.',
+      recovery_images: 'Bruk installasjonsprogrammet fra en komplett Harmony-NG-utgivelse.',
+      recovery_usb_access:
+        'På Linux: installer udev-regelen fra utgivelsen (tools/udev/60-harmony.rules), koble til Huben igjen og start på nytt.',
+      recovery_not_hub:
+        'Koble fra andre enheter i fastboot-modus, for eksempel en telefon, og start på nytt.',
+      recovery_device:
+        'La Huben være tilkoblet: den blir i USB-gjenoppretting til et system er skrevet. Start på nytt; er lampen av, hold inne Pair mens du kobler den til.',
+      recovery_write:
+        'La Huben være tilkoblet og start på nytt: den blir i USB-gjenoppretting til et system er skrevet.',
+      recovery_no_start:
+        'Er lampen gul, er den i USB-gjenoppretting igjen: start på nytt, og send den eksporterte loggen hvis det skjer igjen.',
+      recovery_remote_no_start:
+        'Hvis den viser logoen med fastboot-båndet, er den i USB-gjenoppretting igjen: start på nytt, og send den eksporterte loggen hvis det skjer igjen.',
       host_key_changed:
         'Sjekk at {ip} er Huben din, kjør deretter installasjonen på nytt og godta den nye nøkkelen.',
       check_address: 'Sjekk adressen til Huben.',

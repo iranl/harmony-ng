@@ -122,6 +122,29 @@ describe('RunningRemote', () => {
     for (const stop of stops.splice(0)) stop();
   });
 
+  it('has the volume above the arrows and three keys below', async () => {
+    const order = (names: string[]) => {
+      const buttons = screen.getAllByRole('button');
+      return names.map((name) => buttons.indexOf(screen.getByRole('button', { name })));
+    };
+    const { user, sends } = setup();
+    await findKeypad();
+    const keys = order(['Volume down', 'Mute', 'Volume up', 'Up', 'OK', 'Home', 'Back', 'Exit']);
+    expect(keys).toEqual([...keys].sort((a, b) => a - b));
+    const below = screen.getByRole('group', { name: 'Below the arrows' });
+    expect(within(below).getAllByRole('button')).toHaveLength(3);
+    await user.click(within(below).getByRole('button', { name: 'Exit' }));
+    expect(sends()).toEqual([expect.objectContaining({ command: 'Exit' })]);
+  });
+
+  it('shows no row below the arrows when its places are empty', async () => {
+    const record = { sections: [{ keys: [{ key: 'back' }] }] };
+    setup({ layouts: { layouts: { web_activity_1101: record } } });
+    await findKeypad();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
+    expect(screen.queryByRole('group', { name: 'Below the arrows' })).toBeNull();
+  });
+
   it('remembers the layout from App settings, and keeps volume and mute on both pages', async () => {
     const settings = render(AppSettingsScreen);
     const choice = await screen.findByRole('combobox', { name: 'Control layout' });
@@ -133,13 +156,16 @@ describe('RunningRemote', () => {
     const keypad = within(await findKeypad());
     expect(screen.queryByRole('combobox', { name: 'Control layout' })).toBeNull();
     expect(keypad.getByRole('tabpanel', { name: 'Navigation' })).toBeVisible();
-    expect(keypad.queryByRole('button', { name: 'Exit' })).toBeNull();
+    // The places below the arrows are on their page.
+    expect(keypad.getByRole('button', { name: 'Exit' })).toBeEnabled();
+    expect(keypad.queryByRole('button', { name: 'Menu' })).toBeNull();
     const volume = keypad.getByRole('group', { name: 'Vol' });
     expect(within(volume).getByRole('button', { name: 'Volume up' })).toBeEnabled();
     await user.click(keypad.getByRole('tab', { name: 'Other keys' }));
     expect(keypad.getByRole('tabpanel', { name: 'Other keys' })).toBeVisible();
     expect(keypad.queryByRole('button', { name: 'OK' })).toBeNull();
-    expect(keypad.getByRole('button', { name: 'Exit' })).toBeEnabled();
+    expect(keypad.queryByRole('button', { name: 'Exit' })).toBeNull();
+    expect(keypad.getByRole('button', { name: 'Menu' })).toBeEnabled();
     expect(within(volume).getByRole('button', { name: 'Volume down' })).toBeEnabled();
     await user.click(within(volume).getByRole('button', { name: 'Mute' }));
     expect(sends().at(-1)?.command).toBe('Mute');

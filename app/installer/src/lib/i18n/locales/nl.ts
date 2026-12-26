@@ -2,6 +2,9 @@ import type { InstallerCatalog } from './en';
 
 const nl: InstallerCatalog = {
   start: {
+    repair: 'Een Hub die niet meer start',
+    repair_hint:
+      'Een Hub met USB-herstel (U-Boot-NG): schrijf zijn systeem opnieuw, via USB of, bij een Hub Pro 2400, via het netwerk.',
     title: 'Wat wilt u installeren?',
     intro:
       'Harmony-NG vervangt de software van de Logitech Harmony Hub en van zijn afstandsbedieningen met scherm. De originele bestanden worden bewaard en gecontroleerd voordat Harmony-NG wordt geïnstalleerd.',
@@ -23,6 +26,9 @@ const nl: InstallerCatalog = {
     fresh: 'Tweedehands Hub: beginnen zonder apparaten of activiteiten',
     fresh_hint:
       'Laat de Logitech-instellingen van de vorige eigenaar buiten Harmony-NG. Kies dit vóór de eerste installatie: in deze app kan het niet ongedaan worden gemaakt.',
+    uboot_ng: 'Installeer ook USB-herstel (U-Boot-NG)',
+    uboot_ng_hint:
+      'Voegt een bootloader toe waarmee een Hub die niet meer start via USB hersteld kan worden, zonder seriële kabel. Alleen Harmony Hub, niet de Pro 2400. Optioneel: de Hub werkt zonder net zo. Daarmee start Pair ingedrukt bij het aanzetten het USB-herstel in plaats van de fabrieksreset.',
     stopped: 'De installatie is gestopt.',
     network: 'Hubs op uw netwerk',
     searching: 'Hubs op uw netwerk zoeken…',
@@ -80,6 +86,7 @@ const nl: InstallerCatalog = {
     waited: '{elapsed} van hoogstens {limit}',
   },
   run: {
+    title_recovery: 'De Hub wordt hersteld',
     title: 'Harmony-NG wordt geïnstalleerd',
     writing: 'Er wordt naar de Hub geschreven: laat hem aangesloten.',
     stopping:
@@ -125,6 +132,11 @@ const nl: InstallerCatalog = {
     confirm_uncut: 'Stoppen na dit deel',
   },
   done: {
+    recovery_title: 'De Hub is hersteld',
+    recovery_hint:
+      'De Hub draait het Linux 6.18-systeem van deze release, met zijn instellingen. Bij een Hub waarvan de installatie of terugzetting werd afgebroken, moet dat hulpmiddel opnieuw lopen. De webinterface kan een minuut nodig hebben om te antwoorden.',
+    recovery_remote_title: 'De afstandsbediening is hersteld',
+    recovery_remote_hint: 'De afstandsbediening draait weer Harmony-NG, met zijn instellingen.',
     title: 'Harmony-NG is geïnstalleerd',
     address: 'Adres van de Hub',
     open_web_ui: 'De webinterface openen',
@@ -174,6 +186,24 @@ const nl: InstallerCatalog = {
     stopped: 'De installatie van de afstandsbediening is gestopt.',
     plug_direct:
       'In een poort van de computer zelf: een hub, dock of monitor kan de back-up erg traag maken',
+  },
+  recovery: {
+    open: 'Herstellen',
+    title: 'Een Hub in USB-herstel herstellen',
+    intro:
+      'Voor een Hub met USB-herstel (U-Boot-NG) die niet meer start. Het Linux 6.18-systeem van deze release wordt opnieuw geschreven; de instellingen, apparaten en activiteiten blijven.',
+    before: 'Voordat u begint',
+    enter:
+      'Koppel de Hub los. Houd Pair ingedrukt terwijl u hem met een USB-datakabel op deze computer aansluit, tot het lampje oranje wordt.',
+    auto: 'Een Hub die steeds vanzelf herstart, gaat na zeven pogingen vanzelf in USB-herstel: het lampje is oranje. Een Hub die vastloopt of werd losgekoppeld niet: gebruik Pair.',
+    pro: 'Een Hub Pro 2400 wordt via het netwerk hersteld: verbind hem via Ethernet met dit netwerk.',
+    remote:
+      'Een afstandsbediening met scherm en USB-herstel wordt via USB hersteld: sluit hem aan op deze computer en houd OK en Dempen ingedrukt terwijl hij start, tot het scherm de fastboot-balk toont. Een afstandsbediening waarvan het systeem niet start, toont die vanzelf.',
+    steps: 'Stappen',
+    kernel6_hint: 'De kernel en het root-bestandssysteem van deze release.',
+    verify_hint: 'De Hub start zijn systeem opnieuw.',
+    start: 'Deze Hub herstellen',
+    stopped: 'Het herstel is gestopt.',
   },
   failed: {
     title: 'De installatie is gestopt',
@@ -290,6 +320,10 @@ const nl: InstallerCatalog = {
       speed: 'Verbinding: {up} KB/s heen, {down} KB/s terug',
     },
     detect: {
+      recovery_searching: 'Een Hub in USB-herstel zoeken, via USB en op het netwerk',
+      recovery_usb: 'Een Hub in USB-herstel gevonden via USB ({version})',
+      recovery_udp: 'Een Hub Pro 2400 in herstel gevonden op {address} ({version})',
+      recovery_remote: 'Afstandsbediening in USB-herstel gevonden via USB ({version})',
       looking: 'Zoeken naar de Hub',
       ssh_system: 'De Hub op {ip} antwoordt via SSH (Linux 6.18-systeem)',
       ssh_ng3: 'De Hub op {ip} antwoordt via SSH (originele kernel, Harmony-NG 3.x)',
@@ -340,12 +374,21 @@ const nl: InstallerCatalog = {
       skipped_none: 'Overgeslagen: er staat geen back-up op deze computer om naar terug te gaan',
     },
     kernel6: {
+      recovery_writing: 'Het Linux 6.18-systeem van deze release wordt geschreven',
+      recovery_kernel: 'De kernel wordt geschreven',
+      recovery_root: 'Het root-bestandssysteem wordt geschreven',
+      recovery_linux: 'De kernel van de afstandsbediening schrijven',
+      recovery_remote_done: 'De kernel van de afstandsbediening is geschreven',
+      recovery_done: 'De kernel en het root-bestandssysteem zijn geschreven',
       kept: 'De Hub houdt zijn Linux 6.18-systeem',
       moved: 'De Hub draait het Linux 6.18-systeem (verplaatst van {old} naar {new})',
       switching: 'Overstappen naar het Linux 6.18-systeem',
       updating: 'Het Linux 6.18-systeem wordt bijgewerkt',
       unchanged: 'De Hub heeft deze kernel en dit root-bestandssysteem al',
       done: 'De Hub draait het Linux 6.18-systeem',
+      uboot_ng: 'De Hub draait het Linux 6.18-systeem, met USB-herstel (U-Boot-NG)',
+      uboot_ng_refused:
+        'De Hub draait het Linux 6.18-systeem; USB-herstel (U-Boot-NG) is niet geïnstalleerd, er is niets geschreven',
       remote_kept: 'De afstandsbediening houdt haar Linux 6.18-systeem',
       remote_preparing: 'Installeren wat de overstap nodig heeft op de originele kernel',
       remote_done: 'De afstandsbediening draait het Linux 6.18-systeem',
@@ -356,6 +399,10 @@ const nl: InstallerCatalog = {
       done: 'Harmony-NG geïnstalleerd',
     },
     verify: {
+      recovery_starting: 'De Hub wordt gestart',
+      recovery_done: 'De Hub heeft zijn systeem gestart',
+      recovery_remote_starting: 'De afstandsbediening starten',
+      recovery_remote_done: 'De afstandsbediening heeft zijn systeem gestart',
       checking: 'De diensten en de webinterface worden gecontroleerd',
       moved: 'De Hub is na de installatie verplaatst van {old} naar {new}',
       done: 'De diensten draaien en de webinterface antwoordt',
@@ -404,6 +451,17 @@ const nl: InstallerCatalog = {
         'De afstandsbediening start opnieuw op met het Linux 6.18-systeem. Houd hem opgeladen en aan de USB-kabel tot hij terug is (10 tot 40 minuten met de back-up). Doorgaan?',
     },
     error: {
+      recovery_not_found: 'Binnen {limit} s is geen Hub in USB-herstel gevonden.',
+      recovery_several: 'Er zijn {count} Hubs in USB-herstel gevonden.',
+      recovery_images: 'Het Linux 6.18-systeem van deze release is niet bruikbaar: {detail}',
+      recovery_usb_access: 'De Hub in USB-herstel kan niet worden geopend: {detail}',
+      recovery_not_hub:
+        'Het apparaat in fastbootmodus is geen Hub in USB-herstel ({version}): er is niets geschreven.',
+      recovery_device: 'De Hub in USB-herstel antwoordt niet meer: {detail}',
+      recovery_write: 'Het schrijven van {part} is mislukt: {detail}',
+      recovery_no_start: 'De Hub heeft zijn systeem niet binnen {limit} s gestart.',
+      recovery_remote_no_start:
+        'De afstandsbediening heeft zijn systeem niet binnen {limit} s gestart.',
       host_key_changed: 'De SSH-hostsleutel van {ip} is veranderd.',
       unknown_kernel: '{ip} draait kernel {release}: geen Harmony Hub.',
       no_address: 'Er is geen adres van de Hub opgegeven.',
@@ -472,6 +530,22 @@ const nl: InstallerCatalog = {
       remote_hub_on_usb: 'Er zit een Harmony Hub op USB, geen afstandsbediening.',
     },
     hint: {
+      recovery_not_found:
+        'Houd Pair ingedrukt terwijl u de Hub aansluit, tot het lampje oranje wordt, en begin opnieuw. Een Hub Pro 2400 moet via Ethernet op dit netwerk zitten.',
+      recovery_several: 'Sluit alleen de Hub aan die u wilt herstellen en begin opnieuw.',
+      recovery_images: 'Gebruik de installer van een volledige Harmony-NG-release.',
+      recovery_usb_access:
+        'Installeer op Linux de udev-regel van de release (tools/udev/60-harmony.rules), sluit de Hub opnieuw aan en begin opnieuw.',
+      recovery_not_hub:
+        'Koppel andere apparaten in fastbootmodus los, zoals een telefoon, en begin opnieuw.',
+      recovery_device:
+        'Laat de Hub aangesloten: hij blijft in USB-herstel tot er een systeem is geschreven. Begin opnieuw; is het lampje uit, houd dan Pair ingedrukt terwijl u hem aansluit.',
+      recovery_write:
+        'Laat de Hub aangesloten en begin opnieuw: hij blijft in USB-herstel tot er een systeem is geschreven.',
+      recovery_no_start:
+        'Is het lampje oranje, dan staat hij weer in USB-herstel: begin opnieuw en stuur het geëxporteerde logboek als het opnieuw gebeurt.',
+      recovery_remote_no_start:
+        'Toont hij het logo met de fastboot-balk, dan staat hij weer in USB-herstel: begin opnieuw en stuur het geëxporteerde logboek als het weer gebeurt.',
       host_key_changed:
         'Controleer of {ip} je Hub is, start de installatie dan opnieuw en accepteer de nieuwe sleutel.',
       check_address: 'Controleer het adres van de Hub.',

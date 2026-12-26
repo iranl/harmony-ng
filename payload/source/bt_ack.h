@@ -57,23 +57,35 @@ typedef struct bt_ack_link {
     int end;                 /* BT_ACK_END_* */
     long long ms;            /* CLOCK_MONOTONIC ms of the last link event, 0 none */
 } bt_ack_link_t;
-#define BT_ACK_LINKS_MAX 8
+/* Every instance's hosts together (one hub_btstack per Bluetooth adapter, bt_adapters.h; each
+ * has up to 4 hosts) */
+#define BT_ACK_LINKS_MAX 16
 
 /* Binds the socket at path, starts the reader thread and asks a running hub_btstack for its
  * links (link_sync). 0, or -1 when it could not (then everything stays as without it). */
 int bt_ack_start(const char *path);
-/* 1 while the running hub_btstack answers requests (it said HELLO and its process is alive) */
+/* 1 while a running hub_btstack answers requests (it said HELLO and its process is alive) */
 int bt_ack_active(void);
-/* 1 while the host addr has an open HID link, as hub_btstack last reported it */
+/* The same for one instance (bt_adapters.h; NULL or "": "default") */
+int bt_ack_active_inst(const char *inst);
+/* The configured instances (bt_route.c, at the start and on every change of bt_adapters.json):
+ * link_sync goes to each of them. "default" is always one. An instance that said HELLO stays
+ * known until its process is gone. */
+void bt_ack_set_instances(const char *const *ids, int n);
+/* 1 while the host addr has an open HID link, as a hub_btstack last reported it */
 int bt_ack_host_linked(const char *addr);
-/* Called with every host's link on each change, from the reader thread; alive 0: hub_btstack
- * is gone (every bt_link device is unknown, API.md 13.2) */
+/* Called with every host's link on each change, from the reader thread: the hosts of every
+ * running instance; alive 0: no hub_btstack runs (every bt_link device is unknown, API.md 13.2).
+ * A host of an instance that is gone is left out: its device is unknown. */
 typedef void (*bt_ack_links_fn)(const bt_ack_link_t *links, int n, int alive);
 void bt_ack_set_links_listener(bt_ack_links_fn fn);
 
 /* hw_action.c, for each Bluetooth line it writes to the key pipe: a request id for it (0: none,
  * the line goes without). label names the command in the log; log_nack: a NACK is logged. */
 uint32_t bt_ack_begin(const char *label, int log_nack);
+/* The same for a line written to instance inst's key pipe (NULL or "": "default"): 0 while that
+ * instance does not answer, and its requests end (BT_ACK_GONE) when it stops */
+uint32_t bt_ack_begin_to(const char *inst, const char *label, int log_nack);
 /* fn(arg, res) once when the request is over: its reply came, hub_btstack is gone (BT_ACK_GONE),
  * or no reply came within BT_ACK_REPLY_MAX_MS or before its slot was needed (BT_ACK_PENDING). Set
  * it before the line is written. res NULL (a key of hub_btstack's own only): it sent nothing, the

@@ -57,6 +57,7 @@
   let asking = $state<GistFile | null>(null);
   let otherPassphrase = $state('');
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let destroyed = false;
 
   const ready = $derived(status !== null && status.has_token && status.has_passphrase);
   const files = $derived(status ? [...status.files].sort((a, b) => b.time - a.time) : []);
@@ -77,7 +78,7 @@
   function schedule(next: GistStatus): void {
     if (timer) clearTimeout(timer);
     timer = null;
-    if (next.running && pollMs > 0) timer = setTimeout(() => void load(), pollMs);
+    if (next.running && pollMs > 0 && !destroyed) timer = setTimeout(() => void load(), pollMs);
   }
 
   async function load(): Promise<void> {
@@ -90,7 +91,7 @@
       if (error instanceof HubError && error.status === 404) unsupported = true;
       else failure = errorMessage(error);
       // a backup was running: one failed request does not end the polling
-      if (!unsupported && status?.running && pollMs > 0) {
+      if (!unsupported && status?.running && pollMs > 0 && !destroyed) {
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => void load(), pollMs);
       }
@@ -99,6 +100,7 @@
 
   onMount(() => void load());
   onDestroy(() => {
+    destroyed = true;
     if (timer) clearTimeout(timer);
   });
 

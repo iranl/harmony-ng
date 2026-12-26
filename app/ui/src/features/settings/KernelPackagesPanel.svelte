@@ -6,7 +6,7 @@
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import { t, type MessageKey } from '../../lib/i18n/index.svelte';
   import { appHubHttp } from '../../lib/services/app-hub';
-  import type { HubHttpClient } from '../../lib/services/http';
+  import { HubError, type HubHttpClient } from '../../lib/services/http';
   import {
     getKernelPackages,
     kernelPackageAction,
@@ -33,6 +33,7 @@
   let acting = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let destroyed = false;
+  let asked = false; // the Hub took an install or remove, and no status has answered since
 
   const shown = $derived(
     status && status.build
@@ -46,17 +47,22 @@
     clearTimeout(timer);
     try {
       status = await getKernelPackages(http);
-    } catch {
-      status = null; // an older Hub: no packages
-      return;
+      asked = false;
+    } catch (error) {
+      // one failed request ends neither the polling of an install nor the rows
+      if (!status || (error instanceof HubError && error.status === 404)) {
+        status = null; // an older Hub: no packages
+        return;
+      }
     }
-    if (status.busy && !destroyed) timer = setTimeout(() => void load(), pollMs);
+    if ((status.busy || asked) && !destroyed) timer = setTimeout(() => void load(), pollMs);
   }
 
   async function act(run: () => Promise<unknown>): Promise<void> {
     acting = true;
     try {
       await run();
+      asked = true;
     } catch {
       // the next state shows what happened
     }

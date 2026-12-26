@@ -16,6 +16,8 @@ on:
       - 'tests/sanitize.sh'
       - 'tests/suite.d/**'
       - '!tests/suite.d/*host-tools*'
+      - '!tests/suite.d/README.md'
+      - '!tests/suite.d/times.txt'
       - '.github/workflows/c-checks.yml'
   pull_request:
     branches: [ '**' ]

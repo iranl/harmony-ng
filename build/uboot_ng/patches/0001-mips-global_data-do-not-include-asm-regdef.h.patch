@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Harmony-NG <harmony-ng@invalid>
+Date: Tue, 22 Dec 2026 12:05:34 +0000
+Subject: [PATCH] mips: global_data: do not include asm/regdef.h
+
+regdef.h defines zero, v0, a0 and the other register names as macros,
+which breaks C code using them as identifiers, e.g. req->zero in the
+USB gadget drivers.
+---
+ arch/mips/include/asm/global_data.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/mips/include/asm/global_data.h b/arch/mips/include/asm/global_data.h
+index 265dd2a3..646653bc 100644
+--- a/arch/mips/include/asm/global_data.h
++++ b/arch/mips/include/asm/global_data.h
+@@ -8,7 +8,7 @@
+ #define __ASM_GBL_DATA_H
+ 
+ #include <linux/types.h>
+-#include <asm/regdef.h>
++/* regdef.h #defines zero/v0/... and breaks C code such as req->zero; only "k0" is used below */
+ #include <asm/u-boot.h>
+ 
+ struct octeon_eeprom_mac_addr {

@@ -101,7 +101,7 @@ rm -rf "$SHARED_STATE_DIR"
 # RF visual improvements: font scaling, top nav dots, float-left widths, numpad enable, favorites grid, 32 devices, per-key confirm
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_visual_improvements" \
     "$SCRIPT_DIR/test_remote_visual_improvements.c" "${REMOTE_TEST_SRCS[@]}" \
-    -Wl,--wrap=blit_png_file -lpthread -lm
+    -Wl,--wrap=blit_png_file,--wrap=blit_png_file_faded,--wrap=blit_png_logo,--wrap=ui_label -lpthread -lm
 VIS_DIR="$(mktemp -d /tmp/hng_remote_vis.XXXXXX)"
 mkdir -p "$VIS_DIR/data/assets/custom"
 cp "$REPO_ROOT/tests/fixtures/tile_icon.png" "$VIS_DIR/data/assets/custom/32769.png"

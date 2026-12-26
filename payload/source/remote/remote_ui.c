@@ -222,32 +222,41 @@ const font_aa_t *ui_device_font(void) {
     return medium && medium->height > g_font_title.height ? medium : &g_font_title;
 }
 
-/* Preserve words and the chosen size whenever both lines fit. The
+/* The largest type the whole text fits a label w x h px in, on one line (a) or two (a and b);
+ * lines 0: it fits in none, and the smallest type.
+ * Preserve words and the chosen size whenever both lines fit. The
  * intermediate face prevents an XL label losing half its height for the
  * sake of a few pixels. Never scale a bitmap glyph during a frame. */
-void ui_label(int x, int y, int w, int h, const char *text, const font_aa_t *font,
-              uint16_t color, bool center) {
-    if (!font || !text || !text[0] || w <= 0 || h <= 0) return;
+static const font_aa_t *label_fit(const char *text, const font_aa_t *font, int w, int h, char *a, char *b,
+                                  size_t size, int *lines) {
     const font_aa_t *faces[] = { font, &g_font_title, g_theme.font_title_large, &g_font_main,
                                  g_theme.font_main_large, g_theme.font_main_base };
-    char a[128], b[128];
-    int lines = 0;
     const font_aa_t *small = font;
+    *lines = 0;
+    a[0] = 0;
     for (size_t i = 0; i < sizeof(faces)/sizeof(faces[0]); i++) {
         const font_aa_t *f = faces[i];
         if (!f || (i && f->height >= small->height)) continue;
         small = f;
         if (f->height > h) continue;
         if (fb_text_width_aa(text, f) <= w) {
-            fb_fit_text_aa(a, sizeof(a), text, f, w);
-            lines = 1;
+            fb_fit_text_aa(a, size, text, f, w);
+            *lines = 1;
         } else if (2 * f->height <= h && strpbrk(text, " /-")) {
-            lines = fb_split_text(a, b, sizeof(a), text, f, w, false);
+            *lines = fb_split_text(a, b, size, text, f, w, false);
         }
-        if (lines) { font = f; break; }
+        if (*lines) return f;
     }
+    return small;
+}
+
+void ui_label(int x, int y, int w, int h, const char *text, const font_aa_t *font,
+              uint16_t color, bool center) {
+    if (!font || !text || !text[0] || w <= 0 || h <= 0) return;
+    char a[128], b[128];
+    int lines;
+    font = label_fit(text, font, w, h, a, b, sizeof(a), &lines);
     if (!lines) {
-        font = small;
         if (2 * font->height <= h) lines = fb_split_text(a, b, sizeof(a), text, font, w, true);
         else {
             fb_fit_text_aa(a, sizeof(a), text, font, w);
@@ -640,6 +649,29 @@ void render_header(void) {
 /* Pixels the Row Height setting adds to every list row and screen button */
 int ui_row_size_extra(void) {
     return g_row_size == ROW_SIZE_XLARGE ? 16 : (g_row_size == ROW_SIZE_LARGE ? 8 : 0);
+}
+
+/* Side of a list row's icon that is size px with Row Height Normal: it grows with the row, but not
+ * past the room px the name beside it leaves */
+int ui_row_icon_size(int size, int row_h, int room) {
+    int big = size + ui_row_size_extra();
+    if (g_theme.footer_navigation) return size;
+    if (big > row_h - 6) big = row_h - 6;
+    if (big > room) big = room;
+    return big > size ? big : size;
+}
+
+/* The same for an icon before a ui_label() that is w px wide beside a size px icon: the larger icon
+ * leaves the text its type and its lines, each with the words it has beside the size px icon */
+int ui_row_icon_size_beside(int size, int row_h, const char *text, const font_aa_t *font, int w) {
+    char first[128], a[128], b[128];
+    int big = ui_row_icon_size(size, row_h, FB_WIDTH), lines;
+    if (big == size) return size;
+    const font_aa_t *type = label_fit(text, font, w, row_h, first, b, sizeof(first), &lines);
+    if (!lines) return size;
+    while (big > size && (label_fit(text, font, w - (big - size), row_h, a, b, sizeof(a), &lines) != type ||
+                          strcmp(a, first))) big--;
+    return big;
 }
 
 int ui_screen_btn_row_h(void) {
@@ -1356,4 +1388,27 @@ void render_screen(void) {
     }
 
     pthread_mutex_unlock(&g_render_mutex);
+}
+
+int ui_draw_state_mark(int x, int y, int w, int h, uint8_t state, uint8_t level, bool show_level) {
+    if (state != RF_UI_STATE_ON && state != RF_UI_STATE_OFF) return 0;
+    const int dot = 7;
+    int dx = x + w - dot - 4, dy = y + 4;
+    if (state == RF_UI_STATE_OFF) {
+        fb_draw_rect(dx, dy, dot, dot, RGB_TEXT_MUTED);
+        return dot + 6;
+    }
+    fb_fill_rect(x + 1, y + 1, 3, h - 2, RGB_YELLOW);
+    fb_fill_rect(dx, dy, dot, dot, RGB_YELLOW);
+    int used = dot + 6;
+    if (show_level && level <= 100) {
+        char t[8];
+        snprintf(t, sizeof(t), "%u%%", (unsigned)level);
+        int tw = fb_text_width_aa(t, &g_font_main);
+        if (tw + used + 8 < w / 2) {
+            fb_draw_text_aa(dx - 4 - tw, y + (h - g_font_main.height) / 2, t, RGB_YELLOW, &g_font_main);
+            used += tw + 4;
+        }
+    }
+    return used;
 }

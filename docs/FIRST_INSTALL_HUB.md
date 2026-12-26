@@ -58,7 +58,7 @@ It runs the tools of the manual steps below, one after the other: `root_hub_usb.
 - A Hub on USB that already runs Harmony-NG is not rooted again: the install reaches it over SSH on its USB network, `192.168.7.1` (the Linux 6.18 system: the computer sets up a USB network adapter, CDC NCM, and gets `192.168.7.2` from the Hub), else at the Wi-Fi address it reports over USB (Harmony-NG 3.x). When root does not log in yet, it sends your SSH key over USB (`set_wifi_usb.py --ssh-key`), which the Hub takes only when it has none. Then it goes on as for a Hub that answers over SSH.
 - A changed SSH host key stops it until you answer; `--yes` does not answer that question.
 - The Wi-Fi password is only asked (or read from the GUI's answer), never taken from the command line.
-- Other options: `--key <file>` (the SSH private key), `--no-kernel6` (keeps the 6.18 system of a Hub that runs it; refused on a stock Hub, which needs it), `--start-fresh` (a second-hand Hub: the deploy leaves the previous owner's Logitech setup out, see "A second-hand Hub" below), `--skip-fw-check` (no Logitech firmware check in the USB root step), `--yes` (answers yes to the battery question, keeps the Hub's Wi-Fi and, with `--json`, builds the icon archive; the firmware update question is still asked), `--verbose` (prints its SSH commands, HTTP requests and the Hub's answers to stderr) and `--json` (events for a graphical installer, [docs/INSTALL_HUB_EVENTS.md](INSTALL_HUB_EVENTS.md); the tools' questions, the firmware update included, become its prompts).
+- Other options: `--key <file>` (the SSH private key), `--no-kernel6` (keeps the 6.18 system of a Hub that runs it; refused on a stock Hub, which needs it), `--start-fresh` (a second-hand Hub: the deploy leaves the previous owner's Logitech setup out, see "A second-hand Hub" below), `--uboot-ng` (opt-in, the "Also install USB recovery" switch of the app: the 6.18 step also installs U-Boot-NG, the USB fastboot recovery bootloader, so a Hub that no longer starts can be repaired over USB without a serial cable; Harmony Hub only, refused on a Pro 2400), `--skip-fw-check` (no Logitech firmware check in the USB root step), `--yes` (answers yes to the battery question, keeps the Hub's Wi-Fi and, with `--json`, builds the icon archive; the firmware update question is still asked), `--verbose` (prints its SSH commands, HTTP requests and the Hub's answers to stderr) and `--json` (events for a graphical installer, [docs/INSTALL_HUB_EVENTS.md](INSTALL_HUB_EVENTS.md); the tools' questions, the firmware update included, become its prompts).
 
 The sections below are the same install step by step.
 
@@ -76,10 +76,13 @@ The sections below are the same install step by step.
 - **Linux only**: the kernel binds no driver to Logitech's Harmony USB IDs (046D:C110-C14F are ignored on purpose), so there is no `/dev/hidraw*` node; the tools open the USB device node `/dev/bus/usb/<bus>/<device>` directly. No package is needed, only read and write access to that node: run the USB tools with `sudo`, or install the udev rule [`tools/udev/60-harmony.rules`](../tools/udev/60-harmony.rules) (in the checkout and in `tools/udev/` of both release bundles): `sudo cp tools/udev/60-harmony.rules /etc/udev/rules.d/`, run `sudo udevadm control --reload` and connect the device again. A distribution package can install the same file in `/usr/lib/udev/rules.d/`. Its rule gives the user logged in at the desktop access:
   ```
   SUBSYSTEM=="usb", ATTR{idVendor}=="046d", ATTR{idProduct}=="c129|c12b|c132", TAG+="uaccess"
+  SUBSYSTEM=="usb", ATTR{idVendor}=="18d1", ATTR{idProduct}=="4ee0", TAG+="uaccess"
   ```
+  The second line is the Hub in USB recovery (U-Boot-NG in fastboot), for `hng fastboot` and the app.
   Without a desktop login (e.g. over SSH), on Debian or Ubuntu, use this line instead and add your user to `plugdev` (`sudo usermod -aG plugdev $USER`, then log in again). Do not add `GROUP="plugdev"` where that group does not exist: newer systemd then ignores the whole line.
   ```
   SUBSYSTEM=="usb", ATTR{idVendor}=="046d", ATTR{idProduct}=="c129|c12b|c132", MODE="0660", GROUP="plugdev"
+  SUBSYSTEM=="usb", ATTR{idVendor}=="18d1", ATTR{idProduct}=="4ee0", MODE="0660", GROUP="plugdev"
   ```
   Without access the tools say that the device is on USB but may not be opened, and name the node.
 - **Local Network**: 2.4 GHz 802.11b/g/n Wi-Fi, or direct RJ45 Ethernet cable (Pro 2400).
@@ -420,6 +423,8 @@ Back to the stock firmware, as it was at the switch:
 ```bash
 python tools/rollback_kernel6.py <YOUR_HUB_IP> backups/<hub>-<date>
 ```
+
+A Hub with U-Boot-NG (USB recovery, `--uboot-ng`) keeps it on the stock firmware too. The stock kernel goes behind U-Boot-NG (0x70000) and U-Boot-NG starts it with the stock U-Boot's boot arguments. The stock root goes back to 0x1f0000, where the stock kernel looks for it. U-Boot-NG counts the stock kernel's boots but never starts fastboot for them: only **Pair held at power on** starts fastboot (amber), and this replaces the stock factory reset on that button. Its count stays at 2 there, so the first 6.18 kernel written after the stock system gets five starts, not seven: its sixth start is fastboot, where the emergency mode would otherwise come. A rollback that is cut, or a stock system that no longer starts, is repaired over USB with the installer app; no serial console is needed. The installer app's repair writes the Linux 6.18 system of its release, not the stock firmware: the Hub then starts as a 6.18 Hub without Harmony-NG's programs. Run the rollback (or the install) again from there. `install_kernel6.py` later writes the 6.18 kernel behind U-Boot-NG again and leaves U-Boot-NG in place. A Logitech firmware update on the stock system would write its kernels over U-Boot-NG: the Hub then runs the plain stock firmware without USB recovery (`--uboot-ng` installs it again after the next switch).
 
 ---
 

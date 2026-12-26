@@ -12,5 +12,9 @@ python3 "$SCRIPT_DIR/test_plugin_device_save.py"
 python3 "$SCRIPT_DIR/test_plugin_pair_listen.py"
 python3 "$SCRIPT_DIR/test_plugin_hub_name.py"
 python3 "$SCRIPT_DIR/test_plugin_datagrams.py"
+# the events a manifest names reach the plugin (command_sent, device_state, activity_state, config_changed), the links between devices
+python3 "$SCRIPT_DIR/test_plugin_events.py"
+# their sender: the longest event, a burst to a plugin that reads, one that does not read
+build_test -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$REPO_ROOT/payload/source" -DHARMONY_PLUGINS_RUN_DIR="\"${PLUGIN_TEST_RUN}e\"" -o "$BUILD_DIR/test_plugin_events" "$SCRIPT_DIR/test_plugin_events.c" "$REPO_ROOT"/payload/source/{plugin_events,cJSON}.c -lpthread -lm && "$BUILD_DIR/test_plugin_events"
 # who is told of a plugin's reply: once, also without a reply, with its slot taken, taken back or at the shutdown
 build_test -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I"$REPO_ROOT/payload/source" -DHARMONY_PLUGINS_RUN_DIR="\"$PLUGIN_TEST_RUN\"" -DPLUGIN_IPC_REPLY_MAX_MS=100 -o "$BUILD_DIR/test_plugin_reply" "$SCRIPT_DIR/test_plugin_reply.c" "$REPO_ROOT"/payload/source/{plugin_ipc,cJSON}.c -lpthread -lm && "$BUILD_DIR/test_plugin_reply"

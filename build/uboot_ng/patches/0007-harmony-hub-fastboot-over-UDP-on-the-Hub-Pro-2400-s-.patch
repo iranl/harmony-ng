@@ -1,0 +1,182 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Harmony-NG <harmony-ng@invalid>
+Date: Tue, 22 Dec 2026 17:58:12 +0000
+Subject: [PATCH] harmony-hub: fastboot over UDP on the Hub Pro 2400's Ethernet
+
+The Pro 2400 (factory skin 115) has Ethernet and a power-only micro-USB:
+its fastboot runs over UDP with an address from DHCP. The regular Hub
+stays on USB. One image for both: board_late_init reads the skin and the
+factory MAC from the mfg sector and sets hubnet, ethaddr and eth1addr.
+GMAC1 (the switch, the stock U-Boot's eth1) is eth0, GMAC0 eth1.
+---
+ arch/mips/dts/logitech-harmony-hub.dts   | 10 ++++
+ board/logitech/harmony-hub/harmony_hub.c | 65 ++++++++++++++++++++++++
+ configs/harmony_hub_defconfig            |  3 ++
+ include/configs/harmony-hub.h            | 10 +++-
+ 4 files changed, 87 insertions(+), 1 deletion(-)
+
+diff --git a/arch/mips/dts/logitech-harmony-hub.dts b/arch/mips/dts/logitech-harmony-hub.dts
+index 029d9f22..85f443b5 100644
+--- a/arch/mips/dts/logitech-harmony-hub.dts
++++ b/arch/mips/dts/logitech-harmony-hub.dts
+@@ -14,6 +14,11 @@
+ 	aliases {
+ 		spi0 = &spi0;
+ 		serial0 = &uart0;
++		/* eth0: the switch's LAN ports (GMAC1), where the stock U-Boot finds the Pro 2400's
++		 * jack ("eth1" there); eth1: the PHY of switch port 4 (GMAC0). U-Boot tries the next
++		 * one when a DHCP request gets no answer. */
++		ethernet0 = &gmac1;
++		ethernet1 = &gmac0;
+ 	};
+ 
+ 	chosen {
+@@ -59,7 +64,12 @@
+ 	};
+ };
+ 
++/* Hub Pro 2400 Ethernet (network fastboot); the Hub has no jack and uses USB */
+ &gmac0 {
+ 	phy-mode = "rmii";
+ 	status = "okay";
+ };
++
++&gmac1 {
++	status = "okay";
++};
+diff --git a/board/logitech/harmony-hub/harmony_hub.c b/board/logitech/harmony-hub/harmony_hub.c
+index 1ea2c881..6e5359ee 100644
+--- a/board/logitech/harmony-hub/harmony_hub.c
++++ b/board/logitech/harmony-hub/harmony_hub.c
+@@ -17,6 +17,8 @@
+ #include <mach/ath79.h>
+ #include <usb.h>
+ #include <linux/string.h>
++#include <net.h>
++#include <vsprintf.h>
+ 
+ DECLARE_GLOBAL_DATA_PTR;
+ 
+@@ -130,6 +132,68 @@ static int do_hublight(struct cmd_tbl *cmdtp, int flag, int argc, char *const ar
+ 
+ U_BOOT_CMD(hublight, 2, 0, do_hublight, "Hub front light", "off|green|red|amber");
+ 
++/*
++ * The factory data in the last 64 KB of the flash ("mfg", read through the SPI memory map): the
++ * Ethernet MAC at +6 (the Linux DTS's macaddr_mfg_6) and Logitech's records at +0x9000, "harmony!"
++ * then key/value pairs, each a big-endian u32 length and the bytes (payload/source/mfg_id.c).
++ */
++#define HUB_MFG			0xbfff0000	/* KSEG1 of 0x1fff0000: flash 0xff0000 */
++#define HUB_MFG_RECORDS		0x9000
++#define HUB_MFG_RECORDS_END	0xb000
++#define HUB_SKIN_PRO2400	115
++
++static u32 hub_be32(const u8 *p)
++{
++	return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3];
++}
++
++/* The "skin" record as a number ("0x73" or "115"), or 0 */
++static ulong hub_mfg_skin(void)
++{
++	const u8 *p = (const u8 *)HUB_MFG + HUB_MFG_RECORDS;
++	const u8 *end = (const u8 *)HUB_MFG + HUB_MFG_RECORDS_END;
++	char txt[16];
++	u32 klen, vlen;
++
++	if (memcmp(p, "harmony!", 8))
++		return 0;
++	for (p += 8; p + 8 <= end; p += vlen) {
++		klen = hub_be32(p);
++		if (!klen || klen > 64 || p + 4 + klen + 4 > end)
++			return 0;
++		vlen = hub_be32(p + 4 + klen);
++		if (vlen > end - (p + 8 + klen))
++			return 0;
++		p += 4 + klen + 4;
++		if (klen == 4 && !memcmp(p - 4 - klen, "skin", 4)) {
++			if (!vlen || vlen >= sizeof(txt))
++				return 0;
++			memcpy(txt, p, vlen);
++			txt[vlen] = '\0';
++			return simple_strtoul(txt, NULL, 0);
++		}
++	}
++	return 0;
++}
++
++/*
++ * Network fastboot: a Hub Pro 2400 (skin 115) has Ethernet and its micro-USB carries power
++ * only, so its fastboot runs over UDP (env "hubnet" = 1); the Hub has no Ethernet jack and
++ * stays on USB. Both MACs get the factory MAC, so DHCP gives U-Boot-NG the address Linux has.
++ */
++static void hub_net_setup(void)
++{
++	const u8 *mac = (const u8 *)HUB_MFG + 6;
++	ulong skin = hub_mfg_skin();
++
++	env_set_ulong("hubskin", skin);
++	env_set_ulong("hubnet", skin == HUB_SKIN_PRO2400);
++	if (is_valid_ethaddr(mac)) {
++		eth_env_set_enetaddr("ethaddr", mac);
++		eth_env_set_enetaddr("eth1addr", mac);
++	}
++}
++
+ /*
+  * Pair held at start: env "pair" = 1, fastboot instead of Linux (the stock U-Boot passes
+  * "factoryreset" instead). env "fbreason" = why fastboot runs (empty: boot Linux),
+@@ -144,6 +208,7 @@ int board_late_init(void)
+ 	int held = 0;
+ 
+ 	env_set_ulong("ramsize_mb", gd->ram_size >> 20);
++	hub_net_setup();
+ 	if (ofnode_valid(node)) {
+ 		/* the JTAG pins are GPIO 6, 7, 8 and 11 (Pair button): as the stock kernel */
+ 		func1 = (void __iomem *)KSEG1ADDR(ofnode_get_addr(node));
+diff --git a/configs/harmony_hub_defconfig b/configs/harmony_hub_defconfig
+index 2380b974..b660dcd1 100644
+--- a/configs/harmony_hub_defconfig
++++ b/configs/harmony_hub_defconfig
+@@ -40,11 +40,14 @@ CONFIG_SYS_PROMPT="harmony-hub # "
+ CONFIG_CMD_MEMINFO=y
+ # CONFIG_CMD_BIND is not set
+ CONFIG_CMD_GPIO=y
++CONFIG_CMD_DHCP=y
+ # CONFIG_ISO_PARTITION is not set
+ CONFIG_OF_EMBED=y
+ CONFIG_ENV_RELOC_GD_ENV_ADDR=y
+ CONFIG_NET_RANDOM_ETHADDR=y
++CONFIG_BOOTP_SEND_HOSTNAME=y
+ CONFIG_USB_FUNCTION_FASTBOOT=y
++CONFIG_UDP_FUNCTION_FASTBOOT=y
+ CONFIG_FASTBOOT_BUF_ADDR=0x81000000
+ CONFIG_FASTBOOT_BUF_SIZE=0xe00000
+ CONFIG_FASTBOOT_FLASH=y
+diff --git a/include/configs/harmony-hub.h b/include/configs/harmony-hub.h
+index 11075776..ed3a59ba 100644
+--- a/include/configs/harmony-hub.h
++++ b/include/configs/harmony-hub.h
+@@ -16,6 +16,9 @@
+  * Boot: fastboot when board_late_init sets fbreason (Pair held, "reboot fastboot", bootcount
+  * over bootlimit) or when the kernel does not boot (bad uImage header or CRC). The layout:
+  * 64k stock U-Boot (never written), 320k U-Boot-NG, 64k env, kernel, root, data, state, mfg.
++ * Fastboot runs over USB, on a Hub Pro 2400 (hubnet=1, its USB is power only) over UDP on the
++ * Ethernet with an address from DHCP, asked again until a server answers; "fastboot continue"
++ * boots Linux in both. autoload=no: DHCP only takes the address, it loads no boot file.
+  * u-boot-ng and u-boot-env stay writable for Linux: hub_util updates U-Boot-NG there and writes the
+  * stock kernels over them to go back to the stock system.
+  */
+@@ -30,6 +33,11 @@
+ 	"boot_linux=hublight green; " \
+ 		"setenv bootargs ${bootargs_base} ${mtdparts_linux} mem=${ramsize_mb}M; " \
+ 		"bootm ${kernel_addr}\0" \
+-	"fastboot_mode=hublight amber; echo Fastboot: ${fbreason}; fastboot usb 0\0"
++	"fastboot_mode=hublight amber; echo Fastboot: ${fbreason}; " \
++		"if test \"${hubnet}\" = 1; then run fastboot_net; else fastboot usb 0; fi\0" \
++	"autoload=no\0" \
++	"hostname=harmony-fastboot\0" \
++	"fastboot_net=setenv fbnet_done; while test -z \"${fbnet_done}\"; do " \
++		"if dhcp; then fastboot udp && setenv fbnet_done 1; fi; done\0"
+ 
+ #endif  /* __CONFIG_H */

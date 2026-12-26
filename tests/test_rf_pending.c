@@ -169,9 +169,10 @@ int main(int argc, char **argv) {
     CHECK(IS("device changed 1 Living room TV") && s_pending, "a device saved twice is one change");
     save(DEVICES, DEVS(TV("TV", "") "," AMP), 0);
     CHECK(IS("") && s_pending, "changed back: no change left, the push stays offered as before");
-    save(DEVICES, DEVS("{\"commands\":[{\"name\":\"Mute\"}],\"type\":\"TV\",\"name\":\"TV\",\"id\":\"1\",\"netHost\":\"192.0.2.1\"},"
+    save(DEVICES, DEVS("{\"commands\":[{\"name\":\"Mute\"}],\"type\":\"TV\",\"name\":\"TV\",\"id\":\"1\",\"netHost\":\"192.0.2.1\","
+                       "\"linkedDevices\":[\"2\"]},"
                        AMP), 0);
-    CHECK(IS(""), "the order of the fields and a field only the Hub uses are no change");
+    CHECK(IS(""), "the order of the fields and fields only the Hub uses are no change");
 
     save(DEVICES, DEVS(TV("TV", "")), 0);
     save(ACTIVITIES, ACTS(MOVIE ",{\"id\":\"11\",\"name\":\"Music\"}"), 0);

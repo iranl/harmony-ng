@@ -40,18 +40,20 @@ static cJSON *snapshot_activity_state(void) {
     if (last) return cJSON_Duplicate(last, 1);
     cJSON *st = cJSON_CreateObject();
     if (!st) return NULL;
-    orch_state_t s = orch_get_state();
+    orch_status_t os; /* one reading (orchestrator.h) */
+    orch_get_status(&os);
+    orch_state_t s = os.state;
     cJSON_AddStringToObject(st, "type", "activity_state");
-    cJSON_AddStringToObject(st, "activity", orch_get_current_activity());
+    cJSON_AddStringToObject(st, "activity", os.activity);
     cJSON_AddNumberToObject(st, "state", (int)s);
     cJSON_AddStringToObject(st, "stateName", s == ORCH_STATE_STARTING ? "starting" :
                                              s == ORCH_STATE_RUNNING ? "running" :
                                              s == ORCH_STATE_STOPPING ? "stopping" : "idle");
-    cJSON_AddBoolToObject(st, "busy", orch_is_busy() ? 1 : 0);
-    cJSON_AddBoolToObject(st, "sending", orch_is_sending() ? 1 : 0);
-    char queued[32];
-    if (orch_get_queued_activity(queued, sizeof(queued))) cJSON_AddStringToObject(st, "queued", queued);
+    cJSON_AddBoolToObject(st, "busy", os.busy ? 1 : 0);
+    cJSON_AddBoolToObject(st, "sending", os.sending ? 1 : 0);
+    if (os.queued[0]) cJSON_AddStringToObject(st, "queued", os.queued);
     else cJSON_AddNullToObject(st, "queued");
+    if (s == ORCH_STATE_STARTING || s == ORCH_STATE_STOPPING) cJSON_AddStringToObject(st, "target", os.target);
     return st;
 }
 

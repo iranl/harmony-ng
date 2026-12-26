@@ -113,6 +113,27 @@ int plugin_mgr_install_dev_raw(const char *url, char *err_msg, size_t err_msg_sz
 int plugin_mgr_pull(const char *plugin_id, char *err_msg, size_t err_msg_sz);
 
 
+/* Events from the Hub (docs/PLUGINS.md): what a manifest's "events" may name */
+typedef enum {
+    PLUGIN_EV_CONFIG_CHANGED,
+    PLUGIN_EV_ACTIVITY_STATE,
+    PLUGIN_EV_DEVICE_STATE,
+    PLUGIN_EV_COMMAND_SENT,
+    PLUGIN_EV_COUNT
+} plugin_event_t;
+const char *plugin_mgr_event_name(plugin_event_t ev);
+/* A running plugin that takes an event; all: of every device ("<name>:all") */
+typedef struct {
+    char id[64];
+    int all;
+} plugin_taker_t;
+#define PLUGIN_TAKERS_MAX 16
+/* The running plugins whose manifest names ev, at most PLUGIN_TAKERS_MAX. It can wait for a plugin that
+ * starts: not for the key path. */
+int plugin_mgr_event_takers(plugin_event_t ev, plugin_taker_t *out);
+/* 1 when there is one. Never waits. */
+int plugin_mgr_event_wanted(plugin_event_t ev);
+
 /* Retrieve cloned device_definition cJSON from an installed plugin. Caller frees with cJSON_Delete. Returns NULL if none. */
 cJSON *plugin_mgr_get_device_definition(const char *plugin_id);
 /* A copy of one top-level manifest item of an installed plugin (e.g. "pairing"), or NULL;

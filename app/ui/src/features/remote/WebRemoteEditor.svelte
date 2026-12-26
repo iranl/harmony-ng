@@ -35,6 +35,7 @@
   import { errorMessage } from '../../lib/util/errors';
   import { CommandSender } from '../devices/command-sender.svelte';
   import InventoryGate from '../devices/InventoryGate.svelte';
+  import BelowKeys from './BelowKeys.svelte';
   import Dpad from './Dpad.svelte';
   import { KeyDrag } from './key-drag.svelte';
   import KeyFace, { type KeyShape } from './KeyFace.svelte';
@@ -45,6 +46,7 @@
   import RemoteFrame from './RemoteFrame.svelte';
   import VolumeKeys from './VolumeKeys.svelte';
   import {
+    BELOW,
     cellAt,
     placeId,
     samePlace,
@@ -124,11 +126,12 @@
       keys: Array.from({ length: slotCount(keys) }, (_, slot) => keys[slot] ?? null),
     })),
   );
+  const keyIn = ({ section, slot }: Slot): RemoteKey | null =>
+    (section === BELOW ? remote?.below : sections[section]?.keys)?.[slot] ?? null;
   const shown = $derived.by((): RemoteKey | null => {
     const place = editor.selected;
     if (place?.kind === 'key') return remote?.block?.[place.role] ?? null;
-    if (place?.kind === 'slot') return sections[place.section]?.keys[place.slot] ?? null;
-    return null;
+    return place?.kind === 'slot' ? keyIn(place) : null;
   });
 
   let root = $state<HTMLElement>();
@@ -139,8 +142,10 @@
   /** What a move, an undo or a redo did, for screen readers. */
   let announced = $state('');
 
-  const titleOf = (section: number) =>
-    sections[section]?.title ?? t('remote_edit.untitled_section');
+  const titleOf = (section: Slot['section']) =>
+    section === BELOW
+      ? t('remote.below_arrows')
+      : (sections[section]?.title ?? t('remote_edit.untitled_section'));
 
   /** What is at a place: a key's caption, a section's title. */
   function nameOf(place: Place): string {
@@ -190,7 +195,7 @@
   $effect(() => () => drag.cancel());
   const dragged = $derived.by(() => {
     const at = drag.dragged;
-    const key = at && sections[at.from.section]?.keys[at.from.slot];
+    const key = at && keyIn(at.from);
     return key ? { ...at, key } : null;
   });
 
@@ -414,8 +419,9 @@
 
 {#snippet block()}
   {#if remote?.block}
-    <Dpad block={remote.block} {key} />
     <VolumeKeys block={remote.block} {key} />
+    <Dpad block={remote.block} {key} />
+    <BelowKeys keys={remote.below} {key} {empty} />
     {@render blockButton()}
   {/if}
 {/snippet}

@@ -63,7 +63,7 @@ The number is the section of API.md.
 | 1.9 Settings | `test_config_safe_writes.py`, `test_update_repo_setting.py`, `test_log_levels_api.py`, `test_settings_threads_tsan.py`, `test_hub_led_settings.py`, `test_hub_led_night.c` | partly | not every setting is saved and read back |
 | 1.10 Reboot and factory reset, with their refusals | `test_kernel_incomplete_gates.py`, `test_update_api_once.py`, `test_safe_reboot.py`, `test_factory_reset_sh.py`, `test_factory_reset_wipe.py` | asserted | |
 | 1.11 Discovery (mDNS) | `test_mdns.py`, `test_mdns_packet.c`, `test_no_lan_responders.py` | asserted | |
-| 1.12 Logitech protocol | `test_hbus.py`, `test_hbus_aioharmony.py`, `test_hbus_config.c`, `test_hbus_pending.py`, `test_ssdp.py` | asserted | |
+| 1.12 Logitech protocol | `test_hbus.py`, `test_hbus_aioharmony.py`, `test_hbus_config.c`, `test_hbus_pending.py`, `test_ssdp.py`, `test_ssdp_address.c` | asserted | |
 | 1.13 Key latency | `test_key_latency.c`, `test_key_latency_api.py`, `test_rf_key_latency_fields.c` | asserted | |
 | 2.1 Update status | `test_update_api_once.py`, `test_update_state_push.py` | asserted | |
 | 2.2 Check for updates, channels | `test_update_channel_notice.py`, `test_update_api_once.py`, `test_ota_channel.c` | asserted | |
@@ -84,7 +84,7 @@ The number is the section of API.md.
 | 3.9 HTTP and TCP devices | `test_net_device_command.py`, `test_net_tcp_close_delay.py`, `test_net_resolve_once.c`, `test_net_queue_full.py`, `test_net_live_sends.py`, `test_tls_fetch.py` | asserted | |
 | 3.10 Combined devices | `test_combined_device.py` | asserted | |
 | 3.11 Combine devices: the new device, renamed commands, every reference moved, a failed map write puts all back | `test_device_combine.c`, `test_device_combine_hub.py` | partly | refused while an activity runs; a map saved by an editor meanwhile |
-| 3.12 Linked devices | | none | specification only, no code yet |
+| 3.12 Linked devices | `test_plugin_events.py`, `test_device_combine.c` | asserted | |
 | 4.1, 4.2, 4.3 Activities, state, start | `test_activity_queue.py`, `test_activity_double_start.py`, `test_activity_switch_timing.py`, `test_activity_restore.py`, `test_orchestrator_tail.py`, `test_orch_trace.c`, `test_activity_sim_devices.py`, `test_orch_machine.c`, `test_orch_states.c`, `test_orch_thread.c`, `test_orch_takeover.c` | asserted | |
 | 4.3a A step that failed: ask, abort, the answer | `test_orch_contract.c`, `test_step_contract.py`, `test_cmd_actions.py` (MQTT) | asserted | |
 | 4.3b Restart the running activity | `test_orch_machine.c`, `test_route_roles.py`, `test_remote_numpad.c` | asserted | `POST /api/activity-restart` over HTTP (the orchestrator and the role are tested, the route's 409 and 400 answers only by reading) |
@@ -118,7 +118,7 @@ The number is the section of API.md.
 | 6.7 Bluetooth remote: keys | `test_bt_remote_layer.c`, `test_bt_remote_hold.c`, `test_bt_remote_live.c`, `test_hub_route_checks.py` | asserted | |
 | 6.8 Bluetooth mouse | `test_auth_hardening.py` | partly | the movement that reaches the host |
 | 6.9 Bluetooth replies | `test_bt_ack.py`, `test_bt_ack_e2e.c`, `test_bt_reply.c` | asserted | |
-| 6.10 Bluetooth adapters | `test_bt_adapters.c` | partly | per-instance paths and `--list-instances` only: routing in hub_daemon and two radios at once |
+| 6.10 Bluetooth adapters | `test_bt_adapters.c`, `test_bt_route.c`, `test_bt_ack_multi.c`, `test_bt_adapters_api.py` | partly | two radios at once on hardware |
 | 7.1 RF status | `test_rf_status_json.c`, `test_rf_status_push.py`, `test_rf_battery.c`, `test_rf_radio_silent.py` | asserted | |
 | 7.2 RF pairing window, button, refusals | `test_rf_pairing_window.c`, `test_rf_api_params.c`, `test_rf_slot_map.c` | asserted | |
 | 7.2 RF unpairing | `test_rf_unpair_backup.c`, `test_rf_released_slot.c`, `test_rf_pairing_window.c` | asserted | |
@@ -150,7 +150,7 @@ The number is the section of API.md.
 | 12.1, 12.2, 12.3, 12.6 Home Assistant bridge, catalog, devices | `test_ha_bridge.c`, `test_ha_bridge_api.py`, `test_ha_catalog.c`, `test_ha_bridge_wiring.c` | asserted | |
 | 12.4 Home Assistant commands | `test_ha_command.c`, `test_ha_transport.py`, `test_ha_values.py`, `test_ha_refused_press.c` | asserted | |
 | 12.5, 12.7 Home Assistant state, changed sections | `test_ha_bridge_api.py`, `test_device_state_reports.py` | asserted | |
-| 13.1, 13.2, 13.3, 13.4, 13.5, 13.6 Device state | `test_device_state.c`, `test_device_state_hub.py`, `test_device_state_reports.py`, `test_activity_sim_devices.py` | asserted | |
+| 13.1, 13.2, 13.3, 13.4, 13.5, 13.6 Device state | `test_device_state.c`, `test_rf_cmdstate.c`, `test_device_state_hub.py`, `test_device_state_reports.py`, `test_activity_sim_devices.py` | asserted | |
 | 14.1, 14.2, 14.3, 14.4, 14.5, 14.6, 14.7 Device command events | `test_device_command.py`, `test_device_command.c`, `test_bt_ack_e2e.c`, `test_ha_command.c`, `test_orch_holds.c`, `test_plugin_reply.c`, `test_step_contract.py` | asserted | |
 
 Not in API.md:
@@ -165,6 +165,7 @@ Not in API.md:
 | Configuration files on a full flash or cut | `test_config_safe_writes.py`, `test_config_unreadable.py`, `test_atomic_file.c`, `test_config_snap.c` | asserted | |
 | Macros, command classes, timed holds | `test_hw_macro_and_classes.c`, `test_hw_hold.c`, `test_orch_holds.c`, `test_step_hold.py` | asserted | |
 | Plugins: install, signature, run, stop | `test_plugin_mgr.c`, `test_plugin_datagrams.py`, `test_plugin_device_save.py`, `test_plugin_pair_listen.py` | asserted | |
+| Plugins: events from the Hub (`plugin_events`) | `test_plugin_events.py`, `test_plugin_events.c`, `test_device_command.c`, `test_device_state.c`, `test_ha_command.c`, `test_hub_events.c`, `test_plugin_mgr.c` | asserted | |
 
 ## 2. Remotes
 

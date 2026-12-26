@@ -1655,34 +1655,126 @@ cleanup_stale() {
 # kernel6_fetch: 0 with K6=1 when the image is ready, 0 with K6=0 when there is none to write (no
 # 6.18 system, no image in the release, the old flash layout), 1 when the update must stop.
 K6=0
+# A system on a USB stick (U-Boot-NG, harmony.usb=<name>, docs/USB_BOOT.md): K6_USB=1, its folder
+# K6_STICK on the stick (/usb, K6_USB_MNT in tests), and the kernel is the USB one
+K6_USB=0
+K6_STICK=""
+K6_KERNEL=harmony-hub-flash.uImage
+# where the root file system image waits for apply_kernel6: on a stick already in the system's
+# folder (/cache is a bind mount of it: a rename from there would be a second copy)
+K6_ROOT_NEW=/cache/kernel6/rootfs.sqfs.new
+
+# the folder of the running stick system, empty on a flash boot
+k6_stick_dir() {
+  _sys=$(tr ' ' '\n' < /proc/cmdline 2>/dev/null | sed -n '/^harmony\.usb=/{s/^harmony\.usb=//p;q}')
+  case "$_sys" in "" | .* | */* | *[!A-Za-z0-9._-]*) return 0 ;; esac
+  echo "${K6_USB_MNT:-/usb}/harmony/$_sys"
+}
+
+# the image copies of an update that ended before apply_kernel6 used them
+k6_tmp_drop() {
+  rm -f /cache/kernel6/rootfs.sqfs.new 2>/dev/null
+  _kd=$(k6_stick_dir)
+  [ -n "$_kd" ] && rm -f "$_kd/rootfs.sqfs.tmp" "$_kd/uImage.tmp" 2>/dev/null
+  return 0
+}
+
+# A root file system an earlier update left in $1 (a stick system's folder) for the next boot,
+# settled now as usb_root.sh does then: in place under the kernel of its tag, else dropped. Then
+# uImage and rootfs.sqfs are a pair, and an update that fails after this leaves that pair (the
+# running system keeps the file it has mounted).
+k6_stick_settle() {
+  if [ -f "$1/rootfs.sqfs.new" ]; then
+    _kt=$(head -c 8 "$1/rootfs.sqfs.new.kernel" 2>/dev/null)
+    if [ ! -f "$1/rootfs.sqfs.new.kernel" ] ||
+       { [ ${#_kt} = 8 ] && [ "$_kt" = "$($BB od -An -tx1 -j24 -N4 "$1/uImage" | tr -d ' \n')" ]; }; then
+      mv -f "$1/rootfs.sqfs.new" "$1/rootfs.sqfs" || return 1
+    else
+      rm -f "$1/rootfs.sqfs.new"
+    fi
+    sync
+  fi
+  rm -f "$1/rootfs.sqfs.new.kernel"
+  return 0
+}
+
 kernel6_fetch() {
   K6=0
+  K6_USB=0
+  K6_STICK=""
+  K6_KERNEL=harmony-hub-flash.uImage
+  K6_ROOT_NEW=/cache/kernel6/rootfs.sqfs.new
   K6_DEFER_KB=0
   KPKG_KB=0
   KPKG_NEW=""
   KPKG_STORED=""
   # a copy left by an update that was cut (power, kill -9: no EXIT trap) would count against the
   # room below
-  rm -f /cache/kernel6/rootfs.sqfs.new 2>/dev/null
+  k6_tmp_drop
   uname -r | grep -q harmony || return 0
   grep -q '"kernel6/harmony-hub-flash.uImage"' "$TMPDIR/manifest.json" 2>/dev/null || return 0
   grep -q '"kernel6/harmony-hub-rootfs.sqfs"' "$TMPDIR/manifest.json" 2>/dev/null || return 0
+  # Booted from a USB stick (U-Boot-NG, harmony.usb=<name>, docs/USB_BOOT.md): the flash is
+  # read-only, and the stick system runs the USB kernel (harmony-hub-usb.uImage). The update puts
+  # that kernel and the root file system in the system's folder on the stick (apply_kernel6,
+  # kernel6_stick). A release without the USB kernel (from before it was published) updates only
+  # the programs when it has the kernel build the stick runs, and stops for another build.
+  if grep -q '\(^\| \)harmony\.usb=' /proc/cmdline 2>/dev/null; then
+    _sys=$(tr ' ' '\n' < /proc/cmdline | sed -n '/^harmony\.usb=/{s/^harmony\.usb=//p;q}')
+    case "$_sys" in
+      "" | .* | */* | *[!A-Za-z0-9._-]*)
+        echo "[-] This Hub runs a system from a USB stick with a bad name ('$_sys'). Nothing was changed."
+        return 1 ;;
+    esac
+    if ! grep -q '"kernel6/harmony-hub-usb.uImage"' "$TMPDIR/manifest.json" 2>/dev/null; then
+      if kpkg_release_has_build "$KPKG_BUILD"; then
+        echo "[*] This Hub runs a system from a USB stick, and the release has its Linux 6.18 build but no USB kernel: only the programs are updated."
+        return 0
+      fi
+      echo "[-] This Hub runs a system from a USB stick, and the release has another Linux 6.18 build but no USB kernel for it. Nothing was changed."
+      echo "    Update the stick system from a PC (python tools/install_usb_boot.py --update), or on the Hub with /usr/lib/kernel6/usb_boot.sh update."
+      return 1
+    fi
+    K6_STICK="${K6_USB_MNT:-/usb}/harmony/$_sys"
+    if [ ! -f "$K6_STICK/uImage" ]; then
+      echo "[-] The folder of this USB stick system ($K6_STICK) was not found. Nothing was changed."
+      return 1
+    fi
+    K6_USB=1
+    K6_KERNEL=harmony-hub-usb.uImage
+    K6_ROOT_NEW="$K6_STICK/rootfs.sqfs.tmp"
+    if ! k6_stick_settle "$K6_STICK"; then
+      echo "[-] The last update could not be finished on the USB stick. Restart the Hub, then run the update again."
+      return 1
+    fi
+  fi
   # The switch to the one data partition (stock data + cache, build/kernel6/init.c) is done by
   # the install tool only (tools/install_kernel6.py), never by an update
-  if grep -q '"cache"' /proc/mtd; then
+  if [ "$K6_USB" = 0 ] && grep -q '"cache"' /proc/mtd; then
     echo "[-] This Hub still has the old flash layout (separate cache partition): the system image is not updated."
     echo "    Run the install tool from a PC: python tools/install_kernel6.py <hub-ip>"
     return 0
   fi
-  echo "[*] Linux 6.18 system image in the release: kernel and root file system..."
-  for _f in harmony-hub-flash.uImage harmony-hub-rootfs.sqfs; do
+  echo "[*] Linux 6.18 system image in the release: kernel and root file system${K6_STICK:+ (for the USB stick)}..."
+  for _f in "$K6_KERNEL" harmony-hub-rootfs.sqfs; do
     if ! download_retry "${REPO}/kernel6/${_f}?_=${TIMESTAMP}" "$TMPDIR/$_f" 35 3 signed; then
+      k6_tmp_drop
       echo "[-] kernel6/$_f could not be downloaded. Nothing was changed: run the update again."
       return 1
     fi
     if ! verify_files "kernel6/$_f=$TMPDIR/$_f"; then
+      k6_tmp_drop
       echo "[-] kernel6/$_f does not match the signed manifest. Nothing was changed."
       return 1
+    fi
+    # the USB kernel to the stick at once: its RAM is free before the root file system comes
+    if [ "$K6_USB" = 1 ] && [ "$_f" = "$K6_KERNEL" ]; then
+      if ! cp "$TMPDIR/$_f" "$K6_STICK/uImage.tmp"; then
+        k6_tmp_drop
+        echo "[-] The kernel could not be copied to the USB stick (full?). Nothing was changed: free space and run the update again."
+        return 1
+      fi
+      rm -f "$TMPDIR/$_f"
     fi
   done
   # the kernel module packages this Hub cannot do without, of the new system's kernel build: their
@@ -1693,6 +1785,9 @@ kernel6_fetch() {
   # a root file system boot does not need the fallback boot's modules any more
   grep -q '^overlay / overlay' /proc/mounts && rm -rf /cache/kernel6/modules 2>/dev/null
   _need=$(( $(wc -c < "$TMPDIR/harmony-hub-rootfs.sqfs") / 1024 + 64 + $(flash_reserve_kb) + KPKG_KB ))
+  # on a stick (/cache is its system's cache/): 1 MB to spare. The kernel is there already, and the
+  # root file system is copied once, then renamed.
+  [ "$K6_USB" = 1 ] && _need=$((_need + 1024))
   mkdir -p /cache/kernel6
   # /cache/kernel6 is on flash also when /cache is on a USB stick (usb_storage.sh); -P: one line
   # per file system also with a long device name (install_room_check)
@@ -1712,16 +1807,17 @@ kernel6_fetch() {
   fi
   if [ "${_free:-0}" -lt "$_need" ]; then
     echo "[-] /cache has ${_free} KB free, the root file system${KPKG_NEW:+ and its kernel module packages (${KPKG_NEW# })} need ${_need} KB. Nothing was changed: free space and run the update again.$(kpkg_hint)"
+    k6_tmp_drop
     return 1
   fi
-  if ! cp "$TMPDIR/harmony-hub-rootfs.sqfs" /cache/kernel6/rootfs.sqfs.new; then
-    rm -f /cache/kernel6/rootfs.sqfs.new
+  if ! cp "$TMPDIR/harmony-hub-rootfs.sqfs" "$K6_ROOT_NEW"; then
+    k6_tmp_drop
     echo "[-] The root file system could not be stored in /cache. Nothing was changed: free space and run the update again."
     return 1
   fi
   rm -f "$TMPDIR/harmony-hub-rootfs.sqfs"
   if ! kpkg_get "$K6_PF"; then
-    rm -f /cache/kernel6/rootfs.sqfs.new
+    k6_tmp_drop
     kpkg_get_failed
     return 1
   fi
@@ -1736,15 +1832,15 @@ K6_DEFER_KB=0
 K6_PF=v4
 kernel6_store() {
   [ "${K6_DEFER_KB:-0}" -gt 0 ] || return 0
-  if ! cp "$TMPDIR/harmony-hub-rootfs.sqfs" /cache/kernel6/rootfs.sqfs.new; then
-    rm -f /cache/kernel6/rootfs.sqfs.new
+  if ! cp "$TMPDIR/harmony-hub-rootfs.sqfs" "$K6_ROOT_NEW"; then
+    k6_tmp_drop
     echo "[-] The root file system could not be stored in /cache. Nothing was changed: free space and run the update again."
     return 1
   fi
   rm -f "$TMPDIR/harmony-hub-rootfs.sqfs"
   K6_DEFER_KB=0
   if ! kpkg_get "$K6_PF"; then
-    rm -f /cache/kernel6/rootfs.sqfs.new
+    k6_tmp_drop
     kpkg_get_failed
     return 1
   fi
@@ -1934,10 +2030,44 @@ kernel_retry_early() {
 # this shell is killed meanwhile, apply_locked waits for the orphaned writer (kernel6_killed)
 kernel6_flash() {
   [ -n "$LED_UPDATING" ] && led_keep
-  "$HUB_UTIL" flash-image "$TMPDIR/harmony-hub-flash.uImage" "/dev/$_k" "/dev/$_k2" &
+  # kernel + kernel2 (stock U-Boot layout), or one kernel partition (U-Boot-NG layout)
+  "$HUB_UTIL" flash-image "$TMPDIR/harmony-hub-flash.uImage" "/dev/$_k" ${_k2:+"/dev/$_k2"} &
   _fp=$!
   { echo "$_fp" > /tmp/harmony_kernel_step; } 2>/dev/null
   wait "$_fp"
+}
+
+# kernel6_stick: apply_kernel6 on a system booted from a USB stick (K6_USB=1). Nothing is written
+# to the flash: the USB kernel and the root file system go to the system's folder on the stick
+# (K6_STICK), copied beside the running ones first (kernel6_fetch: rootfs.sqfs.tmp and uImage.tmp). Then, in this order: the root's kernel tag
+# (rootfs.sqfs.new.kernel), the root as rootfs.sqfs.new, the kernel as uImage. usb_root.sh puts
+# rootfs.sqfs.new in place at the next boot only under the kernel of its tag: a cut between the
+# two renames boots the old kernel with the old root. Same exit codes as apply_kernel6.
+kernel6_stick() {
+  _s=$K6_STICK
+  [ -n "$LED_UPDATING" ] && led_keep
+  sync
+  # a copy gone since kernel6_fetch (usb_boot.sh update meanwhile): no tag, and what is in the
+  # folder now stays as it is
+  if [ ! -f "$_s/uImage.tmp" ] || [ ! -f "$_s/rootfs.sqfs.tmp" ]; then
+    stage_drop
+    kernel6_not_written "[-] The new system's copies on the USB stick are gone (changed by another tool meanwhile): nothing was put in place, the system on the stick stays as it is. Run the update again."
+    return $?
+  fi
+  if ! { $BB od -An -tx1 -j24 -N4 "$_s/uImage.tmp" | tr -d ' \n'; echo; } > "$_s/rootfs.sqfs.new.kernel" || ! sync ||
+     ! mv -f "$_s/rootfs.sqfs.tmp" "$_s/rootfs.sqfs.new" || ! sync || ! mv -f "$_s/uImage.tmp" "$_s/uImage"; then
+    rm -f "$_s/rootfs.sqfs.tmp" "$_s/uImage.tmp" "$_s/rootfs.sqfs.new" "$_s/rootfs.sqfs.new.kernel"
+    sync
+    stage_drop
+    kernel6_not_written "[-] The new system could not be put in place on the USB stick: the old system stays (the Hub can be restarted). Run the update again."
+    return $?
+  fi
+  sync
+  # the running platform: a pending crossing's stage goes with the root this one replaced
+  [ -n "$STAGE" ] || stage_commit
+  rm -f /data/harmony/kernel_retry
+  echo "[+] The new Linux 6.18 system is on the USB stick: kernel and root file system in place at the next boot."
+  return 0
 }
 
 # apply_locked, after the apply subshell died inside the kernel step (kill -9, an OOM kill; TERM):
@@ -1953,7 +2083,7 @@ kernel6_killed() {
     _n=$((_n + 1))
   done
   { echo > /tmp/harmony_kernel_incomplete; } 2>/dev/null
-  rm -f /tmp/harmony_kernel_step /cache/kernel6/rootfs.sqfs 2>/dev/null
+  rm -f /tmp/harmony_kernel_step /cache/kernel6/rootfs.sqfs /cache/kernel6/rootfs.sqfs.kernel 2>/dev/null
   stage_drop
   echo "[-] The update was stopped during the kernel write: the kernel partition may be incomplete. Do not restart the Hub; run the update again, or the install tool from a PC (tools/install_kernel6.py)."
   rm -f /tmp/harmony_stop "$HUB_LED_BUSY" 2>/dev/null || true
@@ -1980,13 +2110,22 @@ apply_kernel6() {
   wait_activity_switch
   # a crossing: its stage first, then its root (stage_commit above)
   if [ -n "$STAGE" ] && ! stage_commit; then
-    rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs
+    k6_tmp_drop
+    rm -f /cache/kernel6/rootfs.sqfs /cache/kernel6/rootfs.sqfs.kernel
     stage_drop
     kernel6_not_written "[-] The staged programs could not be put beside the root file system in /cache: the kernel was not written and the old system stays (the Hub can be restarted). Run the update again."
     return $?
   fi
+  if [ "$K6_USB" = 1 ]; then
+    kernel6_stick
+    return $?
+  fi
+  # the kernel this root goes with: the data CRC of its uImage header (build/kernel6/init.c drops
+  # a staged root whose kernel is not in flash, as after a cut update repaired with another release)
+  { $BB od -An -tx1 -j24 -N4 "$TMPDIR/harmony-hub-flash.uImage" | tr -d ' \n'; echo; } \
+    > /cache/kernel6/rootfs.sqfs.kernel 2>/dev/null || rm -f /cache/kernel6/rootfs.sqfs.kernel
   if ! mv -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs; then
-    rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs
+    rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs /cache/kernel6/rootfs.sqfs.kernel
     stage_drop
     kernel6_not_written "[-] The root file system could not be staged in /cache: the kernel was not written and the old system stays (the Hub can be restarted). Run the update again."
     return $?
@@ -2020,7 +2159,7 @@ apply_kernel6() {
     _rc2=$?
     if [ $_rc2 != 0 ]; then
       # never a new root under an old kernel
-      rm -f /cache/kernel6/rootfs.sqfs /tmp/harmony_kernel_step
+      rm -f /cache/kernel6/rootfs.sqfs /cache/kernel6/rootfs.sqfs.kernel /tmp/harmony_kernel_step
       if [ $_rc1 = 3 ] && [ $_rc2 = 3 ]; then
         [ "$K6_WAS_INCOMPLETE" = 1 ] || rm -f /tmp/harmony_kernel_incomplete
         kernel6_not_written "[-] The kernel was not written (nothing was erased) and the old system stays (the Hub can be restarted). Run the update again."
@@ -2790,7 +2929,8 @@ apply_locked() {
       echo "[-] The software update ended with exit code $_rc."
       set_update_state failed
     fi
-    rm -f /tmp/hub_updating.flag /cache/kernel6/rootfs.sqfs.new 2>/dev/null
+    rm -f /tmp/hub_updating.flag 2>/dev/null
+    k6_tmp_drop
     rm -rf /tmp/ota_update 2>/dev/null
     # programs staged for a crossing that did not reach stage_commit; a committed stage without
     # its root file system (apply_kernel6 removed it): nothing would ever move them. A pending

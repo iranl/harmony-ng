@@ -1,4 +1,8 @@
 #include "bt_adapters.h"
+#include <stdint.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include <ctype.h>
 #include <stdlib.h>
@@ -184,4 +188,78 @@ const char *bt_adapters_route(const bt_adapters_t *c, const char *want, bt_role_
 const char *bt_adapters_route_device(const bt_adapters_t *c, const cJSON *dev, bt_role_t role) {
     const cJSON *j = dev ? cJSON_GetObjectItemCaseSensitive(dev, "btAdapter") : NULL;
     return bt_adapters_route(c, cJSON_IsString(j) ? j->valuestring : NULL, role);
+}
+
+#ifndef AF_BLUETOOTH
+#define AF_BLUETOOTH 31
+#endif
+#define BTA_BTPROTO_HCI 1
+#define BTA_HCIGETDEVINFO _IOR('H', 211, int)
+
+/* struct hci_dev_info of the kernel (include/net/bluetooth/hci_sock.h), natural alignment */
+struct bta_hci_dev_info {
+    uint16_t dev_id;
+    char name[8];
+    uint8_t bdaddr[6]; /* little endian: the last byte is printed first */
+    uint32_t flags;
+    uint8_t type; /* bus in the low four bits */
+    uint8_t features[8];
+    uint32_t pkt_type;
+    uint32_t link_policy;
+    uint32_t link_mode;
+    uint16_t acl_mtu;
+    uint16_t acl_pkts;
+    uint16_t sco_mtu;
+    uint16_t sco_pkts;
+    uint32_t stat[10];
+};
+
+int bt_adapters_hci_info(int dev, char addr[18], int *bus, int *up) {
+    if (dev < 0 || dev >= BT_HCI_DEV_MAX) return -1;
+    int s = socket(AF_BLUETOOTH, SOCK_RAW, BTA_BTPROTO_HCI);
+    if (s < 0) return -1;
+    struct bta_hci_dev_info di;
+    memset(&di, 0, sizeof(di));
+    di.dev_id = (uint16_t)dev;
+    int rc = ioctl(s, BTA_HCIGETDEVINFO, &di);
+    close(s);
+    if (rc != 0) return -1;
+    if (addr) {
+        snprintf(addr, 18, "%02X:%02X:%02X:%02X:%02X:%02X", di.bdaddr[5], di.bdaddr[4], di.bdaddr[3],
+                 di.bdaddr[2], di.bdaddr[1], di.bdaddr[0]);
+    }
+    if (bus) *bus = di.type & 0x0f;
+    if (up) *up = (di.flags & 1) != 0; /* HCI_UP */
+    return 0;
+}
+
+const char *bt_adapters_bus_name(int bus) {
+    static const char *const names[] = { "virtual", "usb", "pccard", "uart", "rs232", "pci", "sdio", "spi", "i2c", "smd", "virtio" };
+    return bus >= 0 && bus < (int)(sizeof(names) / sizeof(names[0])) ? names[bus] : "other";
+}
+
+cJSON *bt_adapters_to_json(const bt_adapters_t *c) {
+    cJSON *o = cJSON_CreateObject();
+    cJSON *list = cJSON_AddArrayToObject(o, "adapters");
+    cJSON *roles = cJSON_AddObjectToObject(o, "roles");
+    if (!list || !roles) {
+        cJSON_Delete(o);
+        return NULL;
+    }
+    for (int i = 0; i < c->n; i++) {
+        cJSON *a = cJSON_CreateObject();
+        cJSON_AddStringToObject(a, "id", c->a[i].id);
+        if (c->a[i].addr[0]) cJSON_AddStringToObject(a, "addr", c->a[i].addr);
+        if (c->a[i].hci >= 0 && !c->a[i].hci_implicit) { /* an implicit hci0 is not saved back */
+            char h[16]; /* "hci" and any int: no truncation warning */
+            snprintf(h, sizeof(h), "hci%d", c->a[i].hci);
+            cJSON_AddStringToObject(a, "hci", h);
+        }
+        if (c->a[i].label[0]) cJSON_AddStringToObject(a, "label", c->a[i].label);
+        cJSON_AddItemToArray(list, a);
+    }
+    for (int r = 0; r < BT_ROLE_COUNT; r++) {
+        cJSON_AddStringToObject(roles, bt_role_name((bt_role_t)r), bt_adapters_role_id(c, (bt_role_t)r));
+    }
+    return o;
 }

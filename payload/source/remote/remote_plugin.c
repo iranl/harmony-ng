@@ -590,6 +590,9 @@ bool remote_plugin_blob_data(const uint8_t *pkt) {
     return true;
 }
 
+/* as in remote_blob.c: remote_plugin_tick() must not see a blob that is open but has no last_ms yet */
+static pthread_mutex_t s_start_lock = PTHREAD_MUTEX_INITIALIZER;
+
 static uint8_t blob_start(const rf_frame_t *f) {
     uint8_t kind = f->payload[0], fmt = f->payload[1];
     uint32_t size = (uint32_t)f->payload[2] | (uint32_t)f->payload[3] << 8 | (uint32_t)f->payload[4] << 16 |
@@ -861,7 +864,9 @@ static void handle_ctrl(const rf_frame_t *f) {
 bool remote_plugin_handle_frame(const rf_frame_t *f) {
     switch (f->msg_type) {
         case RF_MSG_BLOB_START: {
+            pthread_mutex_lock(&s_start_lock);
             uint8_t st = blob_start(f);
+            pthread_mutex_unlock(&s_start_lock);
             rf_frame_t ack;
             rf_build_ack(&ack, g_remote_slot, f->seq, st);
             if (st == RF_BLOB_OK) {
@@ -941,9 +946,12 @@ void remote_plugin_tick(void) {
         s_trigger_ms = now;
         remote_plugin_local_triggers();
     }
-    if (s_blob.open && ms_since(get_monotonic_ms(), s_blob.last_ms) > RPLUGIN_BLOB_IDLE_MS) {
-        printf("[*] Remote plugin blob: no data for %d s, closed (kept for a resume)\n", RPLUGIN_BLOB_IDLE_MS / 1000);
-        blob_close(true);
+    if (pthread_mutex_trylock(&s_start_lock) == 0) {
+        if (s_blob.open && ms_since(get_monotonic_ms(), s_blob.last_ms) > RPLUGIN_BLOB_IDLE_MS) {
+            printf("[*] Remote plugin blob: no data for %d s, closed (kept for a resume)\n", RPLUGIN_BLOB_IDLE_MS / 1000);
+            blob_close(true);
+        }
+        pthread_mutex_unlock(&s_start_lock);
     }
     remote_plugin_app_tick();
 }

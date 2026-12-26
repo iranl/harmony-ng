@@ -24,6 +24,8 @@ int rq_count(void);
 /* Takes the next host for which skip() is false (hosts skipped on the way are dropped);
  * true and the address in out, or false when none is left */
 bool rq_pop(uint8_t out[6], bool (*skip)(const uint8_t addr[6]));
+/* Takes the first host for which want() is true; the others stay queued in their order */
+bool rq_take(uint8_t out[6], bool (*want)(const uint8_t addr[6]));
 
 /* The connected-hosts file: one address per line (XX:XX:XX:XX:XX:XX). It is in /tmp, so it
  * survives a hub_btstack restart (the hosts connected before it are reconnected) but not a

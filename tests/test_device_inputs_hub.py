@@ -394,6 +394,14 @@ def test_report_input():
               and ack.get("inputs_dropped") == [{"device": "3", "error": "input is not one of the device's inputs"}],
               "the WebSocket ack carries inputs_dropped", str(ack))
         time.sleep(0.1)
+        st, r = send([dict(state("3", "HDMI 1"), commands={"Lamp 1": "on", "Lamp 2": "dim"}), state("21", None)])
+        check(st == 200 and r.get("accepted") == 2 and r.get("rejected") == [] and "inputs_dropped" not in r
+              and r.get("commands_dropped") == [{"device": "3", "commands": ["Lamp 2"],
+                                                 "error": "a command's power must be on, off or unknown"}]
+              and entry("3").get("commands") == {"Lamp 1": {"power": "on", "level": None}},
+              "a command state that cannot be read is left out and named in commands_dropped, the entry applies",
+              "%s %s %s" % (st, r, entry("3")))
+        time.sleep(0.1)
         st, r = send([{"device": "3", "available": True, "power": "on", "input": ""},
                       {"device": "21", "available": True, "power": "on", "input": 5}])
         rej = {e.get("device"): e.get("error") for e in (r or {}).get("rejected", [])}

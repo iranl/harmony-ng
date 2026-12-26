@@ -266,6 +266,21 @@ describe('HubStore', () => {
     expect(store.connection).toBe('connected');
   });
 
+  it('notes when the sleep timer arrived, in the snapshot and in an event', () => {
+    vi.useFakeTimers();
+    const { store } = createStore();
+    store.start();
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    socket.message(snapshotFixture);
+    expect(store.sleepTimerAt).toBe(Date.now());
+
+    vi.advanceTimersByTime(5000);
+    expect(store.sleepTimerAt).toBe(Date.now() - 5000);
+    socket.message({ ...sleepTimerStartedFixture, seq: 43 });
+    expect(store.sleepTimerAt).toBe(Date.now());
+  });
+
   it('routes the button, update_state and sleep_timer events', () => {
     const { store } = createStore();
     store.start();

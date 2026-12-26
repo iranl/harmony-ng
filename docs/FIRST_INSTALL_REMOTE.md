@@ -416,6 +416,80 @@ cannot run. The tool downloads the v4 remote bundle kept in the GitHub release `
 and checks it against that release's `sha256sums.txt`. Without internet, pass a v4 remote bundle:
 `--runtime harmony-remote-v4.x.y.tar.gz` (or its unpacked folder).
 
+### U-Boot-NG: USB recovery without a serial cable (experimental)
+
+On a remote that runs the 6.18 system, `--uboot-ng` installs U-Boot-NG, a current U-Boot with
+USB fastboot recovery and the Harmony-NG logo:
+
+```bash
+BOARDS=remote bash build/build_uboot_ng.sh       # build/output/uboot_ng/u-boot-ng-remote.uImage
+python tools/install_remote_kernel6.py --uboot-ng
+```
+
+The stock U-Boot is never replaced, and the boot area of the NAND is never written: the stock
+U-Boot starts U-Boot-NG from the `kernel` UBI volume as if it were its kernel, and U-Boot-NG starts
+the 6.18 kernel from a new volume, `linux`. The space comes from the stock `cache` volume, which the
+6.18 system uses only to hand a factory reset to the stock system (`build/kernel6_remote/layout.sh`):
+
+| Volume | Stock | Under U-Boot-NG |
+|---|---|---|
+| `kernel` | stock or 6.18 kernel (2.1 MB) | U-Boot-NG |
+| `kernel2` | fallback kernel (2.1 MB) | the stock kernel, as before |
+| `root` | stock root file system, 31.5 MB (its squashfs uses 11.4 MB) | 11.4 MB: down to what the squashfs uses |
+| `data` | 52.7 MB (a 45 MB file system) | 99.5 MB: all the space freed below, formatted anew (a 93 MB file system) |
+| `mfg`, `log` | | unchanged |
+| `cache` | 35.7 MB | 4.8 MB |
+| `linux` | | the 6.18 kernel (2.9 MB) |
+| `ngboot` | | 124 KB: the 6.18 system's request for fastboot |
+| free | none | none (UBI keeps a few blocks as spares for bad ones) |
+
+The tool first makes the new volumes (the 6.18 kernel in `kernel` still starts if it is cut there),
+writes the 6.18 kernel to `linux`, then U-Boot-NG to `kernel`, restarts and checks that U-Boot-NG
+started the system. At each start under U-Boot-NG, the 6.18 system shrinks the stock `root` volume to the
+blocks its squashfs uses (`layout.sh shrinkroot`, before anything mounts it): the stock image is not
+changed, so the stock system, Menu + Off and the stock images the 6.18 system shows work as before.
+
+Then the data volume takes all that space, for remote apps and plugins. A mounted UBIFS volume does
+not change size, and this one is the 6.18 system's root, so the tool first copies all its files to
+`backups/remote-data/<remote>-<time>.tar` (checked file by file) and restarts the remote. There
+`/kernel6/init` copies what starts the system (`kernel6/`, the SSH keys) to RAM, moves its root
+there, and `layout.sh growdata` grows the volume, formats it anew (UBIFS format 4 with LZO, which the
+stock kernel mounts) and puts those files back. The tool then puts all the files back, checks them,
+writes the kernel and the root file system image again and restarts. A run cut in between puts the
+files back first the next time (`kernel6/restore.pending` names the copy, which must be on that
+computer). `--keep-data-size` leaves the volume as it is. What the remote did is in
+`kernel6/growdata.log`, a rescue start's reason in `kernel6/rescue.log`. Should the remote not come back,
+`fastboot flash data` writes the volume from that copy: an image made with
+`mkfs.ubifs -r <the copy unpacked as root> -m 2048 -e 126976 -c 784 -x lzo` (mtd-utils). U-Boot-NG
+takes one raw image of at most 23 MB (`max-download-size`, 0x1700000) and refuses a sparse one, which
+the fastboot client makes of a larger image. For more files, make the image of what starts the system
+(`kernel6/`, the SSH keys, an empty `dev/`) and put the rest back over SSH from the copy once the remote runs.
+
+A cut U-Boot-NG write makes the stock U-Boot start the stock kernel in
+`kernel2`: the stock system, with USB network and SSH. Run the tool from there without
+`--uboot-ng`, then again with it. Updates afterwards write the 6.18 kernel to `linux`.
+
+U-Boot-NG waits for fastboot over USB (an orange band at the bottom of the screen) when **OK + Mute**
+are held while the remote starts (until the band shows), after `sh /mnt/data/kernel6/layout.sh fastboot` and
+a restart (once: the request is cleared), or when `linux` holds no kernel it can start. The request
+goes through the `ngboot` volume. `fastboot flash <volume> <image>` writes a UBI volume
+(`fastboot flash linux harmony-remote.uImage`), `fastboot reboot` restarts.
+
+**Repair with the installer app.** For a remote in fastboot, *A Hub that no longer starts* → Repair
+also works: the app recognises the remote (U-Boot-NG answers the product `harmony-remote`), writes
+the 6.18 kernel of the release (`remote/kernel6/harmony-remote.uImage` in the installer bundle) to
+`linux`, restarts it and waits for its system. Its settings and root file system, on the data
+volume, stay.
+
+The way back to stock (`rollback_remote_kernel6.py`, **Menu + Off**, the factory reset in
+Settings) keeps U-Boot-NG, and with it USB recovery: the stock kernel replaces the 6.18 kernel in
+`linux`, U-Boot-NG starts it from there, `root` grows back to its stock size first (`layout.sh growroot`;
+when something still has it open it stays small, which the stock system runs on all the same), and
+`cache` grows back for the stock system (as large as
+the free space allows, empty). Once the data volume took the free space, `root` stays small and the
+cache stays at 4.8 MB. `install_remote_kernel6.py` sees U-Boot-NG from the stock
+system too, so the switch back to 6.18 writes `linux` again and leaves U-Boot-NG in place.
+
 ---
 
 

@@ -145,6 +145,10 @@ static uint32_t le32(const uint8_t *p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
+/* A START comes in on the radio's thread, remote_blob_tick() runs in the main loop: between open and last_ms
+ * it saw 20 s without data now and then, closed the new blob, and the Hub waited until it gave up */
+static pthread_mutex_t s_start_lock = PTHREAD_MUTEX_INITIALIZER;
+
 static uint8_t blob_start(const rf_frame_t *f) {
     uint8_t fmt = f->payload[1];
     uint32_t size = le32(&f->payload[2]), crc = le32(&f->payload[6]);
@@ -209,7 +213,9 @@ static bool blob_digest_ok(const uint8_t *want20) {
 bool remote_blob_handle_frame(const rf_frame_t *f) {
     switch (f->msg_type) {
         case RF_MSG_BLOB_START: {
+            pthread_mutex_lock(&s_start_lock);
             uint8_t st = blob_start(f);
+            pthread_mutex_unlock(&s_start_lock);
             rf_frame_t ack;
             rf_build_ack(&ack, g_remote_slot, f->seq, st);
             if (st == RF_BLOB_OK) {
@@ -268,11 +274,13 @@ bool remote_blob_handle_frame(const rf_frame_t *f) {
 }
 
 void remote_blob_tick(uint64_t now_ms) {
+    if (pthread_mutex_trylock(&s_start_lock) != 0) return; /* a blob starts: the next tick sees it */
     if (s_blob.open && ms_since(now_ms, s_blob.last_ms) > BLOB_IDLE_MS) {
         printf("[*] Blob kind %u: no data for %d s, closed (kept for a resume)\n", (unsigned)s_blob.k->kind,
                BLOB_IDLE_MS / 1000);
         blob_close(true);
     }
+    pthread_mutex_unlock(&s_start_lock);
 }
 
 /* ---------------------------------------------------------------- remote -> Hub */

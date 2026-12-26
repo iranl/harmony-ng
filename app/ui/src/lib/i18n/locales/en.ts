@@ -1920,6 +1920,7 @@ const en = {
     keypad_hint:
       'Arrow keys move, Enter is OK, Backspace is Back; media keys play, pause and seek.',
     volume_overline: 'Vol',
+    below_arrows: 'Below the arrows',
     modes: 'Remote mode',
     mode_buttons: 'Buttons',
     mode_keyboard: 'Keyboard',
@@ -3649,6 +3650,17 @@ const en = {
     copy: 'Copy',
     copied: 'Timings copied',
     copy_failed: 'Could not copy the timings',
+  },
+  usb_boot: {
+    title: 'Boot from USB',
+    running: 'Running from the USB stick: {name}',
+    boots_next: 'Boots next',
+    boot_next: 'Boot next',
+    flash: "The Hub's flash",
+    flash_note: 'Boots when the stick is out, or when no system is picked',
+    use_flash: 'Use the flash',
+    note: 'The pick takes effect at the next restart. If a system does not start, the flash starts instead. The stick is tried again after the next good start of the flash, and after a power cut.',
+    action_failed: 'The Hub refused: {error}',
   },
   combine: {
     intro:

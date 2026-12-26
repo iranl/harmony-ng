@@ -1985,6 +1985,7 @@ const de: Catalog = {
     keypad_hint:
       'Pfeiltasten bewegen, Eingabe ist OK, Rücktaste ist Zurück; Medientasten spielen, pausieren und spulen.',
     volume_overline: 'Laut',
+    below_arrows: 'Unter den Pfeilen',
     modes: 'Fernbedienungsmodus',
     mode_buttons: 'Tasten',
     mode_keyboard: 'Tastatur',
@@ -3775,6 +3776,17 @@ const de: Catalog = {
     copy: 'Kopieren',
     copied: 'Zeiten kopiert',
     copy_failed: 'Die Zeiten konnten nicht kopiert werden',
+  },
+  usb_boot: {
+    title: 'Vom USB-Stick starten',
+    running: 'Läuft vom USB-Stick: {name}',
+    boots_next: 'Startet als Nächstes',
+    boot_next: 'Als Nächstes starten',
+    flash: 'Flash-Speicher des Hubs',
+    flash_note: 'Startet, wenn der Stick fehlt oder kein System gewählt ist',
+    use_flash: 'Flash verwenden',
+    note: 'Die Wahl gilt ab dem nächsten Neustart. Startet ein System nicht, startet stattdessen der Flash. Der Stick wird nach dem nächsten erfolgreichen Start des Flash und nach einem Stromausfall wieder versucht.',
+    action_failed: 'Der Hub hat abgelehnt: {error}',
   },
   combine: {
     intro:

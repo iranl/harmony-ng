@@ -308,6 +308,10 @@ static void test_remote_input(void) {
     cJSON_AddStringToObject(m, "entrypoint", "anything");
     assert(!remote_input_parse(m, &profile));
     cJSON_DeleteItemFromObject(m, "entrypoint");
+    cJSON_AddItemToObject(m, "events", cJSON_Parse("[\"command_sent\"]"));
+    assert(!remote_input_parse(m, &profile));
+    cJSON_DeleteItemFromObject(m, "events");
+    assert(remote_input_parse(m, &profile));
     cJSON_ReplaceItemInObject(def, "transport", cJSON_CreateString("bluetooth-le-v1"));
     assert(!remote_input_parse(m, &profile));
     cJSON_ReplaceItemInObject(def, "transport", cJSON_CreateString(CLASSIC_HID_TRANSPORT));
@@ -435,6 +439,7 @@ static void test_output_plugin(void) {
         { "output_definition", "{\"transport\":\"bluetooth-le-v1\"}" },
         { "output_definition", "{\"transport\":\"classic-hid-input-v1\"}" }, /* the input's name */
         { "entrypoint", "\"bin/x\"" },
+        { "events", "[\"command_sent\"]" }, /* no program that could take them */
     };
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
         cJSON *b = cJSON_Duplicate(m, 1);
@@ -518,6 +523,7 @@ static void test_app_theme(void) {
         { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"\\\"a\\\"\"}}" },
         { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":5}}" },
         { "entrypoint", "\"bin/x\"" },
+        { "events", "[\"config_changed\"]" },
         { "output_definition", "{\"transport\":\"bluetooth-bd-v1\"}" },
     };
     for (size_t k = 0; k < sizeof(bad) / sizeof(bad[0]); k++) {
@@ -611,6 +617,12 @@ int main(void) {
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"needs\": \"ipv6\"}", "needs must be an array" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"needs\": [6]}", "bad entry" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"needs\": [\"zigbee\"]}", "does not provide" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"events\": \"device_state\"}", "events must be an array" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"events\": []}", "events must be an array" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"events\": [1]}", "events must be an array" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"events\": [\"\"]}", "events must be an array" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"events\": [\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"]}", "events must be an array" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"events\": [\"e0\",\"e1\",\"e2\",\"e3\",\"e4\",\"e5\",\"e6\",\"e7\",\"e8\",\"e9\",\"e10\",\"e11\",\"e12\",\"e13\",\"e14\",\"e15\",\"e16\"]}", "events must be an array" },
         /* the reporter name of Home Assistant state reports (docs/API.md 13.4) */
         { "{\"id\": \"ha\", \"version\": \"1\", \"entrypoint\": \"bin/drv\"}", "reserved" },
         /* a remote plugin package (docs/REMOTE_PLUGINS.md) goes through /api/remote-plugins */
@@ -639,7 +651,41 @@ int main(void) {
     }
     assert(access(ROOT "/plugins/ok", F_OK) != 0);
     unlink("/tmp/test_bad.tar.gz");
-    printf("[+] Bad manifests refused (id, version, entrypoint, config_fields, command range, irKeyCode, irWhen, requires_libs, needs).\n");
+    printf("[+] Bad manifests refused (id, version, entrypoint, config_fields, command range, irKeyCode, irWhen, requires_libs, needs, events).\n");
+
+    /* "events": names this Hub does not know are no error; what is left goes to the plugin, and the Hub
+     * knows who takes what for as long as the plugin runs */
+    make_src("evuser", "1", "echo \"ev=$HARMONY_EVENTS\" > " ROOT "/evuser.env; exec sleep 300");
+    write_file(SRC "/manifest.json", "{\"id\": \"evuser\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"events\": "
+               "[\"media_watch\", \"device_state:all\", \"command_sent\", \"command_sent\", \"command_sent:none\"]}", 0);
+    pack("/tmp/test_ev.tar.gz");
+    plugin_taker_t takers[PLUGIN_TAKERS_MAX];
+    assert(plugin_mgr_event_takers(PLUGIN_EV_COMMAND_SENT, takers) == 0 && !plugin_mgr_event_wanted(PLUGIN_EV_DEVICE_STATE));
+    rc = plugin_mgr_install_archive("/tmp/test_ev.tar.gz", NULL, err, sizeof(err));
+    if (rc != 0) fprintf(stderr, "events install: rc=%d err=%s\n", rc, err);
+    assert(rc == 0 && plugin_mgr_is_running("evuser"));
+    assert(plugin_mgr_event_takers(PLUGIN_EV_COMMAND_SENT, takers) == 1 && strcmp(takers[0].id, "evuser") == 0 && !takers[0].all);
+    assert(plugin_mgr_event_takers(PLUGIN_EV_DEVICE_STATE, takers) == 1 && takers[0].all);
+    assert(plugin_mgr_event_takers(PLUGIN_EV_ACTIVITY_STATE, takers) == 0 && !plugin_mgr_event_wanted(PLUGIN_EV_CONFIG_CHANGED));
+    {
+        char *txt = NULL;
+        size_t len = 0;
+        for (int i = 0; i < 100 && !(txt && strchr(txt, '\n')); i++) {
+            free(txt);
+            usleep(20000);
+            txt = read_file_text_alloc(ROOT "/evuser.env", 256, &len);
+        }
+        if (!txt || strcmp(txt, "ev=device_state:all,command_sent\n") != 0) fprintf(stderr, "HARMONY_EVENTS: %s\n", txt ? txt : "(none)");
+        assert(txt && strcmp(txt, "ev=device_state:all,command_sent\n") == 0);
+        free(txt);
+    }
+    assert(plugin_mgr_stop("evuser") == 0 && !plugin_mgr_event_wanted(PLUGIN_EV_COMMAND_SENT));
+    assert(plugin_mgr_event_takers(PLUGIN_EV_DEVICE_STATE, takers) == 0);
+    assert(plugin_mgr_start("evuser") == 0 && plugin_mgr_event_wanted(PLUGIN_EV_COMMAND_SENT));
+    assert(plugin_mgr_uninstall("evuser") == 0 && !plugin_mgr_event_wanted(PLUGIN_EV_COMMAND_SENT));
+    unlink("/tmp/test_ev.tar.gz");
+    unlink(ROOT "/evuser.env");
+    printf("[+] events: known names reach the plugin, takers follow its starts and stops.\n");
 
     /* A command with an infrared alternative (irKeyCode, irWhen) is accepted */
     make_src("iralt", "1", "exec sleep 300");

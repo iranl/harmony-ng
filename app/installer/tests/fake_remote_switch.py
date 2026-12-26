@@ -85,7 +85,7 @@ def bundle(folder: pathlib.Path) -> pathlib.Path:
     (folder / "kernel6").mkdir(parents=True)
     (folder / "bin").mkdir()
     (folder / "kernel6" / "harmony-remote.uImage").write_bytes(uimage("Linux-6.18.65-harmony"))
-    for name in ("harmony-remote-rootfs.sqfs", "init", "usb_gadget.sh"):
+    for name in ("harmony-remote-rootfs.sqfs", "init", "usb_gadget.sh", "layout.sh"):
         (folder / "kernel6" / name).write_bytes(name.encode())
     for name in ("busybox", "dropbearmulti_musl"):
         (folder / "bin" / name).write_bytes(name.encode())

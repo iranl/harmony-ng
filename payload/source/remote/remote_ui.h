@@ -150,6 +150,8 @@ void ui_page_marks(int x, int y, int pages, int pitch, int position, bool more_l
 int activity_pages(int *current);
 int ui_top_nav_pages(ui_view_t *out, int max, int *cur_idx);
 int ui_row_size_extra(void);
+int ui_row_icon_size(int size, int row_h, int room);
+int ui_row_icon_size_beside(int size, int row_h, const char *text, const font_aa_t *font, int w);
 int ui_tile_h(int w, int h);
 bool ui_draw_tile(int x, int y, int w, int h, const char *icon, const char *caption, uint16_t colour);
 int ui_screen_btn_row_h(void);
@@ -203,6 +205,11 @@ enum { SWITCH_ICON_Y = 46, SWITCH_ICON_SIZE = 70, SWITCH_LABEL_Y = 114, SWITCH_L
 void render_switching_view(void);
 
 void render_activities_screen(void);
+/* The reported state of the command a button or row sends (RF_MSG_UI_STATE), drawn over the
+ * card at x, y, w, h: on, an amber strip along the left edge, an amber dot in the top right
+ * corner, and the level ("45%") left of the dot when show_level and one is known; off, a hollow
+ * dot; unknown, nothing. Returns the width the mark takes at the right edge (0 for none). */
+int ui_draw_state_mark(int x, int y, int w, int h, uint8_t state, uint8_t level, bool show_level);
 void render_devices_screen(void);
 int screen_btns_hit(int x, int y, int scroll);
 void screen_btns_item_y(int idx, int *top_rel, int *bot_rel, int *total_h);
@@ -211,6 +218,8 @@ bool execute_confirmable_btn(uint8_t ctype, int filtered_idx);
 void screen_btn_touch_down(int x, int y, uint64_t now_ms);
 void screen_btn_touch_move(int x, int y);
 bool screen_btn_held(void);
+/* A screen button is held (for at most a minute): as gestures_key_held() */
+bool screen_btn_keeps_awake(void);
 void screen_btn_touch_tick(uint64_t now_ms);
 bool screen_btn_touch_up(void);
 /* A Home Assistant slider's track inside a command row (remote_ui_devices.c). It starts far enough

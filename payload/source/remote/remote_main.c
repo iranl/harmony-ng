@@ -1259,13 +1259,15 @@ int main(int argc, char **argv) {
                         }
                     }
                     /* A lift with the screen off still ends the touch: a swipe's key it held goes
-                     * up (the gesture screen), whatever blanked the screen under the finger */
+                     * up (the gesture screen), or a screen button, whatever blanked the screen
+                     * under the finger */
                     if ((ev.type == EV_KEY && ev.code == 330 && ev.value == 0) ||
                         (ev.type == EV_ABS && ev.code == ABS_PRESSURE && ev.value == 0)) {
                         g_touch_is_down = false;
                         g_touch_need_down_latch = false;
                         ui_press_cancel();
                         ha_slider_touch_cancel();
+                        screen_btn_touch_up();
                         s_touch_swallowed = false;
                         gestures_screen_off_lift();
                     }
@@ -1323,6 +1325,7 @@ int main(int argc, char **argv) {
                         g_touch_need_down_latch = false;
                         printf("[*] Touch DOWN latched on SYN at (%d, %d)\n", g_touch_down_x, g_touch_down_y);
                         ui_press_begin();
+                        screen_btn_touch_up(); /* a plugin app may have taken the last touch's lift */
                         /* The gesture screen and the activity screen's handle take their touches
                          * whole: no list or page scrolls under them */
                         if (!gestures_touch_down(g_touch_down_x, g_touch_down_y)) {

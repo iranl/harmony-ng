@@ -17,7 +17,7 @@
    1440 file /tmp/activity_target: -1
    1440 file /tmp/activity_switches: 1
    1440 btstack stop_reconnect
-   1440 event activity_state {"activity":"game","state":3,"stateName":"stopping","busy":true,"sending":true,"queued":null}
+   1440 event activity_state {"activity":"game","state":3,"stateName":"stopping","busy":true,"sending":true,"queued":null,"target":"-1"}
    1440 progress -1 state=3 0/4 error=0 failed=-1 "Starting switch..."
    1480 send tv InputHdmi1 tap origin=activity activity=-1 step=1 rc=0
    1540 progress -1 state=3 1/4 error=0 failed=-1 "Stop: InputHdmi1"
@@ -55,7 +55,7 @@
    1420 file /tmp/activity_target: -1
    1420 file /tmp/activity_switches: 1
    1420 btstack stop_reconnect
-   1420 event activity_state {"activity":"game","state":3,"stateName":"stopping","busy":true,"sending":true,"queued":null}
+   1420 event activity_state {"activity":"game","state":3,"stateName":"stopping","busy":true,"sending":true,"queued":null,"target":"-1"}
    1420 progress -1 state=3 0/4 error=0 failed=-1 "Starting switch..."
    1421 send tv InputHdmi1 tap origin=activity activity=-1 step=1 rc=0
    1481 progress -1 state=3 1/4 error=0 failed=-1 "Stop: InputHdmi1"
