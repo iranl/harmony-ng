@@ -293,7 +293,8 @@ suspends**: the Hub can wake it, push config and update it over RF at any time.
 **A held key keeps the remote awake.** While a hard key or a capacitive key is down (the kernel's
 key state, `EVIOCGKEY`), the screen does not blank at the idle timeout and no suspend starts, also
 not from a Hub sleep request or `SIGUSR2`; the timeout counts from the release. A key down for more
-than 5 minutes no longer counts, so a key pressed in a sofa cushion does not empty the battery.
+than 5 minutes no longer counts, so a key pressed in a sofa cushion does not empty the battery. A
+finger that holds a swipe's key or a screen button counts too, for at most a minute.
 
 `CLOCK_MONOTONIC` stops during suspend and the remote's kernel (2.6.37) has no `CLOCK_BOOTTIME`,
 so `remote_ui` measures each suspend on the wall clock (restored from the MSP430 RTC on resume)
@@ -438,7 +439,7 @@ Tap the page heading, swipe left to right or press Back to return to the categor
 - **`Sync Config from Hub`**: shows the config version (`[NEW]` when the Hub has a newer one) and asks the Hub for a full config push.
 - **`Activity Order`**: `[ YOURS ]` (the Hub's order) or `[ MOST USED ]`.
 - **`Number Pad`**: `[ ON ]` (default) or `[ OFF ]`: the number pad of every activity (an activity can also turn its own off in the web UI, `numpadDisabled`). Kept by the Hub as `numpadEnabled` of the remote settings.
-- **`Row Height`**: `[ NORMAL ]`, `[ LARGE ]` (8 px more) or `[ X-LARGE ]` (16 px more), for the rows of the command and device lists and the screen buttons of an activity, on top of the height Text size gives them. With `[ LARGE ]` or `[ X-LARGE ]`, a favourite or a screen button of a third of the width is a tile at least as tall as it is wide, with a larger icon (not in the Original themes). Fewer rows then fit on a page. A local key of the remote (`row_size` in `/data/remote_settings.conf`): the Hub does not keep or push it.
+- **`Row Height`**: `[ NORMAL ]`, `[ LARGE ]` (8 px more) or `[ X-LARGE ]` (16 px more), for the rows of the command and device lists and the screen buttons of an activity, on top of the height Text size gives them. With `[ LARGE ]` or `[ X-LARGE ]`, a favourite or a screen button of a third of the width is a tile at least as tall as it is wide, with a larger icon, and the icons of the device list and of a device's page grow with the row, less next to a long name (neither in the Original themes). Fewer rows then fit on a page. A local key of the remote (`row_size` in `/data/remote_settings.conf`): the Hub does not keep or push it.
 
 ### 2. Display
 - **`Display Brightness`**: `[ LVL 1 ]` to `[ LVL 5 ]`. Adjusts LCD backlight PWM duty cycle.
@@ -453,7 +454,7 @@ Tap the page heading, swipe left to right or press Back to return to the categor
 - **`Clean Wake`**: `[ OFF ]` (default) or `[ ON ]`. Whether the panel stays powered while the screen is off; takes effect from the next blank.
   - `OFF`: the blank switches off the backlight and powers the panel down (`FB_BLANK_POWERDOWN`), the lowest draw while the screen is off ([REMOTE_BATTERY_OPTIMIZATION.md](REMOTE_BATTERY_OPTIMIZATION.md)). At the wake the kernel initialises the panel again; it shows white until it has settled and the first frame is scanned out, so the backlight stays dark through that and fades up after it (earlier builds lit it at once: a white flash at every wake).
   - `ON`: the blank switches off the backlight only. The wake is clean, but the display controller keeps running while the screen is off, until a deep standby suspends the remote. With Deep Standby `[ AT ONCE ]` on battery that is about 2 s; on the cradle or USB the remote does not run on its battery. On the Linux 6.18 system the panel loses its set-up in a deep standby and the kernel sets it up again at the resume; the panel driver (`harmony_ili9340`) turns its display on only after the panel has come out of sleep, so the wake after a deep standby is clean too (about 150 ms more for each resume).
-- **`Row Height`**: `[ NORMAL ]`, `[ LARGE ]` (8 px more) or `[ X-LARGE ]` (16 px more), for the rows of the command and device lists and the screen buttons of an activity, on top of the height Font Size gives them. With `[ LARGE ]` or `[ X-LARGE ]`, a favourite or a screen button of a third of the width is a tile at least as tall as it is wide, with a larger icon (not in the Original themes). Fewer rows then fit on a page. A local key of the remote (`row_size` in `/data/remote_settings.conf`): the Hub does not keep or push it.
+- **`Row Height`**: `[ NORMAL ]`, `[ LARGE ]` (8 px more) or `[ X-LARGE ]` (16 px more), for the rows of the command and device lists and the screen buttons of an activity, on top of the height Font Size gives them. With `[ LARGE ]` or `[ X-LARGE ]`, a favourite or a screen button of a third of the width is a tile at least as tall as it is wide, with a larger icon, and the icons of the device list and of a device's page grow with the row, less next to a long name (neither in the Original themes). Fewer rows then fit on a page. A local key of the remote (`row_size` in `/data/remote_settings.conf`): the Hub does not keep or push it.
 - **`Snap to rows`**: `[ OFF ]` (default) or `[ ON ]`. With [Original](ORIGINAL_INTERFACE.md)'s footer and the Grid layout, a scroll comes to rest with three whole rows of tiles showing. Off, the grid scrolls freely like Original's list. Saved on the remote only.
 - **`Theme`**: opens the manual/day/night theme settings described below.
 

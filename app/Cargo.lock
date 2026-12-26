@@ -1823,6 +1823,7 @@ dependencies = [
 name = "hng-installer"
 version = "0.1.0"
 dependencies = [
+ "hng-core",
  "libc",
  "serde",
  "serde_json",

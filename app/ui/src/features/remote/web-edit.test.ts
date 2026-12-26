@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { lamp, tv } from '../../test/fixtures/remote';
 import {
+  BELOW,
   cellAt,
   freeSlot,
+  hasFreeBelow,
   isChanged,
+  lastSlot,
   placeId,
   slotCount,
   slotOf,
@@ -22,17 +25,18 @@ import {
 } from './web-edit';
 import type { WebKey, WebLayout } from './web-layout';
 
-const at = (section: number, slot: number): Slot => ({ kind: 'slot', section, slot });
+const at = (section: Slot['section'], slot: number): Slot => ({ kind: 'slot', section, slot });
 const layout: WebLayout = {
-  block: { keys: { mute: { label: 'Quiet' } } },
+  block: { keys: { mute: { label: 'Quiet' } }, below: [{ key: 'home' }, null, { key: 'exit' }] },
   sections: [
     { preset: 'playback', keys: [{ key: 'play' }, null, { key: 'stop' }] },
     { title: 'Mine', keys: [{ key: 'red' }, { key: 'green' }, { key: 'yellow' }, { key: 'blue' }] },
   ],
 };
+const row = (keys: (WebKey | null)[]) => keys.map((cell) => cell?.key ?? '-').join(' ');
 /** The keys of each section by role, an empty slot as `-`. */
-const rows = ({ sections }: WebLayout) =>
-  sections.map(({ keys }) => keys.map((cell) => cell?.key ?? '-').join(' '));
+const rows = ({ sections }: WebLayout) => sections.map(({ keys }) => row(keys));
+const places = ({ block }: WebLayout) => row(block.below);
 
 describe('the changes of the web remote’s editor', () => {
   it('moves a key to an empty slot, past the last one too, and swaps two keys', () => {
@@ -43,6 +47,25 @@ describe('the changes of the web remote’s editor', () => {
       'red green yellow blue - play',
     ]);
     expect(rows(layout)).toEqual(['play - stop', 'red green yellow blue']);
+  });
+
+  it('moves and swaps keys between the grid and the places below the arrows', () => {
+    const moved = swapped(layout, at(0, 0), at(BELOW, 1));
+    expect([places(moved), rows(moved)[0]]).toEqual(['home play exit', '- - stop']);
+    const traded = swapped(layout, at(BELOW, 0), at(1, 1));
+    expect([places(traded), rows(traded)[1]]).toEqual(['green - exit', 'red home yellow blue']);
+    expect(places(swapped(layout, at(BELOW, 0), at(BELOW, 1)))).toBe('- home exit');
+    expect(places(withCell(layout, at(BELOW, 0), null))).toBe('- - exit');
+    expect(places(layout)).toBe('home - exit');
+  });
+
+  it('offers the places below the arrows while one is empty and shown', () => {
+    expect(freeSlot(layout, BELOW)).toEqual(at(BELOW, 1));
+    expect(lastSlot(layout, BELOW)).toBe(2);
+    expect(lastSlot(layout, 0)).toBe(3);
+    expect(hasFreeBelow(layout)).toBe(true);
+    expect(hasFreeBelow(withHiddenBlock(layout, true))).toBe(false);
+    expect(hasFreeBelow(withCell(layout, at(BELOW, 1), { key: 'back' }))).toBe(false);
   });
 
   it('finds a free slot, in a new row of a full section', () => {
@@ -65,7 +88,7 @@ describe('the changes of the web remote’s editor', () => {
   it('gives a key of the block its command, its name, and its default back', () => {
     const mute = { kind: 'key', role: 'mute' } as const;
     expect(cellAt(layout, mute)).toEqual({ key: 'mute', label: 'Quiet' });
-    expect(withCell(layout, mute, { key: 'mute' }).block).toEqual({ keys: {} });
+    expect(withCell(layout, mute, { key: 'mute' }).block.keys).toEqual({});
     expect(withCell(layout, mute, { key: 'mute', command: 'Mute' }).block.keys).toEqual({
       mute: { command: 'Mute' },
     });
@@ -95,7 +118,11 @@ describe('the changes of the web remote’s editor', () => {
     expect(unplacedRoles(layout)).not.toContain('play');
     expect(unplacedRoles(layout)).toContain('pause');
     expect(unplacedRoles(layout)).not.toContain('mute');
-    expect(unplacedRoles(withHiddenBlock(layout, true))).toContain('mute');
+    expect(unplacedRoles(layout)).toContain('back');
+    expect(unplacedRoles(layout)).not.toContain('home');
+    expect(unplacedRoles(withHiddenBlock(layout, true))).toEqual(
+      expect.arrayContaining(['mute', 'home', 'back', 'exit']),
+    );
   });
 
   it('names each place', () => {
@@ -104,6 +131,8 @@ describe('the changes of the web remote’s editor', () => {
       'key-mute',
       '',
     ]);
+    expect(placeId(at(BELOW, 2))).toBe('slot-below-2');
+    expect(slotOf('slot-below-2')).toEqual(at(BELOW, 2));
     expect([slotOf('slot-1-13'), slotOf('key-mute'), slotOf(undefined)]).toEqual([
       at(1, 13),
       null,

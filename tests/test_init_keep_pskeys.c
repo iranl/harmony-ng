@@ -65,6 +65,17 @@ static void test_reset(const char *top, int in_new, int in_old, int wipe_rc) {
 }
 
 int main(void) {
+    {
+        /* a staged root goes with the kernel whose uImage data CRC its .kernel tag names */
+        uint8_t hdr[64] = { 0x27, 0x05, 0x19, 0x56 };
+        hdr[24] = 0x12; hdr[25] = 0xab; hdr[26] = 0x00; hdr[27] = 0x7f;
+        CHECK(kernel_tag_matches("12ab007f", hdr, 64), "the tag of the kernel in flash: written");
+        CHECK(!kernel_tag_matches("12ab0080", hdr, 64), "another kernel's tag: dropped");
+        CHECK(kernel_tag_matches("", hdr, 64), "no tag (an older stager): written as before");
+        hdr[0] = 0xff;
+        CHECK(kernel_tag_matches("12ab0080", hdr, 64), "no uImage in flash to compare: written as before");
+    }
+
     char top[] = "/tmp/init_pskeys_XXXXXX", from[128], keep[128], cmd[160];
     if (!mkdtemp(top)) return 1;
     snprintf(from, sizeof(from), "%s/firmware", top);

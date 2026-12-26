@@ -1946,6 +1946,7 @@ const nn: Catalog = {
     keypad_hint:
       'Piltastane flyttar, Enter er OK, Tilbaketast er Tilbake; medietastane spelar av, pausar og spolar.',
     volume_overline: 'Vol',
+    below_arrows: 'Under pilene',
     modes: 'Fjernkontrollmodus',
     mode_buttons: 'Knappar',
     mode_keyboard: 'Tastatur',
@@ -3704,6 +3705,17 @@ const nn: Catalog = {
     copy: 'Kopier',
     copied: 'Tidsverdiane er kopierte',
     copy_failed: 'Kunne ikkje kopiere tidsverdiane',
+  },
+  usb_boot: {
+    title: 'Start frå USB',
+    running: 'Køyrer frå USB-pinnen: {name}',
+    boots_next: 'Startar neste gong',
+    boot_next: 'Start neste gong',
+    flash: 'Flashminnet til huben',
+    flash_note: 'Startar når pinnen manglar eller inkje system er valt',
+    use_flash: 'Bruk flash',
+    note: 'Valet gjeld frå neste omstart. Om eit system ikkje startar, startar flash i staden. USB-pinnen blir prøvd igjen etter neste vellukka start av flash og etter eit straumbrot.',
+    action_failed: 'Huben avviste: {error}',
   },
   combine: {
     intro:

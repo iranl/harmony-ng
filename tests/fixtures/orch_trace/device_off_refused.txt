@@ -16,7 +16,7 @@
    1100 file /tmp/activity_state: starting
    1100 file /tmp/activity_target: stuck
    1100 file /tmp/activity_switches: 1
-   1100 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+   1100 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"stuck"}
    1100 progress stuck state=1 0/2 error=0 failed=-1 "Starting switch..."
    1100   -> 0
    1100   status -1 target=stuck state=1 busy=1 sending=1 queued=
@@ -48,7 +48,7 @@
    1100 file /tmp/activity_state: starting
    1100 file /tmp/activity_target: stuck
    1100 file /tmp/activity_switches: 1
-   1100 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+   1100 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"stuck"}
    1100 progress stuck state=1 0/2 error=0 failed=-1 "Starting switch..."
    1100   -> 0
    1100   status -1 target=stuck state=1 busy=1 sending=1 queued=

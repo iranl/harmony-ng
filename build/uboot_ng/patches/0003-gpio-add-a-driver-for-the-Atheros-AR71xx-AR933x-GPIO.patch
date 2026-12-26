@@ -1,0 +1,138 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Harmony-NG <harmony-ng@invalid>
+Date: Tue, 22 Dec 2026 12:05:34 +0000
+Subject: [PATCH] gpio: add a driver for the Atheros AR71xx/AR933x GPIO
+ controller
+
+---
+ drivers/gpio/Kconfig      |  6 +++
+ drivers/gpio/Makefile     |  1 +
+ drivers/gpio/ath79_gpio.c | 93 +++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 100 insertions(+)
+ create mode 100644 drivers/gpio/ath79_gpio.c
+
+diff --git a/drivers/gpio/Kconfig b/drivers/gpio/Kconfig
+index a11f3043..5401e685 100644
+--- a/drivers/gpio/Kconfig
++++ b/drivers/gpio/Kconfig
+@@ -1,3 +1,9 @@
++config ATH79_GPIO
++	bool "Atheros AR71xx/AR933x GPIO driver"
++	depends on DM_GPIO && ARCH_ATH79
++	help
++	  GPIO controller of the Atheros AR71xx/AR724x/AR913x/AR933x SoCs.
++
+ config GPIO_DELAY
+ 	bool "GPIO delay driver"
+ 	depends on DM_GPIO
+diff --git a/drivers/gpio/Makefile b/drivers/gpio/Makefile
+index 020e23c7..3f670395 100644
+--- a/drivers/gpio/Makefile
++++ b/drivers/gpio/Makefile
+@@ -37,6 +37,7 @@ obj-$(CONFIG_ROCKCHIP_GPIO)	+= rk_gpio.o
+ obj-$(CONFIG_RCAR_GPIO)		+= gpio-rcar.o
+ obj-$(CONFIG_RZA1_GPIO)		+= gpio-rza1.o
+ obj-$(CONFIG_S5P)		+= s5p_gpio.o
++obj-$(CONFIG_ATH79_GPIO)	+= ath79_gpio.o
+ obj-$(CONFIG_SANDBOX_GPIO)	+= sandbox.o sandbox_test.o
+ obj-$(CONFIG_TEGRA_GPIO)	+= tegra_gpio.o
+ obj-$(CONFIG_TEGRA186_GPIO)	+= tegra186_gpio.o
+diff --git a/drivers/gpio/ath79_gpio.c b/drivers/gpio/ath79_gpio.c
+new file mode 100644
+index 00000000..dd67ad5e
+--- /dev/null
++++ b/drivers/gpio/ath79_gpio.c
+@@ -0,0 +1,93 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Atheros AR71xx/AR724x/AR913x/AR933x GPIO controller (OE bit set = output).
++ * Registers as Linux gpio-ath79: OE 0x00, IN 0x04, OUT 0x08, SET 0x0c, CLEAR 0x10.
++ */
++#include <dm.h>
++#include <asm/gpio.h>
++#include <asm/io.h>
++#include <linux/bitops.h>
++
++#define REG_OE		0x00
++#define REG_IN		0x04
++#define REG_OUT		0x08
++#define REG_SET		0x0c
++#define REG_CLEAR	0x10
++
++struct ath79_gpio_priv {
++	void __iomem *base;
++};
++
++static int ath79_gpio_direction_input(struct udevice *dev, unsigned int off)
++{
++	struct ath79_gpio_priv *priv = dev_get_priv(dev);
++
++	writel(readl(priv->base + REG_OE) & ~BIT(off), priv->base + REG_OE);
++	return 0;
++}
++
++static int ath79_gpio_set_value(struct udevice *dev, unsigned int off, int value)
++{
++	struct ath79_gpio_priv *priv = dev_get_priv(dev);
++
++	writel(BIT(off), priv->base + (value ? REG_SET : REG_CLEAR));
++	return 0;
++}
++
++static int ath79_gpio_direction_output(struct udevice *dev, unsigned int off, int value)
++{
++	struct ath79_gpio_priv *priv = dev_get_priv(dev);
++
++	ath79_gpio_set_value(dev, off, value);
++	writel(readl(priv->base + REG_OE) | BIT(off), priv->base + REG_OE);
++	return 0;
++}
++
++static int ath79_gpio_get_value(struct udevice *dev, unsigned int off)
++{
++	struct ath79_gpio_priv *priv = dev_get_priv(dev);
++
++	return !!(readl(priv->base + REG_IN) & BIT(off));
++}
++
++static int ath79_gpio_get_function(struct udevice *dev, unsigned int off)
++{
++	struct ath79_gpio_priv *priv = dev_get_priv(dev);
++
++	return readl(priv->base + REG_OE) & BIT(off) ? GPIOF_OUTPUT : GPIOF_INPUT;
++}
++
++static const struct dm_gpio_ops ath79_gpio_ops = {
++	.direction_input	= ath79_gpio_direction_input,
++	.direction_output	= ath79_gpio_direction_output,
++	.get_value		= ath79_gpio_get_value,
++	.set_value		= ath79_gpio_set_value,
++	.get_function		= ath79_gpio_get_function,
++};
++
++static int ath79_gpio_probe(struct udevice *dev)
++{
++	struct gpio_dev_priv *uc_priv = dev_get_uclass_priv(dev);
++	struct ath79_gpio_priv *priv = dev_get_priv(dev);
++
++	priv->base = dev_remap_addr(dev);
++	if (!priv->base)
++		return -EINVAL;
++	uc_priv->gpio_count = dev_read_u32_default(dev, "ngpios", 32);
++	uc_priv->bank_name = "gpio";
++	return 0;
++}
++
++static const struct udevice_id ath79_gpio_ids[] = {
++	{ .compatible = "qca,ar7100-gpio" },
++	{ }
++};
++
++U_BOOT_DRIVER(ath79_gpio) = {
++	.name		= "ath79_gpio",
++	.id		= UCLASS_GPIO,
++	.of_match	= ath79_gpio_ids,
++	.ops		= &ath79_gpio_ops,
++	.probe		= ath79_gpio_probe,
++	.priv_auto	= sizeof(struct ath79_gpio_priv),
++};

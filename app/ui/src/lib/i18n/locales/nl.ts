@@ -1964,6 +1964,7 @@ const nl: Catalog = {
     keypad_hint:
       'Pijltjestoetsen bewegen, Enter is OK, Backspace is Terug; mediatoetsen spelen, pauzeren en spoelen.',
     volume_overline: 'Vol',
+    below_arrows: 'Onder de pijlen',
     modes: 'Afstandsbedieningsmodus',
     mode_buttons: 'Knoppen',
     mode_keyboard: 'Toetsenbord',
@@ -3745,6 +3746,17 @@ const nl: Catalog = {
     copy: 'Kopiëren',
     copied: 'Tijden gekopieerd',
     copy_failed: 'De tijden konden niet worden gekopieerd',
+  },
+  usb_boot: {
+    title: 'Opstarten vanaf USB',
+    running: 'Draait vanaf de USB-stick: {name}',
+    boots_next: 'Start hierna op',
+    boot_next: 'Hierna opstarten',
+    flash: 'Het flashgeheugen van de Hub',
+    flash_note: 'Start op als de stick er niet is of er geen systeem gekozen is',
+    use_flash: 'Flash gebruiken',
+    note: 'De keuze geldt vanaf de volgende herstart. Start een systeem niet op, dan start de flash. De USB-stick wordt opnieuw geprobeerd na de volgende goede start van de flash en na een stroomonderbreking.',
+    action_failed: 'De Hub weigerde: {error}',
   },
   combine: {
     intro:

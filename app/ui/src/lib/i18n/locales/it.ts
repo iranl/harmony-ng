@@ -1948,6 +1948,7 @@ const it: Catalog = {
     keypad_hint:
       'Le frecce spostano, Invio è OK, Backspace è Indietro; i tasti multimediali riproducono, mettono in pausa e scorrono.',
     volume_overline: 'Vol',
+    below_arrows: 'Sotto le frecce',
     modes: 'Modalità del telecomando',
     mode_buttons: 'Pulsanti',
     mode_keyboard: 'Tastiera',
@@ -3716,6 +3717,17 @@ const it: Catalog = {
     copy: 'Copia',
     copied: 'Tempi copiati',
     copy_failed: 'Impossibile copiare i tempi',
+  },
+  usb_boot: {
+    title: 'Avvio da USB',
+    running: 'In esecuzione dalla chiavetta USB: {name}',
+    boots_next: 'Si avvia al prossimo avvio',
+    boot_next: 'Avvia al prossimo avvio',
+    flash: 'La memoria flash dell’Hub',
+    flash_note: 'Si avvia quando la chiavetta manca o nessun sistema è scelto',
+    use_flash: 'Usa la flash',
+    note: 'La scelta vale dal prossimo riavvio. Se un sistema non si avvia, si avvia la flash. La chiavetta USB viene ritentata dopo il prossimo avvio riuscito della flash e dopo un’interruzione di corrente.',
+    action_failed: 'L’Hub ha rifiutato: {error}',
   },
   combine: {
     intro:

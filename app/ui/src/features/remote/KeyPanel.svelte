@@ -14,11 +14,14 @@
   import KeyValue from './KeyValue.svelte';
   import type { ActivityKeys } from './mapped-keys';
   import {
+    BELOW,
     BUTTON_VARIANTS,
     cellAt,
     freeSlot,
+    hasFreeBelow,
     isChanged,
-    slotCount,
+    lastSlot,
+    sectionOf,
     swapped,
     unplacedRoles,
     withCell,
@@ -105,6 +108,15 @@
     danger: 'remote_edit.variant_danger',
   };
   const coloured = $derived(slot && !KEY_COLOURS.some((colour) => colour === shown?.role));
+  const sectionOptions = $derived([
+    ...(slot?.section === BELOW || hasFreeBelow(layout)
+      ? [{ value: BELOW, label: t('remote.below_arrows') }]
+      : []),
+    ...layout.sections.map((section, index) => ({
+      value: String(index),
+      label: sectionTitle(section) ?? t('remote_edit.untitled_section'),
+    })),
+  ]);
   const hold = $derived(cell?.holdRepeat === undefined ? '' : cell.holdRepeat ? 'on' : 'off');
 
   function put(next: WebKey | null, merge?: string): void {
@@ -254,18 +266,15 @@
         {@render moves(
           slot.slot > 0,
           () => move({ ...slot, slot: slot.slot - 1 }),
-          slot.slot < slotCount(layout.sections[slot.section]!.keys) - 1,
+          slot.slot < lastSlot(layout, slot.section),
           () => move({ ...slot, slot: slot.slot + 1 }),
         )}
         <SelectField
           label={t('remote_edit.section')}
           bind:value={
-            () => String(slot.section), (section) => move(freeSlot(layout, Number(section)))
+            () => String(slot.section), (section) => move(freeSlot(layout, sectionOf(section)))
           }
-          options={layout.sections.map((section, index) => ({
-            value: String(index),
-            label: sectionTitle(section) ?? t('remote_edit.untitled_section'),
-          }))}
+          options={sectionOptions}
         />
       {/if}
       <div class="actions">

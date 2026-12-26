@@ -26,6 +26,8 @@ int bt_script_check_save(const char *script, char *err, size_t err_len);
  * memory or thread. Each step waits until hub_btstack says it went out (bt_ack.h) and the script
  * stops at the first that did not: a KEY as first step wakes a disconnected host and waits for it. */
 int bt_script_start(const char *device_id, const char *bdaddr, const char *script);
+/* The same through hub_btstack instance inst (bt_route.h; NULL or "": the default one) */
+int bt_script_start_to(const char *device_id, const char *inst, const char *bdaddr, const char *script);
 
 /* Stops the scripts of one device, or all (device_id NULL). A text hub_btstack already types is
  * typed to its end. */

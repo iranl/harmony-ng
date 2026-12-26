@@ -30,6 +30,7 @@
 #include <unistd.h>
 
 #include "atomic_file.h"
+#include "bt_route.h"
 #include "cJSON.h"
 #include "config_store.h"
 #include "harmony_version.h"
@@ -391,10 +392,11 @@ static int svc_bt_mouse(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, size_t 
     return run_action("bt_mouse", a, f, NULL, r, e, es);
 }
 
-/* hub_btstack's status (GET /api/bt-status), the parts an app needs within its 4 KB */
+/* hub_btstack's status (GET /api/bt-status: every adapter's, bt_route_status_merged), the parts
+ * an app needs within its 4 KB */
 static int svc_bt_status(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, size_t es) {
     (void)c; (void)a;
-    cJSON *st = read_json_file("/tmp/hub_btstack_status.json", 32768);
+    cJSON *st = bt_route_status_merged(NULL);
     if (!cJSON_IsObject(st)) {
         cJSON_Delete(st);
         snprintf(e, es, "Bluetooth is off");

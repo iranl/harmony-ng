@@ -23,6 +23,7 @@ static const char *s_nack_reason = "no_link";
 static int s_released, s_cancelled;
 void bt_ack_track_begin(void) {}
 uint32_t bt_ack_begin(const char *label, int log_nack) { (void)label; (void)log_nack; return s_req ? ++s_req : 0; }
+uint32_t bt_ack_begin_to(const char *inst, const char *label, int log_nack) { (void)inst; return bt_ack_begin(label, log_nack); }
 uint32_t bt_ack_track_end(void) { return s_req; }
 int bt_ack_cancel(uint32_t id) { (void)id; s_cancelled++; return 0; }
 void bt_ack_release(uint32_t id) { (void)id; s_released++; }

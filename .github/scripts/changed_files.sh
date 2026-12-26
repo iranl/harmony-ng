@@ -12,7 +12,7 @@
 # Prints nothing when there is no list (no <base>, a <base> that is not a commit id or cannot
 # be fetched, git diff failing): the checks then run everything. Renames count with their old and
 # new path, so moving a file a test reads, or a kernel file, is still seen. Always exits 0: the
-# reason goes to stderr.
+# reason goes to stderr. A name with other letters than ASCII is printed as it is, not quoted.
 event=${1:-}
 base=${2:-}
 
@@ -36,7 +36,7 @@ else
         exit 0
     fi
 fi
-if ! files=$(git diff --no-renames --name-only "$base" HEAD); then
+if ! files=$(git -c core.quotePath=false diff --no-renames --name-only "$base" HEAD); then
     echo "git diff $base HEAD failed: no list, everything runs" >&2
     exit 0
 fi

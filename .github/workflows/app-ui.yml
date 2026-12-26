@@ -1,28 +1,29 @@
 name: App UI
 
-# The new Svelte app (roadmap task 5.2). Runs when the app, recorded contracts, the old Setup
-# section list (its redirects are tested), the Bluetooth remote's key names (the B25 page is
-# tested against them), the Bluetooth key names (the keyboard is tested against them) or this
-# workflow change. app-release.yml calls it on a ui-v* tag and publishes the app it built.
+# The new Svelte app (roadmap task 5.2). Runs when the app, the recorded contracts, a source its
+# tests compare it with (key names, time zones, icons, the old Setup sections) or this workflow
+# change. app-release.yml calls it on a ui-v* tag and publishes the app it built.
 on:
   push:
     branches: [ main ]
-    paths:
+    paths: &paths
       - 'app/ui/**'
       - 'tests/fixtures/ha/**'
+      # what its tests compare it with (tests/test_ci_workflow_paths.py keeps this list whole)
       - 'frontend/src/views/setup/index.js'
-      - 'payload/source/hub_btstack/bt_remote.c'
+      - 'payload/source/cmd_class.h'
       - 'payload/source/hub_btstack/bt_hid.c'
+      - 'payload/source/hub_btstack/bt_remote.c'
+      - 'payload/source/remote/remote_config.c'
+      - 'payload/source/remote/remote_ui_devices.c'
+      - 'payload/source/rf_proto.h'
+      - 'payload/source/timezone_db.c'
+      - 'tests/test_ci_workflow_paths.py'
+      - 'tests/test_webui_root_links.py'
       - '.github/workflows/app-ui.yml'
   pull_request:
-    branches: [ main ]
-    paths:
-      - 'app/ui/**'
-      - 'tests/fixtures/ha/**'
-      - 'frontend/src/views/setup/index.js'
-      - 'payload/source/hub_btstack/bt_remote.c'
-      - 'payload/source/hub_btstack/bt_hid.c'
-      - '.github/workflows/app-ui.yml'
+    branches: [ '**' ]
+    paths: *paths
   workflow_call:
 
 # A new push to a pull request cancels the run of its older head, which nobody reads any more.
@@ -34,15 +35,27 @@ concurrency:
   group: app-ui-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 jobs:
   test-app-ui:
     name: App UI (Node 22)
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: app/ui
     steps:
       - uses: actions/checkout@v7
+      # A test of the firmware suite that reads the app's sources: a change of the app alone does not
+      # run that suite (.github/scripts/code_changed.sh)
+      - name: No link to the Hub's root
+        working-directory: .
+        run: python3 tests/test_webui_root_links.py
+      - name: This workflow runs for every file the tests here read
+        working-directory: .
+        run: python3 tests/test_ci_workflow_paths.py
       # A release restores no cache (docs/DEV_BUILDS.md)
       - name: Set up Node.js
         uses: actions/setup-node@v7

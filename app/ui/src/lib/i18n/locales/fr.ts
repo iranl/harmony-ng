@@ -1973,6 +1973,7 @@ const fr: Catalog = {
     keypad_hint:
       'Les flèches déplacent, Entrée vaut OK, Retour arrière vaut Retour ; les touches multimédia lisent, mettent en pause et avancent.',
     volume_overline: 'Vol',
+    below_arrows: 'Sous les flèches',
     modes: 'Mode de la télécommande',
     mode_buttons: 'Boutons',
     mode_keyboard: 'Clavier',
@@ -3753,6 +3754,17 @@ const fr: Catalog = {
     copy: 'Copier',
     copied: 'Durées copiées',
     copy_failed: 'Impossible de copier les durées',
+  },
+  usb_boot: {
+    title: 'Démarrer depuis l’USB',
+    running: 'Fonctionne depuis la clé USB : {name}',
+    boots_next: 'Démarre ensuite',
+    boot_next: 'Démarrer ensuite',
+    flash: 'La mémoire flash du Hub',
+    flash_note: 'Démarre quand la clé est absente ou qu’aucun système n’est choisi',
+    use_flash: 'Utiliser la flash',
+    note: 'Le choix s’applique au prochain redémarrage. Si un système ne démarre pas, la flash démarre à sa place. La clé USB est réessayée après le prochain démarrage réussi de la flash et après une coupure de courant.',
+    action_failed: 'Le Hub a refusé : {error}',
   },
   combine: {
     intro:

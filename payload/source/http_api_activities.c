@@ -941,6 +941,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         if (os.queued[0]) cJSON_AddStringToObject(aj, "queued", os.queued);
         else cJSON_AddNullToObject(aj, "queued");
         cJSON_AddBoolToObject(aj, "sending", os.sending ? 1 : 0);
+        if (os.state == ORCH_STATE_STARTING || os.state == ORCH_STATE_STOPPING) cJSON_AddStringToObject(aj, "target", os.target);
         orch_problem_json(&os.problem, aj);
         send_cjson_resp(client_fd, 200, aj);
         cJSON_Delete(aj);

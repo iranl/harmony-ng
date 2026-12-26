@@ -22,6 +22,7 @@ printf '%s\n' "doc = ROOT / \"docs\" / \"BY""_NAME.md\"" > "$work/tests/test_rea
 # read by things that do not run alone: a C test, a suite part, a file with an unusual name
 in_c="docs/READ_BY""_C.md"
 echo "f = fopen(\"$in_c\", \"r\");" > "$work/tests/test_reads_in_c.c"
+echo "f = fopen(\"../docs/images/READ""_BY_C.png\", \"r\"); g(\"/icons/a""_b.png\");" > "$work/tests/test_reads_a_picture.c"
 in_part="docs/READ_BY""_A_PART.md"
 mkdir "$work/tests/suite.d"
 echo "grep x \"$in_part\"" > "$work/tests/suite.d/10-part.sh"
@@ -44,6 +45,9 @@ check false "prose files only, also at the root" "$prose" "OTHER""_PROSE.md"
 check false "a Markdown file a test reads: the test runs alone" "$read_doc"
 check false "the API specification: its tests run alone" "$api"
 check true  "another YAML file under docs/" "docs/other""_x.yaml"
+check false "a picture and the page of docs/" "docs/images/a""_b.png" "docs/images/themes/a""_b.jpg" "docs/index"".html"
+check true  "a picture elsewhere" "android-app/public/a""_b.png"
+check true  "a picture a C test reads by its path" "docs/images/READ""_BY_C.png"
 check true  "a Markdown file a C test reads" "$in_c"
 check true  "an app's Markdown file a C test reads" "app/ui/READ_BY""_C.md"
 check true  "a Markdown file a suite part reads" "$in_part"
@@ -89,15 +93,17 @@ docs "$links " "a document tests only cite in comments: the links" "$cited"
 docs "tests/test_reads_the_spec.sh $links " "the API specification" "$api"
 docs "tests/test_reads_a_doc.py $links " "a document next to a source file" "payload/source/hub_daemon.c" "$read_doc"
 docs "" "a source file alone" "payload/source/hub_daemon.c"
-docs "" "a Markdown file outside docs/ no test reads" "OTHER""_PROSE.md"
-docs "" "a Markdown file under tools/" "tools/bin/READ""ME.md"
+docs "$links " "a Markdown file outside docs/ no test reads: a link can lead to it" "OTHER""_PROSE.md"
+docs "$links " "a Markdown file under tests/, the same" "tests/suite.d/READ""ME.md"
+docs "$links " "a picture of docs/ whose name a test uses for another file" "docs/images/a""_b.png"
+docs "all $links " "a picture of docs/ a C test reads by its path" "docs/images/READ""_BY_C.png"
 docs "$links " "nothing listed" ""
 docs "$links " "the README" "READ""ME.md"
 docs "all tests/test_reads_a_doc.py $links " "read by a C test: the suite, and the tests that run alone" "$read_doc" "$in_c"
 docs "all tests/test_reads_a_doc.py $links " "read by a suite part" "$in_part" "$read_doc"
 docs "all $links " "read by a test with an unusual name" "$odd"
 # every document of this repository: its tests run alone (else a change of it runs everything)
-got=$(cd "$REPO" && git ls-files '*.md' docs/open""api.yaml | sh .github/scripts/docs_tests.sh 2>&1 | grep "not run alone")
+got=$(cd "$REPO" && git ls-files '*.md' docs | sh .github/scripts/docs_tests.sh 2>&1 | grep "not run alone")
 if [ -z "$got" ]; then echo "  ok   no document here needs the whole suite"; else echo "  FAIL $got"; fail=1; fi
 
 echo "tests/run_docs_tests.sh"

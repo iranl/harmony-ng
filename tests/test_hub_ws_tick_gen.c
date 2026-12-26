@@ -75,15 +75,10 @@ const cJSON *hub_events_last(hub_event_type_t type) {
     return NULL;
 }
 uint32_t hub_events_last_seq(void) { return 0; }
-const char *orch_get_current_activity(void) { return "-1"; }
-int orch_get_queued_activity(char *buf, size_t len) {
-    (void)buf;
-    (void)len;
-    return 0;
+void orch_get_status(orch_status_t *st) {
+    memset(st, 0, sizeof(*st));
+    snprintf(st->activity, sizeof(st->activity), "-1");
 }
-orch_state_t orch_get_state(void) { return ORCH_STATE_IDLE; }
-int orch_is_busy(void) { return 0; }
-int orch_is_sending(void) { return 0; }
 const orch_frame_t *orch_progress_frame(void) { return NULL; }
 cJSON *sleep_timer_status(void) { return NULL; }
 cJSON *state_watch_config_mtimes(void) { return NULL; }

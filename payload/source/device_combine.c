@@ -795,6 +795,28 @@ static int combine_inputs(cJSON *out, cJSON *const *src, char ids[][64], int n, 
     return 0;
 }
 
+/* The new device is linked to what each source was linked to, but not to the sources (3.12) */
+static int combine_links(cJSON *out, cJSON *const *src, char ids[][64], int n, char *err, size_t err_sz) {
+    cJSON *links = cJSON_CreateArray();
+    for (int i = 0; i < n; i++) {
+        const cJSON *e;
+        cJSON_ArrayForEach(e, cJSON_GetObjectItemCaseSensitive(src[i], "linkedDevices")) {
+            char id[64];
+            int source = 0;
+            id_text(e, id, sizeof(id));
+            for (int k = 0; k < n; k++) source |= strcmp(ids[k], id) == 0;
+            if (id[0] && !source && !listed(links, id)) cJSON_AddItemToArray(links, cJSON_CreateString(id));
+        }
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(out, "linkedDevices");
+    int total = cJSON_GetArraySize(links);
+    if (total > 0 && total <= DEVICE_LINKS_MAX) cJSON_AddItemToObject(out, "linkedDevices", links);
+    else cJSON_Delete(links);
+    if (total <= DEVICE_LINKS_MAX) return 0;
+    snprintf(err, err_sz, "the devices are linked to %d others together: at most %d", total, DEVICE_LINKS_MAX);
+    return -1;
+}
+
 cJSON *device_combine_build(const cJSON *devices, const cJSON *sources, const cJSON *maps, const char *new_id,
                             const char *name, int (*single_tr)(const cJSON *dev), cJSON **remap, cJSON **inputs,
                             char *err, size_t err_sz) {
@@ -916,6 +938,10 @@ cJSON *device_combine_build(const cJSON *devices, const cJSON *sources, const cJ
         if (always_on(src[i]) || !powered_by_toggle(src[i])) continue;
         snprintf(err, err_sz, "%.40s has only a power toggle, and the state of %.40s would decide whether it is sent: "
                  "turn that device's state source off first", dev_label(src[i], ids[i]), dev_label(src[0], ids[0]));
+        cJSON_Delete(plugins);
+        goto fail;
+    }
+    if (combine_links(out, src, ids, n, err, err_sz) != 0) {
         cJSON_Delete(plugins);
         goto fail;
     }

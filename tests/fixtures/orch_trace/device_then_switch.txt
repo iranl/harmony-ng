@@ -16,7 +16,7 @@
    1440 file /tmp/activity_state: starting
    1440 file /tmp/activity_target: game
    1440 file /tmp/activity_switches: 1
-   1440 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+   1440 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"game"}
    1440 progress game state=1 0/6 error=0 failed=-1 "Starting switch..."
    1480 send tv PowerOn tap origin=activity activity=game step=1 rc=0
    1540 progress game state=1 1/6 error=0 failed=-1 "Power on TV"
@@ -54,7 +54,7 @@
    1420 file /tmp/activity_state: starting
    1420 file /tmp/activity_target: game
    1420 file /tmp/activity_switches: 1
-   1420 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+   1420 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"game"}
    1420 progress game state=1 0/6 error=0 failed=-1 "Starting switch..."
    1421 send tv PowerOn tap origin=activity activity=game step=1 rc=0
    1481 progress game state=1 1/6 error=0 failed=-1 "Power on TV"

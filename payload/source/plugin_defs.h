@@ -72,10 +72,10 @@ static inline int output_definition_ok(const cJSON *m, const char **why) {
     const cJSON *dc = cJSON_GetObjectItemCaseSensitive(dd, "default_commands");
     *why = "Output plugins send on a transport the Hub implements: " BD_OUTPUT_TRANSPORT " only";
     if (!cJSON_IsObject(o) || !input_string_is(o, "transport", BD_OUTPUT_TRANSPORT)) return 0;
-    *why = "Output plugins are data only: no entrypoint, files, needs or remote_definition";
+    *why = "Output plugins are data only: no entrypoint, files, needs, events or remote_definition";
     if (cJSON_GetObjectItemCaseSensitive(m, "entrypoint") || cJSON_GetObjectItemCaseSensitive(m, "files") ||
         cJSON_GetObjectItemCaseSensitive(m, "dev_files") || cJSON_GetObjectItemCaseSensitive(m, "needs") ||
-        cJSON_GetObjectItemCaseSensitive(m, "requires_libs") ||
+        cJSON_GetObjectItemCaseSensitive(m, "requires_libs") || cJSON_GetObjectItemCaseSensitive(m, "events") ||
         cJSON_GetObjectItemCaseSensitive(m, "remote_definition") || input_string_is(m, "kind", "remote"))
         return 0;
     *why = "An output plugin's commands are its transport's key codes (PS3:<hex>)";
@@ -132,10 +132,10 @@ static inline int app_theme_token_value_ok(const char *v) {
 static inline int app_theme_definition_ok(const cJSON *m, const char **why) {
     const cJSON *t = cJSON_GetObjectItemCaseSensitive(m, "app_theme");
     const cJSON *tokens = cJSON_GetObjectItemCaseSensitive(t, "tokens");
-    *why = "App themes are data only: no entrypoint, files, needs, device, remote or output definition";
+    *why = "App themes are data only: no entrypoint, files, needs, events, device, remote or output definition";
     if (cJSON_GetObjectItemCaseSensitive(m, "entrypoint") || cJSON_GetObjectItemCaseSensitive(m, "files") ||
         cJSON_GetObjectItemCaseSensitive(m, "dev_files") || cJSON_GetObjectItemCaseSensitive(m, "needs") ||
-        cJSON_GetObjectItemCaseSensitive(m, "requires_libs") ||
+        cJSON_GetObjectItemCaseSensitive(m, "requires_libs") || cJSON_GetObjectItemCaseSensitive(m, "events") ||
         cJSON_GetObjectItemCaseSensitive(m, "device_definition") ||
         cJSON_GetObjectItemCaseSensitive(m, "remote_definition") ||
         cJSON_GetObjectItemCaseSensitive(m, "output_definition"))
@@ -165,6 +165,7 @@ static inline int remote_input_parse(const cJSON *m, remote_input_t *p) {
         cJSON_GetObjectItemCaseSensitive(m, "entrypoint") ||
         cJSON_GetObjectItemCaseSensitive(m, "device_definition") ||
         cJSON_GetObjectItemCaseSensitive(m, "needs") ||
+        cJSON_GetObjectItemCaseSensitive(m, "events") ||
         cJSON_GetObjectItemCaseSensitive(m, "files") ||
         cJSON_GetObjectItemCaseSensitive(m, "dev_files") ||
         !cJSON_IsObject(r) || !cJSON_IsObject(buttons) ||

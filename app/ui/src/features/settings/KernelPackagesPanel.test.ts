@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { HubHttpClient } from '../../lib/services/http';
+import { HubError, type HubHttpClient } from '../../lib/services/http';
 import { LocalStorageStore } from '../../lib/services/storage';
 import { kernelPackageState } from '../../lib/services/kernelPackages';
 import type { KernelPackagesStatus } from '../../lib/services/types';
@@ -159,6 +159,108 @@ describe('KernelPackagesPanel', () => {
       await vi.advanceTimersByTimeAsync(60);
       await settle();
       expect(screen.getByText('Installed')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks again when the first request after Install fails', async () => {
+    vi.useFakeTimers();
+    try {
+      const { http, posts } = fakeHttp([
+        status(),
+        new Error('Cannot reach the Hub'),
+        status({ busy: true }),
+        status({}, { installed: true }),
+      ]);
+      render(KernelPackagesPanel, { names: ['usb-wifi'], http, pollMs: 50 });
+      await settle();
+      await fireEvent.click(screen.getByRole('button', { name: /^Install/ }));
+      await settle();
+      expect(posts).toHaveLength(1);
+      expect(screen.getByRole('button', { name: /^Install/ })).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(60);
+      await settle();
+      expect(screen.getByText(/Installing/)).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(60);
+      await settle();
+      expect(screen.getByText('Installed')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops when the page is left while a request that fails is on its way', async () => {
+    vi.useFakeTimers();
+    try {
+      const { http } = fakeHttp([status({ busy: true })]);
+      const { unmount } = render(KernelPackagesPanel, { names: ['usb-wifi'], http, pollMs: 50 });
+      await settle();
+      const get = vi.mocked(http.get);
+      get.mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        throw new Error('Cannot reach the Hub');
+      });
+      await vi.advanceTimersByTimeAsync(60);
+      expect(get).toHaveBeenCalledTimes(2);
+      unmount();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(get).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps polling an install after one failed request', async () => {
+    vi.useFakeTimers();
+    try {
+      const { http } = fakeHttp([
+        status({ busy: true }),
+        new Error('Cannot reach the Hub'),
+        status({}, { installed: true }),
+      ]);
+      render(KernelPackagesPanel, { names: ['usb-wifi'], http, pollMs: 50 });
+      await settle();
+      await vi.advanceTimersByTimeAsync(60);
+      await settle();
+      expect(screen.getByText(/Installing/)).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(60);
+      await settle();
+      expect(screen.getByText('Installed')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops asking once the install has ended', async () => {
+    vi.useFakeTimers();
+    try {
+      const { http } = fakeHttp([status(), status({}, { installed: true })]);
+      render(KernelPackagesPanel, { names: ['usb-wifi'], http, pollMs: 50 });
+      await settle();
+      await fireEvent.click(screen.getByRole('button', { name: /^Install/ }));
+      await settle();
+      expect(screen.getByText('Installed')).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(http.get).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('forgets the packages when the Hub no longer knows them', async () => {
+    vi.useFakeTimers();
+    try {
+      const { http } = fakeHttp([
+        status({ busy: true }),
+        new HubError('http', 'Not found', { status: 404 }),
+      ]);
+      render(KernelPackagesPanel, { names: ['usb-wifi'], http, pollMs: 50 });
+      await settle();
+      await vi.advanceTimersByTimeAsync(1000);
+      await settle();
+      expect(http.get).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText('Drivers')).toBeNull();
     } finally {
       vi.useRealTimers();
     }

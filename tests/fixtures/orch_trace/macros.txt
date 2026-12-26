@@ -7,7 +7,7 @@
       0 file /tmp/activity_state: starting
       0 file /tmp/activity_target: radio
       0 file /tmp/activity_switches: 1
-      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"radio"}
       0 progress radio state=1 0/8 error=0 failed=-1 "Starting switch..."
       0   -> 0
       0   status -1 target=radio state=1 busy=1 sending=1 queued=
@@ -55,7 +55,7 @@
       0 file /tmp/activity_state: starting
       0 file /tmp/activity_target: radio
       0 file /tmp/activity_switches: 1
-      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"radio"}
       0 progress radio state=1 0/8 error=0 failed=-1 "Starting switch..."
       0   -> 0
       0   status -1 target=radio state=1 busy=1 sending=1 queued=

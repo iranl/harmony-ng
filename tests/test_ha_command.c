@@ -3,8 +3,8 @@
  * another connection, a second answer, after the 2 s limit), the table of 32 (the oldest answered
  * 504), a bridge that left (503 at once), the REST waiters (4, a fifth refused), held step keys
  * (one in flight, at most every 300 ms, a release sends nothing), a frame the connection does not
- * take, the dry run, and the command classes of design section 6. The clock is a fake. Links
- * with cJSON only. */
+ * take, the dry run, when the plugins' command_sent goes out, and the command classes of design
+ * section 6. The clock is a fake. Links with cJSON and device_command only. */
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include "cJSON.h"
+#include "device_command.h"
 #include "ha_command.h"
 #include "hub_events.h"
 #include "hw_action.h"
@@ -581,6 +582,54 @@ static void test_send_fails_and_dry_run(void) {
     CHECK(send_with(&c, HW_BTN_ACTION_TAP, &ctx) == HA_CMD_NO_BRIDGE);
 }
 
+/* The plugins' command_sent (docs/PLUGINS.md): when the bridge has the command. A call that takes
+ * longer than 1.5 s is answered "still running", a failure for device_command, and goes on (12.4). */
+static int g_told;
+static void f_told(cJSON *data) {
+    CHECK(strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(data, "transport")), "ha") == 0);
+    g_told++;
+    cJSON_Delete(data);
+}
+static int f_wanted(void) { return 1; }
+
+static int send_event(const ha_cmd_t *c) {
+    ha_send_ctx_t ctx;
+    ha_ctx_init(&ctx, HA_ORIGIN_REMOTE);
+    dcmd_begin(c->device, c->device_name, c->command, NULL, HW_BTN_ACTION_TAP);
+    dcmd_set_transport("ha", NULL);
+    int rc = send_with(c, HW_BTN_ACTION_TAP, &ctx);
+    dcmd_end(rc == 0 ? DCMD_SENT : DCMD_FAILED, ""); /* as hw_action.c: nothing when the result comes later */
+    return rc;
+}
+
+static void test_command_sent(void) {
+    setup();
+    dcmd_set_sent_listener(f_told, f_wanted);
+    ha_cmd_t c = mk("button", "action");
+    CHECK(send_event(&c) == 0 && g_told == 1); /* before the result */
+    answer_last(0, "still running", 5, 7);
+    CHECK(ha_command_waiting() == 0 && g_told == 1); /* and not again with it */
+    CHECK(send_event(&c) == 0 && g_told == 2);
+    answer_last(1, NULL, 5, 7);
+    CHECK(g_told == 2);
+    CHECK(send_event(&c) == 0 && g_told == 3);
+    advance(2000);
+    ha_command_tick(); /* no answer */
+    CHECK(ha_command_waiting() == 0 && g_told == 3);
+    g_send_fails = 1; /* the connection does not take it */
+    CHECK(send_event(&c) == HA_CMD_NO_BRIDGE && g_told == 3);
+    ha_command_tick();
+    g_send_fails = 0;
+    g_connected = 0;
+    CHECK(send_event(&c) == HA_CMD_NO_BRIDGE && g_told == 3);
+    g_connected = 1;
+    g_leave_in_send = 1;
+    send_event(&c);
+    CHECK(g_told == 3);
+    ha_command_tick();
+    dcmd_set_sent_listener(NULL, NULL);
+}
+
 /* review of the branch, finding 1: the bridge leaves on another thread after the command is in
  * the table and before its frame is refused. The command is already answered (503): the caller
  * waits for that answer and does not answer (and free) itself. */
@@ -854,6 +903,7 @@ int main(void) {
     test_rest_wait();
     test_held_keys();
     test_send_fails_and_dry_run();
+    test_command_sent();
     test_left_during_send();
     test_error_text();
     test_classes();

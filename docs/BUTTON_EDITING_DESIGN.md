@@ -1,17 +1,17 @@
 # Editing the buttons in place
 
-Design document, version 0.3 (2026-12-25). Status: **steps 1 to 7 of section 5 are on `main`**;
-the three keys below the arrows (step 9) and the copy (step 8) are not built. It covers two requests:
-change a button where it is, on the remote itself (discussion #997), and reach the physical remotes'
-buttons quickly (discussions #997 and #848). What the app and the Hub do today is always introduced
-by "today"; sections 1, 4.1 and 4.2 describe them before step 1. The layout of the pages belongs to
-`UI_DESIGN.md` (version 0.3); this document answers its open question on editing in place (section
-19).
+Design document, version 0.3 (2026-12-26). Status: **steps 1 to 7 of section 5 are on `main`**; the
+three keys below the arrows (step 9) are in #1205, and the copy (step 8) is not built. It covers
+two requests: change a button where it is, on the remote itself (discussion #997), and reach the
+physical remotes' buttons quickly (discussions #997 and #848). What the app and the Hub do today is
+always introduced by "today"; sections 1, 4.1 and 4.2 describe them before step 1. The layout of the
+pages belongs to `UI_DESIGN.md` (version 0.3); this document answers its open question on editing in
+place (section 19).
 
 Version 0.2 follows montezumeflex's proposal in #997, which alexdelprete and iranl agreed to there:
 two buttons on the Remote screen instead of one picker for every remote, one page for the physical
 remotes, and a free grid for every key outside the arrows and volume block. Section 6 lists what is
-agreed and what is still open.
+agreed.
 
 Version 0.3 follows montezumeflex's second proposal in #997, which alexdelprete agreed to there: the
 volume keys go above the arrows, and three keys that the user can change go below them, Home, Back
@@ -63,7 +63,7 @@ Wide window                                       Phone
 
 - **The block:** volume down, mute and volume up, then the arrows with OK. It keeps its shape and its
   place, so it can be used without looking. Each of its eight keys can be given another command and
-  another name. Today the volume keys are under the arrows.
+  another name.
 - **The three places:** one row below the arrows, without a title, as wide as the volume keys. By
   default Home, Back and Exit, so the thumb moves less, in space that is empty today on a wide
   window. Each takes any key, as a slot of the grid does. Their number is fixed: more rows would push
@@ -430,19 +430,19 @@ In order, each useful alone. Sizes are estimates, compressed, for the app with i
 | 6 | "Edit web remote": select, panel, sections, empty slots, hide the block, move without dragging, undo, Save closes; the list goes away | +5 KiB | #1085 |
 | 7 | Dragging, with mouse and touch | +2 KiB | #1092 |
 | 8 | Copying between the web remote and a physical one | +2 KiB | no |
-| 9 | The volume keys above the arrows and the three places below them: default, record (`API.md`, `openapi.yaml`), editor, dragging; `UI_DESIGN.md` 7.3; the release notes | +1 KiB | no |
+| 9 | The volume keys above the arrows and the three places below them: default, record (`API.md`, `openapi.yaml`), editor, dragging; `UI_DESIGN.md` 7.3; the release notes | +0.7 KiB | #1205 |
 
-Step 9 does not need step 8 and can go first. It changes no Hub code. Its tests start from each row of
+Step 9 does not need step 8 and goes first. It changes no Hub code. Its tests start from each row of
 the table in 4.3 and check that no key is lost, shown twice or moved from its slot. One more has the
 app's key in a section and in `below`.
 
-The app measures 798.5 KiB of its 850 KiB budget on `main` (615b31a25, 2026-12-26). Steps 8 and 9, about
-3 KiB together, both fit. Each pull request states its measured size.
+The app measures 798.5 KiB of its 850 KiB budget on `main` (615b31a25, 2026-12-26), and 799.2 KiB with
+step 9. Step 8, about 2 KiB, fits. Each pull request states its measured size.
 
 The legacy interface gets none of this. Tests cover each step with a mouse, with touch, with the
 keyboard alone, and with axe in the light and dark themes.
 
-## 6. Agreed and open
+## 6. Agreed
 
 Agreed in #997 by montezumeflex and Triskae, then by alexdelprete, whose summary iranl answered with
 "Agreed": the two buttons, the single page for the physical remotes, the arrows and volume block
@@ -463,25 +463,25 @@ and accepted by
 the volume keys above the arrows, and three keys below them that the user can change, Home, Back and
 Exit by default. This replaces the order inside the block that was agreed on 2026-12-22.
 
-alexdelprete asked this document to settle two points. Its answers, to be confirmed in its review:
+alexdelprete asked this document to settle two points, and confirmed its answers
+[in the review of #1144](https://github.com/Harmony-NG/harmony-ng/pull/1144#issuecomment-8074071699):
 
 - **Home, Back and Exit do not show twice:** they leave the default Navigation section (2.1).
 - **A remote that was already arranged** keeps every key in its slot; its three places stay empty
   until the user fills them (4.3).
 
-Still open, with the simplest choice in the text until a maintainer says otherwise:
+The same comment closed the two points that were open:
 
-- **Hiding the block** hides the three places too (2.1). They could stay, above the sections.
-- **The number of places** is fixed at three, in one row without a title (2.1). montezumeflex wrote
-  "just like the ones on the right", which could also mean more rows and a title.
+- **Hiding the block** hides the three places too (2.1).
+- **The number of places** is fixed at three, in one row without a title (2.1).
 
 **Phones and tablets:** montezumeflex sent
 [ideas](https://github.com/Harmony-NG/harmony-ng/discussions/997#discussioncomment-20693335) on
 2026-12-24, and #1130 takes them up.
 
-The "split" remote layout has the arrows on its first page and the grid on the second today, with the
-volume keys under both. With step 9 the volume keys go above both pages, and the three places are on
-the first page, below the arrows.
+The "split" remote layout has the arrows on its first page and the grid on the second. With step 9 the
+volume keys, under both until then, go above both pages, and the three places are on the first page,
+below the arrows.
 
 Once agreed, `UI_DESIGN.md` 7.3, 7.4 and 7.6 and its colour rules point here, in a pull request of
 their own.

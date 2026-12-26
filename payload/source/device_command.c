@@ -27,6 +27,9 @@ struct dcmd {
     unsigned held; /* the token of a verified step whose verdict it waits for (s_held), 0 none */
     unsigned seq;  /* dcmd_set_seq() */
     int never_sent; /* dcmd_never_sent(), if it fails */
+    char power[8];  /* dcmd_set_does() */
+    char input[64];
+    int told;       /* command_sent is out, or its transport sees to it */
     char button[64];
     char activity[64];
     char request_id[65];
@@ -247,6 +250,12 @@ void dcmd_set_text(const char *value) {
     set_value(cJSON_CreateString(value));
 }
 
+void dcmd_set_does(const char *power, const char *input) {
+    if (!t_event) return;
+    utf8_copy(t_event->power, sizeof(t_event->power), power);
+    utf8_copy(t_event->input, sizeof(t_event->input), input);
+}
+
 static void note(dcmd_t *ev, const char *result, const char *reason) {
     ev->result = result;
     utf8_copy(ev->reason, sizeof(ev->reason), reason);
@@ -295,6 +304,51 @@ static void add_text(cJSON *o, const char *key, const char *text) {
     if (text && text[0]) cJSON_AddStringToObject(o, key, text);
 }
 
+static const char *action_name(const dcmd_t *ev) {
+    return ev->action == HW_BTN_ACTION_RELEASE ? "release" : ev->action == HW_BTN_ACTION_PRESS ? "press" : "tap";
+}
+
+static dcmd_sent_fn s_sent_fn;
+static int (*s_sent_wanted)(void);
+
+void dcmd_set_sent_listener(dcmd_sent_fn fn, int (*wanted)(void)) {
+    __atomic_store_n(&s_sent_wanted, wanted, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_sent_fn, fn, __ATOMIC_RELEASE);
+}
+
+cJSON *dcmd_sent_begin(dcmd_t *ev) {
+    int (*wanted)(void) = __atomic_load_n(&s_sent_wanted, __ATOMIC_ACQUIRE);
+    if (!ev || ev->told) return NULL;
+    ev->told = 1;
+    cJSON *o = wanted && wanted() ? cJSON_CreateObject() : NULL;
+    if (!o) return NULL;
+    cJSON_AddStringToObject(o, "device", ev->device);
+    cJSON_AddStringToObject(o, "command", ev->command);
+    add_text(o, "commandId", ev->command_id);
+    add_text(o, "transport", ev->transport);
+    add_text(o, "plugin", ev->plugin);
+    cJSON_AddStringToObject(o, "action", action_name(ev));
+    if (ev->value) cJSON_AddItemToObject(o, "value", cJSON_Duplicate(ev->value, 1));
+    cJSON_AddStringToObject(o, "origin", ha_origin_name(ev->origin));
+    if (ev->action != HW_BTN_ACTION_RELEASE) {
+        add_text(o, "power", ev->power);
+        add_text(o, "input", ev->input);
+    }
+    return o;
+}
+
+void dcmd_sent_tell(cJSON *data, int out) {
+    dcmd_sent_fn fn = data && out ? __atomic_load_n(&s_sent_fn, __ATOMIC_ACQUIRE) : NULL;
+    if (fn) fn(data);
+    else cJSON_Delete(data);
+}
+
+/* 1 when an event that ends like this is a command that left the Hub */
+static int went_out(const char *result, const char *reason) {
+    return strcmp(result, DCMD_FAILED) != 0 && strcmp(result, DCMD_SKIPPED) != 0 &&
+           strcmp(reason, DCMD_NOTHING_ON_RELEASE) != 0 && strcmp(reason, DCMD_DRY_RUN) != 0;
+}
+
 /* The event goes on the bus and is freed */
 static void event_emit(dcmd_t *ev, const char *result, const char *why) {
     cJSON *o = cJSON_CreateObject();
@@ -305,8 +359,7 @@ static void event_emit(dcmd_t *ev, const char *result, const char *why) {
         add_text(o, "commandId", ev->command_id);
         add_text(o, "transport", ev->transport);
         add_text(o, "plugin", ev->plugin);
-        cJSON_AddStringToObject(o, "action", ev->action == HW_BTN_ACTION_RELEASE ? "release" :
-                                             ev->action == HW_BTN_ACTION_PRESS ? "press" : "tap");
+        cJSON_AddStringToObject(o, "action", action_name(ev));
         if (ev->value) {
             cJSON_AddItemToObject(o, "value", ev->value);
             ev->value = NULL;
@@ -338,6 +391,8 @@ void dcmd_done(dcmd_t *ev, const char *result, const char *reason) {
     char said[sizeof(why)]; /* the transport's word, for the machine */
     memcpy(said, why, sizeof(said));
     const char *word = result;
+    /* before a verified step's event is kept for its verdict: this one says that the command is out */
+    if (went_out(result, why)) dcmd_sent_tell(dcmd_sent_begin(ev), 1);
     if (!held_keep(ev, &result, why, sizeof(why))) event_emit(ev, result, why);
     dcmd_step_done(token, word, said);
 }
