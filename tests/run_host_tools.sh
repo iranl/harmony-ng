@@ -54,6 +54,9 @@ python3 "$SCRIPT_DIR/test_backup_hub_check.py"
 # tools/uboot_mm_load.py (serial RAM load)
 python3 "$SCRIPT_DIR/test_install_kernel6.py"
 python3 "$SCRIPT_DIR/test_install_remote_kernel6.py"
+# build/kernel6_remote/layout.sh (the volume layout under U-Boot-NG) and U-Boot-NG's logo on the remote
+python3 "$SCRIPT_DIR/test_remote_layout_sh.py"
+python3 "$SCRIPT_DIR/test_uboot_ng_remote_logo.py"
 # tools/ssh_session.py: one login for the commands of a run; tools/install_kernel6.py: a backup's volumes
 # in one stream; tools/link_speed.py: the USB link's speed; tools/backup_skip.py: skipping a backup (#805 s. 8)
 python3 "$SCRIPT_DIR/test_ssh_session.py"

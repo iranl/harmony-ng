@@ -9,6 +9,7 @@
 #include "hw_macro.h"
 #include "bt_script.h"
 #include "http_server.h"
+#include "plugin_events.h"
 #include "plugin_mgr.h"
 #include "plugin_ipc.h"
 #include "ws_server.h"
@@ -364,6 +365,10 @@ int main(int argc, char **argv) {
     if (hub_events_subscribe(hbus_event_sink, NULL) != 0) {
         fprintf(stderr, "[-] Could not subscribe the Logitech shim sink to the event bus\n");
     }
+    /* Events for the plugins that ask for them in their manifest */
+    if (plugin_events_init() != 0) {
+        fprintf(stderr, "[-] Could not subscribe the plugin events to the event bus\n");
+    }
     /* A timer does not survive a restart: no state left for hub_rf to show on the remotes */
     unlink(SLEEP_TIMER_STATE_FILE);
     /* The sleep timer ends with its activity (a stop, or another activity started) */
@@ -557,6 +562,7 @@ int main(int argc, char **argv) {
     }
 
     HUB_LOG_NOTICE("Shutting down hub_daemon...");
+    plugin_events_shutdown();
     plugin_mgr_shutdown();
     plugin_ipc_shutdown();
     hw_macro_cancel_all();

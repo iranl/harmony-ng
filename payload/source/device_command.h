@@ -12,6 +12,7 @@
  */
 
 #include <stddef.h>
+#include "cJSON.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -26,7 +27,9 @@ typedef struct dcmd dcmd_t;
 #define DCMD_SKIPPED "skipped"
 #define DCMD_FAILED "failed"
 
+/* Reasons of a command that counts as sent though nothing left the Hub */
 #define DCMD_NOTHING_ON_RELEASE "nothing to send on release"
+#define DCMD_DRY_RUN "dry run, not sent"
 
 /* The event of the calling thread's send. The functions below do nothing while there is none: a
  * hold (14.4), a send that gives no event (14.5), an event taken by its transport. */
@@ -34,6 +37,9 @@ void dcmd_begin(const char *device, const char *device_name, const char *command
 void dcmd_set_transport(const char *transport, const char *plugin);
 void dcmd_set_number(double value);
 void dcmd_set_text(const char *value);
+/* What the command does, as far as the Hub knows: "on", "off" or "toggle", and the input it selects
+ * (NULL or "": not known). For the plugins' command_sent only. */
+void dcmd_set_does(const char *power, const char *input);
 /* The result when it says more than the return code of the send */
 void dcmd_note(const char *result, const char *reason);
 const char *dcmd_noted(void);     /* the noted result, NULL */
@@ -49,6 +55,16 @@ void dcmd_give(dcmd_t *ev);
 int dcmd_is_release(const dcmd_t *ev);
 /* Emits and frees it, on any thread (NULL: nothing) */
 void dcmd_done(dcmd_t *ev, const char *result, const char *reason);
+
+/* The plugins' command_sent (docs/PLUGINS.md, "Events from the Hub"): fn(data) once for each command
+ * that left the Hub, at that moment, and only while wanted() is not 0; data is fn's. On any thread,
+ * also with a transport's lock held: both must return at once. dcmd_done() tells it, unless the
+ * transport did: one whose event waits for a reply takes the message with dcmd_sent_begin() before it
+ * gives the event away, and hands it to dcmd_sent_tell() once the command is out (out 0: it is not). */
+typedef void (*dcmd_sent_fn)(cJSON *data);
+void dcmd_set_sent_listener(dcmd_sent_fn fn, int (*wanted)(void));
+cJSON *dcmd_sent_begin(dcmd_t *ev);
+void dcmd_sent_tell(cJSON *data, int out);
 
 /* The activity machine's: fn(token, result, reason) with the event's result when a command sent
  * with a step_token (ha_send_ctx_t) ends, result NULL when its event is dropped (no result will

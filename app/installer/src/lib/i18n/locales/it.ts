@@ -135,6 +135,9 @@ const it: InstallerCatalog = {
     recovery_title: 'L’Hub è riparato',
     recovery_hint:
       'L’Hub esegue il sistema Linux 6.18 di questa versione, con le sue impostazioni. Un Hub la cui installazione o il cui ritorno è stato interrotto deve eseguire di nuovo quello strumento. La sua interfaccia web può impiegare un minuto a rispondere.',
+    recovery_remote_title: 'Il telecomando è riparato',
+    recovery_remote_hint:
+      'Il telecomando funziona di nuovo con Harmony-NG, con le sue impostazioni.',
     title: 'Harmony-NG è installato',
     address: 'Indirizzo dell’Hub',
     open_web_ui: 'Apri l’interfaccia web',
@@ -193,6 +196,8 @@ const it: InstallerCatalog = {
       'Scollega l’Hub. Tieni premuto Pair mentre lo colleghi a questo computer con un cavo USB dati, finché la sua luce diventa ambra.',
     auto: 'Un Hub che continua a riavviarsi da solo entra da sé in ripristino USB dopo sette tentativi: la sua luce è ambra. Un Hub bloccato o scollegato no: usa Pair.',
     pro: 'Un Hub Pro 2400 si ripara via rete: collegalo a questa rete via Ethernet.',
+    remote:
+      'Un telecomando con schermo con ripristino via USB si ripara via USB: collegalo a questo computer e tieni premuti OK e Muto mentre si avvia, finché lo schermo mostra la banda fastboot. Un telecomando il cui sistema non si avvia la mostra da solo.',
     steps: 'Passaggi',
     kernel6_hint: 'Il kernel e il file system root di questa release.',
     verify_hint: 'L’Hub riavvia il suo sistema.',
@@ -316,6 +321,7 @@ const it: InstallerCatalog = {
       recovery_searching: 'Ricerca di un Hub in ripristino USB, via USB e in rete',
       recovery_usb: 'Trovato un Hub in ripristino USB via USB ({version})',
       recovery_udp: 'Trovato un Hub Pro 2400 in ripristino a {address} ({version})',
+      recovery_remote: 'Trovato un telecomando in ripristino via USB ({version})',
       looking: 'Ricerca dell’Hub',
       ssh_system: 'L’Hub a {ip} risponde via SSH (sistema Linux 6.18)',
       ssh_ng3: 'L’Hub a {ip} risponde via SSH (kernel originale, Harmony-NG 3.x)',
@@ -368,6 +374,8 @@ const it: InstallerCatalog = {
       recovery_writing: 'Scrittura del sistema Linux 6.18 di questa release',
       recovery_kernel: 'Scrittura del kernel',
       recovery_root: 'Scrittura del file system root',
+      recovery_linux: 'Scrittura del kernel del telecomando',
+      recovery_remote_done: 'Il kernel del telecomando è scritto',
       recovery_done: 'Il kernel e il file system root sono scritti',
       kept: 'L’Hub mantiene il suo sistema Linux 6.18',
       moved: 'L’Hub esegue il sistema Linux 6.18 (spostato da {old} a {new})',
@@ -390,6 +398,8 @@ const it: InstallerCatalog = {
     verify: {
       recovery_starting: 'Avvio dell’Hub',
       recovery_done: 'L’Hub ha avviato il suo sistema',
+      recovery_remote_starting: 'Avvio del telecomando',
+      recovery_remote_done: 'Il telecomando ha avviato il suo sistema',
       checking: 'Verifica dei servizi e dell’interfaccia web',
       moved: 'L’Hub è passato da {old} a {new} dopo la distribuzione',
       done: 'I servizi funzionano e l’interfaccia web risponde',
@@ -447,6 +457,7 @@ const it: InstallerCatalog = {
       recovery_device: 'L’Hub in ripristino USB non risponde più: {detail}',
       recovery_write: 'Scrittura di {part} non riuscita: {detail}',
       recovery_no_start: 'L’Hub non ha avviato il suo sistema entro {limit} s.',
+      recovery_remote_no_start: 'Il telecomando non ha avviato il suo sistema entro {limit} s.',
       host_key_changed: 'La chiave host SSH di {ip} è cambiata.',
       unknown_kernel: '{ip} usa il kernel {release}: non è un Harmony Hub.',
       no_address: 'Non è stato indicato alcun indirizzo dell’Hub.',
@@ -526,6 +537,8 @@ const it: InstallerCatalog = {
         'Lascia l’Hub collegato e ricomincia: resta in ripristino USB finché non viene scritto un sistema.',
       recovery_no_start:
         'Se la sua luce è ambra, è di nuovo in ripristino USB: ricomincia e invia il log esportato se succede di nuovo.',
+      recovery_remote_no_start:
+        'Se mostra il logo con la banda fastboot, è di nuovo in ripristino via USB: ricomincia e invia il log esportato se succede di nuovo.',
       host_key_changed:
         'Verifica che {ip} sia il tuo Hub, poi avvia di nuovo l’installazione e accetta la nuova chiave.',
       check_address: 'Verifica l’indirizzo dell’Hub.',

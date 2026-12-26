@@ -1,0 +1,172 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Harmony-NG <harmony-ng@invalid>
+Date: Tue, 22 Dec 2026 20:56:33 +0000
+Subject: [PATCH 12/13] harmony-remote: fastboot on request or keys, the stock
+ command line
+
+board_late_init reads the MSP430 (I2C 0x34):
+- boot command register 31 = 3 (new value, "reboot fastboot" from Linux):
+  fastboot, and the register is reset to 0 so the next start is normal.
+  The stock U-Boot reads this register but never writes it, and starts
+  normally on 3 (it acts on 0 without the power key, 1 and 2);
+- Off + OK held: fastboot.
+Linux gets the command line the stock U-Boot gave U-Boot-NG in its ATAGs
+(r2 at entry, kept by save_boot_params): its bootargs, with " factoryreset"
+after Menu + Off or "reboot factoryreset", as if the stock U-Boot had
+started it. The built-in bootargs are only the fallback.
+---
+ board/logitech/harmony-remote/Makefile        |  2 +-
+ board/logitech/harmony-remote/entry.S         | 14 ++++
+ .../logitech/harmony-remote/harmony_remote.c  | 84 +++++++++++++++++++
+ configs/harmony_remote_defconfig              |  1 +
+ 4 files changed, 100 insertions(+), 1 deletion(-)
+ create mode 100644 board/logitech/harmony-remote/entry.S
+
+diff --git a/board/logitech/harmony-remote/Makefile b/board/logitech/harmony-remote/Makefile
+index 9997ce7e..04e36b8b 100644
+--- a/board/logitech/harmony-remote/Makefile
++++ b/board/logitech/harmony-remote/Makefile
+@@ -1,3 +1,3 @@
+ # SPDX-License-Identifier: GPL-2.0+
+ 
+-obj-y	+= harmony_remote.o
++obj-y	+= harmony_remote.o entry.o
+diff --git a/board/logitech/harmony-remote/entry.S b/board/logitech/harmony-remote/entry.S
+new file mode 100644
+index 00000000..589ba04f
+--- /dev/null
++++ b/board/logitech/harmony-remote/entry.S
+@@ -0,0 +1,14 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * The stock U-Boot's bootm enters U-Boot-NG as a Linux kernel: r2 points to its ATAGs, whose
++ * command line says what it saw at power-on (" factoryreset"). Kept before anything else runs.
++ */
++
++#include <linux/linkage.h>
++
++	.arm
++ENTRY(save_boot_params)
++	ldr	r12, =harmony_stock_atags
++	str	r2, [r12]
++	b	save_boot_params_ret
++ENDPROC(save_boot_params)
+diff --git a/board/logitech/harmony-remote/harmony_remote.c b/board/logitech/harmony-remote/harmony_remote.c
+index e760216f..1e1c67a0 100644
+--- a/board/logitech/harmony-remote/harmony_remote.c
++++ b/board/logitech/harmony-remote/harmony_remote.c
+@@ -5,17 +5,40 @@
+  * Booted by the stock U-Boot 2010.12 from the UBI "kernel" volume (bootm of a uImage), after the
+  * stock UBL set up the PLLs and the DDR and the stock U-Boot the pins, the AEMIF and the screen:
+  * nothing of that is done again here.
++ *
++ * At start it decides whether to offer fastboot (variable fbreason):
++ *   - the MSP430 boot command is MSP_BOOTCMD_FASTBOOT ("reboot fastboot" from Linux), reset to 0;
++ *   - the keys of MSP_FASTBOOT_KEYS are held (Off + OK);
++ * Linux gets the command line the stock U-Boot gave U-Boot-NG (its bootargs, with " factoryreset"
++ * after Menu + Off or "reboot factoryreset"), as if the stock U-Boot had started it.
+  */
+ 
++#include <env.h>
++#include <i2c.h>
+ #include <init.h>
+ #include <asm/arch/davinci_misc.h>
+ #include <asm/arch/hardware.h>
+ #include <asm/global_data.h>
+ #include <asm/io.h>
+ #include <asm/mach-types.h>
++#include <asm/setup.h>
++#include <linux/string.h>
+ 
+ DECLARE_GLOBAL_DATA_PTR;
+ 
++/* MSP430 keys / RTC / power controller (build/kernel6_remote/drivers/harmony_msp430.c) */
++#define MSP_BUS			0
++#define MSP_ADDR		0x34
++#define MSP_REG_LEVEL0		20	/* 4 bytes, little endian: keys 0-26 held */
++#define MSP_REG_BOOTCMD		31	/* 0 normal, 1 upgrade, 2 factory reset, 0xff watchdog */
++#define MSP_BOOTCMD_FASTBOOT	3	/* new: "reboot fastboot" */
++#define MSP_KEY_OFF		BIT(0)
++#define MSP_KEY_OK		BIT(4)
++#define MSP_FASTBOOT_KEYS	(MSP_KEY_OFF | MSP_KEY_OK)
++
++/* r2 of the stock U-Boot's bootm (entry.S): in .data, which exists before relocation */
++u32 harmony_stock_atags __section(".data");
++
+ const struct lpsc_resource lpsc[] = {
+ 	{ DAVINCI_LPSC_UART2 },	/* console */
+ 	{ DAVINCI_LPSC_GPIO },
+@@ -44,3 +67,64 @@ int board_init(void)
+ 
+ 	return 0;
+ }
++
++/* the stock U-Boot's command line, from its ATAGs; NULL when r2 held none */
++static const char *stock_cmdline(void)
++{
++	struct tag *t = (struct tag *)harmony_stock_atags;
++	int n;
++
++	if (!t || (ulong)t < PHYS_SDRAM_1 || (ulong)t >= PHYS_SDRAM_1 + SZ_1M ||
++	    t->hdr.tag != ATAG_CORE)
++		return NULL;
++	/* at most 64 tags: a list without ATAG_NONE is not followed into the weeds */
++	for (n = 0; n < 64 && t->hdr.size && t->hdr.tag != ATAG_NONE; n++, t = tag_next(t))
++		if (t->hdr.tag == ATAG_CMDLINE)
++			return t->u.cmdline.cmdline;
++	return NULL;
++}
++
++static struct udevice *msp430(void)
++{
++	struct udevice *dev;
++
++	if (i2c_get_chip_for_busnum(MSP_BUS, MSP_ADDR, 1, &dev))
++		return NULL;
++	return dev;
++}
++
++int board_late_init(void)
++{
++	const char *cmdline = stock_cmdline();
++	struct udevice *msp = msp430();
++	u8 bootcmd = 0, level[4] = {};
++	u32 keys = 0;
++
++	if (cmdline)
++		env_set("bootargs", cmdline);
++	else
++		printf("No command line from the stock U-Boot: default bootargs\n");
++
++	if (!msp) {
++		printf("MSP430: no answer\n");
++		return 0;
++	}
++	if (!dm_i2c_read(msp, MSP_REG_BOOTCMD, &bootcmd, 1)) {
++		env_set_hex("mspbootcmd", bootcmd);
++		if (bootcmd == MSP_BOOTCMD_FASTBOOT) {
++			u8 normal = 0;
++
++			/* asked once: the next start is a normal one */
++			dm_i2c_write(msp, MSP_REG_BOOTCMD, &normal, 1);
++			env_set("fbreason", "reboot");
++		}
++	}
++	if (!dm_i2c_read(msp, MSP_REG_LEVEL0, level, sizeof(level))) {
++		keys = level[0] | level[1] << 8 | level[2] << 16 | (u32)level[3] << 24;
++		env_set_hex("mspkeys", keys);
++		if ((keys & MSP_FASTBOOT_KEYS) == MSP_FASTBOOT_KEYS)
++			env_set("fbreason", "keys");
++	}
++
++	return 0;
++}
+diff --git a/configs/harmony_remote_defconfig b/configs/harmony_remote_defconfig
+index dae78d72..ae4e2a61 100644
+--- a/configs/harmony_remote_defconfig
++++ b/configs/harmony_remote_defconfig
+@@ -60,3 +60,4 @@ CONFIG_USB_GADGET_OS_DESCRIPTORS=y
+ CONFIG_FASTBOOT_FLASH=y
+ CONFIG_FASTBOOT_FLASH_UBI=y
+ CONFIG_FASTBOOT_FLASH_UBI_VID_OFFSET="2048"
++CONFIG_BOARD_LATE_INIT=y

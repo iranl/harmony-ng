@@ -48,6 +48,14 @@ pub fn found_usb(version: &str) -> Text {
     )
 }
 
+pub fn found_remote(version: &str) -> Text {
+    text(
+        "detect.recovery_remote",
+        "Found a remote in USB recovery on USB ({version})",
+        &[("version", version.into())],
+    )
+}
+
 pub fn found_udp(address: &str, version: &str) -> Text {
     text(
         "detect.recovery_udp",
@@ -72,6 +80,22 @@ pub fn writing_root() -> Text {
     text("kernel6.recovery_root", "Writing the root file system", &[])
 }
 
+pub fn writing_remote_kernel() -> Text {
+    text(
+        "kernel6.recovery_linux",
+        "Writing the kernel of the remote",
+        &[],
+    )
+}
+
+pub fn remote_written() -> Text {
+    text(
+        "kernel6.recovery_remote_done",
+        "The kernel of the remote is written",
+        &[],
+    )
+}
+
 pub fn written() -> Text {
     text(
         "kernel6.recovery_done",
@@ -86,6 +110,37 @@ pub fn starting() -> Text {
 
 pub fn started() -> Text {
     text("verify.recovery_done", "The Hub started its system", &[])
+}
+
+pub fn remote_starting() -> Text {
+    text(
+        "verify.recovery_remote_starting",
+        "Starting the remote",
+        &[],
+    )
+}
+
+pub fn remote_started() -> Text {
+    text(
+        "verify.recovery_remote_done",
+        "The remote started its system",
+        &[],
+    )
+}
+
+pub fn remote_no_start(limit_s: u64) -> (Text, Text) {
+    (
+        text(
+            "error.recovery_remote_no_start",
+            "The remote did not start its system within {limit} s.",
+            &[("limit", limit_s.into())],
+        ),
+        text(
+            "hint.recovery_remote_no_start",
+            "If it shows the logo with the fastboot band, it is in USB recovery again: start again, and send the exported log if it happens again.",
+            &[],
+        ),
+    )
 }
 
 pub fn not_found(limit_s: u64) -> (Text, Text) {

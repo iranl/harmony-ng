@@ -42,9 +42,14 @@ typedef struct {
     uint32_t seq;        /* monotonically increasing per daemon run, starts at 1 */
     time_t ts;
     cJSON *payload;      /* object; owned by the bus, valid during dispatch only */
+    const cJSON *hub;    /* the emitter's note to the sinks (HUB_EVENT_NOTE), or NULL; same lifetime */
 } hub_event_t;
 
 typedef void (*hub_event_sink_fn)(const hub_event_t *ev, void *user);
+
+/* A child of this name in an emitter's payload is for the sinks in this daemon only: it is taken out
+ * before the payload becomes the message, so no client ever sees it. */
+#define HUB_EVENT_NOTE "_hub"
 
 #define HUB_EVENTS_MAX_SINKS 8
 /* the main loop empties it between two steps of an activity, which can take a second */

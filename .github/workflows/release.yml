@@ -302,7 +302,8 @@ jobs:
           # a failing source of the runner image (packages.microsoft.com 403, 2026-12-13) does not stop
           # the step: the packages come from Ubuntu, and one that apt could not list stops the install
           sudo apt-get -o Acquire::Retries=3 update || echo "::warning::apt-get update: a source failed; installing from the lists it read"
-          sudo apt-get -o Acquire::Retries=3 install -y gcc-arm-linux-gnueabi flex bison bc xz-utils u-boot-tools squashfs-tools
+          # pkg-config, libssl-dev, libgnutls28-dev: U-Boot-NG's host tools (as the Hub job)
+          sudo apt-get -o Acquire::Retries=3 install -y gcc-arm-linux-gnueabi flex bison bc xz-utils u-boot-tools squashfs-tools pkg-config libssl-dev libgnutls28-dev
       - name: Cache kernel source
         id: cache-kernel-src
         uses: actions/cache@v5
@@ -323,10 +324,14 @@ jobs:
           ./build/build_minimal_dropbear.sh arm
           WORK="$RUNNER_TEMP/kwork" ./build/build_kernel6_remote.sh
           STAGE="$RUNNER_TEMP/rootfs" ./build/build_rootfs6_remote.sh
+          # U-Boot-NG, the USB recovery bootloader of the remotes: installed only on request
+          # (install_remote_kernel6.py --uboot-ng), and written by the installer app's remote repair
+          BOARDS=remote WORK="$RUNNER_TEMP/uboot-ng" ./build/build_uboot_ng.sh
           # the bundle's kernel6/: what tools/install_remote_kernel6.py takes from it
           mkdir -p build/output/kernel6_remote_asset
           cp -f build/output/kernel6_remote/harmony-remote.uImage build/output/kernel6_remote/harmony-remote-rootfs.sqfs build/output/kernel6_remote_asset/
-          for s in init usb_gadget.sh; do tr -d '\r' < build/kernel6_remote/$s > build/output/kernel6_remote_asset/$s; done
+          cp -f build/output/uboot_ng/u-boot-ng-remote.uImage build/output/kernel6_remote_asset/
+          for s in init usb_gadget.sh layout.sh; do tr -d '\r' < build/kernel6_remote/$s > build/output/kernel6_remote_asset/$s; done
           ls -l build/output/kernel6_remote_asset
       - name: Archive the remote's Linux 6.18 System
         uses: actions/upload-artifact@v7

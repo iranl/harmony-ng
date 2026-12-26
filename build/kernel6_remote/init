@@ -21,19 +21,34 @@
 # "kernel" with /mnt/cache/factoryreset in the cache volume, which the stock kernel's own init
 # takes as the reset: the remote restarts into the stock reset, as without the 6.18 system.
 #
+# Under U-Boot-NG (layout.sh: the "linux" volume holds this kernel, "kernel" holds U-Boot-NG)
+# the way back to stock keeps U-Boot-NG: the stock kernel goes to "linux", which U-Boot-NG then
+# starts, and the stock system gets its cache back (layout_ngstock), after the stock kernel
+# is in "kernel"; a never confirmed first boot cannot happen there (U-Boot-NG is installed on a
+# confirmed 6.18 system), so it never writes over U-Boot-NG.
+#
 # Rescue boot (no root file system): a shell on the serial console, plus the USB network
 # (192.168.2.1) and SSH when /kernel6/usb_gadget.sh and /kernel6/dropbearmulti are there.
 K=/kernel6
 B=$K/busybox
 export PATH=$K/bin
 
+# the kernel mounts devtmpfs on /dev only when the data volume has dev/ (a volume formatted
+# anew had none at first): then here, or no loop device for the image and no console
+if [ ! -c /dev/null ]; then
+    $B mkdir -p /dev && $B mount -t devtmpfs dev /dev
+fi
 $B mkdir -p $K/bin $K/rom $K/upper $K/work $K/root $K/cache
 $B --install -s $K/bin
-say() { echo "init: $*" > /dev/console; }
+# to the kernel log too: dmesg keeps it, and the rescue below saves it (not every remote has its
+# serial console wired)
+say() { echo "init: $*" > /dev/console; echo "init: $*" > /dev/kmsg 2>/dev/null; }
 
 # (empty directories only on the data volume: the stock union merges them with its own)
 mkdir -p /sys
 mount -t sysfs sys /sys
+# the volume layouts (layout.sh)
+[ -f $K/layout.sh ] && LAYOUT_LIB=1 . $K/layout.sh
 
 # A valid kept copy of the running stock kernel is present (the installer saved it and checked its
 # release), apart from the write of it. Telling "no copy" from "the write failed" matters: a cut
@@ -51,11 +66,17 @@ kernel_dev() {
     done
 }
 
-# 0: the stock kernel is in the "kernel" volume again, checked by reading it back. 1: the write
+# The volume the stock kernel goes back to: "linux" under U-Boot-NG (it stays in "kernel" and
+# starts the stock kernel from there), else "kernel"
+stock_dev() {
+    if command -v layout_stock_dev >/dev/null; then layout_stock_dev; else kernel_dev; fi
+}
+
+# 0: the stock kernel is in its volume again (stock_dev), checked by reading it back. 1: the write
 # failed after a few tries (see kernel_is_running for what the volume then holds).
 write_stock_kernel() {
     sum=$(cat $K/stock.uImage.md5 2>/dev/null)
-    dev=$(kernel_dev)
+    dev=$(stock_dev)
     [ -n "$dev" ] && [ -c "$dev" ] || return 1
     size=$(wc -c < $K/stock.uImage)
     i=0
@@ -69,15 +90,46 @@ write_stock_kernel() {
     return 1
 }
 
-# 0 when the "kernel" volume still holds the running 6.18 kernel (its uImage name): a stock kernel
-# write that failed before it changed the volume. A started but cut update leaves the volume
-# unreadable (UBI's update marker), so U-Boot falls back to "kernel2" only in that case; a restart
-# here would boot this same 6.18 kernel and fail the same way again.
+# 0 when the stock kernel's volume (stock_dev) still holds the running 6.18 kernel (its uImage
+# name): a stock kernel write that failed before it changed the volume. A started but cut update
+# leaves the volume unreadable (UBI's update marker): then the stock U-Boot falls back to
+# "kernel2", or under U-Boot-NG, which finds no kernel in "linux", USB recovery (fastboot) starts.
+# A restart with the volume unchanged would boot this same system and fail the same way again.
 kernel_is_running() {
-    dev=$(kernel_dev)
+    dev=$(stock_dev)
     [ -n "$dev" ] || return 1
-    name=$(dd if="$dev" bs=64 count=1 2>/dev/null | dd bs=1 skip=32 count=32 2>/dev/null | tr -d '\000')
-    [ "$name" = "Linux-$(uname -r)" ]
+    [ "$(uimage_name "$dev")" = "Linux-$(uname -r)" ]
+}
+
+# the uImage name at the start of the device $1 (empty when it holds none)
+uimage_name() {
+    dd if="$1" bs=64 count=1 2>/dev/null | dd bs=1 skip=32 count=32 2>/dev/null | tr -d '\000'
+}
+
+# the uImage name in the "kernel" volume (empty when it holds none)
+kernel_name() {
+    dev=$(kernel_dev)
+    [ -n "$dev" ] || return 0
+    uimage_name "$dev"
+}
+
+# 0 under U-Boot-NG: the "kernel" volume holds it (and "linux" this kernel)
+under_ubootng() {
+    case "$(kernel_name)" in "U-Boot-NG "*) return 0 ;; esac
+    return 1
+}
+
+# after the stock kernel went back (stock_dev): the volumes that go with it (layout_back: under
+# U-Boot-NG the stock system's cache back, U-Boot-NG and "linux" stay; else the stock volumes when
+# U-Boot-NG's are there), then the factory reset armed again when $1 is "reset" (the new cache is
+# empty). A failure here only costs cache space: the stock system starts either way.
+back_to_stock_layout() {
+    command -v layout_back >/dev/null && [ "$(layout_show)" = ubootng ] || return 0
+    layout_back 2>&1 | while read -r l; do say "$l"; done
+    if [ "$1" = reset ]; then
+        mount -t ubifs ubi0:cache $K/cache && { touch $K/cache/factoryreset; umount $K/cache; }
+    fi
+    sync
 }
 
 case " $(cat /sys/firmware/devicetree/base/chosen/u-boot,bootargs 2>/dev/null) " in
@@ -90,13 +142,19 @@ case " $(cat /sys/firmware/devicetree/base/chosen/u-boot,bootargs 2>/dev/null) "
         mount -t ubifs ubi0:cache $K/cache && { touch $K/cache/factoryreset; umount $K/cache; }
         sync
         if write_stock_kernel; then
+            back_to_stock_layout reset
             reboot -f
-        elif kernel_is_running; then
-            # nothing changed: disarm the reset, or the next return to stock by any route would wipe
-            # the settings without asking
+        elif kernel_is_running || under_ubootng; then
+            # nothing changed, or under U-Boot-NG (no "kernel2" fallback: a cut "linux" leaves it in
+            # USB recovery, repaired with 6.18): disarm the reset, or the next return to stock by
+            # any route would wipe the settings without asking
             mount -t ubifs ubi0:cache $K/cache && { rm -f $K/cache/factoryreset; umount $K/cache; }
             sync
-            say "the stock kernel write failed and \"kernel\" is unchanged: no factory reset, staying on 6.18"
+            if kernel_is_running; then
+                say "the stock kernel write failed and its volume is unchanged: no factory reset, staying on 6.18"
+            else
+                say "the stock kernel write to \"linux\" failed: no factory reset. U-Boot-NG starts USB recovery at the next start (repair it with the installer app)"
+            fi
         else
             say "the stock kernel write failed: U-Boot boots the stock \"kernel2\", which resets"
             reboot -f
@@ -110,6 +168,10 @@ if [ -f $K/rootfs.unconfirmed ] && [ ! -f $K/rootfs.sqfs.new ]; then
         rm -f $K/rootfs.unconfirmed
         mv -f $K/rootfs.sqfs $K/rootfs.sqfs.failed
         mv -f $K/rootfs.sqfs.old $K/rootfs.sqfs
+        sync
+    elif under_ubootng; then
+        say "the 6.18 system was never confirmed, under U-Boot-NG: staying on 6.18 (U-Boot-NG stays)"
+        rm -f $K/rootfs.unconfirmed
         sync
     elif have_stock_copy; then
         # keep the mark until the stock kernel is actually written back
@@ -146,6 +208,80 @@ if [ -f $K/rootfs.sqfs.new ]; then
     touch $K/rootfs.unconfirmed
     sync
 fi
+# Under U-Boot-NG: everything small (layout.sh ubootng), now, before anything mounts it. The cache
+# (which a way back to stock grew, and which this system never mounts: only the factory reset
+# above uses it) down to 40 LEBs, emptied; the stock "root" volume down to what its squashfs uses
+# (shrinkroot: the image untouched, before remote_ui mounts the stock assets from it). About 47 MB
+# free on the Elite. The ways back to stock grow both again.
+if command -v layout_ubootng >/dev/null && [ "$(layout_show)" = ubootng ] && under_ubootng; then
+    layout_ubootng 2>&1 | while read -r l; do say "$l"; done
+fi
+
+# What boots this system (kernel6/ but the previous image; the SSH keys) copied to RAM ($1)
+copy_keep() {
+    for f in $K/*; do
+        case ${f##*/} in
+        rootfs.sqfs.old|rom|root|work|cache|ram|bin) ;;
+        *) cp -a "$f" "$1/kernel6/" || return 1 ;;
+        esac
+    done
+    for d in /etc/dropbear /root/.ssh /home/root/.ssh; do
+        [ -e $d ] || continue
+        mkdir -p "$1${d%/*}" && cp -a $d "$1${d%/*}/" || return 1
+    done
+}
+
+# Asked by tools/install_remote_kernel6.py (kernel6/growdata, written once it has a copy of the
+# whole data volume; it holds that copy's name): the data volume takes all the free space
+# (layout.sh growdata). A mounted volume does not change size, and this one is the root: what
+# boots this system goes to RAM (copy_keep), the root moves there, growdata unmounts the volume,
+# grows and formats it, and puts those files back; the remote restarts on them, and the tool puts
+# the rest back (kernel6/restore.pending names its copy until then). Once only: a failure before
+# the wipe boots as before; after it, the USB network and SSH from RAM (with the kept keys: not
+# every remote has its serial console wired) and the tool's copy has all. What it did goes to
+# kernel6/growdata.log, which the tool shows.
+grow_data() {
+    tag=$(cat $K/growdata)
+    rm -f $K/growdata $K/growdata.log
+    sync
+    R=$K/ram
+    mkdir -p $R && mount -t tmpfs -o size=24m ram $R || { glog "data: no RAM root: not changed"; return; }
+    if mkdir -p $R/bin $R/old $R/dev $R/sys $R/proc $R/keep/kernel6 && cp $B $R/bin/busybox &&
+       cp $K/layout.sh $R/layout.sh && copy_keep $R/keep && echo "$tag" > $R/keep/kernel6/restore.pending &&
+       cd $R && pivot_root . old; then
+        say "data: growing it by $(layout_free) LEBs and formatting it anew"
+        exec /bin/busybox sh -c 'export PATH=/bin; /bin/busybox --install -s /bin
+            mount -t proc proc /proc
+            LAYOUT_LOG=/growdata.log sh /layout.sh growdata 2>&1
+            rc=$?
+            sed "s/^/init: /" /growdata.log > /dev/kmsg 2>/dev/null
+            if [ $rc = 2 ]; then
+                echo "init: data volume wiped, then a step failed (its copy is on the computer that ran install_remote_kernel6.py): USB network 192.168.2.1 and SSH from RAM" > /dev/console
+                mkdir -p /etc /tmp /var/run /dev/pts && mount -t devpts devpts /dev/pts
+                cp -a /keep/etc/. /etc/ 2>/dev/null
+                echo "root::0:0:root:/keep/home/root:/bin/sh" > /etc/passwd
+                echo /bin/sh > /etc/shells
+                sh /keep/kernel6/usb_gadget.sh start
+                /keep/kernel6/dropbearmulti dropbear -R -p 22
+                watchdog -T 60 -t 5 /dev/watchdog 2>/dev/null
+                while :; do sleep 3600; done
+            fi
+            grep -q " /old " /proc/mounts && cp /growdata.log /old/kernel6/growdata.log
+            sync
+            reboot -f'
+    fi
+    cd /
+    umount $R
+    glog "data: copying to RAM failed: not changed"
+}
+glog() {
+    say "$1"
+    echo "$1" > $K/growdata.log
+}
+if [ -f $K/growdata ] && command -v layout_data_grow >/dev/null && [ "$(layout_show)" = ubootng ] &&
+   under_ubootng && [ "$(layout_free)" -gt 0 ]; then
+    grow_data
+fi
 rom=0
 for img in $K/rootfs.sqfs $K/rootfs.sqfs.old; do
     [ -f $img ] && mount -t squashfs -o loop,ro $img $K/rom && { rom=1; break; }
@@ -168,15 +304,18 @@ if [ $rom = 1 ] && mount -t overlay overlay -o lowerdir=$K/rom,upperdir=$K/upper
         umount /sys
         cd $K/root && mkdir -p mnt/data && pivot_root . mnt/data &&
             exec /bin/busybox chroot . /sbin/init
-        echo "init: pivot to the root file system failed" > /dev/console
+        say "pivot to the root file system failed"
     fi
 fi
 
 # rescue
-echo "init: no root file system: rescue shell (USB network 192.168.2.1 and SSH if present)" > /dev/console
+say "no root file system: rescue shell (USB network 192.168.2.1 and SSH if present)"
 mountpoint -q /sys || mount -t sysfs sys /sys
 mkdir -p /proc /tmp /var /dev/pts
 mount -t proc proc /proc
+# why, for SSH: the kernel log (this init's messages too), the mounts and kernel6/
+{ dmesg | tail -80; cat /proc/mounts; ls -la $K; } > $K/rescue.log 2>&1
+sync
 mount -t tmpfs tmp /tmp
 mount -t tmpfs var /var
 mount -t devpts devpts /dev/pts
@@ -185,9 +324,14 @@ mkdir -p /var/run /tmp/etc
 # may go there), keeping its dropbear host key
 cp -a /etc/. /tmp/etc/ 2>/dev/null
 echo "root::0:0:root:/home/root:$K/bin/sh" > /tmp/etc/passwd
+# dropbear takes only a shell /etc/shells names (without it: /bin/sh, /bin/csh), else it rejects
+# every key of the account
+echo "$K/bin/sh" > /tmp/etc/shells
 mount --bind /tmp/etc /etc
 if [ -f $K/usb_gadget.sh ]; then
     sh $K/usb_gadget.sh start
     [ -x $K/dropbearmulti ] && $K/dropbearmulti dropbear -R -p 22
 fi
+# nothing else feeds the hardware watchdog here (60 s on 6.18): SSH stays up
+watchdog -T 60 -t 5 /dev/watchdog 2>/dev/null
 exec setsid cttyhack sh

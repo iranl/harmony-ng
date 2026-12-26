@@ -362,6 +362,34 @@ class RemoteScript(unittest.TestCase):
             self.assertTrue((self.s.root / rel).exists(), f"{rel} was removed")
         self.assertEqual(self.s.call_log(), [])
 
+    def test_kernel6_under_ubootng_writes_the_stock_kernel_to_linux(self):
+        """under U-Boot-NG "kernel" holds U-Boot-NG: the stock kernel goes to the volume layout.sh
+        stockdev names ("linux"), then layout.sh back; U-Boot-NG stays"""
+        import hashlib
+        self.s.env["FAKE_UNAME_R"] = "6.18.65-harmony"
+        stock = b"stock kernel " * 100
+        k6 = self.s.root / "mnt" / "data" / "kernel6"
+        k6.mkdir(parents=True)
+        (k6 / "stock.uImage").write_bytes(stock)
+        (k6 / "stock.uImage.md5").write_text(hashlib.md5(stock).hexdigest() + "\n")
+        dev = self.s.base / "dev"
+        dev.mkdir()
+        (dev / "kernel").write_bytes(b"U-Boot-NG")
+        (dev / "linux").write_bytes(b"6.18 kernel")
+        calls = self.s.base / "layout_calls"
+        (k6 / "layout.sh").write_text(f"""echo "$1" >> '{calls}'
+case "$1" in stockdev) echo '{dev}/linux' ;; show) echo ubootng ;; esac
+""")
+        ubi = self.s.base / "stub" / "ubiupdatevol"
+        ubi.write_text('#!/bin/sh\ncat "$2" > "$1"\n')
+        ubi.chmod(0o755)
+        res = self.s.run("--confirm", "--no-reboot")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual((dev / "linux").read_bytes(), stock)
+        self.assertEqual((dev / "kernel").read_bytes(), b"U-Boot-NG", "U-Boot-NG stays")
+        self.assertEqual(calls.read_text().split(), ["stockdev", "show", "back"])
+        self.assertTrue((self.s.root / "data" / "factory_reset_pending").exists())
+
 
 TOOL_HELP = subprocess.run([sys.executable, str(REPO_DIR / "tools" / "factory_reset.py"), "--help"],
                            capture_output=True, text=True, timeout=30).stdout

@@ -626,6 +626,7 @@ static void load_current_activity(void) {
 static int g_last_emitted_state = -1;
 static char g_last_emitted_act[32] = "";
 static char g_last_emitted_queued[32] = "";
+static char g_last_emitted_target[32] = "";
 static int g_last_emitted_sending = -1;
 static unsigned g_last_emitted_problem;
 
@@ -651,16 +652,20 @@ void orch_problem_json(const orch_problem_t *pr, cJSON *to) {
 
 /* emit 0: the state changes without an event, for a transition whose steps are not queued yet
  * (its event follows once they are, so it carries the right sending flag) */
-static void set_state_ex(orch_state_t st, int emit) {
+/* target: where a starting or stopping state goes (NULL: g_target_act) */
+static void set_state_to(orch_state_t st, int emit, const char *target) {
     AT_SET(g_state, st);
     char line[16];
     snprintf(line, sizeof(line), "%s\n", orch_state_name(st));
     (void)atomic_file_write_str("/tmp/activity_state", line);
     if (!emit) return;
     int sending = orch_is_sending(); /* a held key too, as GET /api/activity */
+    if (st != ORCH_STATE_STARTING && st != ORCH_STATE_STOPPING) target = "";
+    else if (!target) target = g_target_act;
     if ((int)st == g_last_emitted_state && strcmp(g_current_act, g_last_emitted_act) == 0 &&
         strcmp(g_queued_act, g_last_emitted_queued) == 0 && sending == g_last_emitted_sending &&
-        g_problem_seq == g_last_emitted_problem) return;
+        strcmp(target, g_last_emitted_target) == 0 && g_problem_seq == g_last_emitted_problem) return;
+    snprintf(g_last_emitted_target, sizeof(g_last_emitted_target), "%s", target);
     g_last_emitted_problem = g_problem_seq;
     g_last_emitted_state = (int)st;
     g_last_emitted_sending = sending;
@@ -678,12 +683,13 @@ static void set_state_ex(orch_state_t st, int emit) {
     /* the request queued behind the running transition, null when none (spec 3.2, #105) */
     if (g_queued_act[0]) cJSON_AddStringToObject(p, "queued", g_queued_act);
     else cJSON_AddNullToObject(p, "queued");
+    if (target[0]) cJSON_AddStringToObject(p, "target", target);
     orch_problem_json(&g_problem, p);
     hub_events_emit(HUB_EV_ACTIVITY_STATE, p);
 }
 
 static void set_state(orch_state_t st) {
-    set_state_ex(st, 1);
+    set_state_to(st, 1, NULL);
 }
 
 /* The activity file changed (a restore, an import, a reload): the activity the Hub reports as
@@ -4032,7 +4038,7 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
         g_queued_act[0] = '\0';
         /* The events stay those of an empty transition (starting or stopping, then running or
          * idle): the Logitech shim answers a runactivity on them. */
-        set_state(off ? ORCH_STATE_STOPPING : ORCH_STATE_STARTING);
+        set_state_to(off ? ORCH_STATE_STOPPING : ORCH_STATE_STARTING, 1, target_activity_id);
         write_activity_target(target_activity_id); /* a switch, as below: no Help re-send */
         /* not counted as a switch: nothing changes, so a remote's key layer stays on when a
          * client asks again for the activity that runs (an automation, a second tap) */
@@ -4100,7 +4106,7 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
      * same hold of the lock, so no reader sees the Hub between the two with nothing to do. */
     pthread_mutex_lock(&g_act_lock);
     strncpy(g_target_act, target_activity_id, sizeof(g_target_act) - 1);
-    set_state_ex((strcmp(target_activity_id, ORCH_POWEROFF_ID) == 0) ? ORCH_STATE_STOPPING : ORCH_STATE_STARTING, 0);
+    set_state_to((strcmp(target_activity_id, ORCH_POWEROFF_ID) == 0) ? ORCH_STATE_STOPPING : ORCH_STATE_STARTING, 0, NULL);
     g_queued_act[0] = '\0';
     pthread_mutex_unlock(&g_act_lock);
     /* the target before the count: hub_rf that sees the new count and a starting state with no

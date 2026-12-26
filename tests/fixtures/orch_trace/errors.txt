@@ -7,7 +7,7 @@
       0 file /tmp/activity_state: starting
       0 file /tmp/activity_target: errors
       0 file /tmp/activity_switches: 1
-      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"errors"}
       0 progress errors state=1 0/9 error=0 failed=-1 "Starting switch..."
       0   -> 0
       0   status -1 target=errors state=1 busy=1 sending=1 queued=
@@ -23,7 +23,7 @@
    4000 file /tmp/activity_target: -1
    4000 file /tmp/activity_switches: 2
    4000 btstack stop_reconnect
-   4000 event activity_state {"activity":"-1","state":3,"stateName":"stopping","busy":true,"sending":true,"queued":null}
+   4000 event activity_state {"activity":"-1","state":3,"stateName":"stopping","busy":true,"sending":true,"queued":null,"target":"-1"}
    4000 progress -1 state=3 0/4 error=0 failed=-1 "Starting switch..."
    4000   -> 0
    4000   status -1 target=-1 state=3 busy=1 sending=1 queued=
@@ -51,7 +51,7 @@
       0 file /tmp/activity_state: starting
       0 file /tmp/activity_target: errors
       0 file /tmp/activity_switches: 1
-      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"errors"}
       0 progress errors state=1 0/9 error=0 failed=-1 "Starting switch..."
       0   -> 0
       0   status -1 target=errors state=1 busy=1 sending=1 queued=
@@ -67,7 +67,7 @@
    4000 file /tmp/activity_target: -1
    4000 file /tmp/activity_switches: 2
    4000 btstack stop_reconnect
-   4000 event activity_state {"activity":"-1","state":3,"stateName":"stopping","busy":true,"sending":true,"queued":null}
+   4000 event activity_state {"activity":"-1","state":3,"stateName":"stopping","busy":true,"sending":true,"queued":null,"target":"-1"}
    4000 progress -1 state=3 0/4 error=0 failed=-1 "Starting switch..."
    4000   -> 0
    4000   status -1 target=-1 state=3 busy=1 sending=1 queued=

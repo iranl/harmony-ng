@@ -53,7 +53,7 @@ use it to decide whether an install or update fits.
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "device_state_commands", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_help_fix", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "fsm", "step_conditions"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "device_state_commands", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_help_fix", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "fsm", "step_conditions", "plugin_events", "linked_devices", "activity_target"],
     "ir_outputs": 3,
     "legacy_enabled": false,
     "mdns_enabled": true,
@@ -169,10 +169,10 @@ use it to decide whether an install or update fits.
     `activity_restart` (`POST /api/activity-restart` and the `restart_activity` action, 4.3b and
     10.4a; a power off with `"resendOff": true` while off sends the discrete power offs again, 4.4),
     `step_conditions` (`If` steps in an activity's sequences, 4.6c; a Hub without this flag drops such a
-    step with both its branches on save, import and load). Specified, not implemented yet, so no firmware
-    lists them ([#1196](https://github.com/Harmony-NG/harmony-ng/discussions/1196)): `plugin_events` (the Hub sends a plugin the events its manifest names, `docs/PLUGINS.md`, "Events
-    from the Hub"), `linked_devices` (a device's `linkedDevices`, 3.12), `activity_target` (`target` in
-    the activity state while an activity starts or stops, 4.2 and 10.8).
+    step with both its branches on save, import and load), `plugin_events` (the Hub sends a plugin the
+    events its manifest names, `docs/PLUGINS.md`, "Events from the Hub"), `linked_devices` (a device's
+    `linkedDevices`, 3.12), `activity_target` (`target` in the activity state while an activity starts
+    or stops, 4.2 and 10.8).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -1578,7 +1578,7 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   Its `inputs` are the `options` of its input `select` (12.2): a save may send them back as
   `GET /api/inventory` gives them, and is refused (`400`) when they differ.
   A Combined device's `ha` commands follow 3.10.
-- `linkedDevices` (every kind of device; specified, not implemented yet): the ids of the devices that
+- `linkedDevices` (every kind of device; capability `linked_devices`): the ids of the devices that
   work together with this one. 3.12 has the rules.
 - `stateSource` (`bt_link`, `probe`, `ha`, `plugin` or `assumed`) and `stateProbe` (an object
   `{"host", "port"}` or `{"url"}`) choose how the Hub knows the device's state (section 13, 13.1
@@ -2169,8 +2169,7 @@ them at it, and deletes them, in one request. Admin only.
   `preview`, `"preview": true` as well. `device` holds no connection secrets.
 
 ### 3.12 Linked Devices
-**Specified, not implemented yet** ([#1196](https://github.com/Harmony-NG/harmony-ng/discussions/1196)): until a Hub lists
-the capability `linked_devices`, it ignores the field.
+Capability `linked_devices`; a Hub without it ignores the field.
 
 The user links devices that work together, for example a TV and its soundbar. The plugin of each of
 them then also gets the events of the other one (`docs/PLUGINS.md`, "Events from the Hub").
@@ -2200,7 +2199,8 @@ them then also gets the events of the other one (`docs/PLUGINS.md`, "Events from
   their `icon`. A device that left the export is not kept because of a link.
 - **Loading and import** (9.2). A link that only one of the two devices names counts and is completed.
   An id the list does not have, the device's own id and links over the limit are left out, with one log
-  line each.
+  line each. An import keeps the Hub's own `HomeAssistant` devices, and their link with a device of the
+  file counts only when both name it: the same id can be another device there.
 - **Older firmware** keeps only the device fields it knows: after a downgrade the links are lost
   the next time it writes the devices file.
 - A change of links is a change of `devices` in `config_changed` (10.10), and counts from the next
@@ -2257,8 +2257,7 @@ Returns active activity and orchestration status.
     request (then `busy` is `false` and `sending` `true`; it starts when the request's warm-up
     begins, 4.4b).
   - `target`: only while `state` is `1` or `3`: the activity the Hub is going to, `"-1"` for a power off.
-    `activity` is still the previous one then. Specified, not implemented yet: only a Hub with the capability
-    `activity_target` sends it.
+    `activity` is still the previous one then. Capability `activity_target`.
   - `ask`, `failed`: only while there is something to say: the step that waits for an answer, and the
     step that ended the last transition (4.3a).
 
@@ -2405,7 +2404,7 @@ otherwise with `on_fail` (4.6). Capability `fsm`.
 - **`"on_fail": "ask"`**: the transition waits at that step, for 60 s at most, and the activity state
   (4.2, 10.8) says what about:
   ```json
-  {"activity": "-1", "state": 1, "busy": true, "sending": true, "queued": null,
+  {"activity": "-1", "state": 1, "target": "123456", "busy": true, "sending": true, "queued": null,
    "ask": {"activity": "123456", "step": 2, "device": "70321456", "command": "InputHdmi2",
            "reason": "host not connected"}}
   ```
@@ -6421,6 +6420,7 @@ or `stopping`) or is dropped.
   "activity": "123456",
   "state": 1,
   "stateName": "starting",
+  "target": "789012",
   "busy": true,
   "sending": true,
   "queued": "-1"
@@ -6428,7 +6428,7 @@ or `stopping`) or is dropped.
 ```
 - `state`: `0` idle, `1` starting, `2` running, `3` stopping; `stateName` is the same as a word.
 - `activity` is `"-1"` when idle; while starting it is still the previous activity.
-- `target` (specified, not implemented yet: capability `activity_target`), only while `state` is `1` or `3`: the activity the Hub is
+- `target` (capability `activity_target`), only while `state` is `1` or `3`: the activity the Hub is
   going to, `"-1"` for a power off. When another request takes over a running transition (4.3), the event
   comes again with the new `target`, also when nothing else in it changed.
 - `ask` and `failed` (4.3a), only while there is something to say: the event is sent when a step
@@ -6696,7 +6696,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "device_state_commands", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_command", "device_state_media", "fsm", "step_conditions", "ha_light_color", "ha_climate"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "device_state_commands", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_command", "device_state_media", "fsm", "step_conditions", "ha_light_color", "ha_climate", "plugin_events", "linked_devices", "activity_target"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "update_available": false, "remote_version": "v2.2.0",
           "last_check": 1762380000, "auth_enabled": false, "uptime_sec": 34821},
@@ -8561,7 +8561,7 @@ texts of a Bluetooth `NACK` with its reason word (`no_host`, `link_closed`, `que
 - **`activity_progress` (10.9)** reports a transition step by step; `device_command` reports
   each command, and its `step` names the frame of the same step.
 - **`device_state` (13.5)** says what a device is; `device_command` says what the Hub sent it.
-- **`command_sent`** (specified, not implemented yet) goes to plugins that ask for it only (`docs/PLUGINS.md`, "Events from the Hub").
+- **`command_sent`** goes to plugins that ask for it only (`docs/PLUGINS.md`, "Events from the Hub").
   It says that a command went out, at that moment; `device_command` says what came of it, for a
   `verified` step only when its wait is over. It does not go over the bus: it takes no `seq`, so the
   other clients see no gap.

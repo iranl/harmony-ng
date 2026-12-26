@@ -7,7 +7,7 @@
       0 file /tmp/activity_state: starting
       0 file /tmp/activity_target: movie
       0 file /tmp/activity_switches: 1
-      0 event activity_state {"activity":"game","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+      0 event activity_state {"activity":"game","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"movie"}
       0 progress movie state=1 0/12 error=0 failed=-1 "Starting switch..."
       0   -> 0
       0   status game target=movie state=1 busy=1 sending=1 queued=
@@ -56,7 +56,7 @@
       0 file /tmp/activity_state: starting
       0 file /tmp/activity_target: movie
       0 file /tmp/activity_switches: 1
-      0 event activity_state {"activity":"game","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+      0 event activity_state {"activity":"game","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"movie"}
       0 progress movie state=1 0/12 error=0 failed=-1 "Starting switch..."
       0   -> 0
       0   status game target=movie state=1 busy=1 sending=1 queued=
