@@ -11,7 +11,8 @@ hub_daemon does with its answer.
    refused before hub_rf (slot, button, action).
 2. The button event of the key (source "activity_key"): for a tap, not for a hold, not for a
    refusal (nothing sent), not for a favorite.
-3. POST /api/favorite, GET /api/activity-keys and GET /api/favorites (slot and activity passed on).
+3. POST /api/favorite, GET /api/activity-keys and GET /api/favorites (slot and activity passed on,
+   a refusal of hub_rf with its HTTP status, reason and error).
 4. WebSocket actions activity_key and favorite: acks named after the action, with msgId, the
    resolved fields, and a "reason" on a refusal.
 5. Roles: a user (role user) may use all four routes and both actions.
@@ -42,6 +43,8 @@ USERS = {
     ],
 }
 failed = 0
+# slot: the reason the fake hub_rf refuses its key list and its favorites with
+LIST_REFUSALS = {3: "no_map", 5: "something_new"}
 rf_requests = []  # (path, body) of every request the fake hub_rf got
 rf_lock = threading.Lock()
 
@@ -100,6 +103,8 @@ class FakeRf(http.server.BaseHTTPRequestHandler):
             rf_requests.append((self.path, body))
         if self.path == "/api/rf/key-run":
             out = key_answer(body)
+        elif self.path in ("/api/rf/key-list", "/api/rf/favorite-list") and body.get("slot") in LIST_REFUSALS:
+            out = {"ok": False, "reason": LIST_REFUSALS[body["slot"]]}
         elif self.path == "/api/rf/key-list":
             out = {"ok": True, "activity": body.get("activity", "10"), "layer": None, "keys": ["Number1", "VolumeUp"]}
             if body.get("detail") is True:
@@ -303,6 +308,12 @@ def main():
         st, r = call("GET", "/api/favorites?detail=1", None, adm)
         check(st == 200 and last_rf("/api/rf/favorite-list") == {"slot": 1}, "GET /api/favorites ignores detail",
               str(last_rf("/api/rf/favorite-list")))
+        for path in ["/api/activity-keys", "/api/favorites"]:
+            for slot, code, reason, error in [(3, 404, "no_map", "the slot has no button map"),
+                                              (5, 500, "something_new", "hub_rf refused")]:
+                st, r = call("GET", "%s?slot=%d" % (path, slot), None, adm)
+                check(st == code and r == {"ok": False, "reason": reason, "error": error},
+                      "GET %s, hub_rf refuses: %d %s" % (path, code, reason), str((st, r)))
         st, r = call("GET", "/api/activity-keys?slot=x", None, adm)
         check(st == 400 and r.get("reason") == "invalid_slot", "?slot=x: 400 invalid_slot", str((st, r)))
         st, r = call("GET", "/api/favorites?activity=20", None, adm)
