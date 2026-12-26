@@ -625,7 +625,7 @@ static uint8_t blob_start(const rf_frame_t *f) {
         }
     }
     if (!s_blob.file) return RF_BLOB_NO_SPACE;
-    s_blob.pos = 0;
+    s_blob.pos = UINT32_MAX; /* a file kept open from before is anywhere */
     s_blob.open = true;
     s_blob.resumable = true;
     s_blob.contig = 0;
@@ -658,6 +658,7 @@ static bool blob_digest_ok(const uint8_t *want20) {
         total += n;
     }
     if (f != s_blob.file) fclose(f);
+    else s_blob.pos = UINT32_MAX; /* read to its end: the next write seeks */
     uint8_t digest[32];
     sha256_final(digest, &ctx);
     return total == s_blob.size && ~crc == s_blob.crc && memcmp(digest, want20, 20) == 0;

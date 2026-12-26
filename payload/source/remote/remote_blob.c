@@ -177,7 +177,7 @@ static uint8_t blob_start(const rf_frame_t *f) {
         }
     }
     if (!s_blob.file) return RF_BLOB_NO_SPACE;
-    s_blob.pos = 0;
+    s_blob.pos = UINT32_MAX; /* a file kept open from before is anywhere */
     s_blob.open = true;
     s_blob.resumable = true;
     s_blob.contig = 0;

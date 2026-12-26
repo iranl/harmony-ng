@@ -140,8 +140,7 @@ back_to_stock_layout() {
 # The device of the volume this 6.18 kernel booted from: "linux" where "kernel" holds U-Boot-NG
 linux_dev() {
     want=kernel
-    dev=$(kernel_dev)
-    case "$(dd if="$dev" bs=64 count=1 2>/dev/null | dd bs=1 skip=32 count=9 2>/dev/null)" in U-Boot-NG) want=linux ;; esac
+    under_ubootng && want=linux
     for v in /sys/class/ubi/ubi0_*; do
         [ "$(cat $v/name 2>/dev/null)" = $want ] && echo /dev/${v##*/}
     done
