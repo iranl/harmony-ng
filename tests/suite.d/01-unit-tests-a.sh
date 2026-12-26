@@ -138,12 +138,13 @@ build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_r
     "$REPO_ROOT/payload/source/remote_plugin_pkg.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_remote_plugin_pkg"
 # Remote plugins on the remote: theme and app installs, bundled themes and their removal mark, the
 # room check and the plugin list with the free space, the archive checks before root unpacks, file
-# modes, the owner of the work folder and of a USB request (the plugin folders in a test folder)
+# modes, the owner of the work folder and of a USB request, a blob that starts during the main
+# loop's idle check (the plugin folders in a test folder)
 RPT="$BUILD_DIR/rplugin_root"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
     -DTEST_ROOT="\"$RPT\"" -DRPLUGIN_THEME_DIR="\"$RPT/themes\"" -DRPLUGIN_APP_DIR="\"$RPT/plugins\"" -DRPLUGIN_DATA_DIR="\"$RPT/plugin-data\"" -DRPLUGIN_OTA_PKG_THEMES="\"$RPT/ota/themes\"" \
     -DRPLUGIN_WORK_DIR="\"$RPT/work\"" -DRPLUGIN_TRIGGER_DIR="\"$RPT\"" \
-    -Wl,--wrap=statvfs,--wrap=uname,--wrap=rf_send_frame,--wrap=remote_plugin_app_install_check,--wrap=remote_plugin_app_running,--wrap=remote_plugin_app_prepare_data,--wrap=lstat \
+    -Wl,--wrap=statvfs,--wrap=uname,--wrap=rf_send_frame,--wrap=get_monotonic_ms,--wrap=remote_plugin_app_install_check,--wrap=remote_plugin_app_running,--wrap=remote_plugin_app_prepare_data,--wrap=lstat \
     -o "$BUILD_DIR/test_remote_plugin" "$SCRIPT_DIR/test_remote_plugin.c" \
     "$REPO_ROOT"/payload/source/remote/{remote_config,remote_fb,remote_i18n,remote_input,remote_power,remote_battery,remote_flightlog,remote_present,remote_rf,remote_rf_ota,remote_rf_sync,remote_ha,remote_ir,remote_blob,remote_ir_tx,remote_ir_rx,remote_ir_codec,remote_ui_ir_learn,remote_state,remote_ui,remote_ui_activities,remote_ui_devices,remote_ui_numpad,remote_ui_favorites,remote_ui_gestures,remote_ui_pairing,remote_ui_menu,remote_ui_help,remote_ui_sleep,remote_ui_steps,remote_ui_fixes,remote_ui_activity,remote_link,remote_ui_settings,remote_ui_settings_actions,remote_theme,remote_ui_scroll,remote_transition,remote_nav,remote_plugin,remote_plugin_app,remote_plugin_view,../remote_plugin_pkg}.c \
     "$REPO_ROOT"/payload/source/{remote_stock_icons,cJSON,sha256,timezone_db}.c -lpthread -lm && "$BUILD_DIR/test_remote_plugin"
