@@ -210,22 +210,22 @@ int main(void) {
     f = fopen(CURRENT_ACT_FILE, "w");
     if (f) { fputs("4\n", f); fclose(f); }
     dispatch_bd_button_event("up", 1);
-    wait_requests(1);
-    dispatch_bd_button_event("up", 0);
     wait_requests(2);
+    dispatch_bd_button_event("up", 0);
+    wait_requests(4);
     f = fopen(CURRENT_ACT_FILE, "w");
     if (f) { fputs("-1\n", f); fclose(f); }
     dispatch_bd_button_event("up", 1);
-    wait_requests(3);
+    wait_requests(6);
     cJSON_DeleteItemFromObjectCaseSensitive(base, "classic:up");
     dispatch_bd_button_event("up", 0);
-    wait_requests(4);
+    wait_requests(8);
     dispatch_button_event(&s_inputs[0], "up", 1);
-    wait_requests(6);
+    wait_requests(10);
     dispatch_bd_button_event("home", 1);
     dispatch_bd_button_event("home", 0);
     dispatch_bd_button_event("stop", 1);
-    wait_requests(9);
+    wait_requests(15);
     const char *bd4 = find_body("/api/ir-send", 0);
     CHECK(bd4 && strstr(bd4, "\"deviceId\":\"9\"") && strstr(bd4, "\"command\":\"Up4\""),
           "a specific Sony activity overrides its default: %s", bd4 ? bd4 : "(none)");
@@ -245,6 +245,58 @@ int main(void) {
     dispatch_bd_button_event("right", 1);
     usleep(100 * 1000);
     CHECK(!find_body("/api/ir-send", 5), "unassigned buttons never send a command");
+
+    /* a classic: binding sends what a shared one sends: the value, the key it came from, events */
+    cJSON_AddItemToObject(base, "classic:red", cJSON_Parse(
+        "{\"action\":\"device_cmd\",\"deviceId\":\"8\",\"command\":\"Input\",\"value\":\"HDMI 2\"}"));
+    reset_requests();
+    dispatch_bd_button_event("red", 1);
+    dispatch_bd_button_event("red", 0);
+    wait_requests(4);
+    const char *cv = find_body("/api/ir-send", 0), *cvr = find_body("/api/ir-send", 1);
+    CHECK(cv && strstr(cv, "\"value\":\"HDMI 2\"") && strstr(cv, "\"origin\":\"bt_remote\"") &&
+          strstr(cv, "\"button\":\"red\"") && cvr && strstr(cvr, "\"release\"") && strstr(cvr, "\"button\":\"red\""),
+          "a classic: binding sends its value and where it came from: %s", cv ? cv : "(none)");
+    const char *e1 = find_body("/api/button-press", 0), *e2 = find_body("/api/button-press", 1);
+    CHECK(e1 && strstr(e1, "\"press\"") && strstr(e1, "\"command\":\"Input\"") &&
+          e2 && strstr(e2, "\"release\"") && strstr(e2, "\"command\":\"Input\"") && !find_body("/api/button-press", 2),
+          "and one press and one release event naming the command");
+    cJSON_DeleteItemFromObjectCaseSensitive(base, "classic:red");
+
+    /* a long command name arrives whole: the request is made to its size */
+    {
+        char name[401];
+        memset(name, 'n', sizeof(name) - 1);
+        name[sizeof(name) - 1] = '\0';
+        cJSON *b = cJSON_CreateObject();
+        cJSON_AddStringToObject(b, "action", "device_cmd");
+        cJSON_AddStringToObject(b, "deviceId", "8");
+        cJSON_AddStringToObject(b, "command", name);
+        cJSON_AddItemToObject(base, "classic:red", b);
+        reset_requests();
+        dispatch_bd_button_event("red", 1);
+        dispatch_bd_button_event("red", 0);
+        wait_requests(4);
+        cJSON *sent = cJSON_Parse(find_body("/api/ir-send", 0)), *ev = cJSON_Parse(find_body("/api/button-press", 0));
+        const char *sc = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(sent, "command"));
+        const char *ec = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "command"));
+        CHECK(sc && strcmp(sc, name) == 0, "a command name of 400 characters is sent whole");
+        CHECK(ec && strcmp(ec, name) == 0, "and so is its button event");
+        cJSON_Delete(sent);
+        cJSON_Delete(ev);
+        cJSON_DeleteItemFromObjectCaseSensitive(base, "classic:red");
+    }
+
+    /* a BLE key held while a Classic HID key goes down and up keeps its release */
+    reset_requests();
+    dispatch_button_event(&s_inputs[0], "up", 1);
+    dispatch_bd_button_event("home", 1);
+    dispatch_bd_button_event("home", 0);
+    dispatch_button_event(&s_inputs[0], "up", 0);
+    wait_requests(7);
+    const char *bl = find_body("/api/ir-send", 1);
+    CHECK(bl && strstr(bl, "\"63\"") && strstr(bl, "\"release\""),
+          "the BLE key's release still goes out: %s", bl ? bl : "(none)");
 
     /* classic:* passthrough: a key with no binding of its own goes to the output device by its code */
     {
@@ -268,14 +320,14 @@ int main(void) {
     reset_requests();
     cJSON_AddItemToObject(base, "classic:*", cJSON_Parse("{\"action\":\"passthrough\",\"deviceId\":\"9\"}"));
     dispatch_bd_button_event("left", 1);
-    wait_requests(1);
-    dispatch_bd_button_event("left", 2);
     wait_requests(2);
+    dispatch_bd_button_event("left", 2);
+    wait_requests(4);
     dispatch_bd_button_event("left", 0);
-    wait_requests(3);
+    wait_requests(6);
     dispatch_bd_button_event("home", 1);
     dispatch_bd_button_event("nokey", 1);
-    wait_requests(4);
+    wait_requests(9);
     const char *pp = find_body("/api/ir-send", 0), *ph = find_body("/api/ir-send", 1),
                *pr = find_body("/api/ir-send", 2);
     CHECK(pp && strstr(pp, "\"deviceId\":\"9\"") && strstr(pp, "\"keyCode\":\"PS3:57\"") &&
@@ -284,6 +336,10 @@ int main(void) {
     CHECK(ph && strstr(ph, "\"action\":\"hold\"") && strstr(ph, "PS3:57") &&
           pr && strstr(pr, "\"action\":\"release\"") && strstr(pr, "PS3:57"),
           "passthrough holds and releases the same key");
+    const char *pe = find_body("/api/button-press", 0), *per = find_body("/api/button-press", 2);
+    CHECK(pp && strstr(pp, "\"button\":\"left\"") && strstr(pp, "\"origin\":\"bt_remote\"") &&
+          pe && strstr(pe, "\"left\"") && strstr(pe, "\"press\"") && per && strstr(per, "\"release\""),
+          "a passed-through key names itself and gives its events");
     CHECK(find_body("/api/activity-start", 0) && !find_body("/api/ir-send", 3),
           "an own binding wins over the passthrough, and a key the input plugin lacks sends nothing");
     /* an input whose codes are not the BD Remote's: its key keeps the shared map's binding */
@@ -330,6 +386,19 @@ int main(void) {
     }
     usleep(300 * 1000);
     CHECK(find_body("/api/ir-send", 0) == NULL, "none of them went to hub_daemon too");
+
+    /* a key bound to nothing lifts the host's keys when it comes up, but not while the other remote
+     * holds a key, which may be the host's */
+    dispatch_bd_button_event("right", 1);
+    s_reports[0] = s_reports[1] = 0;
+    dispatch_button_event(&s_inputs[0], "b_none", 1);
+    dispatch_button_event(&s_inputs[0], "b_none", 0);
+    CHECK(s_reports[0] + s_reports[1] == 0, "a BLE key bound to nothing lifts no key while a Classic HID key is held");
+    dispatch_bd_button_event("right", 0);
+    s_reports[0] = s_reports[1] = 0;
+    dispatch_button_event(&s_inputs[0], "b_none", 1);
+    dispatch_button_event(&s_inputs[0], "b_none", 0);
+    CHECK(s_reports[0] + s_reports[1] > 0, "and lifts them once it is up");
 
     /* "Auto" target: the first connected host is the current one. A press and its release, as a
      * remote sends them: a release goes with its press, and one with no press sends nothing. */

@@ -1707,6 +1707,17 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
                               : NULL;
     if (ir_alt_code) is_plugin = 0;
 
+    /* The output plugin check of a "PS3:" key below, for a Combined device: its command's transport
+     * says plugin, but a data-only output plugin has no process to send it to */
+    if (combined && !is_macro_cmd && is_plugin && plugin_id[0] && strncasecmp(keycode_str, "PS3:", 4) == 0) {
+        int out_state = plugin_mgr_output_plugin_state(plugin_id);
+        if (out_state < 0) return -1;
+        if (out_state > 0) {
+            is_plugin = 0;
+            is_bt = 1;
+        }
+    }
+
     uint8_t ir_ports = IR_PORT_ALL;
     cJSON *j_cp = cJSON_GetObjectItemCaseSensitive(target_dev, "controlPort");
     if (j_cp && cJSON_IsNumber(j_cp)) {

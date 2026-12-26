@@ -4034,7 +4034,10 @@ the active plugin's `remote_definition.pairing`.
 
 Keys go through the Bluetooth remote map (`POST /api/remote-mapping-save`). A `classic:<button>`
 entry takes priority over the shared `<button>` entry (matching `classic_input.scoped_mapping` in
-`GET /api/bt-status`). Button names come from the active plugin's manifest, not the Hub (for
+`GET /api/bt-status`). A `classic:<button>` binding and the `classic:*` passthrough send what a
+shared entry sends (`origin`, `button`, the binding's `value`) and give the same button events
+(10.13). The remote is an input of its own: its keys do not end a key held on the BLE remote. With
+more than one Bluetooth adapter (6.10) the `default` one takes this remote. Button names come from the active plugin's manifest, not the Hub (for
 example, the `ps3-bd-remote` manifest maps `0x5d` to `back` and `0x0e` to `return`). Admin only,
 like `/api/bt-pairing`.
 
@@ -4443,7 +4446,7 @@ one `hub_btstack`, on `hci0`, exactly as before.
 (`/tmp/hub_btstack-usb1.sock`, `/tmp/hub_btstack_status-usb1.json`, `/tmp/bthid_input-usb1`,
 `/tmp/hub-btstack-usb1.log`) and `/data/harmony/bt/<id>/` for the files of `/data/harmony`
 (`btstack_keys.tlv`, `bthid_host_target`, `bt_host_profiles`, `bt_remote_target`,
-`bt_bd_addr.conf`). An instance only reconnects the hosts routed to it, and only the instance
+`bt_bd_addr.conf`, `bt_classic_input`). An instance only reconnects the hosts routed to it, and only the instance
 with the BLE remote looks for it. With more than one adapter the status file (6.1) also has
 `instance`, `hci`, `addr` (the controller's address), `manufacturer` (its company id, `-1` before
 the controller is up) and `roles` (a list), and the replies say whose they are (6.9).

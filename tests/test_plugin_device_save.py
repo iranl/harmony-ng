@@ -294,6 +294,20 @@ def main():
                 check(st != 200, "disabled output plugin refuses PS3:54 send", str((st, res)))
                 st, res = hub.http_post("/api/plugins/action", {"id": "ps3", "action": "enable"})
                 check(st == 200 and res.get("running"), "ps3 output plugin re-enabled", str(res))
+                st, res = hub.http_post("/api/device-save", {"id": ps3_dev["id"], "name": "PS3", "type": "Combined",
+                                                             "transports": ["plugin"], "plugin": "ps3",
+                                                             "commands": [{"name": "DirectionUp", "transport": "plugin",
+                                                                           "plugin": "ps3", "keyCode": "PS3:54"}]})
+                check(st == 200, "ps3 device saved as Combined", str((st, res)))
+                st, res, pipe_data = send_ps3("PS3:54")
+                check(st == 200 and "PS3 54" in pipe_data, "a Combined device's PS3: command reaches the pipe",
+                      str((st, res, pipe_data)))
+                st, res = hub.http_post("/api/plugins/action", {"id": "ps3", "action": "disable"})
+                check(st == 200 and not res.get("running"), "ps3 output plugin disabled again", str(res))
+                st, res, pipe_data = send_ps3("PS3:54")
+                check(st != 200 and "PS3" not in pipe_data,
+                      "a disabled output plugin refuses a Combined device's command, and nothing reaches the pipe",
+                      str((st, res, pipe_data)))
                 hub.http_post("/api/device-delete", {"id": ps3_dev["id"]})
             hub.http_post("/api/plugins/uninstall", {"id": "ps3"})
 
