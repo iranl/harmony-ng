@@ -74,6 +74,8 @@ enum {
     DS_F_TITLE = 64, DS_F_ARTIST = 128, DS_F_ALBUM = 256, DS_F_ELAPSED = 512, DS_F_DURATION = 1024,
     DS_F_COLOR_TEMP = 2048, DS_F_HUE = 4096, DS_F_MODE = 8192, DS_F_FAN_MODE = 16384, DS_F_TEMPERATURE = 32768
 };
+/* What changed an entry since its last event: the Hub or another source, or only its plugin's own report */
+enum { DS_DIRTY = 1, DS_DIRTY_OWN = 2 };
 enum { DS_PLAY_PLAYING = 1, DS_PLAY_PAUSED, DS_PLAY_IDLE };
 
 typedef struct {
@@ -105,7 +107,7 @@ typedef struct {
     long long since_wall;     /* since in Hub clock seconds as last given; 0: not yet (13.5) */
     long long value_ms;       /* monotonic time the source last gave a value; 0: never (age null) */
     long long last_emit_ms;   /* last device_state event with this entry; 0: never */
-    int dirty;                /* changed since that event */
+    int dirty;                /* changed since that event: DS_DIRTY, DS_DIRTY_OWN, or both */
     /* bt_link */
     char bdaddr[18];
     int bt_hold;              /* the host closed its link: off at bt_end_ms + hold if still down */
@@ -273,7 +275,7 @@ static void ds_set(ds_entry_t *e, int available, int power, long long now) {
     e->power = power;
     e->since_ms = now;
     e->since_wall = 0;
-    e->dirty = 1;
+    e->dirty = DS_DIRTY;
 }
 
 static ds_entry_t *find_entry(const char *id) {
@@ -340,7 +342,7 @@ static void ds_input_follow_list(ds_entry_t *e, const cJSON *dev, long long now)
         e->since_ms = now;
         e->since_wall = 0;
     }
-    e->dirty = 1;
+    e->dirty = DS_DIRTY;
 }
 
 /* Rebuilds the table from the device list (13.1). An entry whose source, Bluetooth address or
@@ -426,7 +428,7 @@ static void ds_reload_locked(const cJSON *root, long long now) {
         e->available = 0;
         e->power = DS_P_UNKNOWN;
         e->since_ms = now;
-        e->dirty = 1;
+        e->dirty = DS_DIRTY;
         if (old) {
             e->last_emit_ms = old->last_emit_ms; /* still at most one event a second */
             e->rule = old->rule;                 /* the commands went to the same device */
@@ -624,17 +626,17 @@ static void ds_set_reported(ds_entry_t *e, int available, int power, const ds_fi
     if (input_changed) {
         e->since_ms = now;
         e->since_wall = 0;
-        e->dirty = 1;
+        e->dirty = DS_DIRTY;
     }
-    if (other_changed) e->dirty = 1;
+    if (other_changed) e->dirty = DS_DIRTY;
     if (!has_el) {
         e->elapsed_ms = 0;
         e->elapsed_wall_ms = 0;
-        if (had_el) e->dirty = 1;
+        if (had_el) e->dirty = DS_DIRTY;
     } else if (!had_el) {
         e->elapsed_ms = now;
         e->elapsed_wall_ms = 0;
-        e->dirty = 1;
+        e->dirty = DS_DIRTY;
     } else if (other_changed) {
         e->elapsed_ms = now;
         e->elapsed_wall_ms = 0;
@@ -644,7 +646,7 @@ static void ds_set_reported(ds_entry_t *e, int available, int power, const ds_fi
             : (double)e->rep.elapsed;
         double diff = (double)f->elapsed - expected;
         if (diff < 0) diff = -diff;
-        if (diff > 2.0) e->dirty = 1;
+        if (diff > 2.0) e->dirty = DS_DIRTY;
         e->elapsed_ms = now;
         e->elapsed_wall_ms = 0;
     }
@@ -959,6 +961,15 @@ static void add_u53(cJSON *o, const char *key, long long v) {
     cJSON_AddRawToObject(o, key, buf);
 }
 
+/* ds_set_reported() for a report: what a plugin says of its own device is marked as its own change */
+static void ds_set_from_report(ds_entry_t *e, int is_plugin, int available, int power, const ds_fields_t *f,
+                               const ds_media_t *media, long long now) {
+    int was = e->dirty;
+    e->dirty = 0;
+    ds_set_reported(e, available, power, f, media, now);
+    e->dirty = was | (e->dirty ? (is_plugin ? DS_DIRTY_OWN : DS_DIRTY) : 0);
+}
+
 /* The order, rate and apply rules of a report whose whole-report 400 and 403 checks passed and
  * whose devices were looked up (13.4). Returns the HTTP code; *out the answer. */
 static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON **out) {
@@ -1033,7 +1044,7 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
                 cJSON_AddItemToArray(dropped, o);
             }
         }
-        ds_set_reported(e, re->available, re->power, &re->f, re->media, now);
+        ds_set_from_report(e, is_plugin, re->available, re->power, &re->f, re->media, now);
         e->value_ms = now;
         ds_seen(e);
         seen[e - g_ent] = 1;
@@ -1043,10 +1054,10 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
      * entry was rejected, goes to unknown */
     for (int i = 0; i < g_n; i++) {
         if (!is_plugin && g_ent[i].source == STATE_SRC_HA && !seen[i]) {
-            ds_set_reported(&g_ent[i], 0, DS_P_UNKNOWN, NULL, NULL, now);
+            ds_set_from_report(&g_ent[i], 0, 0, DS_P_UNKNOWN, NULL, NULL, now);
         } else if (is_plugin && g_ent[i].source == STATE_SRC_PLUGIN &&
                    strcmp(g_ent[i].plugin, r->reporter) == 0 && !seen[i]) {
-            ds_set_reported(&g_ent[i], 0, DS_P_UNKNOWN, NULL, NULL, now);
+            ds_set_from_report(&g_ent[i], 1, 0, DS_P_UNKNOWN, NULL, NULL, now);
         }
     }
     rep->known = 1;
@@ -1258,6 +1269,7 @@ static cJSON *ds_take_event_locked(long long now, long long wall_ms) {
         cJSON_Delete(payload);
         return NULL;
     }
+    cJSON *own = NULL; /* device -> the plugin whose own report is all that changed */
     int done = 0;
     for (; done < g_n_removed; done++) {
         if (find_entry(g_removed[done])) continue; /* back in the list: its entry says it all */
@@ -1276,6 +1288,10 @@ static cJSON *ds_take_event_locked(long long now, long long wall_ms) {
         cJSON *o = entry_json(e, now, wall_ms);
         if (!o) break;
         cJSON_AddItemToArray(arr, o);
+        if (e->dirty == DS_DIRTY_OWN) { /* that plugin need not hear it back (plugin_events.c) */
+            if (!own) own = cJSON_AddObjectToObject(cJSON_AddObjectToObject(payload, HUB_EVENT_NOTE), "own");
+            cJSON_AddStringToObject(own, e->id, e->plugin);
+        }
         e->dirty = 0;
         e->last_emit_ms = now;
     }

@@ -59,7 +59,7 @@ HUB_DAEMON_SOURCES = [
     "http_api_activities.c", "http_api_devices.c", "http_api_device_combine.c", "device_combine.c", "http_api_commands.c",
     "http_api_custom_icons.c", "icon_pack.c", "http_api_network.c", "hub_network_util.c", "wifi_config.c",
     "http_api_remotes.c", "http_api_ota.c", "http_api_backup.c", "backup_secrets.c", "http_api_system.c", "http_api_ssh_keys.c", "ssh_keys.c",
-    "http_api_plugins.c", "plugin_mgr.c", "plugin_ipc.c",
+    "http_api_plugins.c", "plugin_mgr.c", "plugin_events.c", "plugin_ipc.c",
     "http_api_remote_plugins.c", "remote_plugin_pkg.c", "remote_plugin_catalog.c", "remote_plugin_gateway.c",
     "config_store.c", "bt_migrate.c", "remote_map_compact.c", "config_sanitize.c", "orchestrator.c",
     "orchestrator_queue.c", "sleep_timer.c", "activity_step_file.c", "hub_mqtt.c", "hub_mqtt_topics.c", "hub_mqtt_ha.c", "hub_ws.c", "hub_ntp.c",

@@ -100,6 +100,20 @@ int state_probe_parse(const cJSON *probe, state_probe_t *out, char *err, size_t 
  * netHost:netPort of an HTTP or TCP device, or of a combined device's first http or tcp
  * transport (13.3). The 32-probe limit is the caller's. */
 int device_state_source(const cJSON *dev, state_probe_t *target, char *why, size_t why_sz);
+
+/* Linked devices (docs/API.md 3.12): "linkedDevices" holds the ids of the devices that work together
+ * with this one, on both of them. They only decide whose events a plugin gets (plugin_events.h). */
+#define DEVICE_LINKS_MAX 16
+/* A device's list becomes this one (NULL, null or []: none), and the other devices of devs follow.
+ * -1 with the reason in err and nothing changed: an id of its own, unknown, twice, one too many. */
+int device_links_set(cJSON *devs, cJSON *dev, const cJSON *list, char *err, size_t err_sz);
+/* No device of devs is linked to id any more (it is deleted, or combined into another). The save that
+ * follows would leave the links out too, but as a mistake of the file, with a line in the log for each. */
+void device_links_drop(cJSON *devs, const char *id);
+/* Only links that can be kept, on both devices: what a load, a save and an import store */
+void device_links_clean(cJSON *devs);
+/* 1 when dev names id in its links */
+int device_links_has(const cJSON *dev, const char *id);
 int device_command_name_count(const cJSON *dev, const char *name);
 int device_commands_duplicate(const cJSON *dev, char *dup, size_t dup_sz);
 int device_command_slot_shared(const cJSON *dev, const cJSON *cmd, char *dup, size_t dup_sz);

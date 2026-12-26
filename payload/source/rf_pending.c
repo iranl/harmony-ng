@@ -58,7 +58,8 @@ static const struct { const char *key, *def; } k_settings[] = {
 static const char *const k_hub_only[] = {
     "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs", "tcpCloseDelayMs",
     "httpHeaders", "httpAuthType", "httpUser", "httpPassword", "httpToken", "stateSource", "stateProbe",
-    "btAutoReconnect", "btReconnectDurationSec", "btReconnectDelaySec", "inputs", "inputSwitching", NULL
+    "btAutoReconnect", "btReconnectDurationSec", "btReconnectDelaySec", "inputs", "inputSwitching",
+    "linkedDevices", NULL
 };
 
 static const cJSON *get(const cJSON *obj, const char *key) {
