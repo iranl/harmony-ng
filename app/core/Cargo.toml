@@ -12,6 +12,7 @@ name = "hng_core"
 path = "src/lib.rs"
 
 [dependencies]
+base64.workspace = true
 flate2.workspace = true
 getrandom.workspace = true
 md-5.workspace = true
