@@ -1197,6 +1197,23 @@ static void on_device_state_report(const char *topic, const char *payload, size_
                             cJSON_GetArraySize(drop), dev ? dev : "?", why ? why : "?");
             }
         }
+        /* command names left out, the entry applied without them: the same */
+        static uint64_t cmd_drop_warned_ms;
+        const cJSON *cdrop = ans ? cJSON_GetObjectItemCaseSensitive(ans, "commands_dropped") : NULL;
+        if (cJSON_IsArray(cdrop) && cJSON_GetArraySize(cdrop) > 0) {
+            const cJSON *first = cJSON_GetArrayItem(cdrop, 0);
+            const char *dev = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first, "device"));
+            const char *why = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first, "error"));
+            uint64_t now = mono_ms();
+            if (!cmd_drop_warned_ms || now - cmd_drop_warned_ms >= 60000) {
+                HUB_LOG_WARN("MQTT device_state/report: commands of %d device(s) dropped (first %s: %s)",
+                             cJSON_GetArraySize(cdrop), dev ? dev : "?", why ? why : "?");
+                cmd_drop_warned_ms = now ? now : 1;
+            } else {
+                HUB_LOG_DEV("MQTT device_state/report: commands of %d device(s) dropped (first %s: %s)",
+                            cJSON_GetArraySize(cdrop), dev ? dev : "?", why ? why : "?");
+            }
+        }
     }
     cJSON_Delete(ans);
 }

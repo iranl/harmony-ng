@@ -53,7 +53,7 @@ use it to decide whether an install or update fits.
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_help_fix", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "fsm", "step_conditions"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "device_state_commands", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_help_fix", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "fsm", "step_conditions"],
     "ir_outputs": 3,
     "legacy_enabled": false,
     "mdns_enabled": true,
@@ -136,6 +136,7 @@ use it to decide whether an install or update fits.
     /api/device-state`, the `device_state` event, the snapshot's `device_state`, MQTT
     `<base>/device_state`), `device_state_reports` (reports of the `ha` source accepted, 13.4: the
     `device_state` action, `POST /api/device-state`, MQTT `<base>/device_state/report`),
+    `device_state_commands` (a report entry's `commands`, the state of single commands, 13.4),
     `input_switching` (an activity picks a device's input from its menu, 4.6a),
     `plugin_reply` (command reply datagrams over `HARMONY_HUB_SOCKET` and `"wait"` on
     `POST /api/ir-send`), `plugin_state` (plugin state datagrams over `HARMONY_HUB_SOCKET`, 13.4),
@@ -6629,7 +6630,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_command", "device_state_media", "fsm", "step_conditions", "ha_light_color", "ha_climate"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "device_state_commands", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_command", "device_state_media", "fsm", "step_conditions", "ha_light_color", "ha_climate"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "update_available": false, "remote_version": "v2.2.0",
           "last_check": 1762380000, "auth_enabled": false, "uptime_sec": 34821},
@@ -8013,6 +8014,7 @@ A reporter sends the state of every device it reports in one object:
 | `color_temp`, `hue` | 0 to 1 each (capability `ha_light_color`), a light's white (0 the warmest, 1 the coldest) and colour (0 to 1 for 0 to 360 degrees); each may be null or left out. A light shows one of them: the reporter fills in the one its `color_mode` names and sends null for the other, since Home Assistant can give an `hs_color` for a light in white too. A light with only colours names no white: there a colour close to a white Home Assistant mixes is sent as that `color_temp`. A colour without saturation has no `hue`: null |
 | `mode`, `fan_mode` | string of 1 to 31 bytes each (capability `ha_climate`), a thermostat's mode and fan speed: one of the `options` of its `select` with that `stateField` (12.2); each may be null or left out. A thermostat whose mode is off reports `power` `off`; one with any other mode reports `on` |
 | `temperature` | a number from -999 to 9999 (capability `ha_climate`), the temperature a thermostat measures, in the `unit` of its target; may be null or left out |
+| `commands` | object or null, optional: the state of single commands of the device, by command name, for a device that is a group of things switched one command each (the lights of a room behind one MQTT device, for example). Each value is `"on"`, `"off"`, `"unknown"`, or `{"power": ..., "level": 0 to 1 or null}`. A level is kept in whole percent (0.455 is given out as 0.46). Names are 1 to 63 bytes of UTF-8 text without control characters, each once per device (without case for ASCII letters), at most 24 per device; a name the device does not have is kept and shown nowhere. `commands` never rejects the entry: what cannot be kept is left out and listed in `commands_dropped` (below). The name is that of the command on the Hub: after a command is renamed there, the reporter must send the new name. A device whose `available` is false has every command `unknown`; a device left out of a report, or whose reporter went silent for 90 s, loses its command states. A plugin reporter may send them too. `GET /api/device-state` and the `device_state` event list them under `commands` (power and level), only for a device that has some. The remotes that report `RF_CAP_UI_STATE` draw them on the on-screen buttons, favourites and device page rows that send that command, compared without case for ASCII letters, at most 256 per remote, the buttons first (`docs/HARMONY_RF_PROTOCOL.md`, `RF_MSG_UI_STATE`) |
 
 `input`, `app`, `title`, `artist`, `album`, `mode` and `fan_mode` are UTF-8 text without control characters (U+0000 to U+001F, U+007F to
 U+009F): they go out unchanged in every reader's JSON, and a WebSocket text frame that is not
@@ -8034,7 +8036,12 @@ closes the connection, section 10), or 65535 bytes on a connection that upgraded
 token while authentication is on (the bridge's, 12.1), an MQTT packet of at most 8 KiB (a longer
 one is dropped, 8.1), a REST body of at most 64 KiB. A full report with display fields is about
 200 bytes per device, so about 15 devices fit a 4095-byte frame, 35 an MQTT packet, and all 96 a
-65535-byte frame; another reporter with more uses `POST /api/device-state`.
+65535-byte frame; another reporter with more uses `POST /api/device-state`. `commands` adds to that:
+24 names of 12 bytes are about 1.1 KB as objects with a level, 0.55 KB as plain `"on"` / `"off"`, so
+about 3 such devices with levels fit a 4095-byte frame, 7 an MQTT packet and 59 a 65535-byte frame.
+A reporter sends the plain form for a command without a level, and when a report gets too long it
+leaves out `commands` first: the rest of the entry matters more. The retained MQTT list (8.1) is not
+published while it is longer than 64 KB, which about 50 devices with 24 command states each reach.
 
 `"reporter": "ha"` has one sender. While a Home Assistant instance is stored (12.1), reports with
 it are taken from the bridge's connection only; from any other client the whole report is
@@ -8069,6 +8076,13 @@ match is rejected with that reason and is never in `inputs_dropped`. The WebSock
 reply of the `device_state` action on `<base>/cmd` carry the list like the REST answer;
 `<base>/device_state/report` has no reply and a plugin's state datagram gets no answer: for
 those the Hub logs the dropped input (on MQTT a warning at most once a minute).
+
+Command states that cannot be kept (a name that breaks the rule above or comes twice, a 25th name, a
+value that is not one of those listed) do not reject the entry either: it is applied with the others, and
+the answer lists the device in `commands_dropped`, left out when nothing was dropped, with the names
+(cut to 63 bytes; one that is not such text is not listed) and the first reason:
+`{"ok": true, "accepted": 1, "rejected": [], "commands_dropped": [{"device": "3", "commands": ["Lamp 2"], "error": "a command's power must be on, off or unknown"}]}`.
+It goes the same ways as `inputs_dropped`, the log included.
 
 Each entry needs `device` as a string of 1 to 63 bytes: an entry that is not an
 object, or has no such `device`, refuses the whole report (`400`), as it cannot be named in
@@ -8119,7 +8133,7 @@ Rules (design section 5.2):
    (13.1). Two Home Assistant instances reporting the same device are not supported; the bridge
    already takes one instance (12.1).
 8. **Display fields do not drive anything.** `volume`, `muted`, `playing`, `app`, `level`,
-   `color_temp`, `hue`, `mode`, `fan_mode`, `temperature`, `title`, `artist`, `album`, `elapsed`, `elapsedAt` and `duration` are for the interfaces; only `available`, `power`
+   `color_temp`, `hue`, `mode`, `fan_mode`, `temperature`, `title`, `artist`, `album`, `elapsed`, `elapsedAt`, `duration` and `commands` are for the interfaces; only `available`, `power`
    and `input` will be used by the activity engine.
 
 The reporter maps its own vocabulary to these fields (for a Home Assistant media player,
@@ -8153,6 +8167,9 @@ platforms or service names.
   clock is set; that alone sends no event.
 - Display fields are present for `ha` and `plugin` sources only, always all sixteen (null when the
   reporter did not send them).
+- `commands` (13.4, capability `device_state_commands`) is present only when the reporter gave
+  command states: an object by command name, each `{"power": "on", "level": 0.45}` (`level` null
+  when there is none).
 
 The event `device_state` on the bus carries the entries that changed, each whole, with the same
 fields as in `GET /api/device-state` (except the removed form below): a field is never left out
@@ -8199,7 +8216,8 @@ Optional media metadata fields (capability `device_state_media`) extended 1.2, 1
 `docs/PLUGINS.md` and `docs/openapi.yaml` with `title`, `artist`, `album`, `elapsed`, `elapsedAt` (output only)
 and `duration` on `device_state` entries. A light's white and colour (capability `ha_light_color`)
 extended 1.2, 10.14, 12.2, 12.3, 13.4, 13.5 and `docs/openapi.yaml`; thermostats (capability `ha_climate`)
-extended the same and 12.6.
+extended the same and 12.6. The command states (capability
+`device_state_commands`) extended 1.2, 10.14, 13.4, 13.5, `docs/PLUGINS.md` and `docs/openapi.yaml` with `commands`.
 
 ## 14. Device commands (roadmap 3.7)
 

@@ -442,6 +442,13 @@ void render_devices_screen(void) {
 
         const char *disp = confirming ? tr(STR_CONFIRM_QUESTION) : label;
         bool rtl = label_is_rtl(disp);
+        /* The level goes where a full-width row has nothing else at its right edge: no icon (flat
+         * and glass rows) and no chevron (the selected row) */
+        bool icon_right = (g_theme.flat_rows || g_theme.glass_rows) && has_btn_icon;
+        uint8_t ui_level = RF_UI_LEVEL_NONE;
+        uint8_t ui_state = get_active_btn_ui_state(RF_CTYPE_SCREEN_BTN, idx, &ui_level);
+        int mark_w = confirming ? 0 : ui_draw_state_mark(x, y, w, h, ui_state, ui_level,
+                         w_enum == RF_BTN_WIDTH_FULL && !icon_only && !is_sel && !icon_right && !rtl);
         const font_aa_t *f = &g_font_main;
         uint16_t text_col = confirming ? RGB_YELLOW : RGB_WHITE;
 
@@ -451,7 +458,7 @@ void render_devices_screen(void) {
             if (!confirming && has_btn_icon)
                 blit_png_file(x + w - 28 - pad, y + (h - 22) / 2, 22, 22, btn_icon_path);
             fb_draw_text_aa(x+5+pad,y+(h-g_font_title.height)/2,
-                fb_fit_text_aa(fit,sizeof(fit),disp,&g_font_title,w-40-2*pad),confirming?RGB_YELLOW:RGB_WHITE,&g_font_title);
+                fb_fit_text_aa(fit,sizeof(fit),disp,&g_font_title,w-40-2*pad-(icon_right ? 0 : mark_w)),confirming?RGB_YELLOW:RGB_WHITE,&g_font_title);
             continue;
         }
         if (!confirming && icon_only && has_btn_icon) {
@@ -496,7 +503,7 @@ void render_devices_screen(void) {
                 icon_drawn = blit_png_file(rtl ? x+w-30 : x+8, y + (h - 22) / 2, 22, 22, btn_icon_path);
             }
             int tx = icon_drawn ? (x + 36) : (x + 10);
-            int max_tw = (x + w - 8) - tx;
+            int max_tw = (x + w - 8) - tx - mark_w;
             if (rtl) max_tw -= 2; /* match the mirrored 10px text inset */
             if (w_enum == RF_BTN_WIDTH_FULL && is_sel) max_tw -= 14;
             char fit[RF_BUTTON_LABEL_SIZE];
@@ -1699,8 +1706,10 @@ static void render_device_page(bool preview) {
         }
         bool has_icon = !confirming && c && (resolve_button_icon_id(c->icon_id, dev_icon_path, sizeof(dev_icon_path)) ||
                               resolve_button_icon(NULL, c->name, dev_icon_path, sizeof(dev_icon_path)));
-        command_row(y, width, card_h, label, text_col, has_icon ? dev_icon_path : NULL,
-                    has_icon && (c->flags & RF_BTN_FLAG_ICON_ONLY) != 0);
+        bool icon_only = has_icon && (c->flags & RF_BTN_FLAG_ICON_ONLY) != 0;
+        /* the label is centred in what the state mark leaves of the row; none while it asks to confirm */
+        int mark_w = c && !confirming ? ui_draw_state_mark(BROWSER_X, y, width, card_h, c->ui_state, c->ui_level, !icon_only) : 0;
+        command_row(y, icon_only ? width : width - mark_w, card_h, label, text_col, has_icon ? dev_icon_path : NULL, icon_only);
     }
     fb_clip_reset();
     render_scroll_thumb(&g, scroll);

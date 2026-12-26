@@ -14,6 +14,8 @@
  * - device-page icons and flags (RF_MSG_DEVICE_CMD_ICONS, #741): stored, bounded, cleared by a new
  *   0x12, saved and loaded as command_icons, announced in payload[9]; a Confirm entry asks first,
  *   and OK sends it
+ * - the reported state of commands (RF_MSG_UI_STATE): on the button or row it names, only for the
+ *   config held, never during a push, nothing past the lists, cleared by a new config
  * - the Hub's ACK carries the low 4 bits of a frame's number, all that is on the air: a key or an
  *   upload chunk with a number above 15 was taken as not acknowledged and sent again
  * /tmp paths are redirected to the test's own folder and system() is replaced (-Wl,--wrap), so
@@ -429,6 +431,50 @@ int main(void) {
             CHECK(rf_is_valid_frame(raw46, sizeof(raw46)) && rf_is_valid_frame(raw46h, sizeof(raw46h)),
                   "rf_is_valid_frame() refuses RF_MSG_DEVICE_CMD_ICONS");
 
+            /* The reported state of commands: button 2 on at 45 %, command 1 of device 0 off */
+            #define UI_FRAME(...) do { uint8_t us[25] = {__VA_ARGS__}; last_ack(NULL); hub(RF_MSG_UI_STATE, RF_FLAG_ACK_REQ, us, sizeof(us)); \
+                CHECK(last_ack(NULL) == 0, "a state frame got no ACK (line %d)", __LINE__); } while (0)
+            rf_dev_cmd_t *u1 = &g_rf_dev_cmds[cmd_at[1]];
+            uint8_t cv = g_config_version;
+            int nb = g_rf_button_count;
+            bool was_syncing = g_is_syncing_config, had_config = g_has_hub_config;
+            g_is_syncing_config = false;
+            g_has_hub_config = true;
+            g_screen_dirty = false;
+            UI_FRAME(cv, 2, RF_UI_KIND_BUTTON, 2, 0, RF_UI_STATE_ON, 45, RF_UI_KIND_DEV_CMD, 0, 1, RF_UI_STATE_OFF, RF_UI_LEVEL_NONE);
+            CHECK(g_rf_buttons[2].ui_state == RF_UI_STATE_ON && g_rf_buttons[2].ui_level == 45 && u1->ui_state == RF_UI_STATE_OFF &&
+                  u1->ui_level == RF_UI_LEVEL_NONE && g_screen_dirty, "a button and a row take their state, the screen is drawn again");
+            UI_FRAME((uint8_t)(cv + 1), 1, RF_UI_KIND_BUTTON, 2, 0, RF_UI_STATE_OFF, 0);
+            CHECK(g_rf_buttons[2].ui_state == RF_UI_STATE_ON, "a frame of another config version changes nothing");
+            g_is_syncing_config = true;
+            uint8_t us_sync[25] = {cv, 1, RF_UI_KIND_BUTTON, 2, 0, RF_UI_STATE_OFF, 0};
+            last_ack(NULL);
+            hub(RF_MSG_UI_STATE, RF_FLAG_ACK_REQ, us_sync, sizeof(us_sync));
+            CHECK(g_rf_buttons[2].ui_state == RF_UI_STATE_ON, "nor does one in the middle of a push");
+            CHECK(last_ack(NULL) == -1, "a state frame dropped in the middle of a push was ACKed: the Hub counts it as shown");
+            g_is_syncing_config = false;
+            UI_FRAME(cv, 5, RF_UI_KIND_BUTTON, 2, 0, RF_UI_STATE_OFF, 0);
+            UI_FRAME(cv, 255, RF_UI_KIND_BUTTON, 2, 0, RF_UI_STATE_OFF, 0);
+            CHECK(g_rf_buttons[2].ui_state == RF_UI_STATE_ON, "nor one with more items than a frame holds");
+            UI_FRAME(cv, 4, RF_UI_KIND_BUTTON, (uint8_t)nb, 0, RF_UI_STATE_ON, 1, RF_UI_KIND_BUTTON, 255, 0, RF_UI_STATE_ON, 1,
+                     RF_UI_KIND_DEV_CMD, 31, 200, RF_UI_STATE_ON, 1, 0x7F, 2, 0, RF_UI_STATE_OFF, 1);
+            CHECK(g_rf_button_count == nb && g_rf_buttons[nb].ui_state == RF_UI_STATE_UNKNOWN && g_rf_buttons[2].ui_state == RF_UI_STATE_ON,
+                  "an index past the lists and an unknown kind are ignored");
+            UI_FRAME(cv, 2, RF_UI_KIND_BUTTON, 2, 0, RF_UI_STATE_ON, 101, RF_UI_KIND_DEV_CMD, 0, 1, 9, 50);
+            CHECK(g_rf_buttons[2].ui_state == RF_UI_STATE_ON && g_rf_buttons[2].ui_level == RF_UI_LEVEL_NONE &&
+                  u1->ui_state == RF_UI_STATE_UNKNOWN, "a level over 100 is none, an unknown state draws nothing");
+            UI_FRAME(cv, 1, RF_UI_KIND_DEV_CMD, 0, 1, RF_UI_STATE_ON, 7);
+            uint8_t ui_dc[25] = {0, 1, 3, 'V', 'o', 'l'};
+            hub(RF_MSG_DEVICE_CMD_CHUNK, RF_FLAG_ACK_REQ, ui_dc, sizeof(ui_dc));
+            hub(RF_MSG_BUTTON_LIST_CHUNK, RF_FLAG_ACK_REQ, sb, sizeof(sb));
+            CHECK(g_rf_buttons[2].ui_state == RF_UI_STATE_UNKNOWN && u1->ui_state == RF_UI_STATE_UNKNOWN,
+                  "a new config's button and row start without a state (%d, %d)", g_rf_buttons[2].ui_state, u1->ui_state);
+            hub(RF_MSG_DEVICE_CMD_ICONS, RF_FLAG_ACK_REQ, di, sizeof(di)); /* back, for the save below */
+            uint8_t raw37[32] = {0x20, 0x21, 0x12, 0x01, 0x41, RF_MSG_UI_STATE, RF_FLAG_ACK_REQ};
+            CHECK(rf_is_valid_frame(raw37, sizeof(raw37)), "rf_is_valid_frame() refuses RF_MSG_UI_STATE");
+            g_is_syncing_config = was_syncing;
+            g_has_hub_config = had_config;
+
             /* saved and loaded as command_icons */
             save_rf_config();
             g_rf_dev_cmds[cmd_at[1]].icon_id = 0;
@@ -704,9 +750,9 @@ int main(void) {
     send_version_report_rf();
     uint8_t caps = 0;
     CHECK(sent_type(RF_MSG_VERSION_REPORT, &caps) && (caps & RF_CAP_DEVICE_CMDS), "version report caps 0x%02X", caps);
-    const uint8_t p7_always = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_HA_DEVICES | RF_CAP_KEY_FEEDBACK) >> 16);
+    const uint8_t p7_always = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_UI_STATE | RF_CAP_HA_DEVICES | RF_CAP_KEY_FEEDBACK) >> 16);
     CHECK((s_sent_p7 & p7_always) == p7_always && !(s_sent_p7 & (uint8_t)~(p7_always | ((RF_CAP_IR_TX | RF_CAP_IR_RX) >> 16))),
-          "version report payload[7] 0x%02X: RF_CAP_NAV_KEYS, RF_CAP_HA_DEVICES, RF_CAP_KEY_FEEDBACK (and the IR bits the remote has)", s_sent_p7);
+          "version report payload[7] 0x%02X: RF_CAP_NAV_KEYS, RF_CAP_UI_STATE, RF_CAP_HA_DEVICES, RF_CAP_KEY_FEEDBACK (and the IR bits the remote has)", s_sent_p7);
     /* payload[9]: RF_CAP9_DEVICE_ICONS (#741), RF_CAP9_STEP_STATE */
     send_version_report_rf();
     {
