@@ -348,6 +348,16 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/settings/plugins/PluginsScreen.svelte'),
   },
   {
+    name: 'settings-plugin-setup',
+    pattern: '/settings/plugins/:plugin/setup',
+    tab: 'settings',
+    titleKey: 'plugins.setup_title',
+    subPage: true,
+    parent: '/settings/plugins',
+    adminOnly: true,
+    load: () => import('../../features/settings/plugins/PluginSetupScreen.svelte'),
+  },
+  {
     name: 'settings-backup',
     pattern: '/settings/backup',
     tab: 'settings',

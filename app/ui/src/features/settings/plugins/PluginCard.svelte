@@ -9,6 +9,7 @@
   import {
     pluginAction,
     pluginPairing,
+    pluginSetup,
     pluginState,
     pullPlugin,
     uninstallPlugin,
@@ -53,6 +54,9 @@
   const pairing = $derived(pluginPairing(plugin));
   const portField = $derived(
     plugin.device_definition?.config_fields?.find((field) => field.key === 'port'),
+  );
+  const setupHref = $derived(
+    pluginSetup(plugin) ? `/settings/plugins/${encodeURIComponent(plugin.id)}/setup` : null,
   );
   const deviceHref = $derived(plugin.device_definition ? addDeviceHref(plugin.id) : null);
   const deviceType = $derived(
@@ -166,6 +170,9 @@
       >
         {pairing.button_label || t('plugins.pair')}
       </Button>
+    {/if}
+    {#if setupHref}
+      <a class="link" href={setupHref}>{t('plugins.setup')}</a>
     {/if}
     {#if deviceHref}
       <a class="link" href={deviceHref}>{t('plugins.add_device')}</a>

@@ -1650,6 +1650,59 @@ export interface PluginDeviceDefinition {
   optional_commands?: PluginDefaultCommand[];
 }
 
+/** One field inside a declarative plugin setup schema. */
+export interface PluginSetupField {
+  key: string;
+  label: string;
+  type: 'text' | 'number' | 'password' | 'boolean' | 'select';
+  description?: string;
+  placeholder?: string;
+  default?: string | number | boolean;
+  options?: { value: string; label: string }[];
+}
+
+/** One action button inside a declarative plugin setup schema. */
+export interface PluginSetupAction {
+  id: string;
+  label: string;
+  primary?: boolean;
+  description?: string;
+}
+
+/** One section inside a declarative plugin setup schema. */
+export interface PluginSetupSection {
+  title?: string;
+  description?: string;
+  fields?: PluginSetupField[];
+  actions?: PluginSetupAction[];
+}
+
+/** Declarative JSON setup schema (inline in manifest or browser-fetched). */
+export interface PluginSetupSchema {
+  version?: number;
+  title?: string;
+  description?: string;
+  init_action?: string;
+  sections: PluginSetupSection[];
+}
+
+/** Optional `manifest.setup` configuration for a plugin's custom setup page. */
+export interface PluginSetup {
+  mode?: 'schema' | 'page';
+  title?: string;
+  schema?: PluginSetupSchema;
+  schema_url?: string;
+  schema_sha256?: string;
+  page?: string;
+}
+
+/** Reply of `POST /api/plugins/:id/setup`. */
+export interface PluginSetupReply {
+  ok: boolean;
+  reason?: string;
+  data?: Record<string, unknown>;
+}
+
 /** An entry of `GET /api/plugins` (payload/source/plugin_mgr.c, `plugin_mgr_get_installed_json`). */
 export interface InstalledPlugin {
   id: string;
@@ -1667,7 +1720,7 @@ export interface InstalledPlugin {
   incompatible_reason?: string;
   pid?: number;
   device_definition?: PluginDeviceDefinition;
-  manifest?: { pairing?: PluginPairing; homepage?: string; author?: string };
+  manifest?: { pairing?: PluginPairing; setup?: PluginSetup; homepage?: string; author?: string };
   size_formatted?: string;
 }
 

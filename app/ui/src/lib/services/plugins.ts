@@ -9,6 +9,9 @@ import type {
   PluginPairing,
   PluginList,
   PluginPairStatus,
+  PluginSetup,
+  PluginSetupReply,
+  PluginSetupSchema,
 } from './types';
 
 /**
@@ -331,4 +334,82 @@ export function pluginCatalogue(
     seen.add(key);
     return true;
   });
+}
+
+/** The plugin's setup declaration, if it provides a schema, remote schema URL, or bundled page. */
+export function pluginSetup(plugin: InstalledPlugin): PluginSetup | null {
+  const setup = plugin.manifest?.setup;
+  if (!setup) return null;
+  if (setup.page || setup.schema || setup.schema_url) return setup;
+  return null;
+}
+
+/** Calls a named setup RPC action on the running plugin (`POST /api/plugins/:id/setup`). */
+export async function callPluginSetup(
+  http: Pick<HubHttpClient, 'post'>,
+  id: string,
+  action: string,
+  params?: Record<string, unknown>,
+  timeoutMs = 10_000,
+): Promise<PluginSetupReply> {
+  try {
+    return await http.post<PluginSetupReply>(
+      `/api/plugins/${encodeURIComponent(id)}/setup`,
+      { action, ...(params !== undefined ? { params } : {}), timeout_ms: timeoutMs },
+      { timeoutMs: Math.min(20_000, Math.max(2_000, timeoutMs + 3_000)) },
+    );
+  } catch (error) {
+    if (error instanceof HubError && isRecord(error.data) && error.data.ok === false) {
+      return error.data as unknown as PluginSetupReply;
+    }
+    throw error;
+  }
+}
+
+/** Downloads a plugin's bundled HTML setup page through the authenticated Hub client. */
+export async function fetchPluginSetupHtml(
+  http: Pick<HubHttpClient, 'getBlob'>,
+  id: string,
+): Promise<string> {
+  const blob = await http.getBlob(`/api/plugins/${encodeURIComponent(id)}/setup-page`, {
+    headers: { Accept: 'text/html' },
+    timeoutMs: 15_000,
+  });
+  return blob.text();
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Fetches a declarative setup schema directly in the browser (never stored on the Hub).
+ * When `sha256` is given, verifies the response bytes with Web Crypto before parsing.
+ */
+export async function fetchPluginSetupSchema(
+  url: string,
+  sha256?: string,
+  download: typeof fetch = (input, init) => globalThis.fetch(input, init),
+): Promise<PluginSetupSchema> {
+  if (!isPluginUrl(url)) {
+    throw new Error('Invalid setup schema URL');
+  }
+  const response = await download(url, { headers: { Accept: 'application/json' } });
+  if (!response.ok) {
+    throw new Error(`Could not fetch setup schema (HTTP ${response.status})`);
+  }
+  const buf = await response.arrayBuffer();
+  if (sha256) {
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', buf);
+    const actual = bytesToHex(new Uint8Array(digest)).toLowerCase();
+    if (actual !== sha256.toLowerCase()) {
+      throw new Error('Setup schema SHA-256 checksum mismatch');
+    }
+  }
+  const text = new TextDecoder().decode(buf);
+  const parsed: unknown = JSON.parse(text);
+  if (!isRecord(parsed) || !Array.isArray(parsed.sections)) {
+    throw new Error('Invalid setup schema format');
+  }
+  return parsed as unknown as PluginSetupSchema;
 }
