@@ -24,9 +24,9 @@ export interface Dragged {
 }
 
 /**
- * Dragging a key from a slot to another, below the arrows too (docs/BUTTON_EDITING_DESIGN.md 2.4), with the mouse
- * or a finger. A slot is known by its `data-place`. `drop` runs when the key is let go on a slot,
- * its own included; Escape, or letting go elsewhere, leaves it where it was.
+ * Dragging a key from a slot to another, below the arrows too (docs/BUTTON_EDITING_DESIGN.md 2.4),
+ * with the mouse or a finger. A slot is known by its `data-place`. `drop` runs when the key is let
+ * go on a slot, its own included; Escape, or letting go elsewhere, leaves it where it was.
  */
 export class KeyDrag {
   dragged = $state.raw<Dragged | null>(null);
