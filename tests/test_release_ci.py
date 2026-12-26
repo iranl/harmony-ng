@@ -147,6 +147,11 @@ class Workflow(unittest.TestCase):
         self.assertEqual(step["run"], 'sh .github/scripts/release_ci.sh "$REPO" "$ANYWAY"')
         self.assertEqual(step["env"]["ANYWAY"], "${{ inputs.release_anyway }}")
 
+    def test_only_two_jobs_write(self):
+        self.assertEqual(self.release["permissions"], {"contents": "read"})
+        self.assertEqual({n for n, j in self.release["jobs"].items() if "write" in str(j.get("permissions", ""))},
+                         {"prepare-version", "publish-release"})
+
     def test_the_switch_is_off_by_default(self):
         switch = self.release[True]["workflow_dispatch"]["inputs"]["release_anyway"]   # True: "on" in YAML 1.1
         self.assertEqual((switch["type"], switch["default"]), ("boolean", False))

@@ -40,6 +40,7 @@ jobs:
   test-app:
     name: App Rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -88,6 +89,7 @@ jobs:
   msrv:
     name: App Rust MSRV (1.89)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: app

@@ -649,9 +649,10 @@ class PublishOta(unittest.TestCase):
                 os.environ.clear()
                 os.environ.update(old)
 
-    def determine_version(self, version, git_cases=""):
+    def determine_version(self, version, git_cases="", tag=False):
         """The step "Determine Version" of release.yml with stand-ins for python and git, which log
-        their arguments; git_cases: lines of a shell case on them. (exit status, output, calls, log)"""
+        their arguments; git_cases: lines of a shell case on them; tag: a pushed tag
+        v<version>, not the form. (exit status, output, calls, log)"""
         text = (REPO_DIR / ".github" / "workflows" / "release.yml").read_text()
         step = text[text.index("- name: Determine Version"):]
         lines = step.split("\n")
@@ -673,9 +674,11 @@ class PublishOta(unittest.TestCase):
             out = t / "out"
             res = subprocess.run(["bash", "-e", "-c", "\n".join(body)], cwd=t, capture_output=True, text=True,
                                  env={**os.environ, "PATH": f"{t}:{os.environ['PATH']}", "GITHUB_OUTPUT": str(out),
-                                      "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/main",
+                                      "GITHUB_EVENT_NAME": "push" if tag else "workflow_dispatch",
+                                      "GITHUB_REF": f"refs/tags/v{version}" if tag else "refs/heads/main",
                                       "INPUT_VERSION": version, "INPUT_BUMP": "patch", "DEFAULT_BRANCH": "main"})
-            return (res.returncode, out.read_text().strip() if out.exists() else "", calls.read_text(),
+            return (res.returncode, out.read_text().strip() if out.exists() else "",
+                    calls.read_text() if calls.exists() else "",
                     res.stdout + res.stderr)
 
     NEW_TAG = '\n"diff "*|"rev-parse "*) exit 1;;'
@@ -688,6 +691,20 @@ class PublishOta(unittest.TestCase):
         self.assertIn("git tag v4.0.0\ngit push origin v4.0.0\ngit push origin HEAD:refs/heads/main\n", calls)
         self.assertNotIn("vv4", calls)
         self.assertNotIn("::warning::", log)
+
+    def test_release_version_is_three_plain_numbers(self):
+        for tag in (False, True):
+            for version in ("4.0.0", "4.10.25", "10.0.1"):
+                with self.subTest(version, tag=tag):
+                    rc, out, calls, log = self.determine_version(version, self.NEW_TAG, tag)
+                    self.assertEqual((rc, out), (0, f"version={version}"), log)
+                    self.assertIn(f"python scripts/bump_version.py --version {version}\n", calls)
+            for version in ("3.1.2", "4.0", "4.0.0.1", "4.0.0-beta1", "4.0.0 ", "4.0.0\n1", "04.0.0", "4.01.0",
+                            "vv4.0.0", "4.0.x", "4.0.0;id", "4.0.0$(id)"):
+                with self.subTest(version, tag=tag):
+                    rc, out, calls, log = self.determine_version(version, self.NEW_TAG, tag)
+                    self.assertEqual((rc, out, calls), (1, "", ""), log)   # nothing was changed or pushed
+                    self.assertIn("::error::", log)
 
     def test_release_pushes_that_fail(self):
         # without its tag the release would get one on the newest commit of main: it stops

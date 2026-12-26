@@ -6,8 +6,8 @@ remote_slots.h) says nothing when that file changes and its workflow does not st
 request of somebody else then turns red. Checked for app-ui.yml, installer.yml, installer-app.yml
 and host-tools.yml, against the files their tests name. A name put together at run time is not found.
 
-Also: a pull request and a push have the same list, and every job of the workflows that hold the
-queue of main has a time limit. No PyYAML: app-ui.yml and installer.yml run this test too, as a
+Also: a pull request and a push have the same list, and the check workflows (a release waits for them)
+run for pull requests to every branch, only read, and have a time limit for every job. No PyYAML: app-ui.yml and installer.yml run this test too, as a
 change of the app alone does not run the firmware suite.
 """
 import pathlib
@@ -117,12 +117,28 @@ def main():
     logos = [f for f in installer if f.startswith("docs/")]
     check(all(runs_for(f, patterns("installer-app.yml")) for f in logos), "installer-app.yml runs for the logos")
 
-    for workflow in ("ci.yml", "host-tools.yml", "app-ui.yml", "c-checks.yml"):
-        jobs = (WORKFLOWS / workflow).read_text(encoding="utf-8").split("\njobs:\n")[1]
+    # the sanitizers: for the parts of the suite, not for the texts and times next to them
+    wanted = patterns("c-checks.yml")
+    for file, want in (("tests/suite.d/97-ci-workflow.sh", True), ("payload/source/rf_proto.h", True),
+                       ("tests/suite.d/README.md", False), ("tests/suite.d/times.txt", False)):
+        check(file in TRACKED and runs_for(file, wanted) == want,
+              "c-checks.yml %s for %s" % ("runs" if want else "does not run", file))
+
+    for workflow in ("ci.yml", "host-tools.yml", "app-ui.yml", "app-rust.yml", "app-mcp.yml", "c-checks.yml",
+                     "installer.yml", "installer-app.yml"):
+        head, jobs = (WORKFLOWS / workflow).read_text(encoding="utf-8").split("\njobs:\n")
+        check(re.search(r"^  pull_request:\n(?:    .*\n)*?    branches: \[ '\*\*' \]$", head, re.M),
+              workflow + ": pull requests to every branch")
+        check("\npermissions:\n  contents: read\n\n" in head + "\n\n", workflow + ": only reads")
         jobs = re.split(r"(?m)^(?=  [\w-]+:$)", jobs)[1:]
         assert jobs, workflow
         without = [job.split(":")[0].strip() for job in jobs if "\n    timeout-minutes: " not in job]
         check(not without, "%s: every job has a time limit %s" % (workflow, " ".join(without)))
+
+    # an update of the CA bundle must not end green and unseen, nor ask for what the token may not do
+    bundle = (WORKFLOWS / "update-ca-bundle.yml").read_text(encoding="utf-8")
+    check("pull-requests:" not in bundle and "|| true" not in bundle and bundle.endswith("\n          exit 1\n"),
+          "update-ca-bundle.yml: an update ends the run red, with its link")
 
     if failed:
         print("[!] test_ci_workflow_paths: %d failed" % len(failed))

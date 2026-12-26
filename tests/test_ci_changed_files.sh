@@ -90,10 +90,11 @@ for source in build/kernel6/k.c build/kernel6_remote/drivers/d.c build/build_ker
     build/build_rootfs6.sh build/build_rootfs6_remote.sh build/build_busybox.sh build/build_minimal_dropbear.sh \
     build/build_wpa_supplicant.sh build/build_bluez_tools.sh build/build_e2fsprogs.sh \
     payload/source/flash_image.c payload/source/flash_image.h build/check_fallback_modules.py \
-    build/uboot_ng/patches/0001-x.patch build/build_uboot_ng.sh; do
+    build/uboot_ng/patches/0001-x.patch build/build_uboot_ng.sh remote/boot-logo/harmony-ng-boot-mark.rgb565; do
     kcheck true "$source, among other files" docs/GUIDE.md "$source" payload/big.c
 done
 kcheck false "other files under build/, and the same names elsewhere" build/compile_all.sh build/kernel6.txt docs/build/kernel6/k.c tools/build/build_busybox.sh build/build_busybox.sh.orig
+kcheck false "the files next to the logos, which no build takes" remote/boot-logo/README.md remote/boot-logo/harmony-ng-boot-mark.png
 
 # .github/scripts/last_green.sh: asks for the newest push run of ci.yml on main that succeeded. A
 # stand-in gh records its arguments and answers with $GH_JSON, which it passes through the --jq

@@ -65,6 +65,7 @@ jobs:
   app:
     name: Installer app (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -194,6 +195,7 @@ jobs:
     # few macOS runners: none for a draft
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -218,6 +220,7 @@ jobs:
     # not again for a release: the pull request ran it
     if: ${{ !inputs.version }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: app
