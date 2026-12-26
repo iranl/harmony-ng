@@ -1,6 +1,6 @@
 import { layoutKey, webLayoutKey, type RemoteLayout } from '../../lib/services/remote-layouts';
 import type { StoredLayouts } from '../../lib/services/stored-layouts.svelte';
-import { samePlace, trimmed, type Place } from './web-edit';
+import { BELOW, samePlace, trimmed, type Place } from './web-edit';
 import { webLayout, type LayoutSource, type WebLayout } from './web-layout';
 
 /** The name of an activity's record in the layouts file. */
@@ -53,11 +53,13 @@ export class WebEditor {
     ),
   );
 
-  /** What is selected; nothing once its section is gone. */
+  /** What is selected; nothing once its section, or the block over its place, is gone. */
   readonly selected = $derived.by(() => {
     const place = this.selection;
-    const gone = place && 'section' in place && !this.layout.sections[place.section];
-    return gone ? null : place;
+    if (!place || !('section' in place)) return place;
+    const { block, sections } = this.layout;
+    const there = place.section === BELOW ? !block.hidden : sections[place.section];
+    return there ? place : null;
   });
 
   show(activityId: string): void {

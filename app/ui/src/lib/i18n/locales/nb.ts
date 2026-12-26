@@ -1942,6 +1942,7 @@ const nb: Catalog = {
     keypad_hint:
       'Piltastene flytter, Enter er OK, Tilbaketast er Tilbake; medietastene spiller av, pauser og spoler.',
     volume_overline: 'Vol',
+    below_arrows: 'Under pilene',
     modes: 'Fjernkontrollmodus',
     mode_buttons: 'Knapper',
     mode_keyboard: 'Tastatur',

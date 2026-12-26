@@ -124,6 +124,8 @@ void bt_adapters_single(bt_adapters_t *c);
 /* Reads the object of bt_adapters.json into out. 0 when it is valid; else -1 with the reason in
  * err (out is then the single-adapter configuration) */
 int bt_adapters_parse(const cJSON *root, bt_adapters_t *out, char *err, size_t err_len);
+/* c as the object of bt_adapters.json (every role named); NULL when out of memory */
+cJSON *bt_adapters_to_json(const bt_adapters_t *c);
 /* Reads the file: 0 when it was read and is valid, 1 when it is missing (single adapter), -1 when
  * it is not valid (single adapter, err says why; err may be NULL) */
 int bt_adapters_load(const char *path, bt_adapters_t *out, char *err, size_t err_len);
@@ -139,5 +141,13 @@ const char *bt_adapters_route(const bt_adapters_t *c, const char *want, bt_role_
 const char *bt_adapters_route_device(const bt_adapters_t *c, const cJSON *dev, bt_role_t role);
 /* "AA:BB:CC:DD:EE:FF" (any case, ':' or '-') to upper case with ':'; 0 when not an address */
 int bt_adapters_norm_addr(const char *in, char out[18]);
+
+/* hciN is looked for up to this number */
+#define BT_HCI_DEV_MAX 16
+/* BD_ADDR of hciN as "AA:BB:CC:DD:EE:FF", its bus (1 USB, 3 UART, ...; bt_adapters_bus_name) and
+ * whether it is up (HCIGETDEVINFO; works on a device a hub_btstack holds): 0, or -1 when there is
+ * no hciN. Any pointer may be NULL. */
+int bt_adapters_hci_info(int dev, char addr[18], int *bus, int *up);
+const char *bt_adapters_bus_name(int bus);
 
 #endif /* HARMONY_BT_ADAPTERS_H */

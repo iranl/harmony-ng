@@ -25,12 +25,12 @@
   const timerPaths = phosphorPaths(timerIcon);
   const timer = $derived(control.hub.sleepTimer?.active ? control.hub.sleepTimer : null);
 
-  // remainingS is the time left when the Hub sent it: count down from when it arrived.
-  let receivedAt = $state(Date.now());
+  // remainingS is the time left when the Hub sent it: count down from when it arrived, which can
+  // be before this menu was shown.
   let now = $state(Date.now());
   $effect(() => {
     void control.hub.sleepTimer;
-    receivedAt = now = Date.now();
+    now = Date.now();
   });
   $effect(() => {
     if (!timer) return;
@@ -40,7 +40,7 @@
 
   const left = $derived(
     timer?.remainingS != null
-      ? sleepTimerMinutesLeft(timer.remainingS, now - receivedAt)
+      ? sleepTimerMinutesLeft(timer.remainingS, Math.max(0, now - control.hub.sleepTimerAt))
       : undefined,
   );
   const label = $derived(

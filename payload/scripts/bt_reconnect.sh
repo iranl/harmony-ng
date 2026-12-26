@@ -1,12 +1,21 @@
 #!/bin/sh
 # Hub BT Reconnect: fast reconnect tries for 30 seconds after activity start
-PID_FILE="/tmp/hub_bt_reconnect.pid"
+# bt_reconnect.sh <target> [duration] [delay] [instance]: instance is the hub_btstack of the
+# host's Bluetooth adapter (docs/API.md 6.10); left out or "default": the only one with one adapter
+INSTANCE="$4"
+case "$INSTANCE" in
+  ""|default) SUFFIX=""; DATA_DIR="/data/harmony" ;;
+  *[!a-z0-9]*) echo "bt_reconnect.sh: bad instance '$INSTANCE'" >&2; exit 2 ;;
+  *) [ ${#INSTANCE} -le 8 ] || { echo "bt_reconnect.sh: bad instance '$INSTANCE'" >&2; exit 2; }
+     SUFFIX="-$INSTANCE"; DATA_DIR="/data/harmony/bt/$INSTANCE" ;;
+esac
+PID_FILE="/tmp/hub_bt_reconnect$SUFFIX.pid"
 LOG="/tmp/harmony-bt-reconnect.log"
-STATUS_FILE="/tmp/bthid_status"
-CMD_FILE="/tmp/hub_btstack_cmd"
+STATUS_FILE="/tmp/bthid_status$SUFFIX"
+CMD_FILE="/tmp/hub_btstack_cmd$SUFFIX"
 # Default host (pinned by hub_btstack at the last pairing); config/devices.json "bdaddr" is the
 # only device-to-host mapping
-HOST_TARGET_FILE="/data/harmony/bthid_host_target"
+HOST_TARGET_FILE="$DATA_DIR/bthid_host_target"
 DEVICES_FILE="/data/harmony/config/devices.json"
 
 # Log rotation (tail not available on hub busybox)

@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include "bt_adapters.h"
 #include "config_sanitize.h"
 #include "step_value.h"
 #include "step_contract.h"
@@ -1519,6 +1520,17 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
          * only place the link lives (POST /api/bt-link-device). Keys still go by type. */
         if (!has_bt && host_addr) {
             cJSON_AddStringToObject(cdev, "bdaddr", host_addr);
+        }
+
+        /* The Bluetooth adapter whose hub_btstack serves the device (bt_adapters.h, docs/API.md
+         * 6.10): an adapter id; left out, the adapter of the role */
+        if (has_bt || host_addr) {
+            const cJSON *jba = cJSON_GetObjectItemCaseSensitive(src_d, "btAdapter");
+            if (cJSON_IsString(jba) && bt_adapter_id_valid(jba->valuestring)) {
+                cJSON_AddStringToObject(cdev, "btAdapter", jba->valuestring);
+            } else if (jba && !cJSON_IsNull(jba) && !(cJSON_IsString(jba) && !jba->valuestring[0])) {
+                fprintf(stderr, "[!] Config: device %s: btAdapter is not an adapter id (1 to 8 of a-z, 0-9), left out\n", id_str);
+            }
         }
 
         /* BT Reconnect */

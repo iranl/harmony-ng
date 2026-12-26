@@ -20,6 +20,15 @@ const slots = (page: Page, section: string) =>
     .locator('[data-place^="slot-"]')
     .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label')!.split(',')[0]));
 
+/** The names of the three places below the arrows. */
+const places = (page: Page) =>
+  page
+    .locator('[data-place^="slot-below-"]')
+    .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label')!.split(',')[0]));
+/** What a save stored for Watch TV. */
+const record = (hub: Hub) =>
+  (saves(hub).at(-1)!.body as { layouts: Record<string, unknown> }).layouts['web_activity_1001'];
+
 /** Opens the editor from the remote of the running activity. */
 async function open(page: Page): Promise<Hub> {
   const hub = await fakeHub(page, activityState('1001', 2));
@@ -78,8 +87,8 @@ test.describe('with a mouse, on a wide window', () => {
     await page.goto('/#/remote');
     const rows = async (name: (label: string) => string | RegExp) => {
       const tops = await Promise.all(
-        ['Rewind', 'Channel up', 'Guide', 'Red'].map((label) =>
-          box(page.getByRole('button', { name: name(label) })),
+        ['Rewind', 'Channel up', 'Guide', 'Red', 'Mute', 'Up', 'Home', 'Exit'].map((label) =>
+          box(page.getByRole('button', { name: name(label), exact: true })),
         ),
       );
       return tops.map(({ x, y, width }) => [x, y - tops[0]!.y, width].map(Math.round));
@@ -136,6 +145,24 @@ test.describe('with a mouse, on a wide window', () => {
     await page.mouse.up();
     expect(await slots(page, 'Other keys')).toEqual(['Red', 'Info', 'Empty slot', 'Guide']);
 
+    // The places below the arrows take part, in both directions.
+    await pick(guide, page.getByRole('button', { name: /^Back,/ }));
+    await page.mouse.up();
+    expect(await places(page)).toEqual(['Home', 'Guide', 'Exit']);
+    expect(await slots(page, 'Other keys')).toEqual(['Red', 'Info', 'Empty slot', 'Back']);
+    await expect(guide).toBeFocused();
+    await pick(guide, page.getByRole('button', { name: 'Empty slot, Other keys, place 3' }));
+    await page.mouse.up();
+    expect(await places(page)).toEqual(['Home', 'Empty slot', 'Exit']);
+    await pick(
+      page.getByRole('button', { name: /^Home,/ }),
+      page.locator('[data-place="slot-below-1"]'),
+    );
+    await page.mouse.up();
+    expect(await places(page)).toEqual(['Empty slot', 'Home', 'Exit']);
+    for (let undo = 0; undo < 3; undo += 1) await page.keyboard.press('ControlOrMeta+z');
+    expect(await places(page)).toEqual(['Home', 'Back', 'Exit']);
+
     // One step each, and a press without movement still selects.
     await page.keyboard.press('ControlOrMeta+z');
     await page.keyboard.press('ControlOrMeta+z');
@@ -178,6 +205,38 @@ test.describe('on a phone, by touch', () => {
           keys: [{ key: 'green' }, { key: 'red' }, { key: 'yellow' }, { key: 'blue' }],
         }),
       ]),
+    });
+  });
+
+  test('drags a key of the grid to a place below the arrows, and saves it there', async ({
+    page,
+  }) => {
+    const hub = await open(page);
+    const client = await page.context().newCDPSession(page);
+    const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: { x: number; y: number }) =>
+      client.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [at] : [] });
+    await page.getByRole('button', { name: /^Exit,/ }).tap();
+    const sheet = page.getByRole('dialog', { name: 'Exit' });
+    await sheet.getByRole('button', { name: 'Remove' }).tap();
+    const free = page.getByRole('button', { name: 'Empty slot, Below the arrows, place 3' });
+    await expect(free).toBeFocused();
+    await expect(sheet).toHaveCount(0);
+
+    const rewind = page.getByRole('button', { name: /^Rewind,/ });
+    // Both in view, clear of the bars, so the page stays still.
+    await free.evaluate((key) => key.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await finger('touchStart', await middle(rewind));
+    await expect(page.locator('.dragged')).toBeVisible();
+    await finger('touchMove', await middle(free));
+    await expect(free).toHaveAttribute('data-over', '');
+    await finger('touchEnd');
+    expect(await places(page)).toEqual(['Home', 'Back', 'Rewind']);
+    await expect(rewind).toBeFocused();
+
+    await editor(page).getByRole('button', { name: 'Save' }).tap();
+    await expect(keypad(page)).toBeVisible();
+    expect(record(hub)).toMatchObject({
+      block: { below: [{ key: 'home' }, { key: 'back' }, { key: 'rewind' }] },
     });
   });
 
@@ -323,6 +382,48 @@ test.describe('by keyboard alone', () => {
     expect(saves(hub)).toHaveLength(1);
     expect(sent(hub)).toEqual([]);
   });
+});
+
+test('fills and empties the places below the arrows by keyboard alone', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const hub = await open(page);
+  const tabTo = async (target: Locator) => {
+    for (let press = 0; press < 60; press += 1) {
+      if (await target.evaluate((element) => element === document.activeElement)) return;
+      await page.keyboard.press('Tab');
+    }
+    await expect(target).toBeFocused();
+  };
+  await page.getByRole('button', { name: /^Down,/ }).focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: /^Home,/ })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await tabTo(page.getByRole('button', { name: 'Remove', exact: true }));
+  await page.keyboard.press('Enter');
+  const free = page.getByRole('button', { name: 'Empty slot, Below the arrows, place 1' });
+  await expect(free).toBeFocused();
+
+  // Guide goes there from its panel.
+  await tabTo(page.getByRole('button', { name: /^Guide,/ }));
+  await page.keyboard.press('Enter');
+  const section = page.getByLabel('Section', { exact: true });
+  await tabTo(section);
+  await section.press('B');
+  await expect(section).toHaveValue('below');
+  expect(await places(page)).toEqual(['Guide', 'Back', 'Exit']);
+  await expect(page.getByText('Guide, Below the arrows, place 1', { exact: true })).toBeAttached();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: /^Guide,/ })).toBeFocused();
+
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await places(page)).toEqual(['Home', 'Back', 'Exit']);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await editor(page).getByRole('button', { name: 'Save' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(keypad(page)).toBeVisible();
+  expect(record(hub)).toMatchObject({ block: { below: [null, { key: 'back' }, { key: 'exit' }] } });
+  expect(sent(hub)).toEqual([]);
 });
 
 test('keeps the level of a slider as it is typed, a decimal and one out of range', async ({

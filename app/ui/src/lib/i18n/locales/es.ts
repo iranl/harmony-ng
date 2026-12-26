@@ -1946,6 +1946,7 @@ const es: Catalog = {
     keypad_hint:
       'Las flechas mueven, Intro es OK, Retroceso es Atrás; las teclas multimedia reproducen, pausan y avanzan.',
     volume_overline: 'Vol',
+    below_arrows: 'Debajo de las flechas',
     modes: 'Modo del mando',
     mode_buttons: 'Botones',
     mode_keyboard: 'Teclado',

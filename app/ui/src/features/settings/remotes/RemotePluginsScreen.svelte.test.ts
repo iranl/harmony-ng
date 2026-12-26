@@ -77,7 +77,7 @@ function setup({
     }),
   };
   const snackbar = { show: vi.fn() };
-  render(RemotePluginsScreen, {
+  const { unmount } = render(RemotePluginsScreen, {
     props: {
       params: { slot: '1' },
       http: http as unknown as HubHttpClient,
@@ -85,13 +85,14 @@ function setup({
       snackbar,
     },
   });
-  return { http, posts, snackbar };
+  return { http, posts, snackbar, unmount };
 }
 
 const installedList = () => screen.findByRole('list', { name: 'On this remote' });
 const marketList = () => screen.findByRole('list', { name: 'Marketplace' });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -241,6 +242,26 @@ describe('RemotePluginsScreen', () => {
     await waitFor(() => expect(snackbar.show).toHaveBeenCalledWith('Aurora installed'), {
       timeout: 4000,
     });
+  });
+
+  it('stops following a transfer once it is left, with a poll on its way too', async () => {
+    vi.useFakeTimers();
+    const { http, unmount } = setup({ progress: [{ ok: true, slot: 1, state: 'sending' }] });
+    const get = http.get.getMockImplementation()!;
+    let polls = 0;
+    http.get.mockImplementation(async (path) => {
+      if (path === '/api/remote-plugins/progress') {
+        polls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      return get(path);
+    });
+    // The first read, its answer, and the poll a second later.
+    await vi.advanceTimersByTimeAsync(1250);
+    expect(polls).toBe(2);
+    unmount();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(polls).toBe(2);
   });
 
   it('shows an app’s permissions and installs it once they are allowed', async () => {

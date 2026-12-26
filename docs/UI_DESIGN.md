@@ -277,9 +277,12 @@ Top to bottom:
    there is more, and the D-pad gives back its height, so the keypad stays in view.
 3. **Mode tabs:** Buttons, Keyboard (when the activity has a Bluetooth or text-capable device),
    Touchpad (apps with touch input).
-4. **Keypad:** transport row (rewind, play, pause, forward, more), D-pad ring with OK, a VOL
-   rocker on the left, a CH rocker on the right, and Back, Menu or Home, Exit, Mute between
-   them. The D-pad takes the spare height.
+4. **Keypad:** the block, then the grid, beside it on Expanded windows
+   (`BUTTON_EDITING_DESIGN.md` 2.1). The block is the volume keys (down, mute, up), the D-pad ring
+   with OK, and one row of three places as wide as the volume keys, without a title: Home, Back and
+   Exit by default. The D-pad takes the spare height. A key of the block that nothing answers is
+   inactive; a place without a command is empty, and the row is not shown when all three are. The
+   grid has every other key in sections, four slots a row. A device's own remote is the same.
 5. **Status line:** what the last key did, "OK → Shield · Select"; on desktop it previews the
    key under the pointer.
 6. **Devices strip:** below the keypad, shortcuts to each visible device in the running activity,
@@ -304,10 +307,11 @@ read, the keys keep the guess, with no error on screen.
 **Edit web remote** (admins; on the row of the activity's name, on compact windows next to More
 keys) turns the remote into its own editor, as `BUTTON_EDITING_DESIGN.md` 2.3 to 2.5 describe: a
 press selects a key and sends nothing, and its panel is beside the remote from 1200 px, in a sheet
-below. A key of the grid can be dragged to another slot, with a finger once held for 300 ms; the
-panel moves it without dragging. The panel says what the key sends and where that comes from
-("changed here", "Buttons step", "found by name"). Ctrl/Cmd+Z in the label field undoes the whole
-label, as one change of the remote.
+below. A key of the grid, or of the three places below the arrows, can be dragged to another slot of
+either, with a finger once held for 300 ms; the panel moves it without dragging. The three places
+always show there, an empty one with its "+", unless the block is hidden, which hides them too. The
+panel says what the key sends and where that comes from ("changed here", "Buttons step", "found by
+name"). Ctrl/Cmd+Z in the label field undoes the whole label, as one change of the remote.
 
 A key says what it sends. It may get a label of its own. Without one, it keeps its name and icon
 while it sends one of its own commands (any device's `Menu` on Menu); given another command (a
@@ -316,11 +320,10 @@ name and the "what it sends" line say the same. Reset to default gives the key i
 back.
 
 **Control layout** (Settings → App) defaults to Standard, the keypad above. The optional
-Navigation + playback layout has two tabs. Navigation shows the D-pad and Page up/down
-when available. Playback has transport, Replay, Skip and channel controls. Volume, Mute,
-Home (or Menu), Back, Exit and the More keys shortcut stay in place. Tap a tab or swipe
-horizontally to switch pages. Changing pages releases held keys. The app remembers the
-choice locally as `remote-layout` without changing the Hub.
+Navigation + playback layout has two tabs, with the volume keys above both. Navigation shows the
+D-pad with the three places below it, the other tab the grid. More keys stays in place. Tap a
+tab or swipe horizontally to switch pages. Changing pages releases held keys. The app remembers
+the choice locally as `remote-layout` without changing the Hub.
 
 **More keys** (sheet; its button is on the row of the activity's name, on compact windows after the
 last key): what is not in the remote's grid, the number pad, then "All device commands" and "Send

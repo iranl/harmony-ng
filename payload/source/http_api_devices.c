@@ -26,6 +26,7 @@
 #include "net_action.h"
 #include "cJSON.h"
 #include "bt_common.h"
+#include "bt_route.h"
 #include "bt_identity_fields.h"
 #include "bt_ack.h"
 #include "state_watch.h"
@@ -244,7 +245,7 @@ static int device_key_reserved(const char *key) {
         "commands", "controlPort", "interDeviceDelay", "interKeyDelay", "holdInterKeyDelay",
         "defaultInterDeviceDelay", "powerOnDelay", "pressMinRepeats", "repeatPerHold", "isPowerAlwaysOn", "mqttEnabled", "mqttTopic", "mqttPulseMs",
         "bdaddr", "btHost", "btAutoReconnect", "btReconnectDurationSec", "btReconnectDelaySec",
-        "btTriggerDeviceId", "btTriggerCommandName", "btVendorId", "btProductId", "btName",
+        "btTriggerDeviceId", "btTriggerCommandName", "btVendorId", "btProductId", "btName", "btAdapter",
         "powerOnSequence", "powerOffSequence",
         "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs", "tcpCloseDelayMs", "httpHeaders",
         "httpAuthType", "httpUser", "httpPassword", "httpToken", "stateSource", "stateProbe", "inputs", NULL
@@ -292,6 +293,21 @@ static int device_plugin_field_valid(const cJSON *p) {
     if (cJSON_IsString(j_type) && strncasecmp(j_type->valuestring, "plugin:", 7) == 0 &&
         !plugin_mgr_is_safe_id(j_type->valuestring + 7)) return 0;
     return 1;
+}
+
+/* "btAdapter" in the body: absent, null, "" (the role's adapter) or an adapter id (bt_adapters.h) */
+static int device_bt_adapter_field_valid(const cJSON *p) {
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(p, "btAdapter");
+    if (!j || cJSON_IsNull(j)) return 1;
+    if (!cJSON_IsString(j)) return 0;
+    if (!j->valuestring[0]) return 1;
+    if (!bt_adapter_id_valid(j->valuestring)) return 0;
+    /* one of bt_adapters.json's: an id it does not list would quietly mean the role's adapter */
+    bt_inst_id_t ids[BT_ADAPTERS_MAX];
+    int n = bt_route_instances(ids);
+    for (int i = 0; i < n; i++)
+        if (strcmp(ids[i], j->valuestring) == 0) return 1;
+    return 0;
 }
 
 /* The Bluetooth identity fields present in the body (bt_identity_fields.h): usable values only,
@@ -963,7 +979,7 @@ int remote_maps_drop_section(const char *section, const char *id) {
                 printf("[-] Could not remove %s/%s from %s\n", section, id, files[i]);
             } else {
                 printf("[*] Removed %d %s section(s) from %s\n", removed, section, files[i]);
-                if (bluetooth) hub_send_btstack_cmd("reload_map");
+                if (bluetooth) bt_route_send_all("reload_map");
             }
             break;
         }
@@ -1940,13 +1956,14 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON_Delete(p);
             p = NULL;
         }
-        if (p && !device_bt_identity_fields_valid(p)) {
-            /* a Bluetooth identity that cannot be advertised (400) */
+        if (p && (!device_bt_identity_fields_valid(p) || !device_bt_adapter_field_valid(p))) {
+            /* a Bluetooth identity that cannot be advertised, or not an adapter id (400) */
             cJSON_Delete(p);
             p = NULL;
         }
         char bad_msg[224] = ""; /* holds a 127-byte command name in its error */
         int success = 0;
+        int bt_repair = 0; /* the device's host moved to another adapter: pair it there again */
         int save_failed = 0; /* valid request, devices.json could not be written: 500, not 400 */
         cJSON *ha_old_dev = NULL; /* the device before this save, for the "ha" command rules */
         char dev_id_out[32] = {0};
@@ -2341,6 +2358,22 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     int rc = hub_bt_identity_json_name(j_btname, name, sizeof(name));
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "btName");
                     if (rc > 0) cJSON_AddStringToObject(found_dev, "btName", name);
+                }
+
+                /* The adapter of the device (docs/API.md 6.10): null or "" goes back to the role's.
+                 * A link key belongs to one adapter's address: a paired host that moves to
+                 * another adapter has to pair again ("repair" in the answer). */
+                cJSON *j_btad = cJSON_GetObjectItemCaseSensitive(p, "btAdapter");
+                if (j_btad) {
+                    bt_inst_id_t before, after;
+                    bt_route_device(found_dev, BT_ROLE_HID_HOST, before);
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "btAdapter");
+                    if (cJSON_IsString(j_btad) && j_btad->valuestring[0]) {
+                        cJSON_AddStringToObject(found_dev, "btAdapter", j_btad->valuestring);
+                    }
+                    bt_route_device(found_dev, BT_ROLE_HID_HOST, after);
+                    const cJSON *j_host = cJSON_GetObjectItemCaseSensitive(found_dev, "bdaddr");
+                    bt_repair = strcmp(before, after) != 0 && cJSON_IsString(j_host) && hub_valid_bdaddr(j_host->valuestring);
                 }
 
                 cJSON *j_po = cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence");
@@ -2812,6 +2845,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON_AddStringToObject(resp, "deviceId", dev_id_out);
             cJSON_AddStringToObject(resp, "id", dev_id_out);
         }
+        if (success && bt_repair) cJSON_AddBoolToObject(resp, "repair", 1);
         if (save_failed) cJSON_AddStringToObject(resp, "error", config_store_save_error(save_failed, "devices"));
         else if (bad_msg[0]) cJSON_AddStringToObject(resp, "error", bad_msg);
         send_cjson_resp(client_fd, success ? 200 : (save_failed ? config_store_save_http_code(save_failed) : 400), resp);

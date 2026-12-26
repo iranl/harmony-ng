@@ -12,7 +12,8 @@
 #include <unistd.h>
 
 #ifndef BT_SCRIPT_SEND /* the unit test takes the lines instead of the pipe */
-#define BT_SCRIPT_SEND(target, line) hub_bt_pipe_send(target, line)
+/* to the key pipe of the run's hub_btstack instance (r->inst, bt_route.h) */
+#define BT_SCRIPT_SEND(target, line) hub_bt_pipe_send_to(r->inst, target, line)
 #endif
 
 #define GAP_MS       35 /* between two steps, as the web UIs' default */
@@ -33,6 +34,7 @@ typedef struct {
     int cancel;
     char device_id[64];
     char bdaddr[32];
+    char inst[BT_ADAPTER_ID_MAX + 1]; /* the hub_btstack of the host's adapter ("" default) */
     char *script;
 } run_t;
 
@@ -131,7 +133,7 @@ static const char *send_once(run_t *r, const char *line, int until_cancel, int *
         return NULL;
     }
     bt_ack_track_begin();
-    bt_ack_begin("script", 0); /* logged by run_thread */
+    bt_ack_begin_to(r->inst, "script", 0); /* logged by run_thread */
     uint32_t id = bt_ack_track_end();
     char target[64];
     if (id) snprintf(target, sizeof(target), "%s req=%u", r->bdaddr, (unsigned)id);
@@ -197,6 +199,10 @@ static void *run_thread(void *arg) {
 }
 
 int bt_script_start(const char *device_id, const char *bdaddr, const char *script) {
+    return bt_script_start_to(device_id, NULL, bdaddr, script);
+}
+
+int bt_script_start_to(const char *device_id, const char *inst, const char *bdaddr, const char *script) {
     if (!device_id || !bdaddr || !bdaddr[0] || !script) return -1;
     /* the whole script is checked before its first step goes out */
     int bad = bt_script_check(script);
@@ -227,6 +233,7 @@ int bt_script_start(const char *device_id, const char *bdaddr, const char *scrip
     r->script = copy;
     snprintf(r->device_id, sizeof(r->device_id), "%s", device_id);
     snprintf(r->bdaddr, sizeof(r->bdaddr), "%s", bdaddr);
+    snprintf(r->inst, sizeof(r->inst), "%s", inst && bt_adapter_id_valid(inst) ? inst : "");
 
     pthread_t t;
     pthread_attr_t attr;

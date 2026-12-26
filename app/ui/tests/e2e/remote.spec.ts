@@ -574,7 +574,8 @@ test('has the grid beside the block on a wide window, under it below 840 px, and
   const mute = keypad(page).getByRole('button', { name: 'Mute' });
   const playback = keypad(page).getByRole('region', { name: 'Playback' });
   await expect(playback).toBeVisible();
-  const boxes = () => Promise.all([mute, playback].map(async (it) => (await it.boundingBox())!));
+  const ok = keypad(page).getByRole('button', { name: 'OK', exact: true });
+  const boxes = () => Promise.all([ok, playback].map(async (it) => (await it.boundingBox())!));
   const [block, grid] = await boxes();
   expect(grid!.x).toBeGreaterThan(block!.x + block!.width);
   expect(grid!.y).toBeLessThan(block!.y);
@@ -594,6 +595,49 @@ test('has the grid beside the block on a wide window, under it below 840 px, and
   await page.setViewportSize({ width: 839, height: 900 });
   await expect(stacked).toPass();
 });
+
+for (const [width, height] of [
+  [360, 780],
+  [1440, 900],
+] as const)
+  test(`has the volume above the arrows and three keys below at ${width}x${height}, an empty place kept`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await fakeHub(page, activityState('1001', 2));
+    const show = async (below: unknown[]) => {
+      const record = { block: { below }, sections: [{ keys: [{ key: 'play' }] }] };
+      await page.route('**/api/ui-remote-layout', (route) =>
+        route.fulfill({ json: { layouts: { web_activity_1001: record } } }),
+      );
+      await page.goto('/#/remote');
+      await page.reload();
+      await expect(keypad(page)).toBeVisible();
+    };
+    const box = async (name: string) =>
+      (await keypad(page).getByRole('button', { name, exact: true }).boundingBox())!;
+
+    await show([{ key: 'home' }, { key: 'back' }, { key: 'exit' }]);
+    const [mute, up, down] = [await box('Mute'), await box('Up'), await box('Down')];
+    expect(mute.y + mute.height).toBeLessThanOrEqual(up.y);
+    for (const [below, above] of [
+      ['Home', 'Volume down'],
+      ['Back', 'Mute'],
+      ['Exit', 'Volume up'],
+    ] as const) {
+      const [one, other] = [await box(below), await box(above)];
+      expect(one.y).toBeGreaterThanOrEqual(down.y + down.height);
+      expect([one.x, one.width]).toEqual([other.x, other.width]);
+    }
+
+    // DVR has no command here: its place is empty, and Back stays in the middle.
+    await show([{ key: 'dvr' }, { key: 'back' }, null]);
+    expect((await box('Back')).x).toBe((await box('Mute')).x);
+    const row = keypad(page).getByRole('group', { name: 'Below the arrows' });
+    await expect(row.getByRole('button')).toHaveCount(1);
+    await show([{ key: 'dvr' }, null, null]);
+    await expect(row).toHaveCount(0);
+  });
 
 test('shows the web remote’s own record: titles, empty slots, colours, and no hidden block', async ({
   page,
@@ -701,8 +745,13 @@ test('keeps four slots a row on a phone, at 200 % text too, and Tab in reading o
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   }
 
-  // The block, then the grid.
-  await keypad(page).getByRole('button', { name: 'Volume up' }).focus();
+  // The volume, the arrows and the keys below them, then the grid.
+  await keypad(page).getByRole('button', { name: 'Volume down' }).focus();
+  const block = ['Mute', 'Volume up', 'Up', 'Left', 'OK', 'Right', 'Down', 'Home', 'Back', 'Exit'];
+  for (const name of block) {
+    await page.keyboard.press('Tab');
+    await expect(keypad(page).getByRole('button', { name, exact: true })).toBeFocused();
+  }
   await page.keyboard.press('Tab');
   await expect(playback.first()).toBeFocused();
 });

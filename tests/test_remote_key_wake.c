@@ -811,6 +811,96 @@ int main(void) {
           "one press, and the release when the finger lifts");
     CHECK(g_current_view == VIEW_GESTURES && count("other-key", m) == 0, "the screen stays up, no other key");
 
+    /* 8b. A finger resting on a screen that covers the running activity's buttons: no button under it
+     *      is sent. A tap there never was. */
+    printf("[-] a finger on a screen that covers the buttons\n");
+    usleep(250000);
+    ui_view_t view_covered = g_current_view;
+    char act_covered[sizeof(g_active_activity_id)];
+    snprintf(act_covered, sizeof(act_covered), "%s", g_active_activity_id);
+    open_button_page();
+    for (int cover = 0; cover < 5; cover++) {
+        static const char *const names[] = { "no", "the switch", "the sync", "the update", "a plugin app's" };
+        uint64_t since = get_monotonic_ms();
+        if (cover == 1) {
+            g_switching_total_ms = 20000;
+            g_switching_start_ms = since;
+        }
+        g_sync_last_packet_ms = g_ota_last_packet_ms = since;
+        g_is_switching_activity = cover == 1;
+        g_is_syncing_config = cover == 2;
+        g_is_ota_updating = cover == 3;
+        s_app_front = cover == 4;
+        usleep(100000);
+        m = mark();
+        finger(true, BTN_X, BTN_Y);
+        usleep(400000); /* 150 ms make a press a hold */
+        bool still = cover == 1 ? g_is_switching_activity : cover == 2 ? g_is_syncing_config :
+                     cover == 3 ? g_is_ota_updating : true;
+        s_app_front = false;
+        g_is_switching_activity = g_is_syncing_config = g_is_ota_updating = false;
+        int presses = count("btn-press", m);
+        CHECK(still && presses == (cover == 0), "under %s screen: %d press(es) of the button", names[cover], presses);
+        finger(false, 0, 0);
+        usleep(200000);
+    }
+
+    /* The screen comes up while the finger is already down: before the press goes out, or later.
+     * Nothing goes out under it, and the lift is no tap on the button when it has gone again. */
+    for (int held = 0; held < 2; held++) {
+        m = mark();
+        finger(true, BTN_X, BTN_Y);
+        if (held) wait_for("btn-press", m, 1000);
+        else usleep(50000);
+        g_switching_total_ms = 20000;
+        g_switching_start_ms = get_monotonic_ms();
+        g_is_switching_activity = true;
+        if (held) wait_for("btn-rel", m, 1000);
+        int up = mark();
+        usleep(KEY_HOLD_INTERVAL_MS * 1000 + 300000);
+        CHECK(g_is_switching_activity && count("btn-press", m) == held && count("btn-rel", m) == held &&
+              count("btn-hold", up) == 0, "the switch screen %s: %d press(es), %d release(s), %d hold(s) under it",
+              held ? "over a held button" : "before the press", count("btn-press", m), count("btn-rel", m),
+              count("btn-hold", up));
+        g_is_switching_activity = false;
+        usleep(100000);
+        up = mark();
+        finger(false, 0, 0);
+        usleep(200000);
+        CHECK(count("btn-tap", up) + count("btn-press", up) + count("btn-rel", up) == 0, "and its lift sends nothing");
+    }
+
+    /* 8c. A screen button still held: as a held swipe (9), it keeps the screen on and the remote
+     *      awake, for a minute at most, and a lift with the screen off releases it */
+    printf("[-] a screen button held when the screen goes off\n");
+    m = mark();
+    finger(true, BTN_X, BTN_Y);
+    wait_for("btn-press", m, 1000);
+    CHECK(remote_suspend_blocked(), "the held button blocks the idle blank and the suspend");
+    screen_off(); /* blanked anyway (past the limit, or by another path) */
+    lift = mark();
+    finger(false, 0, 0);
+    wait_for("btn-rel", lift, 1000);
+    CHECK(!g_screen_on && count("btn-rel", lift) == 1, "the lift with the screen off releases the button (%d)",
+          count("btn-rel", lift));
+    int btn_holds = count("btn-hold", lift);
+    usleep(KEY_HOLD_INTERVAL_MS * 1000 * 2);
+    CHECK(count("btn-hold", lift) == btn_holds && !remote_suspend_blocked(),
+          "after it no hold frame, and the remote may sleep");
+    reset_idle_timer();
+    wait_screen(true, 1500);
+    uint64_t long_ago = get_monotonic_ms();
+    long_ago = long_ago > 61000 ? long_ago - 61000 : 0;
+    screen_btn_touch_down(BTN_X, BTN_Y, long_ago);
+    screen_btn_touch_tick(long_ago + 200);
+    CHECK(screen_btn_held() && (long_ago == 0 || !remote_suspend_blocked()),
+          "a button held for more than a minute no longer keeps the remote awake");
+    screen_btn_touch_up();
+    usleep(200000);
+    close_button_page();
+    g_current_view = view_covered;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", act_covered);
+
     /* 9. A swipe still held: it keeps the screen on and the remote awake as a held hard key does,
      *    and if the screen goes off under the finger anyway, the lift still releases the key
      *    (#355 review) */

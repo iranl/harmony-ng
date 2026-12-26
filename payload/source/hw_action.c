@@ -11,6 +11,7 @@
 #include "config_store.h"
 #include "bt_common.h"
 #include "bt_ack.h"
+#include "bt_route.h" /* the hub_btstack of each Bluetooth adapter */
 #include "bt_script.h"
 #include "bt_hid_code.h"
 #include "orchestrator.h"
@@ -832,8 +833,33 @@ int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, int repeats) 
     return ir_send_keycode(keycode, ports, given_repeats_byte(repeats), repeats < 0 ? -1 : repeats, NULL, NULL, 0);
 }
 
-static int is_bt_device_connected(const char *target_bdaddr) {
-    FILE *f = fopen("/tmp/bthid_status", "r");
+/* The default host of instance inst (bthid_host_target, written by its hub_btstack at the last
+ * pairing) in out ("" when none) */
+static void default_bt_host(const char *inst, char *out, size_t outlen) {
+    char path[108];
+    out[0] = '\0';
+    if (bt_instance_path(path, sizeof(path), inst, "/data/harmony/bthid_host_target") != 0) return;
+    FILE *tf = fopen(path, "r");
+    if (!tf) return;
+    char line[128], addr[32] = {0};
+    while (fgets(line, sizeof(line), tf)) {
+        if (strncmp(line, "bdaddr=", 7) == 0) sscanf(line + 7, "%31s", addr);
+    }
+    fclose(tf);
+    snprintf(out, outlen, "%s", addr);
+}
+
+/* Opens the key pipe of hub_btstack instance inst for writing (-1 when it is not there) */
+static int open_bt_pipe(const char *inst) {
+    char path[108];
+    if (bt_instance_path(path, sizeof(path), inst, HUB_BTHID_FIFO) != 0) return -1;
+    return open(path, O_WRONLY | O_NONBLOCK);
+}
+
+static int is_bt_device_connected(const char *inst, const char *target_bdaddr) {
+    char path[108];
+    if (bt_instance_path(path, sizeof(path), inst, "/tmp/bthid_status") != 0) return 0;
+    FILE *f = fopen(path, "r");
     if (!f) return 0;
     char buf[512];
     size_t n = fread(buf, 1, sizeof(buf) - 1, f);
@@ -1046,6 +1072,9 @@ static void check_and_trigger_bt_reconnect_for_command(const cJSON *devs, const 
                executed_dev_name ? executed_dev_name : "",
                executed_dev_id ? executed_dev_id : "");
 
+        /* the hub_btstack of the device's adapter (bt_route.h) */
+        bt_inst_id_t inst;
+        bt_route_device(dev, BT_ROLE_HID_HOST, inst);
         if (dly > 0 && g_dry_run) {
             /* dry run: the delayed reconnect script is not started (the immediate one below goes
              * through hub_send_btstack_cmd(), which prints it) */
@@ -1053,18 +1082,18 @@ static void check_and_trigger_bt_reconnect_for_command(const cJSON *devs, const 
         } else if (dly > 0) {
             char sh_cmd[256];
             snprintf(sh_cmd, sizeof(sh_cmd),
-                     "/data/harmony/bt_reconnect.sh %s %d %d >/dev/null 2>&1 &",
-                     target_bdaddr[0] ? target_bdaddr : "\"\"", dur, dly);
+                     "/data/harmony/bt_reconnect.sh %s %d %d %s >/dev/null 2>&1 &",
+                     target_bdaddr[0] ? target_bdaddr : "\"\"", dur, dly, inst);
             system(sh_cmd);
         } else {
-            if (target_bdaddr[0] && is_bt_device_connected(target_bdaddr)) {
+            if (target_bdaddr[0] && is_bt_device_connected(inst, target_bdaddr)) {
                 HUB_LOG_DEV("BT device '%s' (%s) already connected, skipping immediate reconnect",
                        cur_name[0] ? cur_name : "BT-Device", target_bdaddr);
             } else {
                 char cmd[128];
                 if (target_bdaddr[0]) snprintf(cmd, sizeof(cmd), "connect_host %s %d\n", target_bdaddr, dur);
                 else snprintf(cmd, sizeof(cmd), "connect_host %d\n", dur);
-                hub_send_btstack_cmd(cmd);
+                hub_send_btstack_cmd_to(inst, cmd);
             }
         }
     }
@@ -1539,20 +1568,13 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         strncpy(bdaddr, j_bta->valuestring, sizeof(bdaddr) - 1);
     }
 
+    /* The hub_btstack of the device's adapter (bt_route.h): its "btAdapter", else the one with
+     * the HID host role; "default" with one adapter */
+    bt_inst_id_t bt_inst;
+    bt_route_device(target_dev, BT_ROLE_HID_HOST, bt_inst);
     /* config/devices.json is the only device-to-host mapping; without an address there the
-     * device goes to the default host, the one hub_btstack pinned at the last pairing */
-    if (!bdaddr[0] && !device_is_home_assistant(target_dev)) {
-        FILE *tf = fopen("/data/harmony/bthid_host_target", "r");
-        if (tf) {
-            char line[128];
-            while (fgets(line, sizeof(line), tf)) {
-                if (strncmp(line, "bdaddr=", 7) == 0) {
-                    sscanf(line + 7, "%31s", bdaddr);
-                }
-            }
-            fclose(tf);
-        }
-    }
+     * device goes to the default host, the one its hub_btstack pinned at the last pairing */
+    if (!bdaddr[0] && !device_is_home_assistant(target_dev)) default_bt_host(bt_inst, bdaddr, sizeof(bdaddr));
 
     int is_mqtt = 0;
     cJSON *j_men2 = cJSON_GetObjectItemCaseSensitive(target_dev, "mqttEnabled");
@@ -1937,7 +1959,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
             } else {
                 char adv_cmd[8 + 2 * BLE_ADV_MAX_LEN];
                 snprintf(adv_cmd, sizeof(adv_cmd), "adv %.*s\n", 2 * adv_len, hex);
-                ret = hub_send_btstack_cmd(adv_cmd);
+                bt_inst_id_t adv_inst;
+                bt_route_device(target_dev, BT_ROLE_ADV, adv_inst);
+                ret = hub_send_btstack_cmd_to(adv_inst, adv_cmd);
             }
         }
     } else if (is_bt) {
@@ -1965,13 +1989,13 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
             } else {
                 char bt_cmd[64];
                 snprintf(bt_cmd, sizeof(bt_cmd), "%s %s\n", is_connect ? "connect_host" : "disconnect_host", bdaddr);
-                ret = hub_send_btstack_cmd(bt_cmd) == 0 ? 0 : -1;
+                ret = hub_send_btstack_cmd_to(bt_inst, bt_cmd) == 0 ? 0 : -1;
             }
         } else if (strncmp(keycode_str, BT_SCRIPT_PREFIX, BT_SCRIPT_PREFIX_LEN) == 0) {
             /* a saved script runs once per tap or press, on its own thread (bt_script.c) */
             if (action == HW_BTN_ACTION_RELEASE || action == HW_BTN_ACTION_REPEAT) ret = 0;
             else {
-                ret = s_bt_script_handler ? s_bt_script_handler(actual_dev_id, bdaddr, keycode_str + BT_SCRIPT_PREFIX_LEN) : -1;
+                ret = s_bt_script_handler ? s_bt_script_handler(actual_dev_id, bt_inst, bdaddr, keycode_str + BT_SCRIPT_PREFIX_LEN) : -1;
                 /* not started: a retry within the duplicate filter's time gets the same answer */
                 if (ret != 0) s_last_press_ms = 0;
             }
@@ -2044,7 +2068,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         }
 
         if (pipe_cmd[0]) {
-            int bfd = open("/tmp/bthid_input", O_WRONLY | O_NONBLOCK);
+            int bfd = open_bt_pipe(bt_inst);
             if (bfd >= 0) {
                 /* Target and command in one write: whole or not at all, and never with another
                  * writer's command between the two. They were two unchecked writes: a full pipe
@@ -2059,7 +2083,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
                  * hub_btstack (an older one) the line is the same as before. */
                 char label[64];
                 snprintf(label, sizeof(label), "'%.24s' (%.30s)", command, dev_name[0] ? dev_name : actual_dev_id);
-                uint32_t req = bt_ack_begin(label, action != HW_BTN_ACTION_RELEASE);
+                uint32_t req = bt_ack_begin_to(bt_inst, label, action != HW_BTN_ACTION_RELEASE);
                 dcmd_t *ev = req && !g_dry_run ? dcmd_take() : NULL;
                 if (ev) bt_ack_on_done(req, bt_event_done, ev);
                 char req_txt[24] = "";
@@ -2878,7 +2902,9 @@ int hw_bthid_send_report(const uint8_t *report, size_t len) {
     }
     snprintf(hex + hlen, sizeof(hex) - hlen, "\n");
 
-    int fd = open("/tmp/bthid_input", O_WRONLY | O_NONBLOCK);
+    bt_inst_id_t inst;
+    bt_route_role(BT_ROLE_HID_HOST, inst);
+    int fd = open_bt_pipe(inst);
     if (fd >= 0) {
         write(fd, hex, strlen(hex));
         close(fd);
@@ -2887,7 +2913,8 @@ int hw_bthid_send_report(const uint8_t *report, size_t len) {
     return -1;
 }
 
-static int device_bt_host_in(const cJSON *root, const char *device_id, char *out, size_t outlen) {
+/* The host of a device and, when inst is not NULL, its hub_btstack instance */
+static int device_bt_host_in(const cJSON *root, const char *device_id, char *out, size_t outlen, char *inst) {
     cJSON *devs = root ? cJSON_GetObjectItemCaseSensitive(root, "devices") : NULL;
     if (!devs || !cJSON_IsArray(devs)) return 0;
     cJSON *dev = NULL;
@@ -2898,6 +2925,9 @@ static int device_bt_host_in(const cJSON *root, const char *device_id, char *out
         else if (j_id && cJSON_IsString(j_id) && j_id->valuestring) snprintf(id_str, sizeof(id_str), "%s", j_id->valuestring);
         if (strcmp(id_str, device_id) != 0) continue;
 
+        bt_inst_id_t dev_inst;
+        bt_route_device(dev, BT_ROLE_HID_HOST, dev_inst);
+        if (inst) snprintf(inst, sizeof(bt_inst_id_t), "%s", dev_inst);
         cJSON *j_bta = cJSON_GetObjectItemCaseSensitive(dev, "bdaddr");
         if (!j_bta) j_bta = cJSON_GetObjectItemCaseSensitive(dev, "btHost");
         if (j_bta && cJSON_IsString(j_bta) && hub_valid_bdaddr(j_bta->valuestring)) {
@@ -2911,13 +2941,8 @@ static int device_bt_host_in(const cJSON *root, const char *device_id, char *out
                       strcasestr(j_type->valuestring, "bluetooth"))) ||
                     (device_is_combined(dev) && (device_transports(dev, NULL) & DEV_TR_BT));
         if (!is_bt) return 0;
-        FILE *tf = fopen("/data/harmony/bthid_host_target", "r");
-        if (!tf) return 0;
-        char line[128], addr[32] = {0};
-        while (fgets(line, sizeof(line), tf)) {
-            if (strncmp(line, "bdaddr=", 7) == 0) sscanf(line + 7, "%31s", addr);
-        }
-        fclose(tf);
+        char addr[32];
+        default_bt_host(dev_inst, addr, sizeof(addr));
         if (!hub_valid_bdaddr(addr)) return 0;
         snprintf(out, outlen, "%s", addr);
         return 1;
@@ -2925,40 +2950,51 @@ static int device_bt_host_in(const cJSON *root, const char *device_id, char *out
     return 0;
 }
 
-int hw_device_bt_host(const char *device_id, char *out, size_t outlen) {
+int hw_device_bt_host_inst(const char *device_id, char *out, size_t outlen, char *inst) {
+    if (inst) snprintf(inst, sizeof(bt_inst_id_t), "%s", BT_INSTANCE_DEFAULT);
     if (!device_id || !device_id[0] || !out || outlen < 18) return 0;
     out[0] = '\0';
     struct cfg_snap *snap = NULL;
     const cJSON *root = get_device_list_acquire(&snap);
-    int found = device_bt_host_in(root, device_id, out, outlen);
+    int found = device_bt_host_in(root, device_id, out, outlen, inst);
     release_device_list(&snap);
     return found;
 }
 
+int hw_device_bt_host(const char *device_id, char *out, size_t outlen) {
+    return hw_device_bt_host_inst(device_id, out, outlen, NULL);
+}
+
 int hw_device_bt_disconnect(const char *device_id) {
     char addr[32];
-    if (!hw_device_bt_host(device_id, addr, sizeof(addr))) return -1;
+    bt_inst_id_t inst;
+    if (!hw_device_bt_host_inst(device_id, addr, sizeof(addr), inst)) return -1;
     char cmd[64];
     snprintf(cmd, sizeof(cmd), "disconnect_host %s\n", addr);
     printf("[*] BT: closing the link of device %s (host %s) after its power off\n", device_id, addr);
     fflush(stdout);
     /* Through the key pipe, behind the device's power-off key: over the command socket the
      * close could overtake the key still waiting in the pipe, and the device stayed on */
-    int fd = g_dry_run ? -1 : open("/tmp/bthid_input", O_WRONLY | O_NONBLOCK);
+    int fd = g_dry_run ? -1 : open_bt_pipe(inst);
     if (fd >= 0) {
         ssize_t w = write(fd, cmd, strlen(cmd));
         close(fd);
         if (w == (ssize_t)strlen(cmd)) return 0;
     }
-    return hub_send_btstack_cmd(cmd);
+    return hub_send_btstack_cmd_to(inst, cmd);
 }
 
+/* RELEASE on every instance's key pipe: 0 when one took it */
 int hw_bt_release_all(void) {
-    int fd = open("/tmp/bthid_input", O_WRONLY | O_NONBLOCK);
-    if (fd < 0) return -1;
-    ssize_t w = write(fd, "RELEASE\n", 8);
-    close(fd);
-    return (w == 8) ? 0 : -1;
+    bt_inst_id_t ids[BT_ADAPTERS_MAX];
+    int n = bt_route_instances(ids), took = 0;
+    for (int i = 0; i < n; i++) {
+        int fd = open_bt_pipe(ids[i]);
+        if (fd < 0) continue;
+        took += write(fd, "RELEASE\n", 8) == 8;
+        close(fd);
+    }
+    return took ? 0 : -1;
 }
 
 /* The plugin's reply to a step that waits for it is the result of the step's command */
