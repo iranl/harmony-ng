@@ -799,13 +799,13 @@ int hub_cmd_key_list(int slot, int favorites, const char *activity, int detail, 
         *out = res;
         return 200;
     }
-    cJSON_Delete(res);
     cJSON *o = cJSON_CreateObject();
     if (o) {
         cJSON_AddBoolToObject(o, "ok", 0);
         cJSON_AddStringToObject(o, "reason", reason);
         cJSON_AddStringToObject(o, "error", text);
     }
+    cJSON_Delete(res);  /* after the copy: reason can point into it */
     *out = o;
     return code;
 }
