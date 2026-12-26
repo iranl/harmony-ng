@@ -1680,6 +1680,15 @@ layout_ubootng() { echo "layout: made small"; }
                 out = subprocess.run([SH, script.as_posix()], capture_output=True, text=True, check=True).stdout
                 self.assertEqual("mount -t devtmpfs dev /dev" in out, mounts, out)
 
+    def test_ram_and_rescue_starts_feed_the_watchdog(self):
+        """with no remote_ui the hardware watchdog restarts the remote after a minute, SSH with it"""
+        src = INIT.read_bytes().decode().replace("\r\n", "\n")
+        ram = src[src.index("if [ $rc = 2 ]"):src.index("while :; do sleep 3600; done")]
+        rescue = src[src.index("\n# rescue\n"):src.index("exec setsid cttyhack sh")]
+        for name, part in (("RAM", ram), ("rescue", rescue)):
+            with self.subTest(start=name):
+                self.assertRegex(part, r"(?m)^\s*watchdog -T 60 -t 5 /dev/watchdog")
+
     def test_stock_layout_menu_off_leaves_the_volumes(self):
         self.mark(on=False)
         out = self.run_init(bootargs="factoryreset", layout="""layout_show() { echo stock; }
@@ -2162,7 +2171,26 @@ class GrowData(Base):
         self.assertIn("watchdog -T 60 -t 5 /dev/watchdog", stop)
         self.assertLess(next(i for i, c in enumerate(stop) if "killall -9" in c and " watchdog " in c),
                         stop.index("watchdog -T 60 -t 5 /dev/watchdog"))
-        self.assertTrue(irk.START_UI.startswith("killall -9 watchdog"), "one opener: remote_ui takes it over")
+
+    @unittest.skipUnless(SH, "no sh")
+    def test_start_ui_keeps_a_held_ui_held(self):
+        """no-ui and ui-upgrade-pending hold the UI, as in rcS: BusyBox's watchdog goes on feeding"""
+        for hold in (None, "no-ui", "ui-upgrade-pending"):
+            with self.subTest(hold=hold), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp)
+                (root / "kernel6").mkdir()
+                if hold:
+                    (root / "kernel6" / hold).touch()
+                init = root / "init.sh"
+                init.write_text(f"#!/bin/sh\necho \"init $*\" >> '{tmp}/log'\n")
+                init.chmod(0o755)
+                cmd = (irk.START_UI.replace(irk.DATA, tmp).replace("/data/init.sh", init.as_posix())
+                       .replace("/tmp/remote_stop", f"{tmp}/remote_stop").replace("/tmp/elite_stop", f"{tmp}/elite_stop"))
+                subprocess.run([SH, "-c", f"killall() {{ echo \"killall $*\" >> '{tmp}/log'; }}\n{cmd}\nwait; sleep 0.3"],
+                               check=True)
+                log = (root / "log").read_text().splitlines() if (root / "log").exists() else []
+                # one opener: the feeder goes before remote_ui takes the watchdog over
+                self.assertEqual(log, [] if hold else ["killall -9 watchdog", "init start"])
 
     def test_failed_copy_starts_the_ui_again(self):
         with self.assertRaises(SystemExit):

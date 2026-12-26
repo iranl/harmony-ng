@@ -123,12 +123,14 @@ DATA_SUMS = f"cd {DATA} && find . -xdev -type f -exec md5sum {{}} +"
 BIND_DATA = f"grep -q ' /data ' /proc/mounts || mount --bind {DATA}/data /data"
 # remote_ui, its supervisor (init.sh stop: it restarts a killed remote_ui) and its watchdogs: nothing
 # writes the data volume while it is copied. Then BusyBox feeds the hardware watchdog (60 s on 6.18),
-# as rcS does when no remote_ui runs; START_UI hands it back to remote_ui (one opener at a time).
+# as rcS does when no remote_ui runs; START_UI hands it back to remote_ui (one opener at a time), but
+# not while rcS holds the UI (no-ui, ui-upgrade-pending): the feeder goes on then.
 STOP_UI = ("[ -x /data/init.sh ] && /data/init.sh stop >/dev/null 2>&1; "
            "killall -9 remote_watchdog.sh elite_watchdog.sh codex_watchdog.sh remote_ui watchdog 2>/dev/null; "
            "sleep 1; watchdog -T 60 -t 5 /dev/watchdog; true")
-START_UI = ("killall -9 watchdog 2>/dev/null; rm -f /tmp/remote_stop /tmp/elite_stop; "
-            "(/data/init.sh start >/dev/null 2>&1 &); true")
+START_UI = (f"if [ ! -f {DATA}/kernel6/no-ui ] && [ ! -f {DATA}/kernel6/ui-upgrade-pending ]; then "
+            "killall -9 watchdog 2>/dev/null; rm -f /tmp/remote_stop /tmp/elite_stop; "
+            "(/data/init.sh start >/dev/null 2>&1 &); fi; true")
 
 
 class Remote(Hub):
