@@ -642,6 +642,14 @@ int ui_row_size_extra(void) {
     return g_row_size == ROW_SIZE_XLARGE ? 16 : (g_row_size == ROW_SIZE_LARGE ? 8 : 0);
 }
 
+/* Side of a list row's icon that is size px with Row Height Normal: it grows with the row */
+int ui_row_icon_size(int size, int row_h) {
+    int big = size + ui_row_size_extra();
+    if (g_theme.footer_navigation) return size;
+    if (big > row_h - 6) big = row_h - 6;
+    return big > size ? big : size;
+}
+
 int ui_screen_btn_row_h(void) {
     if(g_theme.footer_navigation) return STOCK_ROW_PITCH - 6;
     int h = g_font_main.height + 25;

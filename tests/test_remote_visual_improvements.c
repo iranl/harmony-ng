@@ -37,6 +37,13 @@ bool __wrap_blit_png_file(int x, int y, int w, int h, const char *path) {
     return __real_blit_png_file(x, y, w, h, path);
 }
 
+static int s_name_x = 0; /* where the name of the first device was written */
+void __real_ui_label(int x, int y, int w, int h, const char *text, const font_aa_t *font, uint16_t color, bool center);
+void __wrap_ui_label(int x, int y, int w, int h, const char *text, const font_aa_t *font, uint16_t color, bool center) {
+    if (text == g_rf_devices[0].name) s_name_x = x;
+    __real_ui_label(x, y, w, h, text, font, color, center);
+}
+
 #define CHECK(cond, msg) do { \
     if (cond) printf("  [ok] %s\n", msg); \
     else { printf("  [FAIL] %s\n", msg); s_failures++; } \
@@ -113,6 +120,59 @@ static void send_act_devices_chunk(uint8_t act_idx, bool continuation, uint8_t c
     f.payload[2] = count | (continuation ? 0x80 : 0x00);
     for (int i = 0; i < count && i < 22; i++) f.payload[3 + i] = devs[i];
     handle_hub_frame_remote(&f);
+}
+
+/* Draws the device list (page false) or the page of its first device; the size of the icon drawn, 0 for none */
+static int device_icon_drawn(bool page) {
+    g_browse_dev = page ? 0 : -1;
+    g_browse_sel = 0;
+    list_scroll_to(0);
+    s_icon_w = 0;
+    render_device_browser_view();
+    return s_icon_w;
+}
+
+/* Row Height grows the icons of the device list and of a device's page */
+static void test_device_icons(void) {
+    rf_device_t dev = g_rf_devices[0];
+    int devs = g_rf_device_count, cmds = g_rf_dev_cmd_count;
+    rf_dev_cmd_t cmd = g_rf_dev_cmds[0];
+    ui_view_t view = g_current_view;
+    g_rf_device_count = g_rf_dev_cmd_count = 1;
+    g_current_view = VIEW_DEVICE_BROWSER;
+    snprintf(g_rf_devices[0].id, sizeof(g_rf_devices[0].id), "7");
+    snprintf(g_rf_devices[0].name, sizeof(g_rf_devices[0].name), "BR TV");
+    g_rf_devices[0].icon_id = 0x8001;
+    g_rf_dev_cmds[0] = (rf_dev_cmd_t){ .icon_id = 0x8001, .name = "HDMI" };
+    CHECK(device_icon_drawn(false) == 32 && s_name_x == 49 && device_icon_drawn(true) == 20,
+          "Row Height Normal keeps the icons of the device list and of a device's page");
+    for (g_row_size = ROW_SIZE_LARGE; g_row_size <= ROW_SIZE_XLARGE; g_row_size++) {
+        int icon = device_icon_drawn(false), room = ui_list_row_h() - 6;
+        CHECK(icon > 32 && icon <= room && s_name_x == 49 + icon - 32,
+              "with a larger Row Height the icon of the device list is larger, fits its row and keeps its distance to the name");
+        CHECK(device_icon_drawn(true) == 20 + ui_row_size_extra(), "... and so is the icon of a command");
+    }
+    g_row_size = ROW_SIZE_XLARGE;
+    int width = FB_WIDTH - 2 * 10 - 12 - 6, big = device_icon_drawn(true), n = 0, small = big;
+    while (small == big && n < 21) {
+        g_rf_dev_cmds[0].name[n++] = 'W';
+        g_rf_dev_cmds[0].name[n] = '\0';
+        small = device_icon_drawn(true);
+    }
+    int text = fb_text_width_aa(g_rf_dev_cmds[0].name, &g_font_main);
+    CHECK(small >= 20 && small < big && text + small <= width + 4, "next to a long command name the icon is smaller, not left out");
+    bool footer = g_theme.footer_navigation;
+    g_theme.footer_navigation = true;
+    snprintf(g_rf_dev_cmds[0].name, sizeof(g_rf_dev_cmds[0].name), "HDMI");
+    CHECK(device_icon_drawn(false) == 32 && device_icon_drawn(true) == 20, "the Original themes keep their icons");
+    g_theme.footer_navigation = footer;
+    g_row_size = ROW_SIZE_NORMAL;
+    g_rf_devices[0] = dev;
+    g_rf_dev_cmds[0] = cmd;
+    g_rf_device_count = devs;
+    g_rf_dev_cmd_count = cmds;
+    g_current_view = view;
+    g_browse_dev = -1;
 }
 
 static void tap_at(int x, int y) {
@@ -504,6 +564,8 @@ int main(void) {
           "browsing device 7: its page's confirm only; activity keys keep the activity's");
     g_current_view = saved_view;
     g_browse_dev = -1;
+
+    test_device_icons();
 
     /* The RF_CONFIRM_KEY_OFF entry survives the remote's saved file: after a save and a load,
      * 0x12 still asks in 2002 (the fallback's) and not in 1001 (its "off" entry) */
