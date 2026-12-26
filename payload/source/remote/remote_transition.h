@@ -25,6 +25,7 @@ typedef struct {
 } screen_place_t;
 
 screen_place_t screen_place(void);
+bool screen_place_same(screen_place_t a, screen_place_t b);
 transition_t transition_between(screen_place_t from, screen_place_t to);
 /* Primary page swipes always move in the direction of the finger. */
 void transition_hint_back(void);
