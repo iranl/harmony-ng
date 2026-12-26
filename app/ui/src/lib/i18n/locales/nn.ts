@@ -1431,6 +1431,7 @@ const nn: Catalog = {
     state_stopped: 'Stoppa',
     state_disabled: 'Av',
     state_incompatible: 'Må oppdaterast',
+    state_on_demand: 'Ved behov',
     version: 'Versjon {version}',
     restarts: {
       one: 'starta på nytt {count} gong',

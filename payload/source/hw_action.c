@@ -3025,6 +3025,13 @@ static void plugin_step_done(void *arg, int ok, const char *reason) {
                    ok != 0 ? NULL : reason && reason[0] ? reason : "the plugin refused it");
 }
 
+/* A queued command never reached its on-demand plugin (plugin_drop_fn): the device did not get it, so
+ * its assumed state goes back, and whoever waits for the reply hears why */
+static void plugin_dropped(const char *req_id, unsigned seq, const char *reason) {
+    if (seq && s_state_hooks.undone) s_state_hooks.undone(seq);
+    plugin_ipc_fail(req_id, reason);
+}
+
 int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char *dev_name,
                           const char *command, int action, int value, const cJSON *config) {
     /* the id goes into the socket path */
@@ -3108,9 +3115,12 @@ int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char
     ssize_t sent = -1;
     if (json) {
         if (on_demand) {
-            sent = plugin_mgr_send_on_demand(plugin_id, json) == 0 ? 1 : -1;
+            int rc = plugin_mgr_send_on_demand(plugin_id, json, plugin_dropped, req_id, t_noted_seq);
+            sent = rc == 0 ? 1 : -1;
             if (sent <= 0 && ev && plugin_ipc_take_back(req_id)) dcmd_give(ev);
             if (sent <= 0 && step && plugin_ipc_take_back(req_id)) dcmd_give_step(step);
+            if (rc == PLUGIN_ERR_BUSY) dcmd_note(DCMD_FAILED, "plugin busy");
+            else if (rc == PLUGIN_ERR_CANNOT_RUN) dcmd_note(DCMD_FAILED, "the plugin cannot run on this Hub (update it)");
         } else {
             int s = socket(AF_UNIX, SOCK_DGRAM, 0);
             struct sockaddr_un sun;

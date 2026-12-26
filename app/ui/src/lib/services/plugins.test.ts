@@ -193,6 +193,10 @@ describe('plugin rules', () => {
     expect(pluginState(runningPlugin)).toBe('running');
     expect(pluginState(stoppedPlugin)).toBe('stopped');
     expect(pluginState({ ...stoppedPlugin, enabled: false })).toBe('disabled');
+    const onDemand = { ...stoppedPlugin, on_demand: true };
+    expect(pluginState(onDemand)).toBe('on_demand');
+    expect(pluginState({ ...onDemand, running: true })).toBe('running');
+    expect(pluginState({ ...onDemand, enabled: false })).toBe('disabled');
     expect(pluginState(disabledPlugin)).toBe('incompatible');
   });
 

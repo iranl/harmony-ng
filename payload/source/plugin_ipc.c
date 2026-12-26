@@ -343,22 +343,13 @@ void plugin_ipc_forget(const char *req_id) {
     (void)plugin_ipc_take_back(req_id);
 }
 
-static void handle_reply_datagram(const cJSON *obj) {
-    const cJSON *jid = cJSON_GetObjectItemCaseSensitive(obj, "id");
-    const cJSON *jok = cJSON_GetObjectItemCaseSensitive(obj, "ok");
-    if (!cJSON_IsString(jid) || !jid->valuestring || !jid->valuestring[0]) return;
-    if (!cJSON_IsBool(jok)) return;
-
-    const cJSON *jreason = cJSON_GetObjectItemCaseSensitive(obj, "reason");
-    char reason[PLUGIN_IPC_REASON_MAX];
-    sanitize_reason(cJSON_IsString(jreason) ? jreason->valuestring : NULL, reason, sizeof(reason));
-    int ok = cJSON_IsTrue(jok) ? 1 : 0;
-
+/* Ends a tracked request with its result; one that is not known (any more) does nothing */
+static void request_end(const char *req_id, int ok, const char *reason) {
     plugin_ipc_reply_fn fn = NULL;
     void *arg = NULL;
     pthread_mutex_lock(&s_lock);
     for (int i = 0; i < PLUGIN_IPC_MAX_PENDING; i++) {
-        if (s_reqs[i].used && !s_reqs[i].done && strcmp(s_reqs[i].id, jid->valuestring) == 0) {
+        if (s_reqs[i].used && !s_reqs[i].done && strcmp(s_reqs[i].id, req_id) == 0) {
             s_reqs[i].done = 1;
             s_reqs[i].ok = ok;
             snprintf(s_reqs[i].reason, sizeof(s_reqs[i].reason), "%s", reason);
@@ -371,6 +362,22 @@ static void handle_reply_datagram(const cJSON *obj) {
     }
     pthread_mutex_unlock(&s_lock);
     if (fn) fn(arg, ok, reason);
+}
+
+void plugin_ipc_fail(const char *req_id, const char *reason) {
+    if (req_id && req_id[0]) request_end(req_id, 0, reason ? reason : "");
+}
+
+static void handle_reply_datagram(const cJSON *obj) {
+    const cJSON *jid = cJSON_GetObjectItemCaseSensitive(obj, "id");
+    const cJSON *jok = cJSON_GetObjectItemCaseSensitive(obj, "ok");
+    if (!cJSON_IsString(jid) || !jid->valuestring || !jid->valuestring[0]) return;
+    if (!cJSON_IsBool(jok)) return;
+
+    const cJSON *jreason = cJSON_GetObjectItemCaseSensitive(obj, "reason");
+    char reason[PLUGIN_IPC_REASON_MAX];
+    sanitize_reason(cJSON_IsString(jreason) ? jreason->valuestring : NULL, reason, sizeof(reason));
+    request_end(jid->valuestring, cJSON_IsTrue(jok) ? 1 : 0, reason);
 }
 
 static void handle_state_datagram(const cJSON *obj) {

@@ -1428,6 +1428,7 @@ const it: Catalog = {
     state_stopped: 'Arrestato',
     state_disabled: 'Disattivato',
     state_incompatible: 'Serve un aggiornamento',
+    state_on_demand: 'Su richiesta',
     version: 'Versione {version}',
     restarts: {
       one: 'riavviato {count} volta',

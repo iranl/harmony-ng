@@ -209,7 +209,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
               ${(!isOnDemand || isRunning) ? `<button type="button" class="btn btn-xs btn-outline btn-plugin-restart" data-plugin-id="${escapeHtml(p.id)}" ${!isEnabled ? 'disabled' : ''}>${t('plg_restart')}</button>` : ''}
               ${isRunning
                 ? `<button type="button" class="btn btn-xs btn-outline btn-plugin-stop" data-plugin-id="${escapeHtml(p.id)}">${t('plg_stop')}</button>`
-                : `<button type="button" class="btn btn-xs btn-outline btn-plugin-start" data-plugin-id="${escapeHtml(p.id)}" ${!isEnabled ? 'disabled' : ''}>${t('plg_start')}</button>`
+                : isOnDemand ? '' : `<button type="button" class="btn btn-xs btn-outline btn-plugin-start" data-plugin-id="${escapeHtml(p.id)}" ${!isEnabled ? 'disabled' : ''}>${t('plg_start')}</button>`
               }
               <button type="button" class="btn btn-xs btn-outline btn-plugin-pull-dev" data-plugin-id="${escapeHtml(p.id)}" title="${t('plg_pull_title')}">${t('plg_pull_btn')}</button>
               ${p.device_definition ? `

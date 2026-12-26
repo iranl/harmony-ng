@@ -47,6 +47,8 @@
 #define PLUGIN_ERR_NOT_FOUND (-4)
 /* The archive could not be downloaded (network): HTTP 502, the browser may try instead */
 #define PLUGIN_ERR_DOWNLOAD  (-5)
+/* an on-demand plugin that is built for another platform or whose program is missing */
+#define PLUGIN_ERR_CANNOT_RUN (-6)
 
 #ifdef __cplusplus
 extern "C" {
@@ -86,10 +88,21 @@ int plugin_mgr_is_running(const char *plugin_id);
 /* 1 when the installed plugin declares "on_demand": true (in-memory cache, zero flash I/O) */
 int plugin_mgr_is_on_demand(const char *plugin_id);
 
+/* Told once when a queued command never reaches its plugin, with the req_id and seq of its send. On
+   the worker's thread or that of a disable, uninstall or shutdown, without a lock of plugin_mgr. */
+typedef void (*plugin_drop_fn)(const char *req_id, unsigned seq, const char *reason);
+
 /* Queue a JSON datagram for an on-demand plugin: starts it if idle, waits for its socket,
    delivers the datagram, and serializes subsequent commands for the same plugin until it exits.
-   Returns 0 when queued, -1 when disabled, invalid, or queue full. */
-int plugin_mgr_send_on_demand(const char *plugin_id, const char *json_payload);
+   Returns 0 when queued (drop, if not NULL, tells of a later failure), PLUGIN_ERR_BUSY when the
+   queue is full, PLUGIN_ERR_CANNOT_RUN when the plugin is built for another platform or its program
+   is missing, -1 when disabled, invalid or shutting down. */
+int plugin_mgr_send_on_demand(const char *plugin_id, const char *json_payload, plugin_drop_fn drop,
+                              const char *req_id, unsigned seq);
+
+/* The same, and waits until the plugin has the datagram (0) or will not get it (as above, or -1):
+   13 s at most. */
+int plugin_mgr_send_on_demand_wait(const char *plugin_id, const char *json_payload);
 
 /* Start (fork and exec of the manifest's entrypoint, which stays in the foreground), stop or
    restart a plugin */
