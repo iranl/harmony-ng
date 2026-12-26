@@ -39,8 +39,13 @@ on:
         required: false
         default: false
         type: boolean
+      release_anyway:
+        description: 'Release although CI is not green on this commit (off: the release stops before it changes anything)'
+        required: false
+        default: false
+        type: boolean
 
-# Only the first and the last job write (version commit and tag; release and OTA branches)
+# Only prepare-version and the last job write (version commit and tag; release and OTA branches)
 permissions:
   contents: read
 
@@ -53,8 +58,29 @@ concurrency:
 cache-mode: none
 
 jobs:
+  # The release runs no tests itself. Before the version commit and the tag: a release that stops here
+  # leaves nothing behind
+  check-ci:
+    name: Check That CI Is Green
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # which runs are of commits before this one
+      - name: Check the runs of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ANYWAY: ${{ inputs.release_anyway }}
+        run: sh .github/scripts/release_ci.sh "$REPO" "$ANYWAY"
+
   prepare-version:
     name: Prepare Release Version
+    needs: check-ci
     runs-on: ubuntu-latest
     permissions:
       contents: write

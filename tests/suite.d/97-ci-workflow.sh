@@ -18,6 +18,10 @@ python3 "$SCRIPT_DIR/test_ci_workflow_paths.py"
 # out the group with this file would leave the check out too); this run is for local full suites.
 sh "$SCRIPT_DIR/test_suite_groups.sh"
 
+# .github/scripts/release_ci.sh, the first job of release.yml: no release when CI is not green on its
+# commit, unless the form says so
+python3 "$SCRIPT_DIR/test_release_ci.py"
+
 # .github/workflows/app-release.yml, scripts/app_release.py: the releases of the web app and of
 # hng-core start no firmware release and are never the "latest" one the Hub's updater reads
 python3 "$SCRIPT_DIR/test_app_release.py"
