@@ -83,6 +83,16 @@ import backup_skip  # noqa: E402
 import progress  # noqa: E402
 import uncut  # noqa: E402
 
+# What a confirm removes: the mark, and what an update over RF keeps until its confirm (remote_ui
+# removes the same). Left behind, a later unconfirmed update would write that old kernel back
+# next to a newer root file system.
+CONFIRM_FILES = ("rootfs.unconfirmed", "system.rf", "kernel.old", "kernel.old.md5")
+
+
+def rm_confirm(k6: str) -> str:
+    return "rm -f " + " ".join(shlex.quote(f"{k6}/{f}") for f in CONFIRM_FILES)
+
+
 # Decided by where this file is: backups/ of the checkout or release bundle as before
 RUNS_IN_PLACE = backup_location.runs_in_place(HERE.parent)
 
@@ -340,7 +350,7 @@ class Installer:
         if self.mode == STOCK:
             # a stale mark from a remote taken back to stock while unconfirmed would make
             # /kernel6/init revert the reinstall at its first boot
-            self.r.run(f"rm -f '{self.k6}/rootfs.unconfirmed'; true", check=False)
+            self.r.run(f"{rm_confirm(self.k6)}; true", check=False)
         elif self.confirm():
             print("  the running 6.18 root file system is confirmed")
         elif self.booted_rootfs() == "rootfs.sqfs.old":
@@ -556,7 +566,7 @@ class Installer:
         revert."""
         if self.booted_rootfs() != "rootfs.sqfs":
             return False
-        self.r.run("rm -f /mnt/data/kernel6/rootfs.unconfirmed; sync")
+        self.r.run(f"{rm_confirm('/mnt/data/kernel6')}; sync")
         return True
 
     def check_space(self) -> None:
@@ -980,7 +990,7 @@ class Installer:
                 if booted != "rootfs.sqfs" or have != [md5_file(self.rootfs)]:
                     raise SystemExit("Error: the new root file system image did not mount or gave no SSH: the remote "
                                      "runs the previous one. Check the build and run this tool again.")
-                self.r.run("rm -f /mnt/data/kernel6/rootfs.unconfirmed; sync")
+                self.r.run(f"{rm_confirm('/mnt/data/kernel6')}; sync")
                 if self.ng or self.to_ng:
                     args = self.r.run("cat /sys/firmware/devicetree/base/chosen/u-boot,bootargs 2>/dev/null | "
                                       "tr '\\000' ' '; true")

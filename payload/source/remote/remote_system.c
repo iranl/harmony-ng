@@ -67,6 +67,16 @@ static const remote_blob_kind_t s_kind = { RF_BLOB_KIND_SYSTEM, SYS_PART, accept
 void remote_system_init(void) {
     unlink(SYS_PART); /* of an earlier run: its chunk list is gone, it cannot be resumed */
     s_unconfirmed = access(SYS_BY_RF, F_OK) == 0 && access(SYS_UNCONFIRMED, F_OK) == 0;
+    /* confirmed by something else (the USB installer), or a cut after the confirm's first sync:
+     * a later unconfirmed update would write this kernel.old back next to a newer root file system */
+    if (access(SYS_UNCONFIRMED, F_OK) != 0 && access(SYS_DIR "/rootfs.sqfs.new", F_OK) != 0 &&
+        access(SYS_DIR "/rootfs.sqfs.staged", F_OK) != 0 && access(SYS_NEW, F_OK) != 0 &&
+        (access(SYS_DIR "/kernel.old", F_OK) == 0 || access(SYS_BY_RF, F_OK) == 0)) {
+        unlink(SYS_DIR "/kernel.old");
+        unlink(SYS_DIR "/kernel.old.md5");
+        unlink(SYS_BY_RF);
+        sync();
+    }
     s_start_ms = get_monotonic_ms();
     remote_blob_register(&s_kind);
 }

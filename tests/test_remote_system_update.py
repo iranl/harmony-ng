@@ -8,10 +8,13 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "build" / "kernel6_remote"
+sys.path.insert(0, str(ROOT / "tools"))
+from install_remote_kernel6 import CONFIRM_FILES  # noqa: E402
 
 
 def uimage(name, body):
@@ -19,6 +22,7 @@ def uimage(name, body):
 
 
 OLD, NEW = uimage("Linux-6.18.65-harmony", b"old" * 900), uimage("Linux-6.18.66-harmony", b"new" * 1000)
+USB = uimage("Linux-6.18.67-harmony", b"usb" * 1100)
 UBOOT = uimage("U-Boot-NG v2026.10 remote", b"uboot" * 100)
 
 
@@ -89,7 +93,7 @@ class Box:
 
     def state(self):
         assert not self.ng or (self.dev / "ubi0_0").read_bytes() == UBOOT, "U-Boot-NG overwritten"
-        k = {OLD: "old", NEW: "new"}.get(self.kernel.read_bytes()[:len(NEW)].rstrip(b"\0"), "torn")
+        k = {OLD: "old", NEW: "new", USB: "usb"}.get(self.kernel.read_bytes()[:len(USB)].rstrip(b"\0"), "torn")
         return k, (self.k / "rootfs.sqfs").read_text()[7:]
 
     def has(self, name):
@@ -112,6 +116,17 @@ def main():
         for f in ("rootfs.unconfirmed", "kernel.old", "kernel.old.md5", "system.rf"):  # remote_ui
             (b.k / f).unlink()
         assert b.boot() == ("new", "new")
+        # confirmed by the USB installer, then a USB update that is never confirmed: the kernel the
+        # update over RF kept must not come back next to the newer root file system
+        b = box(ng)
+        b.install("apply")
+        assert b.boot() == ("new", "new")
+        for f in CONFIRM_FILES:
+            (b.k / f).unlink(missing_ok=True)
+        b.kernel.write_bytes(USB)
+        (b.k / "rootfs.sqfs.new").write_text("rootfs usb")
+        assert b.boot() == ("usb", "usb")
+        assert b.boot()[0] != "old"
         # never confirmed: both go back, and stay
         b = box(ng)
         b.install("apply")
