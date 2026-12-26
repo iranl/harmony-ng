@@ -66,7 +66,10 @@
     if (declared.size === 0) return null;
     const filtered: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(raw)) {
-      if (declared.has(k) && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')) {
+      if (
+        declared.has(k) &&
+        (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')
+      ) {
         filtered[k] = v;
       }
     }
