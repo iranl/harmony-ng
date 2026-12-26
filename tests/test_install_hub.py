@@ -193,6 +193,7 @@ class FakeHub:
         self.backup_empty = False        # the backups the tools write have no entries
         self.kernel6_rc = 0
         self.kernel6_nothing = False
+        self.uboot_ng_refused = False
         self.kernel6_relocated: str | None = None
         self.deploy_rc = 0
         self.deploy_starts_daemon = True
@@ -279,6 +280,11 @@ class FakeInstaller(ih.Installer):
                 return h.kernel6_rc, ""
             h.rel = K6_REL
             out = "nothing to write\n" if h.kernel6_nothing else "=== Done ===\n"
+            if "--uboot-ng" in argv:
+                out += "=== U-Boot-NG (USB recovery bootloader) ===\n"
+                if h.uboot_ng_refused:
+                    out += ("[!] U-Boot-NG was not installed (nothing was written; the reason is above). The Hub "
+                            "runs on as before; the rest of the install goes on.\n")
             if h.kernel6_relocated:
                 out += f"HUB_RELOCATED_IP={h.kernel6_relocated}\n"
             return 0, out
@@ -667,6 +673,38 @@ class Resume(Base):
         deploy_calls = [c for c in self.inst.calls if c[0] == "deploy_hub.py"]
         self.assertEqual(len(deploy_calls), 1)
         self.assertIn(moved_ip, deploy_calls[0][1])
+
+    def test_uboot_ng_only_when_asked(self):
+        self.hub.rooted = True
+        self.hub.write_backup()
+        self.run_json("--hub-ip", IP, answers=[{"id": "battery", "value": True}])
+        self.assertNotIn("--uboot-ng", self.inst.calls[0][1])
+        self.hub.kernel6_nothing = True
+        self.run_json("--hub-ip", IP, "--uboot-ng", answers=[{"id": "battery", "value": True}])
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual(self.inst.calls[0][0], "install_kernel6.py")
+        self.assertIn("--uboot-ng", self.inst.calls[0][1])
+        done = [e for e in self.events if e["type"] == "step" and e["id"] == "kernel6"][-1]
+        self.assertEqual(done["status"], "done", "U-Boot-NG written although kernel and root were current")
+        self.assertEqual(done["key"], "kernel6.uboot_ng")
+
+    def test_a_refused_uboot_ng_still_deploys(self):
+        """U-Boot-NG is optional: refused with nothing written (a Pro, no room), Harmony-NG is
+        installed all the same, with a warning"""
+        self.hub.rooted = True
+        self.hub.write_backup()
+        self.hub.uboot_ng_refused = True
+        self.run_json("--hub-ip", IP, "--uboot-ng", answers=[{"id": "battery", "value": True}])
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual(self.tools(), ["install_kernel6.py", "deploy_hub.py"])
+        done = [e for e in self.events if e["type"] == "step" and e["id"] == "kernel6"][-1]
+        self.assertEqual(done["key"], "kernel6.uboot_ng_refused")
+        self.assertTrue(any(e["type"] == "log" and e["level"] == "warn" and "U-Boot-NG" in e["message"]
+                            for e in self.events))
+
+    def test_uboot_ng_needs_the_kernel6_step(self):
+        with self.assertRaises(SystemExit), mock.patch("sys.stderr", io.StringIO()):
+            ih.parse_args(["--uboot-ng", "--no-kernel6"])
 
     def test_harmony_ng_3_on_the_stock_kernel_upgrades(self):
         self.hub.rooted, self.hub.ng_data = True, True

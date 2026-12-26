@@ -3747,6 +3747,17 @@ const nl: Catalog = {
     copied: 'Tijden gekopieerd',
     copy_failed: 'De tijden konden niet worden gekopieerd',
   },
+  usb_boot: {
+    title: 'Opstarten vanaf USB',
+    running: 'Draait vanaf de USB-stick: {name}',
+    boots_next: 'Start hierna op',
+    boot_next: 'Hierna opstarten',
+    flash: 'Het flashgeheugen van de Hub',
+    flash_note: 'Start op als de stick er niet is of er geen systeem gekozen is',
+    use_flash: 'Flash gebruiken',
+    note: 'De keuze geldt vanaf de volgende herstart. Start een systeem niet op, dan start de flash. De USB-stick wordt opnieuw geprobeerd na de volgende goede start van de flash en na een stroomonderbreking.',
+    action_failed: 'De Hub weigerde: {error}',
+  },
   combine: {
     intro:
       'Maak van twee of meer apparaten één apparaat dat elk commando op zijn eigen manier verstuurt: infrarood, Bluetooth, netwerk of plugin. Activiteiten, afstandsbedieningstoetsen, favorieten en indelingen gaan naar het nieuwe apparaat, en de oude apparaten worden verwijderd.',

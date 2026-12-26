@@ -20,7 +20,18 @@
   const noWayBack = $derived(install.result?.rollback === 'none');
 </script>
 
-{#if install.device === 'remote'}
+{#if install.device === 'recovery'}
+  <ScreenTitle title={ti('done.recovery_title')} />
+  {#if hub}
+    <ListGroup>
+      <ListRow title={ti('done.address')} value={hub.address} />
+    </ListGroup>
+  {/if}
+  <p class="next">{ti('done.recovery_hint')}</p>
+  <div class="actions">
+    <Button variant="outlined" onclick={() => void install.close()}>{t('actions.close')}</Button>
+  </div>
+{:else if install.device === 'remote'}
   <ScreenTitle title={ti('done.remote_title')} />
   {#if noWayBack}
     <Banner tone="warning" message={ti('done.no_rollback_remote')} />

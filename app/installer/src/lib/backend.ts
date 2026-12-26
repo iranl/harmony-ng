@@ -21,13 +21,17 @@ export const STEP_IDS = [
 ] as const;
 export type StepId = (typeof STEP_IDS)[number];
 
-/** What the window installs: a Hub (install_hub.py) or a screen remote (install_remote.py). */
-export type Device = 'hub' | 'remote';
+/**
+ * What the window installs: a Hub (install_hub.py), a screen remote (install_remote.py), or a Hub in
+ * USB recovery, which the app repairs itself (src-tauri/src/recovery.rs).
+ */
+export type Device = 'hub' | 'remote' | 'recovery';
 
 /** The steps of each device's installer, in order: the remote's USB network, the Hub's Wi-Fi. */
 export const DEVICE_STEPS: Readonly<Record<Device, readonly StepId[]>> = {
   hub: STEP_IDS.filter((id) => id !== 'network'),
   remote: STEP_IDS.filter((id) => id !== 'wifi'),
+  recovery: ['detect', 'kernel6', 'verify'],
 };
 export type StepStatus = 'start' | 'progress' | 'done' | 'skipped' | 'failed';
 
@@ -212,6 +216,8 @@ export type StartOptions =
       startFresh: boolean;
       /** No stock backup; the installer asks before it goes without one. */
       skipBackup: boolean;
+      /** Opt-in: also install U-Boot-NG, the USB recovery bootloader (Harmony Hub only). */
+      ubootNg: boolean;
     }
   /** install_remote.py, beside install_hub.py: every remote answers at the same address. */
   | {
@@ -219,6 +225,8 @@ export type StartOptions =
       /** No new backup; the installer asks when none of this remote is on the computer. */
       skipBackup: boolean;
     }
+  /** The repair of a Hub in USB recovery, with the Linux 6.18 system of the release of the script. */
+  | { device: 'recovery' }
   /** diagnose.py, beside install_hub.py: checks the Hub at `hubIp`, else one it finds, and a remote. */
   | { device: 'diagnose'; hubIp: string | null };
 
@@ -259,6 +267,9 @@ export const tauriBackend: Backend = {
   setup: () => invoke<Setup>('setup'),
   start: (script, options, onOutput) => {
     const onOutputChannel = new Channel<Output>(onOutput);
+    if (options.device === 'recovery') {
+      return invoke('start_recovery', { script, onOutput: onOutputChannel });
+    }
     return invoke('start', { script, options, onOutput: onOutputChannel });
   },
   discover: (script) => invoke<FoundHub[]>('discover', { script }),

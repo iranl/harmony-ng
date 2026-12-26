@@ -3651,6 +3651,17 @@ const en = {
     copied: 'Timings copied',
     copy_failed: 'Could not copy the timings',
   },
+  usb_boot: {
+    title: 'Boot from USB',
+    running: 'Running from the USB stick: {name}',
+    boots_next: 'Boots next',
+    boot_next: 'Boot next',
+    flash: "The Hub's flash",
+    flash_note: 'Boots when the stick is out, or when no system is picked',
+    use_flash: 'Use the flash',
+    note: 'The pick takes effect at the next restart. If a system does not start, the flash starts instead. The stick is tried again after the next good start of the flash, and after a power cut.',
+    action_failed: 'The Hub refused: {error}',
+  },
   combine: {
     intro:
       'Make two or more devices into one device that sends each command its own way: infrared, Bluetooth, network or plugin. Activities, remote keys, favorites and layouts move to it, and the old devices are deleted.',

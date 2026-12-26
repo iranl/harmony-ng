@@ -16,6 +16,7 @@ For the screen remotes, see [section 8](#8-screen-remotes).
 
 | What you see | What to do |
 |---|---|
+| The Hub has USB recovery (U-Boot-NG, installed with `--uboot-ng`) and does not start, or a kernel write was cut | Hold Pair while you plug the Hub into a computer over USB (the light turns amber), then the installer app's **Repair**. A Hub that keeps restarting by itself gets there on its own after seven tries. No serial console, and no factory reset: Pair starts USB recovery instead. A Hub Pro 2400 is repaired over the network. |
 | The Hub runs, but is not on your network (new router, changed password) | Set the Wi-Fi over USB: [ETHERNET_AND_NETWORK_SETUP.md](ETHERNET_AND_NETWORK_SETUP.md), section 5. Nothing is erased. |
 | The web UI is gone | Log in over SSH and deploy again ([section 2, step 4](#2-emergency-boot-ssh-without-harmony-ng)) |
 | No SSH either, or the Hub keeps restarting | Wait for the emergency boot and log in over SSH: [section 2](#2-emergency-boot-ssh-without-harmony-ng) |
@@ -67,6 +68,13 @@ Wi-Fi over USB; that works in an emergency boot too, unless you turned the USB s
 ---
 
 ## 3. Hardware factory reset
+
+> [!NOTE]
+> On a Hub with USB recovery (U-Boot-NG), Pair held at power on starts USB recovery (fastboot,
+> amber light), not this reset. The Linux 6.18 system has no software factory reset to use
+> instead: over SSH, `touch /cache/kernel6/factory-reset`, then restart the Hub
+> (`/data/harmony/safe_reboot.sh`); the next boot empties the data partition as described below.
+> Or use the installer app's repair.
 
 If the web UI still opens, download a backup from it first (web app: **Settings**, **Backup**; legacy web UI: **Backup & Restore**): the reset erases
 everything.
@@ -144,7 +152,10 @@ python tools/rollback_kernel6.py 192.168.7.1 backups/<hub>-<date>
 ```
 
 The Hub is then as it was on that day. Do not cut the power until it is back: a cut write needs the
-serial console.
+serial console. A Hub with U-Boot-NG (USB recovery) keeps it on the stock firmware: there a cut write
+is repaired over USB instead (hold Pair while you plug the Hub in, then the installer app's repair).
+That repair writes the Linux 6.18 system of the app's release, not the stock firmware: the Hub starts
+as a 6.18 Hub without Harmony-NG's programs. Run the rollback again from there.
 
 ---
 
@@ -201,6 +212,10 @@ Only needed for sections 6 and 7 and for the stock steps of Appendix A. You need
 
 When the power went while `tools/install_kernel6.py`, `tools/rollback_kernel6.py` or an update wrote the
 kernel, the image in flash is incomplete: U-Boot cannot start it and no factory reset repairs it.
+
+> [!NOTE]
+> A Hub with USB recovery (U-Boot-NG) needs none of this: after a cut kernel write it starts
+> fastboot (amber) and the installer app repairs it over USB (Pro 2400: over the network).
 
 > [!TIP]
 > If the Hub is **still running** after a failed kernel write, do not restart or unplug it. Run

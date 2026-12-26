@@ -8,6 +8,7 @@ import type {
   LogLevelState,
   LogSource,
   SystemInfo,
+  UsbBootStatus,
   UsbStorageStatus,
 } from './types';
 
@@ -50,6 +51,19 @@ export function usbStorageAction(
     '/api/usb-storage',
     action.action === 'setup' ? { ...action, confirm: true } : action,
   );
+}
+
+/** The systems on the USB stick U-Boot-NG boots (docs/USB_BOOT.md): read only on a stick boot. */
+export function getUsbBoot(http: SystemHttp): Promise<UsbBootStatus> {
+  return http.get<UsbBootStatus>('/api/usb-boot');
+}
+
+/** The system U-Boot-NG boots from the stick from the next start (`default`), or the flash (`off`). */
+export function usbBootAction(
+  http: SystemHttp,
+  action: { action: 'default'; system: string } | { action: 'off' },
+): Promise<UsbBootStatus> {
+  return http.post<UsbBootStatus>('/api/usb-boot', action);
 }
 
 export function getServices(http: SystemHttp): Promise<HubServices> {

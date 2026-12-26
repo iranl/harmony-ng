@@ -1,0 +1,81 @@
+From 8b724d646cafee710e582719e1a612a37896107b Mon Sep 17 00:00:00 2001
+From: Harmony-NG <harmony-ng@invalid>
+Date: Wed, 23 Dec 2026 19:42:40 +0000
+Subject: [PATCH] harmony-hub: seven tries, and fastboot continue restarts
+
+bootlimit 7: above the Hub's own ways back, which need no PC:
+update_trial.sh undoes a version that resets the Hub during its start
+at the 4th start, rcS.local opens the emergency mode at the 6th.
+With 3, fastboot came first and a Hub that would have repaired itself
+waited for a PC.
+
+"fastboot continue" after the kernel did not boot returned to the end
+of bootcmd and stopped at the prompt; after a Pair entry on a stock
+kernel it booted a new kernel without mtdparts. A reset after each
+fastboot_mode makes the boot decide again.
+---
+ board/logitech/harmony-hub/harmony_hub.c |  2 +-
+ configs/harmony_hub_defconfig            |  2 +-
+ include/configs/harmony-hub.h            | 10 ++++++++--
+ 3 files changed, 10 insertions(+), 4 deletions(-)
+
+diff --git a/board/logitech/harmony-hub/harmony_hub.c b/board/logitech/harmony-hub/harmony_hub.c
+index d4e9def4..6389bf85 100644
+--- a/board/logitech/harmony-hub/harmony_hub.c
++++ b/board/logitech/harmony-hub/harmony_hub.c
+@@ -116,7 +116,7 @@ ulong board_linux_extra(void)
+ static const char *hub_fastboot_reason(int pair, int count_boots)
+ {
+ 	struct hub_state *st = hub_state();
+-	ulong limit = env_get_ulong("bootlimit", 10, 3);
++	ulong limit = env_get_ulong("bootlimit", 10, 7);
+ 	const char *why = NULL;
+ 	u32 count = 0, cmd = 0;
+ 
+diff --git a/configs/harmony_hub_defconfig b/configs/harmony_hub_defconfig
+index ed3f054e..9099fd34 100644
+--- a/configs/harmony_hub_defconfig
++++ b/configs/harmony_hub_defconfig
+@@ -22,7 +22,7 @@ CONFIG_AUTOBOOT_KEYED=y
+ CONFIG_AUTOBOOT_PROMPT="Type hub to stop autoboot in %d s\n"
+ CONFIG_AUTOBOOT_STOP_STR="hub"
+ CONFIG_USE_BOOTCOMMAND=y
+-CONFIG_BOOTCOMMAND="if test -n \"${fbreason}\"; then run fastboot_mode; fi; if test ${bootcount} -le 1; then run boot_usb; fi; run boot_linux; setenv fbreason kernel; run fastboot_mode"
++CONFIG_BOOTCOMMAND="if test -n \"${fbreason}\"; then run fastboot_mode; reset; fi; if test ${bootcount} -le 1; then run boot_usb; fi; run boot_linux; setenv fbreason kernel; run fastboot_mode; reset"
+ CONFIG_SYS_CBSIZE=256
+ CONFIG_SYS_PBSIZE=281
+ CONFIG_DISPLAY_CPUINFO=y
+diff --git a/include/configs/harmony-hub.h b/include/configs/harmony-hub.h
+index 9ffe652a..5e9f9d7e 100644
+--- a/include/configs/harmony-hub.h
++++ b/include/configs/harmony-hub.h
+@@ -18,7 +18,7 @@
+  * 64k stock U-Boot (never written), 320k U-Boot-NG, 64k env, kernel, root, data, state, mfg.
+  * Fastboot runs over USB, on a Hub Pro 2400 (hubnet=1, its USB is power only) over UDP on the
+  * Ethernet with an address from DHCP, asked again until a server answers; "fastboot continue"
+- * boots Linux in both. autoload=no: DHCP only takes the address, it loads no boot file.
++ * restarts the Hub in both (see bootlimit below). autoload=no: DHCP only takes the address, it loads no boot file.
+  * u-boot-ng and u-boot-env stay writable for Linux: hub_util updates U-Boot-NG there. The way back
+  * to stock keeps U-Boot-NG: the stock kernel at 0x70000 boots with the stock bootargs (no
+  * mtdparts, board_late_init) and its root stays at 0x1f0000.
+@@ -30,10 +30,16 @@
+  * data, whatever layout the flash has). No stick, no boot.env or no kernel: the flash boots.
+  * A stick system that does not reach a healthy boot is not tried again: the next try is the
+  * flash's, the bootlimit-th try after that fastboot.
++ *
++ * bootlimit 7: above the Hub's own ways back, which need no PC. update_trial.sh undoes a version
++ * that resets the Hub during its start at the 4th start, and rcS.local opens the emergency mode
++ * (Wi-Fi and SSH) at the 6th; fastboot comes at the 8th. "fastboot continue" restarts the Hub
++ * (reset after fastboot_mode): the boot decides again, with this boot's env (fbreason, a cleared
++ * mtdparts_linux after a stock kernel) left behind.
+  */
+ #define CFG_EXTRA_ENV_SETTINGS \
+ 	"kernel_addr=0x9f070000\0" \
+-	"bootlimit=3\0" \
++	"bootlimit=7\0" \
+ 	"bootargs_base=console=none init=/sbin/init\0" \
+ 	"mtdparts_linux=mtdparts=spi0.0:64k(u-boot)ro,320k(u-boot-ng),64k(u-boot-env)," \
+ 		"1920k(kernel),3712k(root),10176k(data),64k(state),64k(mfg)ro\0" \
+-- 
+2.43.0
+

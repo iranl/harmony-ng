@@ -3701,6 +3701,17 @@ const nb: Catalog = {
     copied: 'Tidsverdiene er kopiert',
     copy_failed: 'Kunne ikke kopiere tidsverdiene',
   },
+  usb_boot: {
+    title: 'Start fra USB',
+    running: 'Kjører fra USB-pinnen: {name}',
+    boots_next: 'Starter neste gang',
+    boot_next: 'Start neste gang',
+    flash: 'Hubens flashminne',
+    flash_note: 'Starter når pinnen mangler eller ingen system er valgt',
+    use_flash: 'Bruk flash',
+    note: 'Valget gjelder fra neste omstart. Hvis et system ikke starter, starter flash i stedet. USB-pinnen prøves igjen etter neste vellykkede start av flash og etter et strømbrudd.',
+    action_failed: 'Huben avviste: {error}',
+  },
   combine: {
     intro:
       'Gjør to eller flere enheter om til én enhet som sender hver kommando sin egen vei: infrarødt, Bluetooth, nettverk eller plugin. Aktiviteter, fjernkontrolltaster, favoritter og oppsett flyttes til den, og de gamle enhetene slettes.',

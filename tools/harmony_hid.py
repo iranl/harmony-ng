@@ -851,6 +851,8 @@ def open_usbfs_device(dev: LinuxUsbDevice) -> UsbfsHidDevice:
 LINUX_UDEV_RULE = 'SUBSYSTEM=="usb", ATTR{idVendor}=="046d", ATTR{idProduct}=="c129|c12b|c132", TAG+="uaccess"'
 LINUX_UDEV_RULE_PLUGDEV = ('SUBSYSTEM=="usb", ATTR{idVendor}=="046d", ATTR{idProduct}=="c129|c12b|c132", '
                            'MODE="0660", GROUP="plugdev"')
+# U-Boot-NG in fastboot (USB recovery of the Hub; app/core/src/fastboot/usb.rs)
+LINUX_UDEV_RULE_FASTBOOT = 'SUBSYSTEM=="usb", ATTR{idVendor}=="18d1", ATTR{idProduct}=="4ee0", TAG+="uaccess"'
 
 
 def usb_open_failure_message(candidates) -> Optional[str]:

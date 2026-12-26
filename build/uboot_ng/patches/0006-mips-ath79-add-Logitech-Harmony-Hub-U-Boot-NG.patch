@@ -1,0 +1,556 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Harmony-NG <harmony-ng@invalid>
+Date: Tue, 22 Dec 2026 12:05:34 +0000
+Subject: [PATCH] mips: ath79: add Logitech Harmony Hub (U-Boot-NG)
+
+Chainloaded from RAM by the stock U-Boot 1.1.4 (bootm 0x9f010000): no
+low-level init. Fastboot over USB (ChipIdea device controller), Pair
+button and front light, boot state in RAM shared with Linux.
+---
+ arch/mips/dts/Makefile                   |   1 +
+ arch/mips/dts/logitech-harmony-hub.dts   |  65 +++++++
+ arch/mips/mach-ath79/Kconfig             |   5 +
+ board/logitech/harmony-hub/Kconfig       |  27 +++
+ board/logitech/harmony-hub/Makefile      |   3 +
+ board/logitech/harmony-hub/early_flush.S |  28 +++
+ board/logitech/harmony-hub/harmony_hub.c | 212 +++++++++++++++++++++++
+ configs/harmony_hub_defconfig            |  82 +++++++++
+ include/configs/harmony-hub.h            |  35 ++++
+ 9 files changed, 458 insertions(+)
+ create mode 100644 arch/mips/dts/logitech-harmony-hub.dts
+ create mode 100644 board/logitech/harmony-hub/Kconfig
+ create mode 100644 board/logitech/harmony-hub/Makefile
+ create mode 100644 board/logitech/harmony-hub/early_flush.S
+ create mode 100644 board/logitech/harmony-hub/harmony_hub.c
+ create mode 100644 configs/harmony_hub_defconfig
+ create mode 100644 include/configs/harmony-hub.h
+
+diff --git a/arch/mips/dts/Makefile b/arch/mips/dts/Makefile
+index 7c4ee8b6..490df93f 100644
+--- a/arch/mips/dts/Makefile
++++ b/arch/mips/dts/Makefile
+@@ -1,6 +1,7 @@
+ # SPDX-License-Identifier: GPL-2.0+
+ 
+ dtb-$(CONFIG_TARGET_AP121) += ap121.dtb
++dtb-$(CONFIG_TARGET_HARMONY_HUB) += logitech-harmony-hub.dtb
+ dtb-$(CONFIG_TARGET_AP143) += ap143.dtb
+ dtb-$(CONFIG_TARGET_AP152) += ap152.dtb
+ dtb-$(CONFIG_TARGET_MALTA) += mti,malta.dtb
+diff --git a/arch/mips/dts/logitech-harmony-hub.dts b/arch/mips/dts/logitech-harmony-hub.dts
+new file mode 100644
+index 00000000..029d9f22
+--- /dev/null
++++ b/arch/mips/dts/logitech-harmony-hub.dts
+@@ -0,0 +1,65 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Logitech Harmony Hub and Harmony Pro 2400 (AR9330, 16 MB SPI NOR), chainloaded by the stock
++ * U-Boot 1.1.4. GPIOs as the Linux DTS (build/kernel6/ar9330_logitech_harmony-hub.dts).
++ */
++/dts-v1/;
++#include "ar933x.dtsi"
++#include <dt-bindings/gpio/gpio.h>
++
++/ {
++	model = "Logitech Harmony Hub";
++	compatible = "logitech,harmony-hub", "qca,ar933x";
++
++	aliases {
++		spi0 = &spi0;
++		serial0 = &uart0;
++	};
++
++	chosen {
++		stdout-path = "serial0:115200n8";
++	};
++
++	gpio: gpio@18040000 {
++		compatible = "qca,ar7100-gpio";
++		reg = <0x18040000 0x30>;
++		gpio-controller;
++		#gpio-cells = <2>;
++		ngpios = <30>;
++	};
++
++	/* Pair button and front light; reg: GPIO_FUNCTION_1 (JTAG disable, bit 0) */
++	pimento {
++		compatible = "logitech,harmony-hub-pimento";
++		reg = <0x18040028 0x4>;
++		button-gpios = <&gpio 11 GPIO_ACTIVE_LOW>;
++		red-gpios = <&gpio 1 GPIO_ACTIVE_LOW>;
++		green-gpios = <&gpio 17 GPIO_ACTIVE_LOW>;
++	};
++};
++
++&xtal {
++	clock-frequency = <40000000>;
++};
++
++&uart0 {
++	status = "okay";
++};
++
++&spi0 {
++	spi-max-frequency = <25000000>;
++	status = "okay";
++	spi-flash@0 {
++		#address-cells = <1>;
++		#size-cells = <1>;
++		compatible = "jedec,spi-nor";
++		memory-map = <0x9f000000 0x01000000>;
++		spi-max-frequency = <25000000>;
++		reg = <0>;
++	};
++};
++
++&gmac0 {
++	phy-mode = "rmii";
++	status = "okay";
++};
+diff --git a/arch/mips/mach-ath79/Kconfig b/arch/mips/mach-ath79/Kconfig
+index 2fa62856..93a7c428 100644
+--- a/arch/mips/mach-ath79/Kconfig
++++ b/arch/mips/mach-ath79/Kconfig
+@@ -50,6 +50,10 @@ config TARGET_AP121
+ 	bool "AP121 Reference Board"
+ 	select SOC_AR933X
+ 
++config TARGET_HARMONY_HUB
++	bool "Logitech Harmony Hub / Harmony Pro 2400 (chainloaded by the stock U-Boot)"
++	select SOC_AR933X
++
+ config TARGET_AP143
+ 	bool "AP143 Reference Board"
+ 	select SOC_QCA953X
+@@ -65,6 +69,7 @@ config BOARD_TPLINK_WDR4300
+ endchoice
+ 
+ source "board/qca/ap121/Kconfig"
++source "board/logitech/harmony-hub/Kconfig"
+ source "board/qca/ap143/Kconfig"
+ source "board/qca/ap152/Kconfig"
+ source "board/tplink/wdr4300/Kconfig"
+diff --git a/board/logitech/harmony-hub/Kconfig b/board/logitech/harmony-hub/Kconfig
+new file mode 100644
+index 00000000..060afd15
+--- /dev/null
++++ b/board/logitech/harmony-hub/Kconfig
+@@ -0,0 +1,27 @@
++if TARGET_HARMONY_HUB
++
++config SYS_VENDOR
++	default "logitech"
++
++config SYS_BOARD
++	default "harmony-hub"
++
++config SYS_CONFIG_NAME
++	default "harmony-hub"
++
++config TEXT_BASE
++	default 0x80100000
++
++config SYS_DCACHE_SIZE
++	default 32768
++
++config SYS_DCACHE_LINE_SIZE
++	default 32
++
++config SYS_ICACHE_SIZE
++	default 65536
++
++config SYS_ICACHE_LINE_SIZE
++	default 32
++
++endif
+diff --git a/board/logitech/harmony-hub/Makefile b/board/logitech/harmony-hub/Makefile
+new file mode 100644
+index 00000000..e81092af
+--- /dev/null
++++ b/board/logitech/harmony-hub/Makefile
+@@ -0,0 +1,3 @@
++# SPDX-License-Identifier: GPL-2.0+
++
++obj-y	= harmony_hub.o early_flush.o
+diff --git a/board/logitech/harmony-hub/early_flush.S b/board/logitech/harmony-hub/early_flush.S
+new file mode 100644
+index 00000000..b10aa8fa
+--- /dev/null
++++ b/board/logitech/harmony-hub/early_flush.S
+@@ -0,0 +1,28 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * Chainloaded by the stock U-Boot 1.1.4 bootm, a Linux boot path that may jump without writing
++ * the D-cache back (Linux flushes it itself). Write the whole D-cache back and invalidate it,
++ * then invalidate the I-cache, before anything else runs. No stack yet: a leaf.
++ */
++#include <asm/asm.h>
++#include <asm/regdef.h>
++#include <asm/cacheops.h>
++
++	.set noreorder
++LEAF(mips_mach_early_init)
++	li	t0, 0x80000000
++	li	t1, 0x80000000 + CONFIG_SYS_DCACHE_SIZE
++1:	cache	INDEX_WRITEBACK_INV_D, 0(t0)
++	addiu	t0, t0, CONFIG_SYS_DCACHE_LINE_SIZE
++	bne	t0, t1, 1b
++	 nop
++	sync
++	li	t0, 0x80000000
++	li	t1, 0x80000000 + CONFIG_SYS_ICACHE_SIZE
++2:	cache	INDEX_INVALIDATE_I, 0(t0)
++	addiu	t0, t0, CONFIG_SYS_ICACHE_LINE_SIZE
++	bne	t0, t1, 2b
++	 nop
++	jr.hb	ra
++	 nop
++	END(mips_mach_early_init)
+diff --git a/board/logitech/harmony-hub/harmony_hub.c b/board/logitech/harmony-hub/harmony_hub.c
+new file mode 100644
+index 00000000..1ea2c881
+--- /dev/null
++++ b/board/logitech/harmony-hub/harmony_hub.c
+@@ -0,0 +1,212 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Logitech Harmony Hub / Harmony Pro 2400, chainloaded from RAM by the stock U-Boot 1.1.4:
++ * DDR, PLL and the UART pins are already set up, so no low-level init here.
++ */
++#include <command.h>
++#include <env.h>
++#include <fastboot.h>
++#include <asm/global_data.h>
++#include <init.h>
++#include <asm/gpio.h>
++#include <asm/addrspace.h>
++#include <asm/io.h>
++#include <dm/ofnode.h>
++#include <linux/bitops.h>
++#include <linux/delay.h>
++#include <mach/ath79.h>
++#include <usb.h>
++#include <linux/string.h>
++
++DECLARE_GLOBAL_DATA_PTR;
++
++#define FUNC1_JTAG_DISABLE	BIT(0)
++
++int board_early_init_f(void)
++{
++	ath79_eth_reset();
++	return 0;
++}
++
++/*
++ * Boot state kept in RAM across warm resets (watchdog, panic, reboot), 4 KB right after the
++ * ramoops area (0x1e00000 + 128 KB, build/kernel6 DTS): RAM on 32 MB and 64 MB Hubs alike and
++ * untouched by the stock U-Boot. A power cut loses it: the check word then fails and the state
++ * starts over. Linux reserves the page, clears count after a healthy boot and sets cmd for
++ * "reboot fastboot".
++ */
++#define HUB_STATE_ADDR		0x01e20000
++#define HUB_STATE_MAGIC		0x48424e47	/* "HBNG" */
++#define HUB_CMD_FASTBOOT	0x46415354	/* "FAST" */
++
++struct hub_state {
++	u32 magic;
++	u32 count;	/* boots started since the last healthy one */
++	u32 cmd;	/* one-shot command from Linux or "fastboot reboot-bootloader" */
++	u32 check;	/* magic ^ count ^ cmd ^ ~0 */
++};
++
++static struct hub_state *hub_state(void)
++{
++	return (struct hub_state *)KSEG1ADDR(HUB_STATE_ADDR);
++}
++
++static void hub_state_write(u32 count, u32 cmd)
++{
++	struct hub_state *st = hub_state();
++
++	st->magic = HUB_STATE_MAGIC;
++	st->count = count;
++	st->cmd = cmd;
++	st->check = HUB_STATE_MAGIC ^ count ^ cmd ^ ~0u;
++}
++
++int fastboot_set_reboot_flag(enum fastboot_reboot_reason reason)
++{
++	struct hub_state *st = hub_state();
++
++	if (reason != FASTBOOT_REBOOT_REASON_BOOTLOADER &&
++	    reason != FASTBOOT_REBOOT_REASON_FASTBOOTD)
++		return -ENOTSUPP;
++	hub_state_write(st->magic == HUB_STATE_MAGIC ? st->count : 0, HUB_CMD_FASTBOOT);
++	return 0;
++}
++
++/* Why this boot goes to fastboot instead of Linux, or NULL; counts the boot */
++static const char *hub_fastboot_reason(int pair)
++{
++	struct hub_state *st = hub_state();
++	ulong limit = env_get_ulong("bootlimit", 10, 3);
++	const char *why = NULL;
++	u32 count = 0, cmd = 0;
++
++	if (st->magic == HUB_STATE_MAGIC &&
++	    st->check == (st->magic ^ st->count ^ st->cmd ^ ~0u)) {
++		count = st->count;
++		cmd = st->cmd;
++	}
++
++	if (pair)
++		why = "pair";
++	else if (cmd == HUB_CMD_FASTBOOT)
++		why = "reboot";
++	else if (limit && count >= limit)
++		why = "bootcount";
++
++	/* fastboot starts the count over: "fastboot reboot" gets bootlimit more tries */
++	hub_state_write(why ? 0 : count + 1, 0);
++	printf("Boot:  %u of %lu since the last healthy boot%s%s\n", why ? 0 : count + 1, limit,
++	       why ? ", fastboot: " : "", why ? why : "");
++	env_set_ulong("bootcount", why ? 0 : count + 1);
++	return why;
++}
++
++/* Front light, two LEDs (active low in the DTS): off, green, red, amber (both) */
++static struct gpio_desc hub_red, hub_green;
++
++static void hub_light(int red, int green)
++{
++	if (dm_gpio_is_valid(&hub_red))
++		dm_gpio_set_value(&hub_red, red);
++	if (dm_gpio_is_valid(&hub_green))
++		dm_gpio_set_value(&hub_green, green);
++}
++
++static int do_hublight(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[])
++{
++	static const char *const names[] = { "off", "green", "red", "amber" };
++	int i;
++
++	if (argc != 2)
++		return CMD_RET_USAGE;
++	for (i = 0; i < ARRAY_SIZE(names); i++) {
++		if (!strcmp(argv[1], names[i])) {
++			hub_light(!!(i & 2), !!(i & 1));
++			return CMD_RET_SUCCESS;
++		}
++	}
++	return CMD_RET_USAGE;
++}
++
++U_BOOT_CMD(hublight, 2, 0, do_hublight, "Hub front light", "off|green|red|amber");
++
++/*
++ * Pair held at start: env "pair" = 1, fastboot instead of Linux (the stock U-Boot passes
++ * "factoryreset" instead). env "fbreason" = why fastboot runs (empty: boot Linux),
++ * "ramsize_mb" for the kernel's mem=.
++ */
++int board_late_init(void)
++{
++	struct gpio_desc button;
++	ofnode node = ofnode_path("/pimento");
++	void __iomem *func1;
++	const char *why;
++	int held = 0;
++
++	env_set_ulong("ramsize_mb", gd->ram_size >> 20);
++	if (ofnode_valid(node)) {
++		/* the JTAG pins are GPIO 6, 7, 8 and 11 (Pair button): as the stock kernel */
++		func1 = (void __iomem *)KSEG1ADDR(ofnode_get_addr(node));
++		writel(readl(func1) | FUNC1_JTAG_DISABLE, func1);
++		udelay(1000);
++
++		if (!gpio_request_by_name_nodev(node, "button-gpios", 0, &button, GPIOD_IS_IN)) {
++			held = dm_gpio_get_value(&button) == 1;
++			dm_gpio_free(NULL, &button);
++		}
++		gpio_request_by_name_nodev(node, "red-gpios", 0, &hub_red, GPIOD_IS_OUT);
++		gpio_request_by_name_nodev(node, "green-gpios", 0, &hub_green, GPIOD_IS_OUT);
++	}
++	env_set_ulong("pair", held);
++	printf("Pair:  %s\n", held ? "held" : "released");
++
++	why = hub_fastboot_reason(held);
++	env_set("fbreason", why);
++	/* red while Pair is held, green otherwise; bootcmd shows fastboot as amber */
++	hub_light(held, !held);
++	return 0;
++}
++
++/*
++ * USB device side: the ChipIdea core at 0x1b000000 (capability registers at +0x100), the
++ * resets as the Linux DTS (USB host 5, PHY 4, suspend override 3): ath79_usb_reset().
++ */
++#define AR933X_USB_CAP		0x1b000100
++#define AR933X_USB_CONFIG	0x18030004
++#define AR933X_RESET_MODULE	0x1806001c
++#define AR933X_RST_USB_HOST	BIT(5)
++#define AR933X_RST_USB_PHY	BIT(4)
++
++int board_usb_init(int index, enum usb_init_type init)
++{
++	int ret;
++
++	void __iomem *rst = (void __iomem *)KSEG1ADDR(AR933X_RESET_MODULE);
++
++	if (init != USB_INIT_DEVICE)
++		return -ENODEV;
++	/*
++	 * Full reset cycle with the Linux (OpenWrt ath79) 10 ms waits: ath79_usb_reset() only
++	 * releases the resets, 1 ms apart, which left a cold-started core at full speed and
++	 * stalling. Assert host and PHY reset first, so a core left running (warm start, or a
++	 * U-Boot-NG started from U-Boot-NG) starts over too.
++	 */
++	writel(readl(rst) | AR933X_RST_USB_HOST | AR933X_RST_USB_PHY, rst);
++	mdelay(10);
++	ret = ath79_usb_reset();	/* USB_CONFIG 0xf0000, then the release sequence */
++	mdelay(10);
++	/*
++	 * USB_CONFIG as Linux leaves it (reads back 0x532). With the reset value 0x70002 the
++	 * core swaps bytes in its descriptor and buffer DMA, and the setup packets come out
++	 * word-reversed. With this value, descriptors are little-endian (ci_udc hw_le()).
++	 */
++	writel(0x536, (void __iomem *)KSEG1ADDR(AR933X_USB_CONFIG));
++	return ret;
++}
++
++void *ci_udc_board_hcor(void)
++{
++	void __iomem *cap = (void __iomem *)KSEG1ADDR(AR933X_USB_CAP);
++
++	return cap + (readl(cap) & 0xff);	/* CAPLENGTH: 0x40 */
++}
+diff --git a/configs/harmony_hub_defconfig b/configs/harmony_hub_defconfig
+new file mode 100644
+index 00000000..2380b974
+--- /dev/null
++++ b/configs/harmony_hub_defconfig
+@@ -0,0 +1,82 @@
++CONFIG_MIPS=y
++CONFIG_SKIP_LOWLEVEL_INIT=y
++CONFIG_SYS_MALLOC_LEN=0x40000
++CONFIG_HAS_CUSTOM_SYS_INIT_SP_ADDR=y
++CONFIG_CUSTOM_SYS_INIT_SP_ADDR=0xbd007fff
++CONFIG_ENV_SIZE=0x10000
++CONFIG_DM_GPIO=y
++CONFIG_DEFAULT_DEVICE_TREE="logitech-harmony-hub"
++CONFIG_SYS_LOAD_ADDR=0x81000000
++CONFIG_DEBUG_UART_BASE=0xb8020000
++CONFIG_DEBUG_UART_CLOCK=40000000
++CONFIG_ARCH_ATH79=y
++CONFIG_TARGET_HARMONY_HUB=y
++CONFIG_SYS_MIPS_TIMER_FREQ=200000000
++CONFIG_MIPS_MACH_EARLY_INIT=y
++CONFIG_DEBUG_UART=y
++CONFIG_ENV_VARS_UBOOT_CONFIG=y
++# CONFIG_ANDROID_BOOT_IMAGE is not set
++# CONFIG_BOOTSTD is not set
++CONFIG_BOOTDELAY=1
++CONFIG_AUTOBOOT_KEYED=y
++CONFIG_AUTOBOOT_PROMPT="Type hub to stop autoboot in %d s\n"
++CONFIG_AUTOBOOT_STOP_STR="hub"
++CONFIG_USE_BOOTCOMMAND=y
++CONFIG_BOOTCOMMAND="if test -n \"${fbreason}\"; then run fastboot_mode; fi; run boot_linux; setenv fbreason kernel; run fastboot_mode"
++CONFIG_SYS_CBSIZE=256
++CONFIG_SYS_PBSIZE=281
++CONFIG_DISPLAY_CPUINFO=y
++CONFIG_BOARD_EARLY_INIT_F=y
++CONFIG_BOARD_LATE_INIT=y
++CONFIG_SYS_MALLOC_BOOTPARAMS=y
++CONFIG_HUSH_PARSER=y
++CONFIG_SYS_PROMPT="harmony-hub # "
++# CONFIG_CMD_CONSOLE is not set
++# CONFIG_CMD_ELF is not set
++# CONFIG_CMD_XIMG is not set
++# CONFIG_CMD_EXPORTENV is not set
++# CONFIG_CMD_IMPORTENV is not set
++# CONFIG_CMD_EDITENV is not set
++CONFIG_CMD_MEMINFO=y
++# CONFIG_CMD_BIND is not set
++CONFIG_CMD_GPIO=y
++# CONFIG_ISO_PARTITION is not set
++CONFIG_OF_EMBED=y
++CONFIG_ENV_RELOC_GD_ENV_ADDR=y
++CONFIG_NET_RANDOM_ETHADDR=y
++CONFIG_USB_FUNCTION_FASTBOOT=y
++CONFIG_FASTBOOT_BUF_ADDR=0x81000000
++CONFIG_FASTBOOT_BUF_SIZE=0xe00000
++CONFIG_FASTBOOT_FLASH=y
++CONFIG_FASTBOOT_OEM_RUN=y
++CONFIG_ATH79_GPIO=y
++CONFIG_MTD=y
++CONFIG_DM_MTD=y
++CONFIG_DM_SPI_FLASH=y
++# CONFIG_SPI_FLASH_UNLOCK_ALL is not set
++CONFIG_SPI_FLASH_ATMEL=y
++CONFIG_SPI_FLASH_EON=y
++CONFIG_SPI_FLASH_GIGADEVICE=y
++CONFIG_SPI_FLASH_MACRONIX=y
++CONFIG_SPI_FLASH_SPANSION=y
++CONFIG_SPI_FLASH_STMICRO=y
++CONFIG_SPI_FLASH_SST=y
++CONFIG_SPI_FLASH_WINBOND=y
++CONFIG_SPI_FLASH_DATAFLASH=y
++CONFIG_SPI_FLASH_MTD=y
++CONFIG_AG7XXX=y
++CONFIG_PINCTRL=y
++CONFIG_PINCONF=y
++CONFIG_PINCTRL_AR933X=y
++CONFIG_DM_SERIAL=y
++CONFIG_AR933X_UART=y
++CONFIG_SPI=y
++CONFIG_DM_SPI=y
++CONFIG_ATH79_SPI=y
++CONFIG_USB=y
++CONFIG_USB_GADGET=y
++CONFIG_USB_GADGET_MANUFACTURER="Harmony-NG"
++CONFIG_USB_GADGET_VENDOR_NUM=0x18d1
++CONFIG_USB_GADGET_PRODUCT_NUM=0x4ee0
++CONFIG_CI_UDC=y
++CONFIG_LZMA=y
+diff --git a/include/configs/harmony-hub.h b/include/configs/harmony-hub.h
+new file mode 100644
+index 00000000..11075776
+--- /dev/null
++++ b/include/configs/harmony-hub.h
+@@ -0,0 +1,35 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * Logitech Harmony Hub / Harmony Pro 2400: U-Boot-NG, chainloaded by the stock U-Boot 1.1.4
++ * (bootm 0x9f010000). Based on include/configs/ap121.h.
++ */
++
++#ifndef __CONFIG_H
++#define __CONFIG_H
++
++#define CFG_SYS_SDRAM_BASE           0x80000000
++
++#define CFG_SYS_INIT_RAM_ADDR        0xbd000000
++#define CFG_SYS_INIT_RAM_SIZE        0x8000
++
++/*
++ * Boot: fastboot when board_late_init sets fbreason (Pair held, "reboot fastboot", bootcount
++ * over bootlimit) or when the kernel does not boot (bad uImage header or CRC). The layout:
++ * 64k stock U-Boot (never written), 320k U-Boot-NG, 64k env, kernel, root, data, state, mfg.
++ * u-boot-ng and u-boot-env stay writable for Linux: hub_util updates U-Boot-NG there and writes the
++ * stock kernels over them to go back to the stock system.
++ */
++#define CFG_EXTRA_ENV_SETTINGS \
++	"kernel_addr=0x9f070000\0" \
++	"bootlimit=3\0" \
++	"bootargs_base=console=none init=/sbin/init\0" \
++	"mtdparts_linux=mtdparts=spi0.0:64k(u-boot)ro,320k(u-boot-ng),64k(u-boot-env)," \
++		"1920k(kernel),3712k(root),10176k(data),64k(state),64k(mfg)ro\0" \
++	"fastboot_raw_partition_kernel=0x70000 0x1e0000\0" \
++	"fastboot_raw_partition_root=0x250000 0x3a0000\0" \
++	"boot_linux=hublight green; " \
++		"setenv bootargs ${bootargs_base} ${mtdparts_linux} mem=${ramsize_mb}M; " \
++		"bootm ${kernel_addr}\0" \
++	"fastboot_mode=hublight amber; echo Fastboot: ${fbreason}; fastboot usb 0\0"
++
++#endif  /* __CONFIG_H */

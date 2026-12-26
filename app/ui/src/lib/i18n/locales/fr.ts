@@ -3755,6 +3755,17 @@ const fr: Catalog = {
     copied: 'Durées copiées',
     copy_failed: 'Impossible de copier les durées',
   },
+  usb_boot: {
+    title: 'Démarrer depuis l’USB',
+    running: 'Fonctionne depuis la clé USB : {name}',
+    boots_next: 'Démarre ensuite',
+    boot_next: 'Démarrer ensuite',
+    flash: 'La mémoire flash du Hub',
+    flash_note: 'Démarre quand la clé est absente ou qu’aucun système n’est choisi',
+    use_flash: 'Utiliser la flash',
+    note: 'Le choix s’applique au prochain redémarrage. Si un système ne démarre pas, la flash démarre à sa place. La clé USB est réessayée après le prochain démarrage réussi de la flash et après une coupure de courant.',
+    action_failed: 'Le Hub a refusé : {error}',
+  },
   combine: {
     intro:
       'Faites de deux appareils ou plus un seul appareil qui envoie chaque commande par sa propre voie : infrarouge, Bluetooth, réseau ou plugin. Les activités, les touches de la télécommande, les favoris et les dispositions passent sur lui, et les anciens appareils sont supprimés.',

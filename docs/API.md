@@ -337,6 +337,25 @@ no Harmony-NG). While the stick is used the port stays in host mode (no USB devi
   `busy` in `GET /api/usb-storage`. **`400`**: unknown action, or `setup` without a listed disk
   or without `confirm: true`. **`409`**: an action is running.
 
+#### `GET /api/usb-boot`
+The systems on a USB stick that U-Boot-NG boots ([USB_BOOT.md](USB_BOOT.md)): kernel, root file
+system, data and cache on the stick, the flash read-only.
+- **Response `200 OK`**:
+  ```json
+  {"ok": true, "running": "main", "systems": [{"name": "main", "size_kb": 9760},
+   {"name": "test", "size_kb": 9700}], "default": "main"}
+  ```
+  - `running`: the stick system this boot runs; `""` when the Hub runs from its flash. Then
+    `systems` is empty: reading the stick would take the USB port to host mode.
+  - `default`: the system U-Boot-NG boots at the next start; `""` for the flash.
+
+#### `POST /api/usb-boot`
+- **Body**: `{"action": "default", "system": "test"}` (that system boots from the next start) or
+  `{"action": "off"}` (the flash boots; the systems stay on the stick).
+- **Response `200 OK`**: as `GET /api/usb-boot`. **`400`**: unknown action, a bad or unknown
+  system name. **`409`**: the Hub runs from its flash (`tools/install_usb_boot.py --use` picks
+  from a PC).
+
 #### `GET /api/kernel-packages`
 Kernel module packages (Linux 6.18 system, [KERNEL_PACKAGES.md](KERNEL_PACKAGES.md)): drivers the
 root file system leaves out, which the Hub downloads from its update source when they are needed,

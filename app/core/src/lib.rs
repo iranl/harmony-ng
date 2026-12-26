@@ -16,6 +16,7 @@ pub mod secret;
 pub mod steps;
 pub mod version;
 
+pub mod fastboot;
 pub mod hub;
 pub mod net;
 pub mod release;

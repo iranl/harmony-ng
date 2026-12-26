@@ -3718,6 +3718,17 @@ const it: Catalog = {
     copied: 'Tempi copiati',
     copy_failed: 'Impossibile copiare i tempi',
   },
+  usb_boot: {
+    title: 'Avvio da USB',
+    running: 'In esecuzione dalla chiavetta USB: {name}',
+    boots_next: 'Si avvia al prossimo avvio',
+    boot_next: 'Avvia al prossimo avvio',
+    flash: 'La memoria flash dell’Hub',
+    flash_note: 'Si avvia quando la chiavetta manca o nessun sistema è scelto',
+    use_flash: 'Usa la flash',
+    note: 'La scelta vale dal prossimo riavvio. Se un sistema non si avvia, si avvia la flash. La chiavetta USB viene ritentata dopo il prossimo avvio riuscito della flash e dopo un’interruzione di corrente.',
+    action_failed: 'L’Hub ha rifiutato: {error}',
+  },
   combine: {
     intro:
       'Trasforma due o più dispositivi in un unico dispositivo che invia ogni comando per la sua strada: infrarossi, Bluetooth, rete o plugin. Attività, tasti del telecomando, preferiti e layout passano a esso, e i vecchi dispositivi vengono eliminati.',

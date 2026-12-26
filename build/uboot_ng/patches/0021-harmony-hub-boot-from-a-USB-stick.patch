@@ -1,0 +1,253 @@
+From 39a9d1206878f9734974a4a70c8981765ef2cbc8 Mon Sep 17 00:00:00 2001
+From: Harmony-NG <harmony-ng@invalid>
+Date: Wed, 23 Dec 2026 18:19:28 +0000
+Subject: [PATCH] harmony-hub: boot from a USB stick
+
+The ChipIdea core of the AR9330 as an EHCI host (integrated
+transaction translator, little-endian descriptors as with ci_udc), for
+a USB stick on an OTG Y cable or a powered hub. On the first try after
+a healthy boot, boot_usb loads /harmony/boot.env (hng_system=<name>)
+from the stick's first partition (ext4) and boots
+/harmony/<name>/uImage with harmony.usb=<name> and the flash
+read-only. Without a stick, or after a stick system did not reach a
+healthy boot, the flash boots as before.
+---
+ arch/mips/dts/logitech-harmony-hub.dts   |  7 +++
+ board/logitech/harmony-hub/Kconfig       | 10 ++++
+ board/logitech/harmony-hub/harmony_hub.c | 70 +++++++++++++++++++++---
+ configs/harmony_hub_defconfig            |  9 ++-
+ drivers/usb/host/Kconfig                 |  3 +-
+ include/configs/harmony-hub.h            | 20 +++++++
+ 6 files changed, 109 insertions(+), 10 deletions(-)
+
+diff --git a/arch/mips/dts/logitech-harmony-hub.dts b/arch/mips/dts/logitech-harmony-hub.dts
+index 85f443b5..1dc0f90b 100644
+--- a/arch/mips/dts/logitech-harmony-hub.dts
++++ b/arch/mips/dts/logitech-harmony-hub.dts
+@@ -33,6 +33,13 @@
+ 		ngpios = <30>;
+ 	};
+ 
++	/* USB host on the one micro-USB port (boot from a USB stick); fastboot uses the same core
++	 * as a device, set up by the board code (ci_udc) */
++	usb_host: usb@1b000000 {
++		compatible = "logitech,harmony-hub-ehci";
++		reg = <0x1b000000 0x200>;
++	};
++
+ 	/* Pair button and front light; reg: GPIO_FUNCTION_1 (JTAG disable, bit 0) */
+ 	pimento {
+ 		compatible = "logitech,harmony-hub-pimento";
+diff --git a/board/logitech/harmony-hub/Kconfig b/board/logitech/harmony-hub/Kconfig
+index 060afd15..67c950b5 100644
+--- a/board/logitech/harmony-hub/Kconfig
++++ b/board/logitech/harmony-hub/Kconfig
+@@ -24,4 +24,14 @@ config SYS_ICACHE_SIZE
+ config SYS_ICACHE_LINE_SIZE
+ 	default 32
+ 
++config HARMONY_HUB_EHCI
++	bool "USB host on the Hub's USB port (boot from a USB stick)"
++	depends on USB_EHCI_HCD
++	default y
++	select USB_EHCI_IS_TDI
++	help
++	  The ChipIdea core of the AR9330 as an EHCI host with its integrated
++	  transaction translator, for a USB stick on an OTG Y cable or a powered
++	  hub. The device side (fastboot) stays.
++
+ endif
+diff --git a/board/logitech/harmony-hub/harmony_hub.c b/board/logitech/harmony-hub/harmony_hub.c
+index 1670cea4..d4e9def4 100644
+--- a/board/logitech/harmony-hub/harmony_hub.c
++++ b/board/logitech/harmony-hub/harmony_hub.c
+@@ -289,19 +289,17 @@ int board_late_init(void)
+ #define AR933X_RST_USB_HOST	BIT(5)
+ #define AR933X_RST_USB_PHY	BIT(4)
+ 
+-int board_usb_init(int index, enum usb_init_type init)
++/* the USB core and PHY reset cycle and USB_CONFIG: the device side (fastboot) and the host side */
++static int hub_usb_reset(void)
+ {
+-	int ret;
+-
+ 	void __iomem *rst = (void __iomem *)KSEG1ADDR(AR933X_RESET_MODULE);
++	int ret;
+ 
+-	if (init != USB_INIT_DEVICE)
+-		return -ENODEV;
+ 	/*
+ 	 * Full reset cycle with the Linux (OpenWrt ath79) 10 ms waits: ath79_usb_reset() only
+ 	 * releases the resets, 1 ms apart, which left a cold-started core at full speed and
+ 	 * stalling. Assert host and PHY reset first, so a core left running (warm start, or a
+-	 * U-Boot-NG started from U-Boot-NG) starts over too.
++	 * U-Boot-NG started from U-Boot-NG, or the host side before fastboot) starts over too.
+ 	 */
+ 	writel(readl(rst) | AR933X_RST_USB_HOST | AR933X_RST_USB_PHY, rst);
+ 	mdelay(10);
+@@ -310,15 +308,73 @@ int board_usb_init(int index, enum usb_init_type init)
+ 	/*
+ 	 * USB_CONFIG as Linux leaves it (reads back 0x532). With the reset value 0x70002 the
+ 	 * core swaps bytes in its descriptor and buffer DMA, and the setup packets come out
+-	 * word-reversed. With this value, descriptors are little-endian (ci_udc hw_le()).
++	 * word-reversed. With this value, descriptors are little-endian (ci_udc hw_le(), and the
++	 * EHCI side: EHCI_MMIO_BIG_ENDIAN is not set for this board).
+ 	 */
+ 	writel(0x536, (void __iomem *)KSEG1ADDR(AR933X_USB_CONFIG));
+ 	return ret;
+ }
+ 
++int board_usb_init(int index, enum usb_init_type init)
++{
++	if (init != USB_INIT_DEVICE)
++		return -ENODEV;
++	return hub_usb_reset();
++}
++
+ void *ci_udc_board_hcor(void)
+ {
+ 	void __iomem *cap = (void __iomem *)KSEG1ADDR(AR933X_USB_CAP);
+ 
+ 	return cap + (readl(cap) & 0xff);	/* CAPLENGTH: 0x40 */
+ }
++
++#if CONFIG_IS_ENABLED(USB_EHCI_HCD)
++/*
++ * USB host side: the same ChipIdea core as an EHCI with an integrated transaction translator
++ * (USB_EHCI_IS_TDI: ehci_reset sets USBMODE to host). The Hub's one micro-USB port then needs
++ * a USB stick on an OTG Y cable or a powered hub that also powers the Hub (boot from USB).
++ */
++#include <dm.h>
++#include "../../../drivers/usb/host/ehci.h"
++
++static int hub_ehci_probe(struct udevice *dev)
++{
++	struct ehci_hccr *hccr = (struct ehci_hccr *)KSEG1ADDR(AR933X_USB_CAP);
++	struct ehci_hcor *hcor;
++	int ret = hub_usb_reset();
++
++	if (ret)
++		return ret;
++	hcor = (struct ehci_hcor *)((uintptr_t)hccr + HC_LENGTH(ehci_readl(&hccr->cr_capbase)));
++	return ehci_register(dev, hccr, hcor, NULL, 0, USB_INIT_HOST);
++}
++
++static int hub_ehci_remove(struct udevice *dev)
++{
++	int ret = ehci_deregister(dev);
++
++	/*
++	 * The core idle again, out of reset: Linux (ci_hdrc_usb2, phy-ath79-usb) does not release
++	 * the USB host reset, and with it held reads no host or device role ("no supported roles").
++	 */
++	hub_usb_reset();
++	return ret;
++}
++
++static const struct udevice_id hub_ehci_ids[] = {
++	{ .compatible = "logitech,harmony-hub-ehci" },
++	{ }
++};
++
++U_BOOT_DRIVER(harmony_hub_ehci) = {
++	.name		= "harmony_hub_ehci",
++	.id		= UCLASS_USB,
++	.of_match	= hub_ehci_ids,
++	.probe		= hub_ehci_probe,
++	.remove		= hub_ehci_remove,
++	.ops		= &ehci_usb_ops,
++	.priv_auto	= sizeof(struct ehci_ctrl),
++	.flags		= DM_FLAG_ALLOC_PRIV_DMA | DM_FLAG_OS_PREPARE,
++};
++#endif
+diff --git a/configs/harmony_hub_defconfig b/configs/harmony_hub_defconfig
+index 6059b6a2..ed3f054e 100644
+--- a/configs/harmony_hub_defconfig
++++ b/configs/harmony_hub_defconfig
+@@ -22,7 +22,7 @@ CONFIG_AUTOBOOT_KEYED=y
+ CONFIG_AUTOBOOT_PROMPT="Type hub to stop autoboot in %d s\n"
+ CONFIG_AUTOBOOT_STOP_STR="hub"
+ CONFIG_USE_BOOTCOMMAND=y
+-CONFIG_BOOTCOMMAND="if test -n \"${fbreason}\"; then run fastboot_mode; fi; run boot_linux; setenv fbreason kernel; run fastboot_mode"
++CONFIG_BOOTCOMMAND="if test -n \"${fbreason}\"; then run fastboot_mode; fi; if test ${bootcount} -le 1; then run boot_usb; fi; run boot_linux; setenv fbreason kernel; run fastboot_mode"
+ CONFIG_SYS_CBSIZE=256
+ CONFIG_SYS_PBSIZE=281
+ CONFIG_DISPLAY_CPUINFO=y
+@@ -35,11 +35,13 @@ CONFIG_SYS_PROMPT="harmony-hub # "
+ # CONFIG_CMD_ELF is not set
+ # CONFIG_CMD_XIMG is not set
+ # CONFIG_CMD_EXPORTENV is not set
+-# CONFIG_CMD_IMPORTENV is not set
+ # CONFIG_CMD_EDITENV is not set
+ CONFIG_CMD_MEMINFO=y
+ # CONFIG_CMD_BIND is not set
+ CONFIG_CMD_GPIO=y
++CONFIG_CMD_USB=y
++CONFIG_CMD_EXT4=y
++CONFIG_CMD_FS_GENERIC=y
+ CONFIG_CMD_DHCP=y
+ # CONFIG_ISO_PARTITION is not set
+ CONFIG_OF_EMBED=y
+@@ -83,4 +85,7 @@ CONFIG_USB_GADGET_VENDOR_NUM=0x18d1
+ CONFIG_USB_GADGET_PRODUCT_NUM=0x4ee0
+ CONFIG_USB_GADGET_OS_DESCRIPTORS=y
+ CONFIG_CI_UDC=y
++CONFIG_USB_EHCI_HCD=y
++CONFIG_USB_STORAGE=y
++CONFIG_FS_EXT4=y
+ CONFIG_LZMA=y
+diff --git a/drivers/usb/host/Kconfig b/drivers/usb/host/Kconfig
+index 6bbed9cb..a25dc729 100644
+--- a/drivers/usb/host/Kconfig
++++ b/drivers/usb/host/Kconfig
+@@ -148,7 +148,8 @@ config USB_EHCI_HCD
+ 	depends on DM && OF_CONTROL
+ 	select USB_HOST
+ 	select EHCI_DESC_BIG_ENDIAN if SYS_BIG_ENDIAN
+-	select EHCI_MMIO_BIG_ENDIAN if SYS_BIG_ENDIAN
++	# the AR933x core reads little-endian descriptors (USB_CONFIG as Linux sets it)
++	select EHCI_MMIO_BIG_ENDIAN if SYS_BIG_ENDIAN && !TARGET_HARMONY_HUB
+ 	help
+ 	  The Enhanced Host Controller Interface (EHCI) is standard for USB 2.0
+ 	  "high speed" (480 Mbit/sec, 60 Mbyte/sec) host controller hardware.
+diff --git a/include/configs/harmony-hub.h b/include/configs/harmony-hub.h
+index 8816cea6..9ffe652a 100644
+--- a/include/configs/harmony-hub.h
++++ b/include/configs/harmony-hub.h
+@@ -22,6 +22,14 @@
+  * u-boot-ng and u-boot-env stay writable for Linux: hub_util updates U-Boot-NG there. The way back
+  * to stock keeps U-Boot-NG: the stock kernel at 0x70000 boots with the stock bootargs (no
+  * mtdparts, board_late_init) and its root stays at 0x1f0000.
++ *
++ * Boot from a USB stick (an OTG Y cable or a powered hub): on the first try after a healthy boot
++ * (bootcount 1, or 0 for the stock kernel), boot_usb reads /harmony/boot.env from the stick (ext4:
++ * the whole disk, or partition 1 or 2; hng_system=<name>) and boots /harmony/<name>/uImage with
++ * harmony.usb=<name>, the flash read-only (mtdparts_usb: one partition, and mfg for the factory
++ * data, whatever layout the flash has). No stick, no boot.env or no kernel: the flash boots.
++ * A stick system that does not reach a healthy boot is not tried again: the next try is the
++ * flash's, the bootlimit-th try after that fastboot.
+  */
+ #define CFG_EXTRA_ENV_SETTINGS \
+ 	"kernel_addr=0x9f070000\0" \
+@@ -34,6 +42,18 @@
+ 	"boot_linux=hublight green; " \
+ 		"setenv bootargs ${bootargs_base} ${mtdparts_linux} mem=${ramsize_mb}M; " \
+ 		"bootm ${kernel_addr}\0" \
++	"mtdparts_usb=mtdparts=spi0.0:16320k(flash)ro,64k(mfg)ro\0" \
++	"boot_usb=if usb start; then " \
++		"for d in 0 0:1 0:2; do if test -z \"${hng_dev}\" && " \
++			"load usb ${d} 0x81000000 /harmony/boot.env; then " \
++			"setenv hng_dev ${d}; env import -t 0x81000000 ${filesize} hng_system; fi; done; " \
++		"if test -n \"${hng_system}\" && " \
++			"load usb ${hng_dev} 0x81000000 /harmony/${hng_system}/uImage; then " \
++			"echo USB:   ${hng_system}; hublight green; " \
++			"setenv bootargs ${bootargs_base} ${mtdparts_usb} mem=${ramsize_mb}M " \
++				"harmony.usb=${hng_system}; " \
++			"bootm 0x81000000; fi; " \
++		"usb stop; fi\0" \
+ 	"fastboot_mode=hublight amber; echo Fastboot: ${fbreason}; " \
+ 		"if test \"${hubnet}\" = 1; then run fastboot_net; else fastboot usb 0; fi\0" \
+ 	"autoload=no\0" \
+-- 
+2.43.0
+

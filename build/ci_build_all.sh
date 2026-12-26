@@ -55,11 +55,14 @@ chmod +x build/*.sh
 # the rescue hub_util runs on stock 2.6.31 Hubs: build it with 2017.05 (uClibc-ng 1.0.24)
 LINK=static TOOLCHAIN_VER=2017.05 ./build/compile_all.sh util
 ./build/build_busybox.sh mips
+# the static one: the USB stick kernel (harmony-hub-usb.uImage, a stick system's update) and the
+# recovery image need it, as in release.yml
+LINK=static ./build/build_busybox.sh mips
 ./build/build_minimal_dropbear.sh
 ./build/build_wpa_supplicant.sh
 ./build/build_bluez_tools.sh
 ./build/build_e2fsprogs.sh
-WORK="${KWORK:-$REPO_ROOT/build/tmp/kwork}" ./build/build_kernel6.sh
+BUSYBOX="$REPO_ROOT/payload/bin/busybox" WORK="${KWORK:-$REPO_ROOT/build/tmp/kwork}" ./build/build_kernel6.sh
 STAGE="${RSTAGE:-$REPO_ROOT/build/tmp/rootfs6}" ./build/build_rootfs6.sh
 
 # 5. The OTA staging, unsigned (no OTA_SIGNING_KEY here: its warning is expected)
@@ -73,6 +76,8 @@ cp -f build/ota_staging/bin/arm/remote_ui.ota.gz "$DEV_OUT/bin/arm/"
 # the shared-library remote image (v4-time64 builds: build/compile_all.sh remote/bin/shared)
 [ ! -f build/ota_staging/bin/arm/remote_ui-shared.ota.gz ] || cp -f build/ota_staging/bin/arm/remote_ui-shared.ota.gz "$DEV_OUT/bin/arm/"
 cp -f build/ota_staging/kernel6/harmony-hub-flash.uImage build/ota_staging/kernel6/harmony-hub-rootfs.sqfs "$DEV_OUT/kernel6/"
+# the kernel of a system on a USB stick (update.sh kernel6_stick)
+cp -f build/ota_staging/kernel6/harmony-hub-usb.uImage "$DEV_OUT/kernel6/"
 # the kernel module packages (docs/KERNEL_PACKAGES.md): the names scripts/publish_dev_ota.py allows
 if [ -d build/ota_staging/kernel6/pkg ]; then
     mkdir -p "$DEV_OUT/kernel6/pkg"
