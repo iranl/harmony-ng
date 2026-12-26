@@ -63,7 +63,7 @@ The number is the section of API.md.
 | 1.9 Settings | `test_config_safe_writes.py`, `test_update_repo_setting.py`, `test_log_levels_api.py`, `test_settings_threads_tsan.py`, `test_hub_led_settings.py`, `test_hub_led_night.c` | partly | not every setting is saved and read back |
 | 1.10 Reboot and factory reset, with their refusals | `test_kernel_incomplete_gates.py`, `test_update_api_once.py`, `test_safe_reboot.py`, `test_factory_reset_sh.py`, `test_factory_reset_wipe.py` | asserted | |
 | 1.11 Discovery (mDNS) | `test_mdns.py`, `test_mdns_packet.c`, `test_no_lan_responders.py` | asserted | |
-| 1.12 Logitech protocol | `test_hbus.py`, `test_hbus_aioharmony.py`, `test_hbus_config.c`, `test_hbus_pending.py`, `test_ssdp.py` | asserted | |
+| 1.12 Logitech protocol | `test_hbus.py`, `test_hbus_aioharmony.py`, `test_hbus_config.c`, `test_hbus_pending.py`, `test_ssdp.py`, `test_ssdp_address.c` | asserted | |
 | 1.13 Key latency | `test_key_latency.c`, `test_key_latency_api.py`, `test_rf_key_latency_fields.c` | asserted | |
 | 2.1 Update status | `test_update_api_once.py`, `test_update_state_push.py` | asserted | |
 | 2.2 Check for updates, channels | `test_update_channel_notice.py`, `test_update_api_once.py`, `test_ota_channel.c` | asserted | |
