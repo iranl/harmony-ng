@@ -229,6 +229,8 @@ async function readManifest(
 /**
  * Loads the Harmony-NG icon catalog: when the icon picker's Online tab or the catalog match
  * opens, never at app boot. A copy younger than a week comes from the browser's cache.
+ * A source that cannot be read is left out, and the catalog is then not cached, so that the next
+ * load tries again. It throws only when no source can be read.
  */
 export async function loadOnlineCatalog(
   options: { forceRefresh?: boolean; signal?: AbortSignal; fetchImpl?: typeof fetch } = {},
@@ -243,21 +245,32 @@ export async function loadOnlineCatalog(
   const doFetch = options.fetchImpl ?? globalThis.fetch;
   const { base, manifest } = await readManifest(doFetch, options.signal);
   const allItems: OnlineIconItem[] = [];
+  let failure: unknown;
 
   for (const source of SOURCES) {
     const meta = manifest.sources?.[source];
     if (!meta?.indexUrl) continue;
-    const res = await doFetch(resolveIndexUrl(meta.indexUrl, base), { signal: options.signal });
-    if (!res.ok) continue;
-    const json: unknown = await res.json();
-    allItems.push(...normalizeSourceItems(source, json, base, meta.urlPattern));
+    try {
+      const res = await doFetch(resolveIndexUrl(meta.indexUrl, base), { signal: options.signal });
+      if (!res.ok) throw new Error(`Catalog index ${source} request failed (HTTP ${res.status})`);
+      const items = normalizeSourceItems(source, await res.json(), base, meta.urlPattern);
+      // Such as a new index with an old manifest from the CDN, which has no address pattern yet.
+      if (items.length === 0) throw new Error(`Catalog index ${source} has no usable entries`);
+      for (const item of items) allItems.push(item);
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+      failure = error;
+    }
   }
 
-  await writeCacheRecord({
-    fetchedAt: Date.now(),
-    manifest,
-    items: allItems,
-  });
+  if (failure && allItems.length === 0) throw failure;
+  if (!failure) {
+    await writeCacheRecord({
+      fetchedAt: Date.now(),
+      manifest,
+      items: allItems,
+    });
+  }
 
   return { manifest, items: allItems, fromCache: false };
 }

@@ -190,6 +190,60 @@ describe('onlineCatalog', () => {
     ]);
   });
 
+  it('leaves out a source it cannot read, does not cache that, and fails when none is left', async () => {
+    const put = vi.fn();
+    const db = {
+      transaction: () => {
+        const tx = { objectStore: () => ({ put }), oncomplete: () => {} };
+        queueMicrotask(() => tx.oncomplete());
+        return tx;
+      },
+    };
+    vi.stubGlobal('indexedDB', {
+      open: () => {
+        const req = { result: db, onsuccess: () => {} };
+        queueMicrotask(() => req.onsuccess());
+        return req;
+      },
+    });
+    const good = () =>
+      Response.json([{ id: 'sony', name: 'Sony', url: 'https://example.com/s.png' }]);
+    const load = (extra: () => Response, brands: () => Response) =>
+      loadOnlineCatalog({
+        forceRefresh: true,
+        fetchImpl: (async (url: string) => {
+          if (url.endsWith('/extra.json')) return extra();
+          if (url.endsWith('/simple-icons.json')) return brands();
+          return Response.json({
+            sources: {
+              extra: { indexUrl: 'extra.json' },
+              'simple-icons': { indexUrl: 'simple-icons.json' },
+            },
+          });
+        }) as typeof fetch,
+      });
+    const failures: Array<() => Response> = [
+      () => new Response('[{"id": "a"} {"id": "b"}]'),
+      () => new Response('missing', { status: 404 }),
+      () => Response.json([{ id: 'a', name: 'A' }]),
+      () => {
+        throw new TypeError('Failed to fetch');
+      },
+    ];
+    try {
+      for (const bad of failures) {
+        const { items } = await load(bad, good);
+        expect(items.map((item) => item.id)).toEqual(['sony']);
+        await expect(load(bad, bad)).rejects.toThrow();
+      }
+      expect(put).not.toHaveBeenCalled();
+      await load(good, good);
+      expect(put).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('falls back to Hub proxy only when allowed and throws clear error otherwise', async () => {
     const corsFail = vi.fn(async () => {
       throw new TypeError('Failed to fetch');
