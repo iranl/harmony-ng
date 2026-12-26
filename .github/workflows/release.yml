@@ -287,6 +287,8 @@ jobs:
           mkdir -p build/output/kernel6_remote_asset
           cp -f build/output/kernel6_remote/harmony-remote.uImage build/output/kernel6_remote/harmony-remote-rootfs.sqfs build/output/kernel6_remote_asset/
           for s in init usb_gadget.sh; do tr -d '\r' < build/kernel6_remote/$s > build/output/kernel6_remote_asset/$s; done
+          # the same system as the Hub sends it over RF (scripts/publish_ota.py: bin/arm/)
+          bash build/build_remote_system.sh "$PWD/build/output/kernel6_remote_asset/remote_system.tar"
           ls -l build/output/kernel6_remote_asset
       - name: Archive the remote's Linux 6.18 System
         uses: actions/upload-artifact@v7
@@ -606,6 +608,7 @@ jobs:
             if [ -d artifacts/kernel6-remote-images ]; then
               mkdir -p staging_remote/kernel6
               cp -rf artifacts/kernel6-remote-images/* staging_remote/kernel6/
+              rm -f staging_remote/kernel6/remote_system.tar  # for the Hub, not for a USB install
               cp -f tools/install_kernel6.py tools/install_remote_kernel6.py tools/rollback_remote_kernel6.py tools/install_remote.py tools/install_core.py tools/uncut.py staging_remote/tools/
             else
               # without the 6.18 images the remote bundle installs nothing, and the installer app's
