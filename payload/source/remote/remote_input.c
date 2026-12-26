@@ -5,6 +5,7 @@
 #include "remote_config.h"
 #include "remote_rf.h"
 #include "remote_ui.h"
+#include "remote_i18n.h"
 #include "remote_transition.h"
 #include "remote_ui_scroll.h"
 
@@ -187,7 +188,7 @@ void remote_key_trigger_press(const activity_trigger_btn_t *trig, uint16_t rf_co
             if (confirm_off_resend(rf_code)) trigger_power_off_resend();
             return;
         }
-        show_notice("Activity already active", 2000);
+        show_notice(tr(STR_NOTICE_ALREADY_ACTIVE), 2000);
         g_screen_dirty = true;
         return;
     }
@@ -590,7 +591,7 @@ void handle_screen_touch_tap(int x, int y) {
         remote_haptic_tap();
         g_confirm_pending_rf_code = 0;
         if (!is_remote_paired()) {
-            show_notice("Remote not paired - pair first", 2500);
+            show_notice(tr(STR_NOTICE_NOT_PAIRED_FIRST), 2500);
             return;
         }
         if ((x < FB_WIDTH / 2 || home_opens_activities()) && has_configured_activities()) {
@@ -732,7 +733,7 @@ void handle_navigation_key(int code, int value) {
         if (!short_press || !g_cap_buttons_enabled) return;
         if (g_is_switching_activity || g_is_syncing_config || g_is_ota_updating) return;
         if (!is_remote_paired()) {
-            show_notice("Remote not paired - pair first", 2500);
+            show_notice(tr(STR_NOTICE_NOT_PAIRED_FIRST), 2500);
             return;
         }
         printf("[*] Capacitive key pressed: Activities (code=364)\n");
@@ -783,7 +784,7 @@ void handle_navigation_key(int code, int value) {
         if (ui_charging_page_dismiss() || ui_key_hint_dismiss()) return;
         if (g_is_switching_activity || g_is_syncing_config || g_is_ota_updating) return;
         if (!is_remote_paired()) {
-            show_notice("Remote not paired - pair first", 2500);
+            show_notice(tr(STR_NOTICE_NOT_PAIRED_FIRST), 2500);
             return;
         }
         ui_menu_close();

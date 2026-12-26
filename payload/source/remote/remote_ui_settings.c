@@ -580,7 +580,7 @@ static void render_settings_view(settings_subview_t page, int selected) {
             char values[6][32];
             snprintf(values[0], sizeof(values[0]), "%s", g_confirm_activity ? tr(STR_CONFIRM_PROMPT) : tr(STR_CONFIRM_INSTANT));
             snprintf(values[1], sizeof(values[0]), "%s", remote_lang_name(g_language));
-            snprintf(values[2], sizeof(values[0]), "v%d %s", g_config_version, g_update_config_available ? "NEW" : "OK");
+            snprintf(values[2], sizeof(values[0]), "v%d %s", g_config_version, g_update_config_available ? tr(STR_BADGE_NEW) : tr(STR_BADGE_OK));
             snprintf(values[3], sizeof(values[0]), "%s", g_activity_order == ACTIVITY_ORDER_MOST_USED ? tr(STR_DETAIL_MOST_USED) : tr(STR_DETAIL_YOURS));
             snprintf(values[4], sizeof(values[0]), "%s", g_numpad_enabled ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
             snprintf(values[5], sizeof(values[0]), "%s", row_val);

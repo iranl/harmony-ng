@@ -81,7 +81,7 @@ void trigger_activity_switch(const char *id, const char *name) {
     ui_steps_reset();
     g_is_switching_activity = true;
     strncpy(g_switching_target_id, id ? id : "-1", sizeof(g_switching_target_id) - 1);
-    strncpy(g_switching_target_name, name ? name : "Activity", sizeof(g_switching_target_name) - 1);
+    strncpy(g_switching_target_name, name ? name : tr(STR_ACTIVITY_OVERVIEW), sizeof(g_switching_target_name) - 1);
     g_switching_start_ms = get_monotonic_ms();
 
     rf_act_step_t combined_steps[32];
@@ -103,7 +103,7 @@ void trigger_activity_switch_external(const char *id, const char *name) {
     ui_steps_reset();
     g_is_switching_activity = true;
     strncpy(g_switching_target_id, id ? id : "-1", sizeof(g_switching_target_id) - 1);
-    strncpy(g_switching_target_name, name ? name : "Activity", sizeof(g_switching_target_name) - 1);
+    strncpy(g_switching_target_name, name ? name : tr(STR_ACTIVITY_OVERVIEW), sizeof(g_switching_target_name) - 1);
     g_switching_start_ms = get_monotonic_ms();
 
     rf_act_step_t combined_steps[32];

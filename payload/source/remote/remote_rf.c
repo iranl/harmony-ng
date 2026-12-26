@@ -1,5 +1,6 @@
 #include "remote_rf.h"
 #include "remote_ui.h"
+#include "remote_i18n.h"
 #include "remote_power.h"
 #include "remote_config.h"
 #include "remote_battery.h"
@@ -185,7 +186,7 @@ void rf_query_device_info(void) {
 void rf_start_pairing(void) {
     if (g_rf_fd < 0) {
         printf("[-] Cannot start pairing: RF device is not open\n");
-        show_notice("RF device unavailable", 2500);
+        show_notice(tr(STR_NOTICE_RF_UNAVAILABLE), 2500);
         return;
     }
     g_pairing_state = 1;

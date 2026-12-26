@@ -69,7 +69,7 @@ static void execute_remote_reboot(void) {
  * nothing is changed: the installers put it there. */
 static void execute_remote_factory_reset(void) {
     if (access("/data/factory_reset.sh", R_OK) != 0) {
-        show_notice("Reset script missing: reinstall first", 4000);
+        show_notice(tr(STR_NOTICE_RESET_MISSING), 4000);
         render_screen();
         return;
     }
@@ -81,11 +81,11 @@ static void execute_remote_factory_reset(void) {
     if (uname(&u) == 0 && strncmp(u.release, "2.6.37", 6) != 0 &&
         system("K=/mnt/data/kernel6; s=$(cat $K/stock.uImage.md5 2>/dev/null); "
                "[ -n \"$s\" ] && [ \"$(md5sum < $K/stock.uImage 2>/dev/null | cut -d' ' -f1)\" = \"$s\" ]") != 0) {
-        show_notice("No stock kernel copy: roll back first", 4000);
+        show_notice(tr(STR_NOTICE_NO_STOCK_KERNEL), 4000);
         render_screen();
         return;
     }
-    show_notice("Restoring stock & rebooting...", 6000);
+    show_notice(tr(STR_NOTICE_RESTORING), 6000);
     render_screen();
     system("if [ -x /data/init.sh ]; then /data/init.sh stop 2>/dev/null || true; fi; "
            "killall -9 init.sh remote_watchdog.sh 2>/dev/null || true; "
@@ -189,7 +189,7 @@ void execute_settings_action(int idx) {
                 break;
             case SETTINGS_DISPLAY_LAYOUT:
                 if (nav_keys_lock_list()) {
-                    show_notice("Layout locked to List by the navigation keys", 2500);
+                    show_notice(tr(STR_NOTICE_LAYOUT_LOCKED), 2500);
                     break;
                 }
                 g_home_layout = (g_home_layout + 1) % HOME_LAYOUT_COUNT;
@@ -316,9 +316,9 @@ void execute_settings_action(int idx) {
             case SETTINGS_POWER_BATTERY: {
                 read_remote_battery();
                 char bat_msg[64];
-                snprintf(bat_msg, sizeof(bat_msg), "Battery: %d%% (%dmV) %s",
+                snprintf(bat_msg, sizeof(bat_msg), tr(STR_NOTICE_BATTERY_FMT),
                          g_battery_info.percent, g_battery_info.voltage_mv,
-                         g_battery_info.charging ? "Chg" : "Dis");
+                         g_battery_info.charging ? tr(STR_BATTERY_CHG_SHORT) : tr(STR_BATTERY_DIS_SHORT));
                 show_notice(bat_msg, 2000);
                 break;
             }
@@ -347,12 +347,12 @@ void execute_settings_action(int idx) {
                     log_remote_debug("[*] Debug logging disabled from Settings\n");
                     g_debug_logging = false;
                     save_settings_conf();
-                    show_notice("Debug Log: DISABLED", 2000);
+                    show_notice(tr(STR_NOTICE_DEBUG_OFF), 2000);
                 } else {
                     g_debug_logging = true;
                     save_settings_conf();
                     log_remote_debug("[*] Debug logging enabled from Settings\n");
-                    show_notice("Debug Log: ENABLED", 2000);
+                    show_notice(tr(STR_NOTICE_DEBUG_ON), 2000);
                 }
                 break;
             case SETTINGS_SYSTEM_CLOCK:   /* the status bar clock and the night hours on the Theme page */
@@ -385,13 +385,13 @@ void execute_settings_action(int idx) {
                 } else {
                     read_remote_battery();
                     if (g_battery_info.percent < 40 && !g_battery_info.charging) {
-                        show_notice("Low battery (<40%) - connect charger", 3500);
+                        show_notice(tr(STR_NOTICE_LOW_BATTERY_OTA), 3500);
                     } else {
                         rf_frame_t f;
                         uint8_t payload[25] = {0};
                         rf_build_frame(&f, g_remote_slot, RF_MSG_OTA_REQUEST, ++g_tx_seq, 0, payload, 4);
                         rf_send_frame(&f);
-                        show_notice("Requesting OTA from Hub...", 3500);
+                        show_notice(tr(STR_NOTICE_REQUESTING_OTA), 3500);
                     }
                 }
                 break;
@@ -401,7 +401,7 @@ void execute_settings_action(int idx) {
                 } else {
                     send_version_report_rf();
                     rf_send_sync_query();
-                    show_notice("Checking for updates...", 2000);
+                    show_notice(tr(STR_NOTICE_CHECKING_UPDATES), 2000);
                 }
                 break;
             default: break;
