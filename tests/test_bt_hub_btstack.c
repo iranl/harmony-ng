@@ -311,6 +311,77 @@ static void test_files(void) {
     tlv_impl = NULL;
 }
 
+/* The loop for A runs until nothing is tried any more, B waits; how often each is tried, and the
+ * tick of B's first attempt */
+static int s_tries_a, s_tries_b, s_first_b, s_ticks;
+static void run_turns(void) {
+    s_tries_a = s_tries_b = s_first_b = 0;
+    for (s_ticks = 0; s_ticks < 200 && g_host_reconnect_active; s_ticks++) {
+        g_host_connecting_start -= 5; /* the attempt had its time */
+        int n = count_calls("hid_device_connect");
+        host_reconnect_timer_handler(&g_host_reconnect_timer);
+        if (count_calls("hid_device_connect") == n) continue;
+        if (memcmp(g_host_reconnect_target, ADDR_A, 6) == 0) s_tries_a++;
+        else if (s_tries_b++ == 0) s_first_b = s_ticks + 1;
+    }
+}
+
+static void setup_turns(const char *activity) {
+    setup_hosts();
+    g_hosts[0].connected = g_hosts[1].connected = false;
+    g_hosts[0].hid_cid = g_hosts[1].hid_cid = 0;
+    snprintf(s_activity, sizeof(s_activity), "%s", activity);
+    start_host_reconnect(ADDR_A, MAX_HOST_RECONNECT_ATTEMPTS);
+}
+
+static void link_ends(int i, uint8_t reason, unsigned int ms_between);
+
+static void test_turns(void) {
+    printf("[-] two hosts that do not answer take turns\n");
+    write_file(DEVICES_FILE, "{\"devices\":[{\"id\":\"1\",\"type\":\"BT\",\"bdaddr\":\"00:11:22:33:44:01\"},"
+                             "{\"id\":\"2\",\"type\":\"BT\",\"bdaddr\":\"00:11:22:33:44:02\"}]}");
+    write_file(ACTIVITIES_FILE, "{\"activities\":[{\"id\":\"1\",\"deviceIds\":[\"1\",\"2\"]},{\"id\":\"2\",\"deviceIds\":[\"1\"]}]}");
+    setup_turns("1");
+    rq_push(ADDR_B);
+    run_turns();
+    CHECK(s_first_b == 4, "both of the activity: B's turn comes after three more attempts to A (it was %d; it waited for all 25)", s_first_b);
+    CHECK(!g_host_reconnect_active && rq_count() == 0, "both give up in the end (%d ticks)", s_ticks);
+    CHECK(s_tries_a >= 24 && s_tries_a <= 26 && s_tries_b >= 24 && s_tries_b <= 26, "each host has its 25 attempts (A %d, B %d)", s_tries_a, s_tries_b);
+
+    setup_turns("2");
+    rq_push(ADDR_B); /* connected before a restart, for example */
+    run_turns();
+    CHECK(s_first_b > 25, "the activity uses only A: B waits until A gave up (%d)", s_first_b);
+
+    setup_turns("2");
+    fifo_lines("TARGET 00:11:22:33:44:02\nCONSUMER 0223\n"); /* during A's attempt */
+    CHECK(memcmp(g_host_reconnect_target, ADDR_A, 6) == 0 && rq_count() == 1, "a key for B while A is tried: B waits");
+    run_turns();
+    CHECK(s_first_b == 4, "a kept key is for B: its turn comes, though the activity does not use it (%d)", s_first_b);
+
+    setup_turns("1");
+    fifo_lines("TARGET 00:11:22:33:44:01\nCONSUMER 0223\n"); /* for the loop's own host */
+    rq_push(ADDR_B);
+    run_turns();
+    CHECK(s_first_b > 25, "a key is kept for A: A keeps the turn (%d)", s_first_b);
+
+    setup_turns("1");
+    host_tries_set(ADDR_B, 21); /* from the turns before it connected */
+    g_hosts[1].connected = true;
+    g_hosts[1].hid_cid = 0x42;
+    g_hosts[1].acl_handle = 0x4d;
+    link_ends(1, 0x08, 0);
+    CHECK(rq_count() == 1 && host_tries(ADDR_B) == 0, "a host that connected and lost its link waits with no attempts (%d)", host_tries(ADDR_B));
+
+    setup_turns("1");
+    host_tries_set(ADDR_B, 20);
+    execute_btstack_cmd("host_forget 00:11:22:33:44:02");
+    register_host_target(ADDR_B, NULL);
+    CHECK(host_tries(ADDR_B) == 0, "a host in the slot of a forgotten one starts its attempts anew (%d)", host_tries(ADDR_B));
+    unlink(DEVICES_FILE);
+    unlink(ACTIVITIES_FILE);
+}
+
 static void test_hosts(void) {
     printf("[-] host table and connections\n");
     setup_hosts();
@@ -326,6 +397,8 @@ static void test_hosts(void) {
     execute_btstack_cmd("connect_host 00:11:22:33:44:03");
     CHECK(rq_count() == 2, "connect_host during another attempt queues the host (it was dropped)");
     g_host_connecting = false;
+
+    test_turns();
 
     printf("[-] pinned BLE remote and default host\n");
     unlink(TARGET_FILE);
