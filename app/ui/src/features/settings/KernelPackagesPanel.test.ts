@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { HubHttpClient } from '../../lib/services/http';
+import { HubError, type HubHttpClient } from '../../lib/services/http';
 import { LocalStorageStore } from '../../lib/services/storage';
 import { kernelPackageState } from '../../lib/services/kernelPackages';
 import type { KernelPackagesStatus } from '../../lib/services/types';
@@ -227,6 +227,40 @@ describe('KernelPackagesPanel', () => {
       await vi.advanceTimersByTimeAsync(60);
       await settle();
       expect(screen.getByText('Installed')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops asking once the install has ended', async () => {
+    vi.useFakeTimers();
+    try {
+      const { http } = fakeHttp([status(), status({}, { installed: true })]);
+      render(KernelPackagesPanel, { names: ['usb-wifi'], http, pollMs: 50 });
+      await settle();
+      await fireEvent.click(screen.getByRole('button', { name: /^Install/ }));
+      await settle();
+      expect(screen.getByText('Installed')).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(http.get).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('forgets the packages when the Hub no longer knows them', async () => {
+    vi.useFakeTimers();
+    try {
+      const { http } = fakeHttp([
+        status({ busy: true }),
+        new HubError('http', 'Not found', { status: 404 }),
+      ]);
+      render(KernelPackagesPanel, { names: ['usb-wifi'], http, pollMs: 50 });
+      await settle();
+      await vi.advanceTimersByTimeAsync(1000);
+      await settle();
+      expect(http.get).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText('Drivers')).toBeNull();
     } finally {
       vi.useRealTimers();
     }
