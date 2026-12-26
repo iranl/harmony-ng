@@ -489,7 +489,7 @@ One JSON object, `{"event": "<name>", "data": {...}}`, the format apps on a touc
 
 | Field | Values |
 | :--- | :--- |
-| `device`, `command`, `commandId`, `transport`, `plugin`, `value`, `origin` | As in the event `device_command` (`docs/API.md` 14.1), the optional ones absent in the same cases. `origin` comes without its extra fields. |
+| `device`, `command`, `commandId`, `transport`, `plugin`, `value`, `by`, `origin` | As in the event `device_command` (`docs/API.md` 14.1), the optional ones absent in the same cases. `origin` comes without its extra fields. |
 | `action` | `tap`, `press` or `release`. The repeats of a held key give no event. A `release` can come although the device got nothing for it. |
 | `power` | `on`, `off` or `toggle`, for the `tap` or `press` of a power command only. A toggle is `on` or `off` when the Hub knows which way it goes. |
 | `input` | For the `tap` or `press` of a command that selects an input the Hub can name: the name in the device's `inputs`. |

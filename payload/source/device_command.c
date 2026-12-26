@@ -334,6 +334,7 @@ cJSON *dcmd_sent_begin(dcmd_t *ev) {
     add_text(o, "plugin", ev->plugin);
     cJSON_AddStringToObject(o, "action", action_name(ev));
     if (ev->value) cJSON_AddItemToObject(o, "value", cJSON_Duplicate(ev->value, 1));
+    if (ev->by != 0) cJSON_AddNumberToObject(o, "by", ev->by);
     cJSON_AddStringToObject(o, "origin", ha_origin_name(ev->origin));
     if (ev->action != HW_BTN_ACTION_RELEASE) {
         add_text(o, "power", ev->power);
