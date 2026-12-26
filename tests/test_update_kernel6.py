@@ -327,21 +327,25 @@ echo "rc=$?"
         self.assertEqual((self.root / "data/harmony/kernel_retry").read_text().strip(), "9.9.9")
 
     def test_stick_system_whose_copies_went_meanwhile_leaves_the_folder(self):
-        """usb_boot.sh update between the download and the renames: it removed this update's copies
-        and put its own kernel and waiting root in place; those stay, with their tag"""
+        """another tool between the download and the renames: it removed one of this update's copies
+        or both, and put its own kernel and waiting root in place; those stay, with their tag"""
         s = self.stick_release()
-        self.harness.write_text(self.harness.read_text().replace(
-            "kernel6_stick() {",
-            "kernel6_stick() { rm -f \"$K6_STICK/uImage.tmp\" \"$K6_STICK/rootfs.sqfs.tmp\"; "
-            "printf P > \"$K6_STICK/uImage\"; printf p > \"$K6_STICK/rootfs.sqfs.new\"; "
-            "echo 50505050 > \"$K6_STICK/rootfs.sqfs.new.kernel\";", 1))
-        out = self.run_it()
-        self.assertIn("rc=3", out)
-        self.assertIn("copies on the USB stick are gone", out)
-        self.assertEqual((s / "uImage").read_bytes(), b"P")
-        self.assertEqual((s / "rootfs.sqfs.new").read_bytes(), b"p")
-        self.assertEqual((s / "rootfs.sqfs.new.kernel").read_text(), "50505050\n")
-        self.assertEqual((self.root / "data/harmony/kernel_retry").read_text().strip(), "9.9.9")
+        harness = self.harness.read_text()
+        for gone in (("uImage.tmp", "rootfs.sqfs.tmp"), ("rootfs.sqfs.tmp",), ("uImage.tmp",)):
+            with self.subTest(gone=gone):
+                rm = " ".join(f'"$K6_STICK/{n}"' for n in gone)
+                self.harness.write_text(harness.replace(
+                    "kernel6_stick() {",
+                    f"kernel6_stick() {{ rm -f {rm}; "
+                    "printf P > \"$K6_STICK/uImage\"; printf p > \"$K6_STICK/rootfs.sqfs.new\"; "
+                    "echo 50505050 > \"$K6_STICK/rootfs.sqfs.new.kernel\";", 1))
+                out = self.run_it()
+                self.assertIn("rc=3", out)
+                self.assertIn("copies on the USB stick are gone", out)
+                self.assertEqual((s / "uImage").read_bytes(), b"P")
+                self.assertEqual((s / "rootfs.sqfs.new").read_bytes(), b"p")
+                self.assertEqual((s / "rootfs.sqfs.new.kernel").read_text(), "50505050\n")
+                self.assertEqual((self.root / "data/harmony/kernel_retry").read_text().strip(), "9.9.9")
 
     OLD = ["rootfs.sqfs", "uImage"]
 

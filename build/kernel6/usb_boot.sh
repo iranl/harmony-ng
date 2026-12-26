@@ -33,6 +33,7 @@ PSKEYS=${USB_BOOT_PSKEYS:-/lib/firmware}
 MOUNTS=${USB_BOOT_MOUNTS:-/proc/mounts}
 CMDLINE=${USB_BOOT_CMDLINE:-/proc/cmdline}
 USB=${USB_BOOT_USB:-/usb}
+LOCK=${USB_BOOT_LOCK:-/tmp/ota_update.lock}
 
 die() { echo "$ME: $*" >&2; [ "$MNT" = /tmp/usbboot ] && umount /tmp/usbboot 2>/dev/null; exit 1; }
 # a system name: 1 to 32 letters, digits, . _ -, not starting with a dot (no . or .., and the
@@ -98,6 +99,33 @@ settle() {
         sync
     fi
     rm -f "$1/rootfs.sqfs.new.kernel"
+}
+
+# update.sh's lock (apply_locked), held until this script ends: its "apply" puts its own copies in the
+# same folder (kernel6_stick), so neither starts while the other runs. Same rules as there: the
+# owner's pid and start time, a lock whose owner is gone is taken over.
+proc_start() { sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | awk '{print $20}'; }
+lock_owner_runs() {
+    n=0
+    while [ ! -s "$LOCK/pid" ] && [ -d "$LOCK" ] && [ $n -lt 3 ]; do sleep 1; n=$((n + 1)); done
+    owner=$(cat "$LOCK/pid" 2>/dev/null)
+    start=$(cat "$LOCK/start" 2>/dev/null)
+    [ -n "$owner" ] && [ -d "/proc/$owner" ] || return 1
+    if [ -n "$start" ]; then
+        [ "$(proc_start "$owner")" = "$start" ]
+    else
+        grep -q 'update.sh' "/proc/$owner/cmdline" 2>/dev/null
+    fi
+}
+take_lock() {
+    if ! mkdir "$LOCK" 2>/dev/null; then
+        lock_owner_runs && die "an update runs on the Hub: run this again when it has ended (nothing was changed)"
+        rm -rf "$LOCK"
+        mkdir "$LOCK" 2>/dev/null || die "an update starts on the Hub: run this again when it has ended (nothing was changed)"
+    fi
+    trap 'rm -rf "$LOCK"' EXIT
+    echo "$$" > "$LOCK/pid"
+    proc_start $$ > "$LOCK/start"
 }
 
 case "$1" in
@@ -179,12 +207,9 @@ install)
 
 update)
     name_ok "$2"
-    # never beside "update.sh apply": it puts its own copies in the same folder (kernel6_stick)
-    if ps 2>/dev/null | grep -q '[u]pdate\.sh apply'; then
-        die "an update runs on the Hub: run this again when it has ended (nothing was changed)"
-    fi
     [ -f "$3" ] || die "usage: update <name> <rootfs.sqfs> [<uImage>]"
     [ -z "$4" ] || [ -f "$4" ] || die "$4 not found"
+    take_lock
     stick
     S=$MNT/harmony/$2
     [ -d "$S" ] || die "no system $2"

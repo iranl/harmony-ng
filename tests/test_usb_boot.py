@@ -27,6 +27,7 @@ class UsbBoot(unittest.TestCase):
         self.mounts.write_text(f"/dev/sda {self.usb} ext4 rw 0 0\n")
         self.cmdline = self.root / "cmdline"
         self.cmdline.write_text("console=none harmony.usb=main\n")
+        self.lock = self.root / "ota_update.lock"
         self.pskeys = self.root / "firmware"
         self.pskeys.mkdir()
         (self.pskeys / "csr8811-a08.psr").write_text("pskey")
@@ -40,7 +41,8 @@ class UsbBoot(unittest.TestCase):
 
     def run_script(self, *args):
         env = dict(os.environ, USB_BOOT_USB=str(self.usb), USB_BOOT_MOUNTS=str(self.mounts),
-                   USB_BOOT_CMDLINE=str(self.cmdline), USB_BOOT_PSKEYS=str(self.pskeys))
+                   USB_BOOT_CMDLINE=str(self.cmdline), USB_BOOT_PSKEYS=str(self.pskeys),
+                   USB_BOOT_LOCK=str(self.lock))
         return subprocess.run(["sh", str(SCRIPT), *args], capture_output=True, text=True, timeout=30, env=env)
 
     def install(self, name):
@@ -137,20 +139,41 @@ class UsbBoot(unittest.TestCase):
         """update.sh apply puts its own copies in the same folder (kernel6_stick): never both"""
         self.cmdline.write_text("console=none harmony.usb=other\n")
         self.install("main")
-        stub = self.root / "stub"
-        stub.mkdir()
-        (stub / "ps").write_text("#!/bin/sh\necho '  412 root      2048 S    sh /data/harmony/update.sh apply'\n")
-        (stub / "ps").chmod(0o755)
         new = self.root / "new.sqfs"
         new.write_bytes(b"N" * 10)
-        env = dict(os.environ, PATH=f"{stub}:{os.environ['PATH']}", USB_BOOT_USB=str(self.usb),
-                   USB_BOOT_MOUNTS=str(self.mounts), USB_BOOT_CMDLINE=str(self.cmdline), USB_BOOT_PSKEYS=str(self.pskeys))
-        res = subprocess.run(["sh", str(SCRIPT), "update", "main", str(new), str(self.kernel)],
-                             capture_output=True, text=True, timeout=30, env=env)
+        self.lock.mkdir()
+        (self.lock / "pid").write_text(f"{os.getpid()}\n")
+        stat = pathlib.Path(f"/proc/{os.getpid()}/stat").read_text()
+        (self.lock / "start").write_text(stat.rpartition(") ")[2].split()[19] + "\n")
+        res = self.run_script("update", "main", str(new), str(self.kernel))
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("an update runs", res.stderr)
+        self.assertTrue((self.lock / "pid").exists(), "the other update's lock stays")
         s = self.usb / "harmony" / "main"
         self.assertEqual(sorted(p.name for p in s.iterdir()), ["cache", "data", "rootfs.sqfs", "uImage"])
+        (self.lock / "start").write_text("1\n")   # the pid went to another process: taken over
+        res = self.run_script("update", "main", str(new), str(self.kernel))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertFalse(self.lock.exists())
+
+    def test_the_hub_does_not_update_while_update_copies(self):
+        """update.sh's own check (apply_lock_owner_runs) sees the lock while the copies are made"""
+        self.cmdline.write_text("console=none harmony.usb=other\n")
+        self.install("main")
+        new = self.root / "new.sqfs"
+        new.write_bytes(b"N" * 10)
+        text = (REPO / "payload/scripts/update.sh").read_text()
+        check = self.root / "check.sh"
+        check.write_text(f"APPLY_LOCK='{self.lock}'\n" +
+                         text[text.index("proc_start() {"):text.index("apply_locked() {")] +
+                         "apply_lock_owner_runs && echo held || echo free\n")
+        seen = self.root / "seen"
+        self.stub("cp", f"sh '{check}' >> '{seen}'\nexec /bin/cp \"$@\"")
+        with mock.patch.dict(os.environ, PATH=f"{self.root / 'stub'}:{os.environ['PATH']}"):
+            res = self.run_script("update", "main", str(new), str(self.kernel))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(seen.read_text().split(), ["held", "held"])
+        self.assertFalse(self.lock.exists(), "released at the end")
 
     def test_update_with_a_kernel(self):
         self.cmdline.write_text("console=none harmony.usb=other\n")
@@ -189,7 +212,8 @@ class UsbBoot(unittest.TestCase):
         self.stub("mv", f'for t; do :; done; case "$t" in {cases}esac; exec /bin/mv "$@"')
         env = dict(os.environ, PATH=f"{self.root}/stub:{os.environ['PATH']}", USB_BOOT_USB=str(self.usb),
                    USB_BOOT_MOUNTS=str(self.mounts), USB_BOOT_CMDLINE=str(self.cmdline),
-                   USB_BOOT_PSKEYS=str(self.pskeys))
+                   USB_BOOT_PSKEYS=str(self.pskeys),
+                   USB_BOOT_LOCK=str(self.lock))
         res = subprocess.run(["sh", str(SCRIPT), "update", "main", str(new), str(kernel)],
                              capture_output=True, text=True, timeout=30, env=env)
         return res, self.usb / "harmony" / "main"
