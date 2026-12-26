@@ -516,7 +516,9 @@ int main(void) {
                 }
                 CHECK(y1 >= 0 && y2 >= 0, "the device page has rows for entries 1 and 2");
                 bool hint = g_key_hint_pending;
+                bool syncing = g_is_syncing_config;
                 g_key_hint_pending = false; /* the key hint takes the touch first */
+                g_is_syncing_config = false; /* the chunks above mark a sync, whose screen covers the page */
                 uint64_t t0 = get_monotonic_ms();
                 screen_btn_touch_down(FB_WIDTH / 2, y2, t0);
                 screen_btn_touch_tick(t0 + 1000);
@@ -534,6 +536,7 @@ int main(void) {
                 CHECK(!device_browser_ok_confirm() && !sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL),
                       "OK after holding another entry does not send the entry that asked");
                 g_key_hint_pending = hint;
+                g_is_syncing_config = syncing;
             }
             g_browse_dev = -1;
 
