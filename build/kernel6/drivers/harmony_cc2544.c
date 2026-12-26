@@ -81,6 +81,10 @@ MODULE_PARM_DESC(remote_hz, "remote: SPI clock (0: spi-max-frequency of the devi
 static unsigned int remote_gap_ns = 2500;	/* clean down to 800 */
 module_param(remote_gap_ns, uint, 0644);
 MODULE_PARM_DESC(remote_gap_ns, "remote: pause between two bytes");
+/* A frame of ours goes slower: at 4 MHz the CC2544 slipped a bit in about one of 1000 key frames
+ * (Harmony Elite), at 2 MHz in none of 3000. */
+#define REMOTE_TX_HZ		2000000U
+#define REMOTE_TX_GAP_NS	5000U
 static unsigned int remote_wake_us = 200;
 module_param(remote_wake_us, uint, 0644);
 MODULE_PARM_DESC(remote_wake_us, "remote: longest wait for the CC2544 to wake after chip select");
@@ -148,7 +152,7 @@ static void queue_frame(struct cc2544 *c, const u8 *data, int len)
  * (firmware 72.00, 0x297a): it takes its ready line high once its clock runs, loads its first byte
  * and takes the interrupt line low. With a frame to read that is the signal to start; without one
  * the ready line (low before) is, and the first byte follows it. */
-static int remote_xfer(struct cc2544 *c, int n)
+static int remote_xfer(struct cc2544 *c, int n, bool tx)
 {
 	struct spi_controller *ctlr = c->spi->controller;
 	struct spi_transfer *t = c->t;
@@ -177,8 +181,8 @@ static int remote_xfer(struct cc2544 *c, int n)
 	t->tx_buf = c->txb;
 	t->rx_buf = c->rxb;
 	t->len = n;
-	t->speed_hz = remote_hz;
-	t->word_delay.value = min(remote_gap_ns, 10000U);
+	t->speed_hz = tx && remote_hz > REMOTE_TX_HZ ? REMOTE_TX_HZ : remote_hz;
+	t->word_delay.value = tx ? REMOTE_TX_GAP_NS : min(remote_gap_ns, 10000U);
 	t->word_delay.unit = SPI_DELAY_UNIT_NSECS;
 	spi_message_init_with_transfers(&m, t, 1);
 	ret = spi_sync_locked(c->spi, &m);
@@ -229,7 +233,7 @@ static int cc2544_xfer(struct cc2544 *c, const u8 *tx, int tx_len)
 ready:
 	if (c->var->whole_frame) {
 		n = max(tx_len, REMOTE_FRAME);
-		ret = remote_xfer(c, n);
+		ret = remote_xfer(c, n, tx);
 		rx_len = ret ? 0 : frame_len(rxb[0]);
 		if (!ret && !rx_len && rxb[0])
 			dev_warn_ratelimited(&c->spi->dev, "frame length 0x%02x unknown\n", rxb[0]);

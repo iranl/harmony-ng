@@ -271,7 +271,7 @@ int main(void) {
         CHECK(!rf_is_valid_frame(rem, sizeof(rem)) == !taken);
     }
     CHECK(4 + RF_PLUGIN_DATA_BYTES == 25); /* the 25-byte message payload */
-    CHECK(RF_BLOB_MAX_BYTES / RF_BLOB_CHUNK_BYTES < 65536);
+    CHECK(RF_BLOB_STOP_WAIT_MAX_BYTES / RF_BLOB_CHUNK_BYTES < 65536);
 
     /* every error has a text */
     for (int e = 1; e <= RF_PLUGIN_ERR_PLATFORM; e++) CHECK(rpkg_err_text(e) && rpkg_err_text(e)[0]);
