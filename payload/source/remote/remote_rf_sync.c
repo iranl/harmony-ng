@@ -7,6 +7,7 @@
 #include "remote_rf_ota.h"
 #include "remote_plugin.h"
 #include "remote_ui.h"
+#include "remote_i18n.h"
 #include "remote_input.h"
 #include "remote_ir.h"
 #include "remote_blob.h"
@@ -904,7 +905,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
         case RF_MSG_UNPAIR_NOTIFY: {
             printf("[*] Remote: received UNPAIR_NOTIFY from Hub! Unpairing...\n");
             rf_perform_unpair_cleanup(false);
-            show_notice("Hub unpaired this remote", 4000);
+            show_notice(tr(STR_NOTICE_HUB_UNPAIRED), 4000);
             break;
         }
 

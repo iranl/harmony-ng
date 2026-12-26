@@ -78,7 +78,7 @@ void render_pairing_screen(void) {
                          g_pairing_state == 3 ? RGB_RED : RGB_WHITE;
         ui_label(12, 43, FB_WIDTH - 24, 54, tr(status), &g_font_title, color, true);
         char fallback[32], protocol[48];
-        if (g_rf_open_errno) snprintf(fallback, sizeof(fallback), "RF error %d", g_rf_open_errno);
+        if (g_rf_open_errno) snprintf(fallback, sizeof(fallback), tr(STR_PAIR_RF_ERROR_FMT), g_rf_open_errno);
         else snprintf(fallback, sizeof(fallback), "...");
         radio_address(106, "Remote RF", g_remote_own_addr, fallback);
         radio_address(151, "Hub", g_paired_hub_addr, searching || paired ? "..." : "-");

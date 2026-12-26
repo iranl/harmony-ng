@@ -351,119 +351,119 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_SLEEP_HOURS_MINUTES */
     { "%d h %d", "%d Std. %d", "%d h %d", "%d u %d", "%d h %d", "%d h %d", "%d:%02d שע׳" },
     /* STR_DETAIL_BUSY_SUSPEND_AFTER_THE_TRANSFER */
-    { "Busy: suspend after the transfer", "Busy: suspend after the transfer", "Busy: suspend after the transfer", "Busy: suspend after the transfer", "Busy: suspend after the transfer", "Busy: suspend after the transfer", "עסוק: שינה לאחר ההעברה" },
+    { "Busy: suspend after the transfer", "Beschaeftigt: nach Transfer schlafen", "Occupe: veille apres transfert", "Bezig: slaap na overdracht", "Ocupado: suspender al terminar", "Occupato: sospendi a fine trasfer.", "עסוק: שינה לאחר ההעברה" },
     /* STR_DETAIL_UNPLUG_USB_FIRST */
-    { "Unplug USB first!", "Unplug USB first!", "Unplug USB first!", "Unplug USB first!", "Unplug USB first!", "Unplug USB first!", "נתק תחילה את כבל USB!" },
+    { "Unplug USB first!", "Zuerst USB trennen!", "Debranchez l'USB d'abord!", "Koppel eerst USB los!", "Desconecte el USB primero!", "Scollega prima l'USB!", "נתק תחילה את כבל USB!" },
     /* STR_DETAIL_SUSPENDING_SYSTEM */
-    { "Suspending system...", "Suspending system...", "Suspending system...", "Suspending system...", "Suspending system...", "Suspending system...", "נכנס לשינה..." },
+    { "Suspending system...", "System geht in Ruhezustand...", "Mise en veille du systeme...", "Systeem in slaapstand...", "Suspendiendo el sistema...", "Sospensione del sistema...", "נכנס לשינה..." },
     /* STR_DETAIL_FORMAT_UPDATE */
-    { "Update", "UPDATE", "UPDATE", "UPDATE", "UPDATE", "UPDATE", "עדכון" },
+    { "Update", "Update", "MAJ", "Bijwerken", "Actualizar", "Aggiorna", "עדכון" },
     /* STR_DETAIL_FORMAT_SYNC */
-    { "Sync", "SYNC", "SYNC", "SYNC", "SYNC", "SYNC", "סנכרון" },
+    { "Sync", "Sync", "Sync", "Sync", "Sync", "Sync", "סנכרון" },
     /* STR_DETAIL_REVERT_TO_STOCK_FIRMWARE */
-    { "Restore Logitech software", "Restore Logitech software", "Restore Logitech software", "Restore Logitech software", "Restore Logitech software", "Restore Logitech software", "שחזור לתוכנת המקור" },
+    { "Restore Logitech software", "Logitech-Software herstellen", "Restaurer logiciel Logitech", "Logitech-software herstellen", "Restaurar software Logitech", "Ripristina software Logitech", "שחזור לתוכנת המקור" },
     /* STR_DETAIL_REMOVES_CUSTOM_SOFTWARE */
-    { "Removes Harmony-NG and", "Removes Harmony-NG and", "Removes Harmony-NG and", "Removes Harmony-NG and", "Removes Harmony-NG and", "Removes Harmony-NG and", "מסיר את התוכנה המותאמת" },
+    { "Removes Harmony-NG and", "Entfernt Harmony-NG und", "Supprime Harmony-NG et", "Verwijdert Harmony-NG en", "Elimina Harmony-NG y", "Rimuove Harmony-NG e", "מסיר את התוכנה המותאמת" },
     /* STR_DETAIL_AND_RESTORES_OFFICIAL_LOGITECH_UI */
-    { "restores the Logitech interface.", "restores the Logitech interface.", "restores the Logitech interface.", "restores the Logitech interface.", "restores the Logitech interface.", "restores the Logitech interface.", "ומחזיר את ממשק Logitech." },
+    { "restores the Logitech interface.", "stellt Logitech-Oberflaeche her.", "restaure l'interface Logitech.", "herstelt de Logitech-interface.", "restaura la interfaz Logitech.", "ripristina l'interfaccia Logitech.", "ומחזיר את ממשק Logitech." },
     /* STR_DETAIL_DELETES_SETTINGS_HUB_NAMES */
-    { "Erases settings, Hub names,", "Erases settings, Hub names,", "Erases settings, Hub names,", "Erases settings, Hub names,", "Erases settings, Hub names,", "Erases settings, Hub names,", "מוחק הגדרות ושמות מהרכזת," },
+    { "Erases settings, Hub names,", "Loescht Config, Hub-Namen,", "Efface reglages, noms du Hub,", "Wist instellingen, Hub-namen,", "Borra ajustes, nombres Hub,", "Cancella impostazioni, Hub,", "מוחק הגדרות ושמות מהרכזת," },
     /* STR_DETAIL_LOGS_AND_SSH_KEYS */
-    { "logs and SSH keys.", "logs and SSH keys.", "logs and SSH keys.", "logs and SSH keys.", "logs and SSH keys.", "logs and SSH keys.", "יומנים ומפתחות SSH." },
+    { "logs and SSH keys.", "Logs und SSH-Schluessel.", "journaux et cles SSH.", "logs en SSH-sleutels.", "registros y claves SSH.", "log e chiavi SSH.", "יומנים ומפתחות SSH." },
     /* STR_DETAIL_ARE_YOU_ABSOLUTELY_SURE */
-    { "Confirm reset", "Confirm reset", "Confirm reset", "Confirm reset", "Confirm reset", "Confirm reset", "האם אתה בטוח?" },
+    { "Confirm reset", "Reset bestaetigen", "Confirmer la reinit.", "Reset bevestigen", "Confirmar reinicio", "Conferma ripristino", "האם אתה בטוח?" },
     /* STR_DETAIL_REMOTE_WILL_RESTORE_STOCK_STARTUP */
-    { "The remote will save changes", "The remote will save changes", "The remote will save changes", "The remote will save changes", "The remote will save changes", "The remote will save changes", "השלט יחזיר את אתחול המקור," },
+    { "The remote will save changes", "Aenderungen werden gespeichert", "Les changements sont sauves", "Wijzigingen worden bewaard", "Se guardaran los cambios", "Le modifiche saranno salvate", "השלט יחזיר את אתחול המקור," },
     /* STR_DETAIL_SYNC_FLASH_AND_REBOOT_TO_LOGITECH */
-    { "and restore Logitech software.", "and restore Logitech software.", "and restore Logitech software.", "and restore Logitech software.", "and restore Logitech software.", "and restore Logitech software.", "ישמור ויעבור לתוכנת Logitech." },
+    { "and restore Logitech software.", "und Logitech wird hergestellt.", "et Logitech est restaure.", "en Logitech wordt hersteld.", "y se restaurara Logitech.", "e Logitech verra ripristinato.", "ישמור ויעבור לתוכנת Logitech." },
     /* STR_DETAIL_THE_RF_PAIRING_IS_KEPT */
-    { "Hub pairing is kept.", "Hub pairing is kept.", "Hub pairing is kept.", "Hub pairing is kept.", "Hub pairing is kept.", "Hub pairing is kept.", "הצימוד האלחוטי נשמר." },
+    { "Hub pairing is kept.", "Hub-Kopplung bleibt erhalten.", "Le pairage Hub est conserve.", "Hub-koppeling blijft behouden.", "Se conserva el vinculo Hub.", "L'abbinamento Hub resta.", "הצימוד האלחוטי נשמר." },
     /* STR_DETAIL_DEVICE_REBOOTS_IMMEDIATELY */
-    { "The remote restarts now.", "The remote restarts now.", "The remote restarts now.", "The remote restarts now.", "The remote restarts now.", "The remote restarts now.", "השלט יאתחל מייד." },
+    { "The remote restarts now.", "Fernbedienung startet neu.", "La telecommande redemarre.", "Afstandsbediening herstart.", "El mando reinicia ahora.", "Il telecomando si riavvia.", "השלט יאתחל מייד." },
     /* STR_DETAIL_RESTART_REMOTE_CLEANLY */
-    { "The remote will restart and", "The remote will restart and", "The remote will restart and", "The remote will restart and", "The remote will restart and", "The remote will restart and", "הפעלה מחדש של השלט." },
+    { "The remote will restart and", "Fernbedienung startet neu und", "La telecommande redemarre et", "Afstandsbediening herstart en", "El mando reiniciara y se", "Il telecomando si riavvia e", "הפעלה מחדש של השלט." },
     /* STR_DETAIL_SAVED_CONFIGS_AND_PAIRED_HUB */
-    { "reconnect to your Hub.", "reconnect to your Hub.", "reconnect to your Hub.", "reconnect to your Hub.", "reconnect to your Hub.", "reconnect to your Hub.", "ההגדרות והחיבור לרכזת" },
+    { "reconnect to your Hub.", "verbindet sich mit dem Hub.", "se reconnecte au Hub.", "verbindt weer met uw Hub.", "reconectara a su Hub.", "si riconnette all'Hub.", "ההגדרות והחיבור לרכזת" },
     /* STR_DETAIL_CONNECTION_WILL_BE_RESTORED */
-    { "Your settings will be saved.", "Your settings will be saved.", "Your settings will be saved.", "Your settings will be saved.", "Your settings will be saved.", "Your settings will be saved.", "יישמרו לאחר ההפעלה." },
+    { "Your settings will be saved.", "Einstellungen bleiben erhalten.", "Vos reglages sont conserves.", "Uw instellingen worden bewaard.", "Sus ajustes se guardaran.", "Le impostazioni saranno salvate.", "יישמרו לאחר ההפעלה." },
     /* STR_DETAIL_DEVICE_REBOOTS_IN_A_FEW_SECONDS */
-    { "This takes a few seconds.", "This takes a few seconds.", "This takes a few seconds.", "This takes a few seconds.", "This takes a few seconds.", "This takes a few seconds.", "השלט יאתחל בעוד כמה שניות." },
+    { "This takes a few seconds.", "Das dauert einige Sekunden.", "Cela prend quelques secondes.", "Dit duurt enkele seconden.", "Esto tarda unos segundos.", "Richiede pochi secondi.", "השלט יאתחל בעוד כמה שניות." },
     /* STR_DETAIL_BATTERY_NO_FULL_RESTART */
     { "On battery: no full restart.", "Akku: kein voller Neustart.", "Batterie: redemarrage partiel.", "Batterij: geen volle herstart.", "Con bateria: reinicio parcial.", "A batteria: riavvio parziale.", "בסוללה: ללא אתחול מלא." },
     /* STR_DETAIL_SUSPEND_TO_RAM */
-    { "Deep sleep", "Deep sleep", "Deep sleep", "Deep sleep", "Deep sleep", "Deep sleep", "כניסה לשינה" },
+    { "Deep sleep", "Tiefschlaf", "Veille profonde", "Diepe slaap", "Suspension prof.", "Sonno profondo", "כניסה לשינה" },
     /* STR_DETAIL_SUSPENDS_LINUX_KERNEL_TO_RAM */
-    { "Save power in standby.", "Save power in standby.", "Save power in standby.", "Save power in standby.", "Save power in standby.", "Save power in standby.", "משהה את המערכת לחיסכון." },
+    { "Save power in standby.", "Strom sparen im Standby.", "Economise l'energie en veille.", "Bespaar stroom in stand-by.", "Ahorra energia en espera.", "Risparmia energia in standby.", "משהה את המערכת לחיסכון." },
     /* STR_DETAIL_WAKES_ON_MOTION_OR_BUTTON */
-    { "Lift or press a key to wake.", "Lift or press a key to wake.", "Lift or press a key to wake.", "Lift or press a key to wake.", "Lift or press a key to wake.", "Lift or press a key to wake.", "מתעורר בתנועה או בכפתור." },
+    { "Lift or press a key to wake.", "Anheben oder Taste zum Wecken.", "Soulever ou touche pour reveil.", "Optillen of toets om te wekken.", "Levante o pulse una tecla.", "Solleva o premi un tasto.", "מתעורר בתנועה או בכפתור." },
     /* STR_DETAIL_NOTICE_UNPLUG_USB_TO_SUSPEND */
-    { "Unplug USB to sleep.", "Unplug USB to sleep.", "Unplug USB to sleep.", "Unplug USB to sleep.", "Unplug USB to sleep.", "Unplug USB to sleep.", "נתק USB כדי להיכנס לשינה!" },
+    { "Unplug USB to sleep.", "USB trennen fuer Tiefschlaf.", "Debranchez l'USB pour veille.", "Koppel USB los voor slaap.", "Desconecte USB para dormir.", "Scollega USB per sospendere.", "נתק USB כדי להיכנס לשינה!" },
     /* STR_DETAIL_USB_CHARGING_REJECTS_RAM_SLEEP */
-    { "Sleep pauses while charging.", "Sleep pauses while charging.", "Sleep pauses while charging.", "Sleep pauses while charging.", "Sleep pauses while charging.", "Sleep pauses while charging.", "אין שינה עמוקה בחיבור USB." },
+    { "Sleep pauses while charging.", "Beim Laden kein Tiefschlaf.", "Veille suspendue en charge.", "Slaap pauzeert bij laden.", "Pausa al cargar por USB.", "Sospensione pausa in carica.", "אין שינה עמוקה בחיבור USB." },
     /* STR_DETAIL_SUSPENDING_IN_D_SECONDS */
-    { "Sleeping in %d s", "Sleeping in %d s", "Sleeping in %d s", "Sleeping in %d s", "Sleeping in %d s", "Sleeping in %d s", "שינה בעוד %d שניות" },
+    { "Sleeping in %d s", "Tiefschlaf in %d s", "Veille dans %d s", "Slaap over %d s", "Dormir en %d s", "Sosp. tra %d s", "שינה בעוד %d שניות" },
     /* STR_DETAIL_PUT_REMOTE_DOWN_ON_TABLE */
-    { "Set the remote down.", "Set the remote down.", "Set the remote down.", "Set the remote down.", "Set the remote down.", "Set the remote down.", "הנח את השלט על השולחן." },
+    { "Set the remote down.", "Fernbedienung ablegen.", "Posez la telecommande.", "Leg de afstandsbediening neer.", "Deje el mando sobre la mesa.", "Appoggia il telecomando.", "הנח את השלט על השולחן." },
     /* STR_DETAIL_REMOTE_SW_V_S */
-    { "Remote software  %s", "Remote software  %s", "Remote software  %s", "Remote software  %s", "Remote software  %s", "Remote software  %s", "גרסת שלט: %s" },
+    { "Remote software  %s", "Remote-Software  %s", "Logiciel remote  %s", "Remote-software  %s", "Software mando  %s", "Software telecom.  %s", "גרסת שלט: %s" },
     /* STR_DETAIL_HUB_IMAGE_S_READY */
-    { "Version %s available", "Version %s available", "Version %s available", "Version %s available", "Version %s available", "Version %s available", "עדכון: %s [מוכן]" },
+    { "Version %s available", "Version %s verfuegbar", "Version %s disponible", "Versie %s beschikbaar", "Version %s disponible", "Versione %s disponibile", "עדכון: %s [מוכן]" },
     /* STR_DETAIL_HUB_IMAGE_UP_TO_DATE */
-    { "Software is up to date", "Software is up to date", "Software is up to date", "Software is up to date", "Software is up to date", "Software is up to date", "תוכנה: [מעודכנת]" },
+    { "Software is up to date", "Software ist aktuell", "Logiciel a jour", "Software is actueel", "Software actualizado", "Software aggiornato", "תוכנה: [מעודכנת]" },
     /* STR_DETAIL_BATTERY_D_S */
-    { "Battery  %d%%   %s", "Battery  %d%%   %s", "Battery  %d%%   %s", "Battery  %d%%   %s", "Battery  %d%%   %s", "Battery  %d%%   %s", "סוללה: %d%% (%s)" },
+    { "Battery  %d%%   %s", "Akku  %d%%   %s", "Batterie  %d%%   %s", "Batterij  %d%%   %s", "Bateria  %d%%   %s", "Batteria  %d%%   %s", "סוללה: %d%% (%s)" },
     /* STR_DETAIL_CHARGING */
-    { "Charging", "Charging", "Charging", "Charging", "Charging", "Charging", "בטעינה" },
+    { "Charging", "Laden", "En charge", "Opladen", "Cargando", "In carica", "בטעינה" },
     /* STR_DETAIL_READY */
-    { "Ready", "Ready", "Ready", "Ready", "Ready", "Ready", "מוכן" },
+    { "Ready", "Bereit", "Pret", "Klaar", "Listo", "Pronto", "מוכן" },
     /* STR_DETAIL_REQ_40 */
-    { "Needs 40%", "Needs 40%", "Needs 40%", "Needs 40%", "Needs 40%", "Needs 40%", "נדרש 40%" },
+    { "Needs 40%", "Min. 40%", "Min. 40%", "Min. 40%", "Min. 40%", "Min. 40%", "נדרש 40%" },
     /* STR_DETAIL_MOST_USED */
-    { "Most used", "MOST USED", "MOST USED", "MOST USED", "MOST USED", "MOST USED", "נפוצות" },
+    { "Most used", "Haeufigste", "Plus utilises", "Meest gebruikt", "Mas usados", "Piu usati", "נפוצות" },
     /* STR_DETAIL_YOURS */
-    { "Custom", "YOURS", "YOURS", "YOURS", "YOURS", "YOURS", "שלך" },
+    { "Custom", "Eigene", "Vos choix", "Eigen", "Propios", "Tuoi", "שלך" },
     /* STR_DETAIL_THEME */
-    { "Theme", "THEME", "THEME", "THEME", "THEME", "THEME", "לפי ערכה" },
+    { "Theme", "Design", "Theme", "Thema", "Tema", "Tema", "לפי ערכה" },
     /* STR_DETAIL_LIST */
-    { "List", "LIST", "LIST", "LIST", "LIST", "LIST", "רשימה" },
+    { "List", "Liste", "Liste", "Lijst", "Lista", "Elenco", "רשימה" },
     /* STR_DETAIL_GRID */
-    { "Grid", "GRID", "GRID", "GRID", "GRID", "GRID", "רשת" },
+    { "Grid", "Raster", "Grille", "Raster", "Cuadric.", "Griglia", "רשת" },
     /* STR_DETAIL_CAROUSEL */
-    { "Carousel", "CAROUSEL", "CAROUSEL", "CAROUSEL", "CAROUSEL", "CAROUSEL", "קרוסלה" },
+    { "Carousel", "Karussell", "Carrousel", "Carrousel", "Carrusel", "Carosello", "קרוסלה" },
     /* STR_DETAIL_FORMAT_LVL_D */
-    { "%d / 5", "LVL %d", "LVL %d", "LVL %d", "LVL %d", "LVL %d", "רמה %d" },
+    { "%d / 5", "Stufe %d", "Niv. %d", "Niv. %d", "Niv. %d", "Liv. %d", "רמה %d" },
     /* STR_DETAIL_FORMAT_DS */
-    { "%d s", "%ds", "%ds", "%ds", "%ds", "%ds", "%d שנ׳" },
+    { "%d s", "%d s", "%d s", "%d s", "%d s", "%d s", "%d שנ׳" },
     /* STR_DETAIL_OFF */
-    { "Off", "OFF", "OFF", "OFF", "OFF", "OFF", "כבוי" },
+    { "Off", "AUS", "INACTIF", "UIT", "NO", "NO", "כבוי" },
     /* STR_DETAIL_ON */
-    { "On", "ON", "ON", "ON", "ON", "ON", "פעיל" },
+    { "On", "EIN", "ACTIF", "AAN", "SI", "SI", "פעיל" },
     /* STR_DETAIL_NIGHT */
-    { "Night", "NIGHT", "NIGHT", "NIGHT", "NIGHT", "NIGHT", "בלילה" },
+    { "Night", "Nacht", "Nuit", "Nacht", "Noche", "Notte", "בלילה" },
     /* STR_DETAIL_LOW */
-    { "Low", "LOW", "LOW", "LOW", "LOW", "LOW", "נמוכה" },
+    { "Low", "Niedrig", "Bas", "Laag", "Bajo", "Basso", "נמוכה" },
     /* STR_DETAIL_NORMAL */
-    { "Normal", "NORMAL", "NORMAL", "NORMAL", "NORMAL", "NORMAL", "רגילה" },
+    { "Normal", "Normal", "Normal", "Normaal", "Normal", "Normale", "רגילה" },
     /* STR_DETAIL_HIGH */
-    { "High", "HIGH", "HIGH", "HIGH", "HIGH", "HIGH", "גבוהה" },
+    { "High", "Hoch", "Haut", "Hoog", "Alto", "Alto", "גבוהה" },
     /* STR_DETAIL_FORMAT_OFF */
-    { "Off", "OFF", "OFF", "OFF", "OFF", "OFF", "כבוי" },
+    { "Off", "AUS", "INACTIF", "UIT", "NO", "NO", "כבוי" },
     /* STR_DETAIL_FORMAT_NEVER */
-    { "Never", "NEVER", "NEVER", "NEVER", "NEVER", "NEVER", "לעולם לא" },
+    { "Never", "Nie", "Jamais", "Nooit", "Nunca", "Mai", "לעולם לא" },
     /* STR_DETAIL_FORMAT_AT_ONCE */
-    { "At once", "AT ONCE", "AT ONCE", "AT ONCE", "AT ONCE", "AT ONCE", "מייד" },
+    { "At once", "Sofort", "Immediat", "Direct", "Ya", "Subito", "מייד" },
     /* STR_DETAIL_FORMAT_DM */
-    { "%d min", "%dm", "%dm", "%dm", "%dm", "%dm", "%d דק׳" },
+    { "%d min", "%d min", "%d min", "%d min", "%d min", "%d min", "%d דק׳" },
     /* STR_DETAIL_FORMAT_SLEEP */
-    { "Sleep", "SLEEP", "SLEEP", "SLEEP", "SLEEP", "SLEEP", "שינה" },
+    { "Sleep", "Schlaf", "Veille", "Slaap", "Dormir", "Sosp.", "שינה" },
     /* STR_DETAIL_LINKED */
-    { "Linked", "LINKED", "LINKED", "LINKED", "LINKED", "LINKED", "מחובר" },
+    { "Linked", "Verbunden", "Lie", "Gekoppeld", "Enlazado", "Collegato", "מחובר" },
     /* STR_DETAIL_OPEN */
-    { "Open", "OPEN", "OPEN", "OPEN", "OPEN", "OPEN", "פתוח" },
+    { "Open", "Offen", "Ouvert", "Open", "Abierto", "Aperto", "פתוח" },
     /* STR_DETAIL_FORMAT_REBOOT */
-    { "Restart", "REBOOT", "REBOOT", "REBOOT", "REBOOT", "REBOOT", "אתחול" },
+    { "Restart", "Neustart", "Redem.", "Herstart", "Reinic.", "Riavvia", "אתחול" },
     /* STR_DETAIL_FORMAT_REVERT */
-    { "Restore", "REVERT", "REVERT", "REVERT", "REVERT", "REVERT", "שחזור" },
+    { "Restore", "Reset", "Restaur.", "Herstel", "Restaur.", "Riprist.", "שחזור" },
     /* STR_THEME_MANUAL */
     { "Colour", "Farbe", "Couleur", "Kleur", "Color", "Colore", "צבע" },
     /* STR_THEME_AUTO */
@@ -652,6 +652,43 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "No area", "Kein Bereich", "Sans piece", "Geen ruimte", "Sin zona", "Nessuna area", "ללא אזור" },
     /* STR_HA_ROOM: before the temperature of a thermostat's room, "Room 21.5°"; short */
     { "Room", "Raum", "Piece", "Kamer", "Ambiente", "Ambiente", "חדר" },
+
+    /* STR_NOTICE_ALREADY_ACTIVE */
+    { "Activity already active", "Aktivitaet bereits aktiv", "Activite deja active", "Activiteit al actief", "Actividad ya activa", "Attivita gia attiva", "הפעילות כבר פועלת" },
+    /* STR_NOTICE_NOT_PAIRED_FIRST */
+    { "Remote not paired - pair first", "Nicht gekoppelt - erst koppeln", "Non pairee - pairez d'abord", "Niet gekoppeld - koppel eerst", "No vinculado - vincule primero", "Non abbinato - abbina prima", "השלט לא מצומד - צמד תחילה" },
+    /* STR_NOTICE_RF_UNAVAILABLE */
+    { "RF device unavailable", "RF-Geraet nicht verfuegbar", "Peripherique RF indisponible", "RF-apparaat niet beschikbaar", "Dispositivo RF no disponible", "Dispositivo RF non disponibile", "רכיב האלחוט לא זמין" },
+    /* STR_NOTICE_HUB_UNPAIRED */
+    { "Hub unpaired this remote", "Hub hat Kopplung geloest", "Le Hub a dissocie ce remote", "Hub heeft remote ontkoppeld", "El Hub desvinculo este mando", "L'Hub ha disassociato il remote", "הרכזת ביטלה את צימוד השלט" },
+    /* STR_NOTICE_RESET_MISSING */
+    { "Reset script missing: reinstall first", "Reset-Skript fehlt: neu installieren", "Script reset absent: reinstall.", "Reset-script mist: eerst herinstall.", "Falta script reset: reinstale antes", "Script reset assente: reinstalla", "סקריפט האיפוס חסר: התקן מחדש" },
+    /* STR_NOTICE_NO_STOCK_KERNEL */
+    { "No stock kernel copy: roll back first", "Kein Original-Kernel: erst zurueck", "Pas de noyau origine: restaurer", "Geen originele kernel: rol terug", "Sin kernel original: revierta antes", "Kernel orig. assente: ripristina", "אין עותק של קרנל המקור" },
+    /* STR_NOTICE_LAYOUT_LOCKED */
+    { "Layout locked to List by the navigation keys", "Layout durch Tasten-Nav auf Liste", "Mode bloque en Liste (Nav touches)", "Indeling op Lijst door toets-nav", "Vista fijada en Lista (Nav fis.)", "Layout bloccato su Elenco (tasti)", "התצוגה נעולה לרשימה בגלל ניווט כפתורים" },
+    /* STR_NOTICE_BATTERY_FMT */
+    { "Battery: %d%% (%dmV) %s", "Akku: %d%% (%dmV) %s", "Batterie: %d%% (%dmV) %s", "Batterij: %d%% (%dmV) %s", "Bateria: %d%% (%dmV) %s", "Batteria: %d%% (%dmV) %s", "סוללה: %d%% (%dmV) %s" },
+    /* STR_BATTERY_CHG_SHORT */
+    { "Chg", "Ldt", "Chg", "Lad", "Crg", "Car", "טוען" },
+    /* STR_BATTERY_DIS_SHORT */
+    { "Dis", "Ent", "Dec", "Ont", "Dsc", "Sca", "פורק" },
+    /* STR_NOTICE_DEBUG_OFF */
+    { "Debug Log: DISABLED", "Debug-Log: AUS", "Journal debug: DESACTIVE", "Debug-log: UIT", "Registro depur.: DESACT.", "Log debug: DISATTIVATO", "יומן אבחון: כבוי" },
+    /* STR_NOTICE_DEBUG_ON */
+    { "Debug Log: ENABLED", "Debug-Log: EIN", "Journal debug: ACTIVE", "Debug-log: AAN", "Registro depur.: ACTIVO", "Log debug: ATTIVO", "יומן אבחון: פעיל" },
+    /* STR_NOTICE_LOW_BATTERY_OTA */
+    { "Low battery (<40%) - connect charger", "Akku schwach (<40%) - laden", "Batterie faible (<40%) - charger", "Batterij laag (<40%) - opladen", "Bateria baja (<40%) - cargue", "Batteria bassa (<40%) - carica", "סוללה חלשה (<40%) - חבר מטען" },
+    /* STR_NOTICE_REQUESTING_OTA */
+    { "Requesting OTA from Hub...", "Fordere OTA vom Hub an...", "Demande OTA au Hub...", "OTA aanvragen bij Hub...", "Solicitando OTA al Hub...", "Richiesta OTA dall'Hub...", "מבקש עדכון מהרכזת..." },
+    /* STR_NOTICE_CHECKING_UPDATES */
+    { "Checking for updates...", "Suche nach Updates...", "Recherche de mises a jour...", "Zoeken naar updates...", "Buscando actualizaciones...", "Ricerca aggiornamenti...", "בודק עדכונים..." },
+    /* STR_PAIR_RF_ERROR_FMT */
+    { "RF error %d", "RF-Fehler %d", "Erreur RF %d", "RF-fout %d", "Error RF %d", "Errore RF %d", "שגיאת RF %d" },
+    /* STR_BADGE_NEW */
+    { "NEW", "NEU", "NOUV.", "NIEUW", "NUEVO", "NUOVO", "חדש" },
+    /* STR_BADGE_OK */
+    { "OK", "OK", "OK", "OK", "OK", "OK", "תקין" },
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */
