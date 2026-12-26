@@ -3,12 +3,15 @@
  * staged beside the installed version, the room check, and the list the Hub asks for (with the
  * remote's free space at its end), the archive checks before root unpacks a package (no link,
  * no "../" or absolute name), file modes, and the owner of the work folder and of a USB request.
+ * Also the idle check of the main loop while a blob starts, here and in remote_blob.c.
  *
  * Built with the plugin folders in a test folder (-DRPLUGIN_THEME_DIR=... see the suite) and
  * -Wl,--wrap= for statvfs (the free space), uname (a Linux 6.18 kernel), rf_send_frame (what goes
- * to the Hub) and the app runtime calls that need root (the --check under another uid). */
+ * to the Hub), get_monotonic_ms (the clock) and the app runtime calls that need root (the --check
+ * under another uid). */
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,6 +24,7 @@
 
 #include "rf_proto.h"
 #include "sha256.h"
+#include "remote_blob.h"
 #include "remote_plugin.h"
 #include "remote_plugin_app.h"
 #include "remote_plugin_pkg.h"
@@ -84,6 +88,30 @@ int __wrap_lstat(const char *path, struct stat *st) {
     return rc;
 }
 void __wrap_remote_plugin_app_prepare_data(const char *dir) { (void)dir; }
+
+/* The clock: the real one, or s_clock when it is set. A blob START reads it between "the blob is
+ * open" and "its time is set"; with s_gap_tick set the main loop's check runs once right there, in
+ * a thread of its own as on the remote, so the test hits that gap every time. */
+static uint64_t s_clock;
+static void (*s_gap_tick)(void);
+static bool (*s_gap_active)(void);
+static bool s_gap_open; /* the check really ran with the blob open */
+static void *gap_thread(void *tick) {
+    (*(void (**)(void))tick)();
+    return NULL;
+}
+uint64_t __real_get_monotonic_ms(void);
+uint64_t __wrap_get_monotonic_ms(void) {
+    if (s_gap_tick && s_gap_active()) {
+        void (*tick)(void) = s_gap_tick;
+        s_gap_tick = NULL; /* once: the check reads the clock too */
+        pthread_t t;
+        if (pthread_create(&t, NULL, gap_thread, &tick) != 0) { perror("pthread_create"); exit(2); }
+        pthread_join(t, NULL);
+        s_gap_open = true;
+    }
+    return s_clock ? s_clock : __real_get_monotonic_ms();
+}
 
 /* ---------------------------------------------------------------- files */
 
@@ -236,6 +264,44 @@ static uint32_t le32(const uint8_t *p) {
 /* ---------------------------------------------------------------- the checks */
 
 uid_t remote_plugin_proc_uid(pid_t pid); /* remote_plugin_app.c, the real /proc reader */
+
+static uint8_t gap_accept(uint8_t fmt, uint32_t size, uint32_t crc) {
+    (void)fmt; (void)size; (void)crc;
+    return RF_BLOB_OK;
+}
+static uint8_t gap_install(const char *path, uint8_t *detail) {
+    (void)path; (void)detail;
+    return RF_BLOB_OK;
+}
+static const remote_blob_kind_t s_gap_kind = { 0x7E, TEST_ROOT "/gap.blob", gap_accept, gap_install };
+static void blob_tick(void) { remote_blob_tick(s_clock); }
+
+/* A START while the main loop checks for a quiet blob: the check must not take the time of the blob
+ * before for the new one's and close it, right after the Hub got its OK. idle_ms: a time after
+ * which the check does close a quiet blob. */
+static void start_in_the_gap(const char *who, uint8_t kind, bool (*handle)(const rf_frame_t *),
+                             bool (*active)(void), void (*tick)(void), uint32_t idle_ms) {
+    char what[128];
+    uint8_t sp[10] = { kind, RF_BLOB_FMT_TGZ, 100, 0, 0, 0, 1, 2, 3, 4 };
+    rf_frame_t f;
+    rf_build_frame(&f, 1, RF_MSG_BLOB_START, 0x50, RF_FLAG_ACK_REQ, sp, sizeof(sp));
+    s_clock = __real_get_monotonic_ms() + 3600 * 1000; /* the time of the blob before is long ago */
+    s_nsent = 0;
+    s_gap_open = false;
+    s_gap_active = active;
+    s_gap_tick = tick;
+    handle(&f);
+    s_gap_tick = NULL;
+    snprintf(what, sizeof(what), "%s: the idle check runs while the START sets the blob's time", who);
+    CHECK(s_gap_open, what);
+    snprintf(what, sizeof(what), "%s: the START is taken and the new blob stays open", who);
+    CHECK(s_nsent == 1 && s_sent[0].payload[1] == RF_BLOB_OK && active(), what);
+    s_clock += idle_ms;
+    tick();
+    snprintf(what, sizeof(what), "%s: without data the check closes it later", who);
+    CHECK(!active(), what);
+    s_clock = 0;
+}
 
 int main(void) {
     char err[192], p[300];
@@ -587,6 +653,12 @@ int main(void) {
     CHECK(!remote_plugin_theme_installed("evil") && !exists(RPLUGIN_TRIGGER_DIR "/trigger_plugin_install"),
           "a request file of another uid is ignored, and removed");
     CHECK(strcmp(usb_install(), "ok\n") == 0 && remote_plugin_theme_installed("evil"), "remote_ui's own request installs");
+
+    /* last: the check of the USB requests, once a second, has seen the later clock after this */
+    start_in_the_gap("a package", RF_BLOB_KIND_PLUGIN, remote_plugin_handle_frame, remote_plugin_blob_active,
+                     remote_plugin_tick, RPLUGIN_BLOB_IDLE_MS + 1);
+    remote_blob_register(&s_gap_kind);
+    start_in_the_gap("another blob", s_gap_kind.kind, remote_blob_handle_frame, remote_blob_active, blob_tick, 60001);
 
     snprintf(p, sizeof(p), "%s", TEST_ROOT);
     rmrf(p);
