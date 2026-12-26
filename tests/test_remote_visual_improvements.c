@@ -205,12 +205,15 @@ static void test_device_icons(void) {
         CHECK(device_icon_drawn(true) == 20 + ui_row_size_extra(), "... and so is the icon of a command");
         g_rf_dev_cmds[0].flags = RF_BTN_FLAG_ICON_ONLY;
         CHECK(device_icon_drawn(true) == 20 + ui_row_size_extra(), "... and an icon without its name");
+        snprintf(label, sizeof(g_rf_dev_cmds[0].name), "WWWWWWWWWWWWWWWWWWWW");
+        CHECK(device_icon_drawn(true) == 20 + ui_row_size_extra(), "... also when the name it leaves out is long");
+        snprintf(label, sizeof(g_rf_dev_cmds[0].name), "HDMI");
         g_rf_dev_cmds[0].flags = 0;
 
         /* names that get longer px by px: the last character is that much wider */
         glyph_aa_t *last = (glyph_aa_t *)&g_font_main.glyphs['~' - 32], *last_dev = (glyph_aa_t *)&ui_device_font()->glyphs['~' - 32];
         int adv = last->adv, big = icon, least = icon, normal_w = FB_WIDTH - 22 - 49;
-        bool keeps_room = true;
+        bool keeps_room = true, between = false;
         /* a smaller type to fall back to, as the themes have */
         const font_aa_t *base = g_theme.font_main_base;
         font_aa_t small = *base;
@@ -228,15 +231,25 @@ static void test_device_icons(void) {
                 icon = device_icon_drawn(false);
                 if (tw <= normal_w && s_name_w < tw) keeps_room = false;
                 if (icon < least) least = icon;
+                if (icon > 32 && icon < big) between = true;
             }
             CHECK(keeps_room && least == 32 && big > least,
                   words == 1 ? "a larger icon does not make a long device name smaller: next to it it is smaller, down to 32 px"
                              : "... nor does it break the name onto a second line");
         }
+        CHECK(between, "... but no smaller than the name needs");
         last_dev->adv = adv;
         g_theme.font_main_base = base;
         snprintf(name, sizeof(g_rf_devices[0].name), "WWWWWWWWWW WWWWWWWWWW");
-        CHECK(device_icon_drawn(false) == big, "... but not next to a name that has two lines either way");
+        CHECK(device_icon_drawn(false) == big, "a name that has the same two lines either way gets the large icon");
+        char first[128], second[128];
+        snprintf(name, sizeof(g_rf_devices[0].name), "Samsung HW-Q990CDX Soundbar");
+        icon = device_icon_drawn(false);
+        fb_split_text(first, second, sizeof(first), name, ui_device_font(), s_name_w, false);
+        CHECK(icon > 32 && !strcmp(first, "Samsung HW-Q990CDX") && !strcmp(second, "Soundbar"),
+              "a larger icon does not break a name inside its model number");
+        snprintf(name, sizeof(g_rf_devices[0].name), "%.39s", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW");
+        CHECK(device_icon_drawn(false) == 32, "a name too long for its row in any type keeps the 32 px icon");
         snprintf(name, sizeof(g_rf_devices[0].name), "TV");
 
         big = 20 + ui_row_size_extra();

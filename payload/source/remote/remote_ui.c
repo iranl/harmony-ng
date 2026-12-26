@@ -233,6 +233,7 @@ static const font_aa_t *label_fit(const char *text, const font_aa_t *font, int w
                                  g_theme.font_main_large, g_theme.font_main_base };
     const font_aa_t *small = font;
     *lines = 0;
+    a[0] = 0;
     for (size_t i = 0; i < sizeof(faces)/sizeof(faces[0]); i++) {
         const font_aa_t *f = faces[i];
         if (!f || (i && f->height >= small->height)) continue;
@@ -661,14 +662,15 @@ int ui_row_icon_size(int size, int row_h, int room) {
 }
 
 /* The same for an icon before a ui_label() that is w px wide beside a size px icon: the larger icon
- * leaves the text its type and its lines */
+ * leaves the text its type and its lines, each with the words it has beside the size px icon */
 int ui_row_icon_size_beside(int size, int row_h, const char *text, const font_aa_t *font, int w) {
-    char a[128], b[128];
-    int big = ui_row_icon_size(size, row_h, FB_WIDTH), lines, now;
+    char first[128], a[128], b[128];
+    int big = ui_row_icon_size(size, row_h, FB_WIDTH), lines;
     if (big == size) return size;
-    const font_aa_t *type = label_fit(text, font, w, row_h, a, b, sizeof(a), &lines);
+    const font_aa_t *type = label_fit(text, font, w, row_h, first, b, sizeof(first), &lines);
     if (!lines) return size;
-    while (big > size && (label_fit(text, font, w - (big - size), row_h, a, b, sizeof(a), &now) != type || now != lines)) big--;
+    while (big > size && (label_fit(text, font, w - (big - size), row_h, a, b, sizeof(a), &lines) != type ||
+                          strcmp(a, first))) big--;
     return big;
 }
 
