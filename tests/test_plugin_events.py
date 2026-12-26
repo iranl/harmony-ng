@@ -409,34 +409,41 @@ def test_state(hub, own, other, bridge, tv, bar):
 
 def test_retry(hub, own):
     """The device misses the first command: the plugin reports the unchanged state (PLUGINS.md, rule 6)"""
-    print("[-] a verified step that is sent again")
+    print("[-] a verified step that is sent again: a power command and an input")
     dev = add_device(hub, "Events Set", type="Combined", transports=["ir", "plugin"], plugin="ev-own", config={"host": "h"},
                      isPowerAlwaysOn=True, commands=json.dumps([
                          {"name": "PowerOn", "transport": "ir", "keyCode": IR % "9966"},
+                         {"name": "HDMI 1", "transport": "ir", "keyCode": IR % "7E81"},
+                         {"name": "HDMI 2", "transport": "ir", "keyCode": IR % "7D82"},
                          {"name": "Home", "transport": "plugin", "keyCode": "PLUGIN:ev-own:Home"}]))
-    st, res = save(hub, dev, stateSource="plugin", isPowerAlwaysOn=True)
+    st, res = save(hub, dev, stateSource="plugin", isPowerAlwaysOn=True,
+                   inputs=[{"name": "TV box", "command": "HDMI 1"}, {"name": "Console", "command": "HDMI 2"}])
     check(st == 200, "a device whose plugin reports", (st, res))
-    st, res = hub.http_post("/api/activity-save", {"id": "41", "name": "Verified", "deviceIds": [dev], "stopSequence": [], "startSequence": [
-        {"type": "Command", "deviceId": dev, "command": "PowerOn", "complete": "verified", "on_fail": "retry",
-         "verify": {"condition": "on", "timeout_ms": 2500}}]})
-    check(st == 200, "an activity with such a step", (st, res))
-    time.sleep(1.1)  # one report a second
-    own.report(dev, power="off")
-    own.drain()
-    hub.http_post("/api/activity", {"activity": "41"})
-    first = own.event("command_sent", timeout=10)
-    check(first is not None and first.get("command") == "PowerOn" and first.get("power") == "on", "the first send", first)
-    time.sleep(1.1)
-    own.report(dev, power="off")
-    second = own.event("command_sent", timeout=10)
-    check(second is not None and second.get("command") == "PowerOn" and second.get("power") == "on", "sent again: its own event", second)
-    own.report(dev, power="on")
-    ev = own.event("activity_state", timeout=10, where=lambda d: d.get("state") == 2)
-    rest = [m for m in own.drain() if m.get("event") == "command_sent"]
-    check(ev is not None and not rest, "verified: no third one", (ev, rest))
-    hub.http_post("/api/activity", {"activity": "-1"})
-    own.event("activity_state", timeout=30, where=lambda d: d.get("state") == 0)
-    hub.http_post("/api/activity-delete", {"id": "41", "activityId": "41"})
+    for command, condition, field, want, before, after in (
+            ("PowerOn", "on", "power", "on", {"power": "off"}, {"power": "on"}),
+            ("HDMI 2", "input=Console", "input", "Console", {"input": "TV box"}, {"input": "Console"})):
+        st, res = hub.http_post("/api/activity-save", {"id": "41", "name": "Verified", "deviceIds": [dev], "stopSequence": [], "startSequence": [
+            {"type": "Command", "deviceId": dev, "command": command, "complete": "verified", "on_fail": "retry",
+             "verify": {"condition": condition, "timeout_ms": 2500}}]})
+        check(st == 200, "%s: an activity with such a step" % command, (st, res))
+        time.sleep(1.1)  # one report a second
+        own.report(dev, **before)
+        own.drain()
+        hub.http_post("/api/activity", {"activity": "41"})
+        first = own.event("command_sent", timeout=10)
+        check(first is not None and first.get("command") == command and first.get(field) == want, "%s: the first send" % command, first)
+        time.sleep(1.1)
+        own.report(dev, **before)
+        second = own.event("command_sent", timeout=10)
+        check(second is not None and second.get("command") == command and second.get(field) == want,
+              "%s: sent again, its own event" % command, second)
+        own.report(dev, **after)
+        ev = own.event("activity_state", timeout=10, where=lambda d: d.get("state") == 2)
+        rest = [m for m in own.drain() if m.get("event") == "command_sent"]
+        check(ev is not None and not rest, "%s: verified, no third one" % command, (ev, rest))
+        hub.http_post("/api/activity", {"activity": "-1"})
+        own.event("activity_state", timeout=30, where=lambda d: d.get("state") == 0)
+        hub.http_post("/api/activity-delete", {"id": "41", "activityId": "41"})
     hub.http_post("/api/device-delete", {"deviceId": dev})
     own.drain()
 
@@ -558,6 +565,19 @@ def test_combine_and_load(hub, tv, bar, amp):
     check(st == 200 and got.get("900") == [tv] and got[tv] == [bar, "900"], "a HomeAssistant device can be linked", (st, res, got))
     st, res = save(hub, "900", linkedDevices=["900"])
     check(st == 400 and links(hub) == got, "with the same checks", (st, res))
+    # a file of another configuration, where the TV's id is another device; bar names the kept one too
+    st, res = hub.http_post("/import", {"target": "bundle", "payload": {"version": 1, "devices": {"devices": [
+        {"id": tv, "name": "Another Set", "type": "TV", "commands": []},
+        {"id": bar, "name": "Another Bar", "type": "TV", "commands": []}]}}})
+    check(st == 200 and links(hub) == {tv: None, bar: None, "900": None},
+          "an import: the HomeAssistant device it keeps is not linked to another device with the TV's id", (st, res, links(hub)))
+    save(hub, "900", linkedDevices=[tv, bar])
+    st, res = hub.http_get("/export/bundle")
+    check(st == 200, "a backup", st)
+    save(hub, "900", linkedDevices=[tv])
+    st, res = hub.http_post("/import", {"target": "bundle", "payload": res})
+    check(st == 200 and links(hub) == {tv: ["900"], bar: None, "900": [tv]},
+          "the backup restored: a link both name stays, one removed since then does not come back", (st, res, links(hub)))
     st, res = hub.http_post("/import", {"target": "bundle", "payload": {"version": 1, "devices": {"devices": [
         {"id": "1", "name": "A", "type": "TV", "commands": [], "linkedDevices": ["2"]},
         {"id": "2", "name": "B", "type": "TV", "commands": []}]}}})

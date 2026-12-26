@@ -283,8 +283,12 @@ static int import_finish_devices(struct import_file *f, int *took, struct import
     config_store_release(&snap);
     if (hrc != 0) return -1;
     /* the merge kept the Hub's own Home Assistant devices, whose links may name a device the import
-     * replaced, and left out some of the file's (3.12) */
-    device_links_clean(cJSON_GetObjectItemCaseSensitive(f->devices_tree, "devices"));
+     * removed, or another one that has its id now, and left out some of the file's (3.12) */
+    cJSON *devs = cJSON_GetObjectItemCaseSensitive(f->devices_tree, "devices"), *d = NULL;
+    cJSON_ArrayForEach(d, devs) {
+        if (stored_ha > 0 && ha_is_device(d)) device_links_agreed(devs, d);
+    }
+    device_links_clean(devs);
     /* the devices' inputs (3.2), on the devices the import writes (after the merge, which leaves
      * out the file's devices it ignores): a list that a save would refuse refuses the import,
      * naming the device and the entry; the others are stored in their checked form */

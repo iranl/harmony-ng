@@ -23,9 +23,9 @@
 /* A plugin reads into a buffer of 4 KB with a zero at its end */
 #define EVENT_MAX_BYTES 4095
 /* What may wait at one plugin: SO_SNDBUF counts a datagram with the kernel's own overhead and doubles
- * the number, so this is about 25 short events. init.sh lets 64 datagrams wait at a socket: the rest
- * is for commands. Where the system allows fewer than ROOMY_QLEN (another box than the Hub), the
- * smallest buffer that still takes one event of full length. */
+ * the number, so this is about 25 short events, or 13 device_state. init.sh lets 64 datagrams wait at
+ * a socket: the rest is for commands. Where the system allows fewer than ROOMY_QLEN (another box than
+ * the Hub), the smallest buffer that still takes one event of full length. */
 #define SEND_BUFFER 8192
 #define SEND_BUFFER_SMALL 2304
 #define ROOMY_QLEN 48
@@ -140,6 +140,7 @@ static int send_text(int slot, const char *text, size_t len) {
 
 /* Sends {"event", "data"} to the plugin and deletes data */
 static void send_event(const char *plugin_id, plugin_event_t ev, cJSON *data) {
+    if (!data) return; /* no memory: no event rather than one that says nothing */
     cJSON *msg = cJSON_CreateObject();
     cJSON_AddStringToObject(msg, "event", plugin_mgr_event_name(ev));
     if (!cJSON_AddItemToObject(msg, "data", data)) cJSON_Delete(data);

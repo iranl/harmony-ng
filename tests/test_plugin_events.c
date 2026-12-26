@@ -5,6 +5,8 @@
  *  - a report about 40 devices reaches a plugin that reads, though only about 25 events can wait
  *  - a plugin that reads nothing holds up neither the others nor the events after it, and gets events
  *    again once it reads
+ *  - one that reads slowly is waited for 500 ms per event of the bus, not for each of its 200 devices
+ *  - without memory for the data no event goes out
  *
  * Build: see tests/suite.d/27-plugins.sh
  */
@@ -41,6 +43,14 @@ static int s_failures;
 
 static hub_event_sink_fn s_sink;
 static const char *s_takers[2]; /* both take everything; read on the sender's thread */
+static int s_no_memory;         /* the sender's next allocation after the takers fails */
+static __thread int s_fail_next;
+
+static void *test_malloc(size_t n) {
+    if (!s_fail_next) return malloc(n);
+    s_fail_next = 0;
+    return NULL;
+}
 
 int hub_events_subscribe(hub_event_sink_fn fn, void *user) {
     (void)user;
@@ -77,6 +87,7 @@ int plugin_mgr_event_takers(plugin_event_t ev, plugin_taker_t *out) {
         snprintf(out[n].id, sizeof(out[n].id), "%s", id);
         out[n++].all = 1;
     }
+    s_fail_next = __atomic_exchange_n(&s_no_memory, 0, __ATOMIC_ACQ_REL);
     return n;
 }
 
@@ -111,6 +122,7 @@ static int plugin_socket(const char *id) {
 /* Reads until a config_changed comes, or nothing for 2 s; returns the device_state events before it */
 typedef struct {
     int fd, states, ended;
+    int each_ms; /* what it does with an event takes this long, 0: 1 ms */
     size_t last_len;
 } reader_t;
 
@@ -124,7 +136,7 @@ static void *reader(void *arg) {
         r->last_len = (size_t)n;
         if (strstr(buf, "\"event\":\"config_changed\"")) r->ended = 1;
         else r->states++;
-        usleep(1000); /* it does something with it */
+        usleep(r->each_ms ? r->each_ms * 1000 : 1000); /* it does something with it */
     }
     return NULL;
 }
@@ -149,10 +161,10 @@ static void emit_config(size_t pad) {
     emit(HUB_EV_CONFIG_CHANGED, p);
 }
 
-static void emit_states(void) {
+static void emit_states_of(int devices) {
     cJSON *p = cJSON_CreateObject(), *list = cJSON_AddArrayToObject(p, "devices");
     char id[16];
-    for (int i = 0; i < DEVICES; i++) {
+    for (int i = 0; i < devices; i++) {
         cJSON *d = cJSON_CreateObject();
         snprintf(id, sizeof(id), "%d", i);
         cJSON_AddStringToObject(d, "device", id);
@@ -161,6 +173,8 @@ static void emit_states(void) {
     }
     emit(HUB_EV_DEVICE_STATE, p);
 }
+
+static void emit_states(void) { emit_states_of(DEVICES); }
 
 static double now_s(void) {
     struct timespec ts;
@@ -180,6 +194,7 @@ static int round_of(reader_t *r, int n) {
 
 int main(void) {
     printf("[-] The sender of the plugins' events\n");
+    cJSON_InitHooks(&(cJSON_Hooks){.malloc_fn = test_malloc, .free_fn = free});
     mkdir(HARMONY_PLUGINS_RUN_DIR, 0700);
     reader_t reads = {.fd = plugin_socket("reads")};
     int deaf = plugin_socket("deaf");
@@ -192,6 +207,13 @@ int main(void) {
     emit_config(4095 - frame);
     ssize_t n = recv(reads.fd, buf, sizeof(buf), 0);
     CHECK(n == 4095, "4096 bytes are dropped, 4095 go out (%d)", (int)n);
+
+    __atomic_store_n(&s_no_memory, 1, __ATOMIC_RELEASE);
+    emit_config(1);
+    emit_config(2);
+    n = recv(reads.fd, buf, sizeof(buf), 0);
+    CHECK(n == (int)frame + 2 && !__atomic_load_n(&s_no_memory, __ATOMIC_ACQUIRE),
+          "no memory for the data: no event, and the next one goes out (%d)", (int)n);
 
     /* a busy machine can take the reader's CPU for longer than the sender waits: three tries */
     int got = 0;
@@ -216,7 +238,25 @@ int main(void) {
     for (int i = 0; i < 3 && got != DEVICES; i++) got = round_of(&reads, 1);
     CHECK(got == DEVICES, "it gets everything again once it reads (%d)", got);
 
+    /* it reads one in 20 ms, so it is never taken for one that does not read: 200 devices would take 3.5 s */
+    pthread_t t;
+    reader_t slow = {.fd = deaf, .each_ms = 20};
+    reads.fd = plugin_socket("reads");
+    takers("deaf", "reads");
+    pthread_create(&t, NULL, reader, &slow);
+    t0 = now_s();
+    pthread_t t2;
+    pthread_create(&t2, NULL, reader, &reads);
+    emit_states_of(200);
+    emit_config(1);
+    pthread_join(t2, NULL);
+    double took = now_s() - t0;
+    pthread_join(t, NULL);
+    CHECK(reads.ended && took < 2, "one that reads slowly holds up the others for 500 ms per event (%.2f s)", took);
+    CHECK(slow.states > 25 && slow.states < 200, "it gets what it could read in that time (%d)", slow.states);
+
     /* the end does not wait for what is queued */
+    takers("deaf", NULL);
     for (int i = 0; i < 20; i++) emit_states();
     t0 = now_s();
     plugin_events_shutdown();

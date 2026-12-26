@@ -112,6 +112,9 @@ int device_links_set(cJSON *devs, cJSON *dev, const cJSON *list, char *err, size
 void device_links_drop(cJSON *devs, const char *id);
 /* Only links that can be kept, on both devices: what a load, a save and an import store */
 void device_links_clean(cJSON *devs);
+/* Drops the links of dev that only one of the two devices names: an import can put another device under
+ * the id that a device the Hub keeps is linked to. */
+void device_links_agreed(cJSON *devs, cJSON *dev);
 /* 1 when dev names id in its links */
 int device_links_has(const cJSON *dev, const char *id);
 int device_command_name_count(const cJSON *dev, const char *name);

@@ -1376,6 +1376,20 @@ void device_links_clean(cJSON *devs) {
     }
 }
 
+void device_links_agreed(cJSON *devs, cJSON *dev) {
+    char own[64], id[64];
+    cJSON *d = NULL;
+    link_id_text(cJSON_GetObjectItemCaseSensitive(dev, "id"), own, sizeof(own));
+    cJSON_ArrayForEach(d, devs) {
+        if (d == dev || !link_id_text(cJSON_GetObjectItemCaseSensitive(d, "id"), id, sizeof(id))) continue;
+        int there = device_links_has(d, own), here = device_links_has(dev, id);
+        if (there == here) continue;
+        printf("[*] Config: the link of device %s and device %s is left out: only one of them names it\n", own, id);
+        if (there) link_remove(d, own);
+        else link_remove(dev, id);
+    }
+}
+
 static int sanitize_devices_json_impl(cJSON *root, int for_import);
 
 void sanitize_devices_json(cJSON *root) {

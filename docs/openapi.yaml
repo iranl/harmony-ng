@@ -2162,6 +2162,7 @@ paths:
                   value:
                     activity: "-1"
                     state: 1
+                    target: "123456"
                     busy: true
                     queued: null
                     sending: true

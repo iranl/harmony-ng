@@ -2199,7 +2199,8 @@ them then also gets the events of the other one (`docs/PLUGINS.md`, "Events from
   their `icon`. A device that left the export is not kept because of a link.
 - **Loading and import** (9.2). A link that only one of the two devices names counts and is completed.
   An id the list does not have, the device's own id and links over the limit are left out, with one log
-  line each.
+  line each. An import keeps the Hub's own `HomeAssistant` devices, and their link with a device of the
+  file counts only when both name it: the same id can be another device there.
 - **Older firmware** keeps only the device fields it knows: after a downgrade the links are lost
   the next time it writes the devices file.
 - A change of links is a change of `devices` in `config_changed` (10.10), and counts from the next
@@ -2403,7 +2404,7 @@ otherwise with `on_fail` (4.6). Capability `fsm`.
 - **`"on_fail": "ask"`**: the transition waits at that step, for 60 s at most, and the activity state
   (4.2, 10.8) says what about:
   ```json
-  {"activity": "-1", "state": 1, "busy": true, "sending": true, "queued": null,
+  {"activity": "-1", "state": 1, "target": "123456", "busy": true, "sending": true, "queued": null,
    "ask": {"activity": "123456", "step": 2, "device": "70321456", "command": "InputHdmi2",
            "reason": "host not connected"}}
   ```
@@ -6419,6 +6420,7 @@ or `stopping`) or is dropped.
   "activity": "123456",
   "state": 1,
   "stateName": "starting",
+  "target": "789012",
   "busy": true,
   "sending": true,
   "queued": "-1"
