@@ -59,6 +59,7 @@ describe('route table', () => {
       'settings-icons',
       'settings-integrations',
       'settings-network',
+      'settings-plugin-setup',
       'settings-plugins',
       'settings-remotes',
       'settings-section',
