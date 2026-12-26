@@ -206,6 +206,7 @@ Harmony-NG 4.0.0 completely replaces the 15-year-old vendor Linux 2.6.31 kernel 
   - `harmony_cc2544.c`: Dedicated SPI driver for the Texas Instruments CC2544 2.4 GHz RF transceiver, implementing Report `0x12` and Report `0x20` protocol framing with hardware interrupt handling.
   - `harmony_i2s.c`: DMA-driven I2S infrared transmitter and receiver replacing the proprietary vendor `ath_i2s`.
   - `harmony_pimento.c`: Front-panel multi-color LED and pairing button handler. What each light means: [docs/HUB_LED.md](docs/HUB_LED.md).
+  - `harmony_bootstate.c`: U-Boot-NG's boot state (boot count, "reboot fastboot") for the Linux side.
 - **Kernel Patches**: the kernel carries seven own patches (`build/kernel6/patches/`).
 - **Flash Repartitioning & SquashFS Overlay**: Merges the legacy split 5MB `/data` and 5MB `/cache` partitions into a unified **~10 MB JFFS2 writable partition**, mounted as an overlay on top of an XZ-compressed SquashFS root filesystem.
 - **Kernel Futex Support**: True kernel-level fast userspace mutexes (`futex`), enabling zero-CPU condition waits (`cond_timedwait`) and thread synchronization without busy-polling.
@@ -626,7 +627,7 @@ This project was originally inspired by and based on the foundational research a
 - **wpa_supplicant**: BSD license (Jouni Malinen and contributors), built with wolfSSL (GPL-2.0) and OpenWrt's libnl-tiny (LGPL-2.1).
 - **wireless-regdb**: ISC license (the regulatory database in the root file system).
 - **linux-firmware**: the USB Wi-Fi adapters' firmware files, each under its own redistribution licence (see the `WHENCE` file of linux-firmware).
-- **GPL-2.0 parts in the release**: the Linux kernel and the three own drivers (`build/kernel6/drivers`), BusyBox, the BlueZ tools and `mke2fs` (e2fsprogs). Where their sources are: [`build/vendor/README.md`](build/vendor/README.md) and the build scripts in `build/`.
+- **GPL-2.0 parts in the release**: the Linux kernel and the four own drivers (`build/kernel6/drivers`), U-Boot (U-Boot-NG, GPL-2.0+), BusyBox, the BlueZ tools and `mke2fs` (e2fsprogs). Where their sources are: [`build/vendor/README.md`](build/vendor/README.md) and the build scripts in `build/`.
 
 ### Trademark Disclaimer
 Logitech, Harmony, and associated trademarks are the property of Logitech Europe S.A.

@@ -5,7 +5,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-fn session_tool_names(args: &[&str]) -> Vec<String> {
+fn session_tools(args: &[&str]) -> Vec<Value> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_hng-mcp"))
         .args(args)
         .stdin(Stdio::piped())
@@ -35,16 +35,39 @@ fn session_tool_names(args: &[&str]) -> Vec<String> {
         "clientInfo":{"name":"hng-test","version":"1"}}),
     );
     request(0, "notifications/initialized", json!({}));
-    let list = request(2, "tools/list", json!({}));
-    let names = list["result"]["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|t| t["name"].as_str().unwrap().to_string())
-        .collect();
+    let mut list = request(2, "tools/list", json!({}));
     drop(input);
     assert!(child.wait().unwrap().success());
-    names
+    serde_json::from_value(list["result"]["tools"].take()).unwrap()
+}
+
+// A single untyped array can make Gemini reject the entire tool list.
+fn check_array_items(schema: &Value, path: &str) {
+    let ty = &schema["type"];
+    if ty == "array"
+        || ty
+            .as_array()
+            .is_some_and(|types| types.iter().any(|t| t == "array"))
+    {
+        assert!(
+            schema["items"]["type"].is_string(),
+            "{path}: expected typed array items, got {}",
+            schema["items"]
+        );
+    }
+    match schema {
+        Value::Object(fields) => {
+            for (key, value) in fields {
+                check_array_items(value, &format!("{path}.{key}"));
+            }
+        }
+        Value::Array(values) => {
+            for (index, value) in values.iter().enumerate() {
+                check_array_items(value, &format!("{path}[{index}]"));
+            }
+        }
+        _ => {}
+    }
 }
 
 #[test]
@@ -180,15 +203,16 @@ fn tier_flags_expose_controls_and_admin_tools() {
     .unwrap();
     let cfg_s = cfg.to_str().unwrap();
 
-    assert_eq!(session_tool_names(&["--config", cfg_s]).len(), 19);
+    assert_eq!(session_tools(&["--config", cfg_s]).len(), 19);
     assert_eq!(
-        session_tool_names(&["--config", cfg_s, "--enable-controls"]).len(),
+        session_tools(&["--config", cfg_s, "--enable-controls"]).len(),
         33
     );
-    assert_eq!(
-        session_tool_names(&["--config", cfg_s, "--enable-controls", "--enable-admin"]).len(),
-        46
-    );
+    let tools = session_tools(&["--config", cfg_s, "--enable-controls", "--enable-admin"]);
+    assert_eq!(tools.len(), 46);
+    for tool in &tools {
+        check_array_items(&tool["inputSchema"], tool["name"].as_str().unwrap());
+    }
     std::fs::remove_dir_all(&dir).ok();
 }
 

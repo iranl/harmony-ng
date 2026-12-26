@@ -185,4 +185,32 @@ describe('GistBackupSection', () => {
     await waitFor(() => expect(calls).toBeGreaterThanOrEqual(3));
     await waitFor(() => expect(screen.queryByText(/A backup is running/)).not.toBeInTheDocument());
   });
+
+  it('stops polling once it is left, with a status request on its way too', async () => {
+    vi.useFakeTimers();
+    try {
+      let calls = 0;
+      const http = mockHubHttp(
+        async () => {
+          calls += 1;
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          if (calls === 3) throw new HubError('network', 'Cannot reach the Hub');
+          return { ...ready, running: true };
+        },
+        async () => ({}),
+      );
+      for (const left of [2, 3]) {
+        calls = left - 2;
+        const { unmount } = render(GistBackupSection, { http, onopened: vi.fn(), pollMs: 2000 });
+        // The first request, its answer, and the poll 2 s later, which `left` = 3 fails.
+        await vi.advanceTimersByTimeAsync(2250);
+        expect(calls).toBe(left);
+        unmount();
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(calls).toBe(left);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

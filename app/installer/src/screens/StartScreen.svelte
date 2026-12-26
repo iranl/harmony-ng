@@ -22,6 +22,7 @@
   const python = $derived(install.setup?.python);
   const usbId = $props.id();
   const remoteId = `${usbId}-remote`;
+  const repairId = `${usbId}-repair`;
   const helpId = `${usbId}-help`;
 </script>
 
@@ -58,6 +59,11 @@
   bind:checked={install.startFresh}
 />
 <SwitchRow
+  label={ti('start.uboot_ng')}
+  description={ti('start.uboot_ng_hint')}
+  bind:checked={install.ubootNg}
+/>
+<SwitchRow
   label={ti('backup.skip')}
   description={ti('backup.skip_hint_hub')}
   bind:checked={install.skipBackup}
@@ -80,6 +86,18 @@
     {#snippet trailing()}
       <Button variant="outlined" size="small" onclick={() => void install.showRemote()}>
         {ti('remote.open')}
+      </Button>
+    {/snippet}
+  </ListRow>
+</ListGroup>
+
+<!-- A Hub with USB recovery (U-Boot-NG) that no longer starts. -->
+<SectionLabel id={repairId} label={ti('start.repair')} />
+<ListGroup labelledby={repairId}>
+  <ListRow title={ti('start.repair_hint')}>
+    {#snippet trailing()}
+      <Button variant="outlined" size="small" onclick={() => install.showRecovery()}>
+        {ti('recovery.open')}
       </Button>
     {/snippet}
   </ListRow>

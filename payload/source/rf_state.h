@@ -280,6 +280,8 @@ void rf_battery_restore(void);
  * are those of a remote that is gone. All of them are cleared (the version file too), so a remote
  * paired into the slot later starts from nothing. The slot's settings and key map stay. */
 void rf_slot_forget(uint8_t slot);
+/* Called at the end of rf_slot_forget(), for what other files keep per slot (hub_rf sets it: rf_cmdstate_forget()) */
+extern void (*g_rf_slot_forget_hook)(uint8_t slot);
 /* The remote of this slot is gone (unpaired here or there, moved to another slot, not in the
  * CC2544's table any more): rf_slot_forget(), and a push waiting for it and the paired state */
 void rf_slot_release(uint8_t slot);

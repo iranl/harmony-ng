@@ -388,6 +388,27 @@ impl From<crate::net::NetError> for Error {
     }
 }
 
+impl From<crate::fastboot::FastbootError> for Error {
+    fn from(error: crate::fastboot::FastbootError) -> Self {
+        use crate::fastboot::FastbootError;
+        let message = error.to_string();
+        match error {
+            FastbootError::NotFound(_) => Self::NoHub { message },
+            FastbootError::PermissionDenied(_) => Self::UsbPermission { message },
+            FastbootError::Busy(_) => Self::DeviceBusy { reason: message },
+            FastbootError::BadRequest(_) => Self::InvalidArguments { message },
+            FastbootError::NoAnswer { what, limit } => Self::Timeout {
+                operation: format!("fastboot: {what}"),
+                limit,
+            },
+            FastbootError::Gone
+            | FastbootError::Failed { .. }
+            | FastbootError::Protocol(_)
+            | FastbootError::Os(_) => Self::Device { message },
+        }
+    }
+}
+
 impl From<crate::usb::UsbError> for Error {
     fn from(error: crate::usb::UsbError) -> Self {
         use crate::usb::UsbError;

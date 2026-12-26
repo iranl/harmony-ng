@@ -4,6 +4,7 @@
   import { segmentTabId } from '../../lib/components/segmented-tabs';
   import { t } from '../../lib/i18n/index.svelte';
   import type { CommandSender } from '../devices/command-sender.svelte';
+  import BelowKeys from './BelowKeys.svelte';
   import Dpad from './Dpad.svelte';
   import { KeyPress } from './key-press';
   import type { KeyShape } from './KeyFace.svelte';
@@ -12,12 +13,12 @@
   import RemoteFrame from './RemoteFrame.svelte';
   import RemoteKeyButton from './RemoteKey.svelte';
   import VolumeKeys from './VolumeKeys.svelte';
-  import { usableSections, type WebRemote } from './web-layout';
+  import { usableKeys, usableSections, type WebRemote } from './web-layout';
 
   /**
-   * The keys of a remote (docs/UI_DESIGN.md 7.3): the block, which is the D-pad ring with OK over
-   * the volume row and shows every key, inactive when nothing answers it; then the grid, sections of
-   * four keys a row.
+   * The keys of a remote (docs/UI_DESIGN.md 7.3): the block, which is the volume row over the
+   * D-pad ring with OK and shows every key, inactive when nothing answers it, with three keys below;
+   * then the grid, sections of four keys a row.
    */
   interface Props {
     remote: WebRemote;
@@ -42,6 +43,7 @@
   type Page = 'block' | 'grid';
   let page = $state<Page>('block');
   const paged = $derived(split && remote.block !== null);
+  const below = $derived(usableKeys(remote.below));
   const sections = $derived(usableSections(remote.sections));
   let touchStart: Touch | null = null;
   let swipeKey: Element | null = null;
@@ -188,6 +190,7 @@
 
   {#if paged && remote.block}
     <div class="paged" class:wide>
+      <VolumeKeys block={remote.block} {key} />
       <SegmentedTabs
         id={tabsId}
         label={t('remote.control_page')}
@@ -210,9 +213,8 @@
         ontouchend={swipe}
         ontouchcancel={swipe}
       >
-        {#if page === 'block'}<Dpad block={remote.block} {key} />{:else}{@render grid()}{/if}
+        {#if page === 'block'}{@render arrows()}{:else}{@render grid()}{/if}
       </div>
-      <VolumeKeys block={remote.block} {key} />
       {@render status()}
       {@render actions()}
     </div>
@@ -227,10 +229,15 @@
 
 {#snippet block()}
   {#if remote.block}
-    <Dpad block={remote.block} {key} />
     <VolumeKeys block={remote.block} {key} />
+    {@render arrows()}
     {@render status()}
   {/if}
+{/snippet}
+
+{#snippet arrows()}
+  {#if remote.block}<Dpad block={remote.block} {key} />{/if}
+  {#if below.some(Boolean)}<BelowKeys keys={below} {key} />{/if}
 {/snippet}
 
 {#snippet grid()}

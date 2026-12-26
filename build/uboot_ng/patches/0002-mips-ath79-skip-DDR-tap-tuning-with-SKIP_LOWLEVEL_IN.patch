@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Harmony-NG <harmony-ng@invalid>
+Date: Tue, 22 Dec 2026 12:05:34 +0000
+Subject: [PATCH] mips: ath79: skip DDR tap tuning with SKIP_LOWLEVEL_INIT
+
+Chainloaded by another bootloader, the DDR is set up and holds U-Boot
+itself: the tap tuning must not run again.
+---
+ arch/mips/mach-ath79/dram.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/arch/mips/mach-ath79/dram.c b/arch/mips/mach-ath79/dram.c
+index 247691d3..01bb198e 100644
+--- a/arch/mips/mach-ath79/dram.c
++++ b/arch/mips/mach-ath79/dram.c
+@@ -13,7 +13,10 @@ DECLARE_GLOBAL_DATA_PTR;
+ 
+ int dram_init(void)
+ {
++#if !CONFIG_IS_ENABLED(SKIP_LOWLEVEL_INIT)
++	/* not when chainloaded: the DDR is tuned and in use */
+ 	ddr_tap_tuning();
++#endif
+ 	gd->ram_size = get_ram_size((void *)KSEG1, SZ_256M);
+ 
+ 	return 0;

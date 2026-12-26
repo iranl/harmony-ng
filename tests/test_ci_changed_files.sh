@@ -89,7 +89,8 @@ kcheck false "docs and firmware sources do not" docs/GUIDE.md payload/big.c
 for source in build/kernel6/k.c build/kernel6_remote/drivers/d.c build/build_kernel6.sh build/build_kernel6_remote.sh \
     build/build_rootfs6.sh build/build_rootfs6_remote.sh build/build_busybox.sh build/build_minimal_dropbear.sh \
     build/build_wpa_supplicant.sh build/build_bluez_tools.sh build/build_e2fsprogs.sh \
-    payload/source/flash_image.c payload/source/flash_image.h build/check_fallback_modules.py; do
+    payload/source/flash_image.c payload/source/flash_image.h build/check_fallback_modules.py \
+    build/uboot_ng/patches/0001-x.patch build/build_uboot_ng.sh; do
     kcheck true "$source, among other files" docs/GUIDE.md "$source" payload/big.c
 done
 kcheck false "other files under build/, and the same names elsewhere" build/compile_all.sh build/kernel6.txt docs/build/kernel6/k.c tools/build/build_busybox.sh build/build_busybox.sh.orig

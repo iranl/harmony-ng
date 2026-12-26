@@ -312,10 +312,14 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
     # file system for the next boot). Optional: a release without them updates Harmony-NG only.
     k6_src = REPO_ROOT / "build" / "output" / "kernel6"
     k6_target = output_dir / "kernel6"
-    for k6name in ("harmony-hub-flash.uImage", "harmony-hub-rootfs.sqfs"):
+    # harmony-hub-usb.uImage: the kernel of a system on a USB stick (docs/USB_BOOT.md; update.sh
+    # puts it on the stick with the root file system)
+    for k6name in ("harmony-hub-flash.uImage", "harmony-hub-usb.uImage", "harmony-hub-rootfs.sqfs"):
         src = k6_src / k6name
         if not src.is_file():
-            print(f"[*] {k6name} not built: no Linux 6.18 system image in this release")
+            print("[*] harmony-hub-usb.uImage not built: this release updates no Linux 6.18 system on a USB stick"
+                  if k6name == "harmony-hub-usb.uImage" else
+                  f"[*] {k6name} not built: no Linux 6.18 system image in this release")
             continue
         k6_target.mkdir(parents=True, exist_ok=True)
         dst = k6_target / k6name

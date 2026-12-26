@@ -29,6 +29,7 @@ export type ActivityHub = Pick<
   | 'activityState'
   | 'activityProgress'
   | 'sleepTimer'
+  | 'sleepTimerAt'
   | 'configChanged'
   | 'staleFiles'
   | 'markFresh'

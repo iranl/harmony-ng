@@ -56,6 +56,8 @@ void store_rf_dev_cmd(uint8_t dev_idx, uint8_t cmd_idx, const char *name) {
     g_rf_dev_cmds[i].flags = 0;
     strncpy(g_rf_dev_cmds[i].name, name, sizeof(g_rf_dev_cmds[0].name) - 1);
     g_rf_dev_cmds[i].name[sizeof(g_rf_dev_cmds[0].name) - 1] = '\0';
+    g_rf_dev_cmds[i].ui_state = RF_UI_STATE_UNKNOWN; /* a new name: its state comes with RF_MSG_UI_STATE */
+    g_rf_dev_cmds[i].ui_level = RF_UI_LEVEL_NONE;
     if (i == g_rf_dev_cmd_count) g_rf_dev_cmd_count++;
 }
 rf_button_t g_rf_buttons[MAX_RF_BUTTONS];
@@ -517,6 +519,47 @@ int get_active_btn_item(uint8_t ctype, int filtered_idx, char *out_label, size_t
         }
     }
     return -1;
+}
+
+uint8_t get_active_btn_ui_state(uint8_t ctype, int filtered_idx, uint8_t *out_level) {
+    if (out_level) *out_level = RF_UI_LEVEL_NONE;
+    if (!g_has_hub_config || g_rf_button_count == 0) return RF_UI_STATE_UNKNOWN;
+    int cur = 0;
+    for (int i = 0; i < g_rf_button_count; i++) {
+        if (g_rf_buttons[i].context_type != ctype) continue;
+        if (strcmp(g_rf_buttons[i].context_id, g_active_activity_id) != 0) continue;
+        if (cur++ != filtered_idx) continue;
+        if (out_level) *out_level = g_rf_buttons[i].ui_level;
+        return g_rf_buttons[i].ui_state;
+    }
+    return RF_UI_STATE_UNKNOWN;
+}
+
+int apply_ui_state(const uint8_t *payload, uint8_t len) {
+    if (!payload || len < 2) return -1;
+    uint8_t n = payload[1];
+    if (n > RF_UI_STATE_ITEMS_MAX || 2 + n * RF_UI_STATE_ITEM_LEN > len) return -1;
+    if (!g_has_hub_config || payload[0] != g_config_version) return -1; /* indexes of another config */
+    for (int k = 0; k < n; k++) {
+        const uint8_t *it = &payload[2 + k * RF_UI_STATE_ITEM_LEN];
+        uint8_t st = it[3] <= RF_UI_STATE_ON ? it[3] : RF_UI_STATE_UNKNOWN;
+        uint8_t lv = it[4] <= 100 ? it[4] : RF_UI_LEVEL_NONE;
+        if (it[0] == RF_UI_KIND_BUTTON) {
+            if (it[1] < g_rf_button_count) {
+                g_rf_buttons[it[1]].ui_state = st;
+                g_rf_buttons[it[1]].ui_level = lv;
+            }
+        } else if (it[0] == RF_UI_KIND_DEV_CMD) {
+            for (int i = 0; i < g_rf_dev_cmd_count; i++) {
+                if (g_rf_dev_cmds[i].dev_idx == it[1] && g_rf_dev_cmds[i].cmd_idx == it[2]) {
+                    g_rf_dev_cmds[i].ui_state = st;
+                    g_rf_dev_cmds[i].ui_level = lv;
+                    break;
+                }
+            }
+        }
+    }
+    return 0;
 }
 
 int get_active_dev_cmd_count(void) {

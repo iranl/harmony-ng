@@ -401,6 +401,15 @@ static void handle_state_datagram(const cJSON *obj) {
             printf("[!] Plugin '%s' state report: input of %d device(s) dropped, input null (first %s: %s)\n",
                    reporter, cJSON_GetArraySize(drop), dev ? dev : "?", err ? err : "?");
         }
+        /* and entries applied without some of their command states */
+        const cJSON *cdrop = cJSON_GetObjectItemCaseSensitive(ans, "commands_dropped");
+        if (cJSON_IsArray(cdrop) && cJSON_GetArraySize(cdrop) > 0) {
+            const cJSON *first = cJSON_GetArrayItem(cdrop, 0);
+            const char *dev = first ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first, "device")) : NULL;
+            const char *err = first ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first, "error")) : NULL;
+            printf("[!] Plugin '%s' state report: commands of %d device(s) dropped (first %s: %s)\n",
+                   reporter, cJSON_GetArraySize(cdrop), dev ? dev : "?", err ? err : "?");
+        }
     }
     cJSON_Delete(ans);
 }

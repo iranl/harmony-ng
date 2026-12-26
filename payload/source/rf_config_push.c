@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "rf_plugin.h"
 #include "rf_config_push.h"
+#include "rf_cmdstate.h"
 #include "rf_ir_push.h"
 #include "device_cmd_find.h"
 #include "rf_spi.h"
@@ -368,6 +369,13 @@ static const cJSON *find_dev_obj(const cJSON *dev_root, const char *dev_id) {
     return NULL;
 }
 
+/* The device's state is reported by Home Assistant or a plugin (docs/API.md 13.1), its commands'
+ * states with it */
+static int dev_state_reported(const cJSON *dev) {
+    const char *ss = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(dev, "stateSource"));
+    return ss && (strcmp(ss, "ha") == 0 || strcmp(ss, "plugin") == 0);
+}
+
 /* The icon of the command a binding (an on-screen button, favourite or device-page entry) sends,
  * found as the press finds it. The device: on a device page (page_dev, its id) a string
  * "deviceId", else the page's device, as get_remote_device_screen_button_ref() (rf_keymap.c);
@@ -399,24 +407,50 @@ static const char *find_entry_cmd_icon(const cJSON *item, const char *page_dev, 
     return (ic && ic[0]) ? ic : NULL;
 }
 
-/* Look up a command's own icon for an activity on-screen button or favourite that has no icon of
- * its own. Returns NULL if the binding has no device/command or the command has no icon. e->idx
+/* The map's object of an activity on-screen button or favourite of the button list, or NULL. e->idx
  * counts only the object entries of the list, as rf_build_button_list_opts() does. */
-static const char *find_button_cmd_icon(const cJSON *map, const rf_button_entry_t *e, const cJSON *dev_root) {
+static const cJSON *find_button_item(const cJSON *map, const rf_button_entry_t *e) {
     if (!map || !e || (e->ctype != RF_CTYPE_SCREEN_BTN && e->ctype != RF_CTYPE_FAVORITE)) return NULL;
     const cJSON *acts = cJSON_GetObjectItemCaseSensitive(map, "activities");
     const cJSON *aobj = cJSON_IsObject(acts) ? cJSON_GetObjectItemCaseSensitive(acts, e->ctx) : NULL;
     const char *key = (e->ctype == RF_CTYPE_FAVORITE) ? "favorites" : "screen_buttons";
     const cJSON *arr = cJSON_IsObject(aobj) ? cJSON_GetObjectItemCaseSensitive(aobj, key) : NULL;
     if (!cJSON_IsArray(arr)) return NULL;
-    const cJSON *item = NULL;
     const cJSON *it = NULL;
     int n = 0;
     cJSON_ArrayForEach(it, arr) {
         if (!cJSON_IsObject(it)) continue;
-        if (n++ == e->idx) { item = it; break; }
+        if (n++ == e->idx) return it;
     }
-    return find_entry_cmd_icon(item, NULL, dev_root);
+    return NULL;
+}
+
+/* Look up a command's own icon for an activity on-screen button or favourite that has no icon of
+ * its own. Returns NULL if the binding has no device/command or the command has no icon. */
+static const char *find_button_cmd_icon(const cJSON *map, const rf_button_entry_t *e, const cJSON *dev_root) {
+    return find_entry_cmd_icon(find_button_item(map, e), NULL, dev_root);
+}
+
+/* Records in l that the button or row (kind, a, b) shows the reported state of the command item
+ * sends (rf_cmdstate.h): the command find_device_command() finds, as for the press and the icon.
+ * page_dev: the device page item is on, NULL for an activity's button. Nothing for a device whose
+ * state nobody reports, and nothing for a button with a text value (one option of a select): its
+ * command's state does not say which option is on. */
+static void add_item_target(rf_ui_targets_t *l, uint8_t kind, uint8_t a, uint8_t b, const cJSON *item,
+                            const char *page_dev, const cJSON *dev_root) {
+    if (!cJSON_IsObject(item) || cJSON_IsString(cJSON_GetObjectItemCaseSensitive(item, "value"))) return;
+    const cJSON *jdev = cJSON_GetObjectItemCaseSensitive(item, "deviceId");
+    if (!jdev && !page_dev) jdev = cJSON_GetObjectItemCaseSensitive(item, "targetDevice");
+    const char *dev_id = cJSON_IsString(jdev) && jdev->valuestring[0] ? jdev->valuestring : page_dev;
+    const cJSON *dev = dev_id ? find_dev_obj(dev_root, dev_id) : NULL;
+    if (!dev || !dev_state_reported(dev)) return;
+    const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "command"));
+    const cJSON *hit = find_device_command(
+        dev, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "commandId")), name,
+        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "transport")),
+        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "plugin")), 0, NULL);
+    const char *found = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hit, "name"));
+    rf_ui_targets_add(l, kind, a, b, dev_id, found ? found : name);
 }
 
 typedef struct {
@@ -731,6 +765,11 @@ static void *config_push_once(void *arg) {
     } devs[RF_MAX_DEVICES];
     const cJSON *dev_objs[RF_MAX_DEVICES] = {0}; /* each device's object, owned by dev_root */
     char dev_full_ids[RF_MAX_DEVICES][32] = {{0}};
+    /* what each remote shows a reported state on (rf_cmdstate.h): the buttons and favourites first,
+       the rows of the device pages in what they leave */
+    rf_ui_targets_t ui_targets[MAX_PAIRED_REMOTES], ui_rows[MAX_PAIRED_REMOTES];
+    memset(ui_targets, 0, sizeof(ui_targets));
+    memset(ui_rows, 0, sizeof(ui_rows));
     cJSON *dev_root = NULL;
     int dev_count = 0;
     int plain_count = 0; /* the devices before the HomeAssistant ones */
@@ -943,6 +982,17 @@ static void *config_push_once(void *arg) {
             cJSON_ArrayForEach(cmd, cmd_list) {
                 if (c >= total) break;
                 const char *lbl = rf_device_cmd_label(cmd, from_sbtns);
+                if (lbl && lbl[0]) {
+                    /* the device and command this row sends: a screen button names them, a
+                       command of the device itself is that device's */
+                    if (from_sbtns) {
+                        add_item_target(&ui_rows[t], RF_UI_KIND_DEV_CMD, (uint8_t)i, (uint8_t)c, cmd,
+                                        dev_full_ids[d], dev_root);
+                    } else if (dev_state_reported(dev_objs[d])) {
+                        rf_ui_targets_add(&ui_rows[t], RF_UI_KIND_DEV_CMD, (uint8_t)i, (uint8_t)c,
+                                          dev_full_ids[d], lbl);
+                    }
+                }
                 queue_device_cmd(&queue[t], target_slot, i, c, total, lbl);
                 if (can_dev_icons && lbl && lbl[0]) dev_icons_add(&icons, c, cmd, from_sbtns, dev_full_ids[d]);
                 c++;
@@ -982,6 +1032,7 @@ static void *config_push_once(void *arg) {
 
                             rf_build_frame(&f, target_slot, RF_MSG_BUTTON_LIST_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
                             push_queue_add(&queue[t], &f);
+                            add_item_target(&ui_targets[t], RF_UI_KIND_BUTTON, (uint8_t)btn_count, 0, sitem, NULL, dev_root);
                             queue_button_label(&queue[t], target_slot, btn_count, label);
                             cJSON *jicon = cJSON_GetObjectItem(sitem, "icon");
                             queue_button_icon(&queue[t], target_slot, btn_count,
@@ -1025,6 +1076,12 @@ static void *config_push_once(void *arg) {
 
                 rf_build_frame(&f, target_slot, RF_MSG_BUTTON_LIST_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
                 push_queue_add(&queue[t], &f);
+                if (entries[i].atype == 0x01) {
+                    pthread_mutex_lock(&g_map_lock);
+                    add_item_target(&ui_targets[t], RF_UI_KIND_BUTTON, (uint8_t)btn_count, 0,
+                                    find_button_item(get_remote_map_unlocked(target_slot), &entries[i]), NULL, dev_root);
+                    pthread_mutex_unlock(&g_map_lock);
+                }
                 if (entries[i].ctype == RF_CTYPE_SCREEN_BTN || entries[i].ctype == RF_CTYPE_FAVORITE) {
                     queue_button_label(&queue[t], target_slot, btn_count, entries[i].label);
                     uint8_t btn_flags = (uint8_t)((entries[i].width & RF_BTN_WIDTH_MASK) |
@@ -1655,11 +1712,18 @@ static void *config_push_once(void *arg) {
         if (sent < 0) {
             printf("[-] Config push to slot %d failed; remote keeps its old config and will request v%d when it wakes\n",
                    target_slot, config_ver);
+            rf_cmdstate_push_failed(target_slot);
             rf_ha_states_lost(target_slot);
             failed_count++;
             continue;
         }
         printf("[+] Config v%d delivered to slot %d (%d device commands)\n", config_ver, target_slot, sent);
+        /* the buttons and rows of this config that show a reported state; none for a remote that
+           does not draw it, which also clears what an earlier remote of the slot left */
+        int draws = target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES &&
+                    (g_remote_versions[target_slot - 1].caps & RF_CAP_UI_STATE) != 0;
+        if (draws) rf_ui_targets_append(&ui_targets[t], &ui_rows[t]);
+        rf_cmdstate_set_targets(target_slot, config_ver, draws ? &ui_targets[t] : NULL);
 
         /* 8b. Wirelessly sync custom icons to the remote over RF if needed */
         uint16_t synced_ids[128];
@@ -1757,6 +1821,10 @@ static void *config_push_once(void *arg) {
         }
     }
 
+    for (int t = 0; t < MAX_PAIRED_REMOTES; t++) {
+        rf_ui_targets_free(&ui_targets[t]);
+        rf_ui_targets_free(&ui_rows[t]);
+    }
     g_config_push_running = false;
     pthread_mutex_unlock(&push_lock);
     /* A remote left out as not heard spoke while this push ran: it gets its own now */

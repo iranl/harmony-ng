@@ -7,6 +7,7 @@
 #include "remote_ui_scroll.h"
 #include "remote_command_text.h"
 #include "remote_ha.h"
+#include "remote_plugin_app.h"
 #include "remote_theme.h"
 
 #include <ctype.h>
@@ -186,6 +187,7 @@ static void ha_group_opened(void);
 static struct {
     bool pending;
     bool hold_sent;
+    bool dead; /* another screen came up under the finger: the rest of the touch does nothing */
     bool is_browser;
     uint8_t ctype;
     uint8_t btn_idx;
@@ -220,14 +222,21 @@ void ui_draw_hold_feedback(int x, int y, int w, int h, unsigned pulse) {
     }
 }
 
+/* Another screen lies over the page with the buttons, or its tables are being replaced */
+static bool page_covered(void) {
+    return g_menu_open || ui_help_active() || ui_sleep_active() || g_link_panel_open || g_key_hint_pending ||
+           g_charging_page_until_ms || g_is_syncing_config || g_is_switching_activity || g_is_ota_updating ||
+           ui_apps_active() || remote_plugin_app_foreground();
+}
+
 void screen_btn_touch_down(int x, int y, uint64_t now_ms) {
     s_touch_btn.pending = false;
     s_touch_btn.hold_sent = false;
+    s_touch_btn.dead = false;
     s_touch_btn.is_browser = false;
     s_touch_btn.ui_idx = -1;
     s_touch_btn.pulse = 0;
-    if (g_menu_open || ui_help_active() || ui_sleep_active() || g_link_panel_open ||
-        g_key_hint_pending || g_charging_page_until_ms || y < UI_CONTENT_Y || y >= FB_HEIGHT) return;
+    if (page_covered() || y < UI_CONTENT_Y || y >= FB_HEIGHT) return;
     if (g_current_view == VIEW_DEVICE_BROWSER) {
         if (g_browse_dev < 0) return;
         int idx = list_item_at(x, y);
@@ -280,6 +289,14 @@ bool screen_btn_held(void) {
     return s_touch_btn.pending && s_touch_btn.hold_sent;
 }
 
+/* A button held longer than this no longer keeps the screen on, as a swipe (remote_ui_gestures.c):
+ * something lying on the glass does not empty the battery */
+#define SCREEN_BTN_AWAKE_MAX_MS (60 * 1000)
+
+bool screen_btn_keeps_awake(void) {
+    return screen_btn_held() && ms_since(get_monotonic_ms(), s_touch_btn.down_ms) <= SCREEN_BTN_AWAKE_MAX_MS;
+}
+
 bool screen_btn_is_held(uint8_t ctype, int idx, bool is_browser, unsigned *pulse_out) {
     if (!s_touch_btn.pending || !s_touch_btn.hold_sent) return false;
     if (s_touch_btn.is_browser != is_browser) return false;
@@ -299,6 +316,13 @@ void screen_btn_touch_move(int x, int y) {
 
 void screen_btn_touch_tick(uint64_t now_ms) {
     if (!s_touch_btn.pending) return;
+    if (page_covered()) {
+        /* A press not sent yet stays unsent, a held button is released now. The lift is no tap,
+         * neither on that screen nor, when it has gone by then, on the button. */
+        screen_btn_touch_up();
+        s_touch_btn.dead = true;
+        return;
+    }
     if (!s_touch_btn.hold_sent) {
         if (now_ms >= s_touch_btn.down_ms + 150) {
             s_touch_btn.hold_sent = true;
@@ -327,6 +351,10 @@ void screen_btn_touch_tick(uint64_t now_ms) {
 }
 
 bool screen_btn_touch_up(void) {
+    if (s_touch_btn.dead) {
+        s_touch_btn.dead = false;
+        return true;
+    }
     if (!s_touch_btn.pending) return false;
     bool was_held = s_touch_btn.hold_sent;
     bool was_browser = s_touch_btn.is_browser;
@@ -414,6 +442,13 @@ void render_devices_screen(void) {
 
         const char *disp = confirming ? tr(STR_CONFIRM_QUESTION) : label;
         bool rtl = label_is_rtl(disp);
+        /* The level goes where a full-width row has nothing else at its right edge: no icon (flat
+         * and glass rows) and no chevron (the selected row) */
+        bool icon_right = (g_theme.flat_rows || g_theme.glass_rows) && has_btn_icon;
+        uint8_t ui_level = RF_UI_LEVEL_NONE;
+        uint8_t ui_state = get_active_btn_ui_state(RF_CTYPE_SCREEN_BTN, idx, &ui_level);
+        int mark_w = confirming ? 0 : ui_draw_state_mark(x, y, w, h, ui_state, ui_level,
+                         w_enum == RF_BTN_WIDTH_FULL && !icon_only && !is_sel && !icon_right && !rtl);
         const font_aa_t *f = &g_font_main;
         uint16_t text_col = confirming ? RGB_YELLOW : RGB_WHITE;
 
@@ -423,7 +458,7 @@ void render_devices_screen(void) {
             if (!confirming && has_btn_icon)
                 blit_png_file(x + w - 28 - pad, y + (h - 22) / 2, 22, 22, btn_icon_path);
             fb_draw_text_aa(x+5+pad,y+(h-g_font_title.height)/2,
-                fb_fit_text_aa(fit,sizeof(fit),disp,&g_font_title,w-40-2*pad),confirming?RGB_YELLOW:RGB_WHITE,&g_font_title);
+                fb_fit_text_aa(fit,sizeof(fit),disp,&g_font_title,w-40-2*pad-(icon_right ? 0 : mark_w)),confirming?RGB_YELLOW:RGB_WHITE,&g_font_title);
             continue;
         }
         if (!confirming && icon_only && has_btn_icon) {
@@ -468,7 +503,7 @@ void render_devices_screen(void) {
                 icon_drawn = blit_png_file(rtl ? x+w-30 : x+8, y + (h - 22) / 2, 22, 22, btn_icon_path);
             }
             int tx = icon_drawn ? (x + 36) : (x + 10);
-            int max_tw = (x + w - 8) - tx;
+            int max_tw = (x + w - 8) - tx - mark_w;
             if (rtl) max_tw -= 2; /* match the mirrored 10px text inset */
             if (w_enum == RF_BTN_WIDTH_FULL && is_sel) max_tw -= 14;
             char fit[RF_BUTTON_LABEL_SIZE];
@@ -958,12 +993,6 @@ static long ha_drag_value(int x) {
     return v < 0 ? 0 : (v > RF_HA_SLIDER_SCALE ? RF_HA_SLIDER_SCALE : v);
 }
 
-/* Another screen lies over the device page, or its tables are being replaced */
-static bool ha_page_covered(void) {
-    return g_menu_open || ui_help_active() || ui_sleep_active() || g_link_panel_open || g_key_hint_pending ||
-           g_charging_page_until_ms || g_is_syncing_config || g_is_switching_activity || g_is_ota_updating;
-}
-
 /* Row idx still is the slider the finger took */
 static bool ha_drag_same(void) {
     if (g_current_view != VIEW_DEVICE_BROWSER || g_browse_dev < 0 || g_browse_dev >= g_rf_device_count) return false;
@@ -981,7 +1010,7 @@ static int ha_slider_shown(int idx, const rf_dev_cmd_t *c) {
 
 void ha_slider_touch_down(int x, int y) {
     memset(&s_ha_drag, 0, sizeof(s_ha_drag));
-    if (ha_page_covered() || g_browse_dev >= g_rf_device_count) return;
+    if (page_covered() || g_browse_dev >= g_rf_device_count) return;
     if (g_current_view != VIEW_DEVICE_BROWSER || g_browse_dev < 0 || !remote_ha_is_device(g_browse_dev) ||
         browser_options_cmd() >= 0 || remote_ha_away() || x < HA_BACK_EDGE) return;
     int idx = list_item_at(x, y);
@@ -1001,7 +1030,7 @@ void ha_slider_touch_down(int x, int y) {
 
 bool ha_slider_touch_move(int x, int y) {
     if (!s_ha_drag.armed) return false;
-    if (ha_page_covered()) {
+    if (page_covered()) {
         if (!s_ha_drag.active) s_ha_drag.armed = false;
         s_ha_drag.dead = true;
     }
@@ -1025,7 +1054,7 @@ bool ha_slider_touch_move(int x, int y) {
 
 bool ha_slider_touch_up(int x) {
     bool active = s_ha_drag.active;
-    bool send = active && !s_ha_drag.dead && !ha_page_covered() && ha_drag_same();
+    bool send = active && !s_ha_drag.dead && !page_covered() && ha_drag_same();
     int idx = s_ha_drag.idx;
     long value = active ? ha_drag_value(x) : -1;
     memset(&s_ha_drag, 0, sizeof(s_ha_drag));
@@ -1677,8 +1706,10 @@ static void render_device_page(bool preview) {
         }
         bool has_icon = !confirming && c && (resolve_button_icon_id(c->icon_id, dev_icon_path, sizeof(dev_icon_path)) ||
                               resolve_button_icon(NULL, c->name, dev_icon_path, sizeof(dev_icon_path)));
-        command_row(y, width, card_h, label, text_col, has_icon ? dev_icon_path : NULL,
-                    has_icon && (c->flags & RF_BTN_FLAG_ICON_ONLY) != 0);
+        bool icon_only = has_icon && (c->flags & RF_BTN_FLAG_ICON_ONLY) != 0;
+        /* the label is centred in what the state mark leaves of the row; none while it asks to confirm */
+        int mark_w = c && !confirming ? ui_draw_state_mark(BROWSER_X, y, width, card_h, c->ui_state, c->ui_level, !icon_only) : 0;
+        command_row(y, icon_only ? width : width - mark_w, card_h, label, text_col, has_icon ? dev_icon_path : NULL, icon_only);
     }
     fb_clip_reset();
     render_scroll_thumb(&g, scroll);

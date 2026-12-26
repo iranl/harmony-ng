@@ -30,6 +30,8 @@ static void frame(uint8_t slot, uint8_t type, const uint8_t *payload, size_t len
     handle_rf_frame(&f);
 }
 
+void hub_rf_wire_cmdstate(void); /* rf_main.c: what main() sets up for rf_cmdstate.c */
+
 int main(void) {
     int sv[2];
     if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) != 0) return 1;
@@ -156,6 +158,12 @@ int main(void) {
     g_remote_versions[0].caps = 0x07;
     snprintf(g_remote_versions[0].remote_id, sizeof(g_remote_versions[0].remote_id), "%s", "20200101000000-000001");
     g_remote_batteries[0].percent = 80;
+    /* which button of its config sends which command (rf_cmdstate.h) */
+    hub_rf_wire_cmdstate();
+    for (int i = 1; i <= 2; i++) {
+        FILE *uf = fopen(i == 1 ? "/data/harmony/rf_ui_targets_1.txt" : "/data/harmony/rf_ui_targets_2.txt", "w");
+        if (uf) { fputs("v5\n1 0 0\t12\tLamp\n", uf); fclose(uf); }
+    }
     frame(1, RF_MSG_UNPAIR_NOTIFY, NULL, 0);
 
     uint8_t out[64];
@@ -170,6 +178,8 @@ int main(void) {
     CHECK(g_remote_versions[0].remote_id[0] == '\0' && g_remote_batteries[0].percent == 0,
           "slot 1 kept unit id '%s' and battery %u%%", g_remote_versions[0].remote_id, g_remote_batteries[0].percent);
     CHECK(g_paired_remotes[1].active, "control: slot 2 must stay paired");
+    CHECK(access("/data/harmony/rf_ui_targets_1.txt", F_OK) != 0, "slot 1 kept the command targets of the gone remote");
+    CHECK(access("/data/harmony/rf_ui_targets_2.txt", F_OK) == 0, "control: slot 2 keeps its command targets");
 
     /* 2. The settings API stored noScreen and powerDebug; the remote's backup follows the push.
      * A remote is paired into slot 1 again first: the released slot takes no frames before (#935) */

@@ -229,6 +229,29 @@ static void set_view(const render_options_t *o) {
     }
 }
 
+/* --ui-state: each item applied as the remote applies an RF_MSG_UI_STATE frame */
+static void apply_ui_state_spec(const char *spec) {
+    if (!spec) return;
+    char buf[512];
+    snprintf(buf, sizeof(buf), "%s", spec);
+    for (char *tok = strtok(buf, ","); tok; tok = strtok(NULL, ",")) {
+        unsigned a = 0, b = 0, lv = RF_UI_LEVEL_NONE;
+        char val[16] = {0};
+        uint8_t p[25] = {0};
+        p[0] = g_config_version;
+        p[1] = 1;
+        if (sscanf(tok, "b%u=%15s", &a, val) == 2) p[2] = RF_UI_KIND_BUTTON;
+        else if (sscanf(tok, "d%u.%u=%15s", &a, &b, val) == 3) p[2] = RF_UI_KIND_DEV_CMD;
+        else continue;
+        if (strncmp(val, "on", 2) == 0 && val[2]) lv = (unsigned)atoi(val + 2);
+        p[3] = (uint8_t)a;
+        p[4] = (uint8_t)b;
+        p[5] = strncmp(val, "on", 2) == 0 ? RF_UI_STATE_ON : strcmp(val, "off") == 0 ? RF_UI_STATE_OFF : RF_UI_STATE_UNKNOWN;
+        p[6] = (uint8_t)lv;
+        apply_ui_state(p, sizeof(p));
+    }
+}
+
 void render_load(const render_options_t *o) {
     g_language = remote_lang_from_code(o->language);
     g_remote_skin_id = (uint8_t)o->skin;
@@ -246,6 +269,7 @@ void render_load(const render_options_t *o) {
                   : o->layout && strcmp(o->layout, "list") == 0 ? HOME_LAYOUT_LIST
                   : o->layout && strcmp(o->layout, "carousel") == 0 ? HOME_LAYOUT_CAROUSEL : HOME_LAYOUT_THEME;
     load_rf_config();
+    apply_ui_state_spec(o->ui_state);
     load_wallpaper_asset();
     g_rf_link_connected = !o->no_hub;
     /* Samples behind the link indicator, as the remote records them over the last 30 s */

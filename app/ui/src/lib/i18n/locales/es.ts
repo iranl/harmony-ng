@@ -1946,6 +1946,7 @@ const es: Catalog = {
     keypad_hint:
       'Las flechas mueven, Intro es OK, Retroceso es Atrás; las teclas multimedia reproducen, pausan y avanzan.',
     volume_overline: 'Vol',
+    below_arrows: 'Debajo de las flechas',
     modes: 'Modo del mando',
     mode_buttons: 'Botones',
     mode_keyboard: 'Teclado',
@@ -3716,6 +3717,17 @@ const es: Catalog = {
     copy: 'Copiar',
     copied: 'Tiempos copiados',
     copy_failed: 'No se pudieron copiar los tiempos',
+  },
+  usb_boot: {
+    title: 'Arrancar desde USB',
+    running: 'Funcionando desde la memoria USB: {name}',
+    boots_next: 'Arranca a continuación',
+    boot_next: 'Arrancar a continuación',
+    flash: 'La memoria flash del Hub',
+    flash_note: 'Arranca cuando la memoria USB no está o no hay ningún sistema elegido',
+    use_flash: 'Usar la flash',
+    note: 'La elección se aplica en el próximo reinicio. Si un sistema no arranca, arranca la flash en su lugar. La memoria USB se vuelve a intentar tras el siguiente arranque correcto de la flash y tras un corte de corriente.',
+    action_failed: 'El Hub lo rechazó: {error}',
   },
   combine: {
     intro:
