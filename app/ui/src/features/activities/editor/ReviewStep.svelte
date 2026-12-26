@@ -9,6 +9,7 @@
     deviceInput,
     draftDevices,
     inputCommands,
+    inputInCondition,
     type ActivityDraft,
     type DraftProblem,
   } from '../draft';
@@ -34,13 +35,17 @@
   let { draft, devices, problems, powerOff, buttons, onopen }: Props = $props();
 
   const chosen = $derived(draftDevices(draft, devices));
+  const inputOf = (device: Device) =>
+    deviceInput(draft, device) ??
+    t(
+      inputInCondition(draft, device)
+        ? 'activity_editor.input_in_condition'
+        : 'activity_editor.no_input',
+    );
   const inputs = $derived(
     chosen
       .filter((device) => inputCommands(device).length > 0)
-      .map(
-        (device) =>
-          `${device.name}: ${deviceInput(draft, device) ?? t('activity_editor.no_input')}`,
-      ),
+      .map((device) => `${device.name}: ${inputOf(device)}`),
   );
 
   const stepCount = $derived(

@@ -22,6 +22,7 @@ import speakerSimpleHigh from '@phosphor-icons/core/assets/regular/speaker-simpl
 import sunHorizon from '@phosphor-icons/core/assets/regular/sun-horizon.svg?raw';
 import televisionSimple from '@phosphor-icons/core/assets/regular/television-simple.svg?raw';
 import television from '@phosphor-icons/core/assets/regular/television.svg?raw';
+import thermometer from '@phosphor-icons/core/assets/regular/thermometer-simple.svg?raw';
 import vinylRecord from '@phosphor-icons/core/assets/regular/vinyl-record.svg?raw';
 import type { Device } from '../services/types';
 import { phosphorPaths } from './phosphor';
@@ -179,6 +180,7 @@ const HA_GROUP_PATHS: Readonly<Record<string, readonly string[]>> = {
   media_player: speakerPaths,
   cover: icon(garage),
   scene: icon(magicWand),
+  climate: icon(thermometer),
 };
 
 /**

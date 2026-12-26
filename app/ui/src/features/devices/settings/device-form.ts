@@ -8,7 +8,6 @@ import {
 import type {
   ActivityStep,
   Device,
-  DeviceInput,
   StateProbe,
   StateSource,
   StoredSequence,
@@ -16,10 +15,12 @@ import type {
 import { commandStep, readSequence, stepKind } from '../../activities/sequence';
 import {
   filledInputs,
+  hasInputMenu,
   hasInputProblems,
   inputCommands,
   inputProblems,
   readInputs,
+  type InputRow,
 } from './device-inputs';
 
 /**
@@ -42,8 +43,8 @@ const HUB_DELAYS_MS = {
 } as const;
 /** Frames a press sends after the first; the Hub sends 3 without a value. */
 export const PRESS_REPEATS = { min: 0, max: 20, hubDefault: 3 } as const;
-/** The legacy page's bounds; the Hub reconnects for 60 s and waits 2 s after the trigger without a value (hw_action.c). */
-export const BT_DURATION_S = { min: 1, max: 120, hubDefault: 60 } as const;
+/** The legacy page's bounds, and 0 for no limit; without a value the Hub has none and waits 2 s after the trigger (hw_action.c). */
+export const BT_DURATION_S = { min: 0, max: 120, hubDefault: 0 } as const;
 export const BT_DELAY_S = { min: 0, max: 60, hubDefault: 2 } as const;
 
 /** The blasters a port mask drives (docs/API.md 3.1), in the legacy list's order. */
@@ -120,7 +121,7 @@ export interface DeviceForm {
   probePort: number;
   probeUrl: string;
   /** The inputs as typed: a save trims the names and leaves out the empty rows. */
-  inputs: DeviceInput[];
+  inputs: InputRow[];
 }
 
 /** What the page shows of a device, by how the Hub reaches it. */
@@ -483,7 +484,8 @@ export function formProblem(device: Device, form: DeviceForm): MessageKey | null
       return 'device_settings.step_command_required';
     }
   }
-  if (!kinds.ha && hasInputProblems(inputProblems(form.inputs, inputCommands(device)))) {
+  const inputs = inputProblems(form.inputs, inputCommands(device), hasInputMenu(device));
+  if (!kinds.ha && hasInputProblems(inputs)) {
     return 'device_inputs.invalid';
   }
   if (kinds.bluetooth) {

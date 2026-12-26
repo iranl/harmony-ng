@@ -327,21 +327,25 @@ echo "rc=$?"
         self.assertEqual((self.root / "data/harmony/kernel_retry").read_text().strip(), "9.9.9")
 
     def test_stick_system_whose_copies_went_meanwhile_leaves_the_folder(self):
-        """usb_boot.sh update between the download and the renames: it removed this update's copies
-        and put its own kernel and waiting root in place; those stay, with their tag"""
+        """another tool between the download and the renames: it removed one of this update's copies
+        or both, and put its own kernel and waiting root in place; those stay, with their tag"""
         s = self.stick_release()
-        self.harness.write_text(self.harness.read_text().replace(
-            "kernel6_stick() {",
-            "kernel6_stick() { rm -f \"$K6_STICK/uImage.tmp\" \"$K6_STICK/rootfs.sqfs.tmp\"; "
-            "printf P > \"$K6_STICK/uImage\"; printf p > \"$K6_STICK/rootfs.sqfs.new\"; "
-            "echo 50505050 > \"$K6_STICK/rootfs.sqfs.new.kernel\";", 1))
-        out = self.run_it()
-        self.assertIn("rc=3", out)
-        self.assertIn("copies on the USB stick are gone", out)
-        self.assertEqual((s / "uImage").read_bytes(), b"P")
-        self.assertEqual((s / "rootfs.sqfs.new").read_bytes(), b"p")
-        self.assertEqual((s / "rootfs.sqfs.new.kernel").read_text(), "50505050\n")
-        self.assertEqual((self.root / "data/harmony/kernel_retry").read_text().strip(), "9.9.9")
+        harness = self.harness.read_text()
+        for gone in (("uImage.tmp", "rootfs.sqfs.tmp"), ("rootfs.sqfs.tmp",), ("uImage.tmp",)):
+            with self.subTest(gone=gone):
+                rm = " ".join(f'"$K6_STICK/{n}"' for n in gone)
+                self.harness.write_text(harness.replace(
+                    "kernel6_stick() {",
+                    f"kernel6_stick() {{ rm -f {rm}; "
+                    "printf P > \"$K6_STICK/uImage\"; printf p > \"$K6_STICK/rootfs.sqfs.new\"; "
+                    "echo 50505050 > \"$K6_STICK/rootfs.sqfs.new.kernel\";", 1))
+                out = self.run_it()
+                self.assertIn("rc=3", out)
+                self.assertIn("copies on the USB stick are gone", out)
+                self.assertEqual((s / "uImage").read_bytes(), b"P")
+                self.assertEqual((s / "rootfs.sqfs.new").read_bytes(), b"p")
+                self.assertEqual((s / "rootfs.sqfs.new.kernel").read_text(), "50505050\n")
+                self.assertEqual((self.root / "data/harmony/kernel_retry").read_text().strip(), "9.9.9")
 
     OLD = ["rootfs.sqfs", "uImage"]
 
@@ -1341,9 +1345,8 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertFalse(retry.exists())
         self.assertTrue(self.mark.exists())
 
-    def test_failed_kernel_step_waits_for_an_activity_switch(self):
-        """After code 2 or 3 the services restart, as at the normal end not in the middle of an
-        activity switch: the package's busybox answers the activity query "busy" twice"""
+    def activity_busy_twice(self) -> None:
+        """The package's busybox answers the activity query "busy" twice, then "idle"; act_calls counts"""
         r = self.root
         busy = '{"activity":"10","state":1,"busy":true,"queued":null,"sending":true}'
         idle = '{"activity":"10","state":2,"busy":false,"queued":null,"sending":false}'
@@ -1355,12 +1358,30 @@ class DoApplyKernel6(unittest.TestCase):
                   '    esac\n')
         self.u.new_files["bin/busybox"] = tua.FAKE_BUSYBOX.replace(anchor, answer + anchor)
         self.u.serve_bundle()
+
+    def test_failed_kernel_step_waits_for_an_activity_switch(self):
+        """After code 2 or 3 the services restart, as at the normal end not in the middle of an
+        activity switch"""
+        r = self.root
+        self.activity_busy_twice()
         (r / "flash_rc3").write_text("")
         a = self.apply()
         (r / "flash_rc3").unlink()
         self.assertIn("can be restarted", a.stdout)
         self.assertIn("An activity switch is running", a.stdout)
         self.assertIn("init.sh restart", self.u.restarted())
+
+    def test_kernel_step_waits_before_it_stops_the_radios(self):
+        """hub_rf and hub_btstack send the steps of an activity switch: the kernel step stops them
+        once the switch is over, and stages no root file system before that"""
+        r = self.root
+        self.activity_busy_twice()
+        self.u.write(r / "fakebin/killall",
+                     f"#!/bin/sh\ncase \"$*\" in *hub_rf*) cat '{r}/act_calls' > '{r}/calls_at_stop' 2>/dev/null ;; esac\n", 0o755)
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertEqual((r / "calls_at_stop").read_text(), "4\n", "stopped while the switch still ran")
+        self.assertLess(a.stdout.index("Activity switch finished"), a.stdout.index("kernel written"), a.stdout)
 
     def test_kill_during_the_kernel_write(self):
         """The apply subshell killed with -9 while flash-image runs: apply_locked waits for the

@@ -616,6 +616,7 @@ void *rx_worker(void *arg) {
         ssize_t n = read(g_rf_fd, buf, sizeof(buf));
         if (n > 0) {
             read_errors = 0;
+            g_radio_heard = true;
             g_rf_key_rx_ms = get_monotonic_ms(); /* a key's arrival, as close to the read as it gets */
             handle_rf_packet(buf, (size_t)n);
             g_rf_key_rx_ms = 0;

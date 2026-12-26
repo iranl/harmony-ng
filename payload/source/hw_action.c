@@ -963,7 +963,7 @@ static void check_and_trigger_bt_reconnect_for_command(const cJSON *devs, const 
             if (cJSON_IsNumber(jd_dur) && jd_dur->valuedouble > 0) dur = (int)jd_dur->valuedouble;
             else if (cJSON_IsString(jd_dur) && jd_dur->valuestring) dur = atoi(jd_dur->valuestring);
         }
-        if (dur <= 0) dur = 60;
+        if (dur < 0) dur = 0; /* 0, not set: no limit */
 
         char trig_did_buf[64] = {0};
         cJSON *j_trig_dev = cJSON_GetObjectItemCaseSensitive(dev, "btTriggerDeviceId");
@@ -1353,6 +1353,19 @@ static int in_power_sequence(const cJSON *dev, const char *dev_id, const char *c
     return 0;
 }
 
+/* The device's power-on (on 1) or power-off sequence has a command of the device that does only that
+ * (seq_is_discrete() of orchestrator_queue.c) */
+static int sequence_is_discrete(const cJSON *dev, const char *dev_id, int on) {
+    const cJSON *c;
+    cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(dev, "commands")) {
+        char cls[16];
+        const char *name = json_text(c, "name");
+        ha_command_class(json_text(c, "class"), name, cls, sizeof(cls));
+        if (strcmp(cls, on ? "power_on" : "power_off") == 0 && in_power_sequence(dev, dev_id, name, on)) return 1;
+    }
+    return 0;
+}
+
 /* What the command does to its device's power or input: by its class, as cmd_is_power() of
  * orchestrator_queue.c tells it, else what the step that sends it says (ha_send_ctx_t), which also
  * knows which way its toggle goes and where a menu walk ends. *input: the name in the device's
@@ -1364,7 +1377,8 @@ static sr_kind_t command_does(const cJSON *dev, const char *dev_id, const cJSON 
     int does = g_ha_ctx ? g_ha_ctx->does : SR_CMD_NONE;
     *input = 0;
     if (!cls && ha) cls = ha->cls;
-    if (!cls && in_power_sequence(dev, dev_id, command, 1) && in_power_sequence(dev, dev_id, command, 0)) cls = "power_toggle";
+    if (!cls && in_power_sequence(dev, dev_id, command, 1) && in_power_sequence(dev, dev_id, command, 0) &&
+        !(sequence_is_discrete(dev, dev_id, 1) && sequence_is_discrete(dev, dev_id, 0))) cls = "power_toggle";
     if (!cls) {
         ha_command_class(NULL, command, by_name, sizeof(by_name));
         cls = by_name;
@@ -1615,8 +1629,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     }
 
     /* also for a Home Assistant command once its gates passed: 12.3 counts a btTriggerDeviceId
-     * that names a HomeAssistant device among its references, so the trigger has to fire */
-    if (!t_skip_reason)
+     * that names a HomeAssistant device among its references, so the trigger has to fire. Once for a
+     * held key, at its press: a beat would start bt_reconnect.sh and its wait over */
+    if (!t_skip_reason && action != HW_BTN_ACTION_REPEAT && action != HW_BTN_ACTION_RELEASE)
         check_and_trigger_bt_reconnect_for_command(devs, target_id_str[0] ? target_id_str : target, dev_name, command);
 
     /* The code as saved (the device list stays held until the send is done): a copy of 4095

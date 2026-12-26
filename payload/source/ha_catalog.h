@@ -13,7 +13,7 @@
  *    "stateSource": "ha" (only for an entry with "state": true), "powerOnDelay", ...,
  *    "ha": {"key", "exported"},
  *    "commands": [{"id", "name", "label", "transport": "ha", "kind", "options", "class",
- *                  "stateField", "range", "ha": {"key", "exported"}}]}
+ *                  "stateField", "range", "step", "unit", "ha": {"key", "exported"}}]}
  * A Combined device's command on the "ha" transport: {"id", "name", "transport": "ha",
  *   "ha": {"device": "<id of a HomeAssistant device>", "key": "<command key>"}}.
  */
@@ -33,6 +33,9 @@ extern "C" {
 #define HA_GROUP_MAX 32
 #define HA_TEXT_MAX 63           /* names, labels, area, the instance name (bytes) */
 #define HA_OPTION_MAX 31
+#define HA_UNIT_MAX 15           /* the unit of a level's range (bytes) */
+#define HA_RANGE_MIN (-999)      /* and its ends */
+#define HA_RANGE_MAX 9999
 #define HA_RETIRED_MAX 256       /* haRetiredIds keeps the last 256 */
 #define HA_ERR_MAX 256
 #define HA_ID_MAX 2000000000L    /* higher device ids are not counted: max + 1 stays in a 32-bit long */

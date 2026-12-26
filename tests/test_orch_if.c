@@ -1273,6 +1273,21 @@ static void c_dry_run(void) {
     }
 }
 
+/* A key held by the last step after the Switched one: trueEndMs counts the hold, as before the Switched step */
+#define HELD "{\"type\":\"Command\",\"deviceId\":\"key\",\"command\":\"B\",\"delay\":100,\"hold\":3000}"
+static void c_dry_hold(void) {
+    static char text[32768];
+    begin(ACT("a", "", S("key", "A") "," HELD "," SWITCHED, "", "") "," ACT("b", "", S("key", "A") "," SWITCHED "," HELD, "", ""), "-1");
+    for (const char *id = "a"; *id; id = *id == 'a' ? "b" : "") {
+        CHECK(orch_switch_activity(id, 1, text, sizeof(text)) == 0);
+        cJSON *j = cJSON_Parse(text);
+        CHECK(j);
+        note("%s %d %d", id, cJSON_GetObjectItem(j, "switchedDurationMs")->valueint, cJSON_GetObjectItem(j, "trueEndMs")->valueint);
+        cJSON_Delete(j);
+    }
+    EXPECT("0 a 3200 3200\n0 b 100 3200\n");
+}
+
 /* A step the Hub cannot run: that activity is not started and says why, the others work; leaving it and Power
  * Off send the steps they know */
 static void c_unknown_step(void) {
@@ -1451,6 +1466,7 @@ int main(int argc, char **argv) {
         {"the other track", c_other_track},
         {"the device waited for", c_waits_for},
         {"dry run", c_dry_run},
+        {"dry run of a held key", c_dry_hold},
         {"unknown step", c_unknown_step},
         {"power off anyway", c_off_anyway},
         {"a plan that is cut", c_cut},

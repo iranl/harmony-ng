@@ -34,6 +34,7 @@ class FakeGitHub(BaseHTTPRequestHandler):
     no_write = False   # a token without the gist scope: writes answer 404, a read of a secret gist works
     no_read = False    # and its reads too, unlike one without a token
     refuse = False     # every PATCH answers 422
+    expired = False    # the token is no longer taken: 401
     cut = False        # the connection breaks after the first file of a gist that is read
 
     def log_message(self, *a):
@@ -52,7 +53,7 @@ class FakeGitHub(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(n) or b"{}")
 
     def authorized(self):
-        return self.headers.get("Authorization") == "Bearer " + TOKEN
+        return not FakeGitHub.expired and self.headers.get("Authorization") == "Bearer " + TOKEN
 
     def do_GET(self):
         self.calls.append(("GET", self.path))
@@ -269,6 +270,19 @@ class GistBackupTest(unittest.TestCase):
         self.assertEqual(hub.http_post("/api/backup/gist/delete", {"name": name}, timeout=30)[0], 502)
         self.assertIn("g3", FakeGitHub.gists)
         self.assertEqual(len(self.status()["files"]), 2)
+
+        # an expired token: the status says why and the next automatic try is a day later, not every
+        # hour; the token entered again ends that
+        self.assertEqual(hub.http_post("/api/backup/gist", {"enabled": True})[0], 200)
+        self.wait_done()
+        FakeGitHub.expired = True
+        self.assertEqual(hub.http_post("/api/backup/gist/run", {})[0], 202)
+        s = self.wait_done()
+        self.assertIn("refused the token", s["last_error"])
+        self.assertEqual(s["next_auto"], s["last_try"] + 86400)
+        FakeGitHub.expired = False
+        st, body = hub.http_post("/api/backup/gist", {"token": TOKEN}, timeout=30)
+        self.assertEqual((st, body["last_error"], body["next_auto"]), (200, "", body["last_try"] + 3600))
 
         st, body = hub.http_post("/api/backup/gist", {"forget": True})
         self.assertEqual(st, 200, body)

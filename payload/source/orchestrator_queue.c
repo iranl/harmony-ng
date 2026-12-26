@@ -157,19 +157,33 @@ static const struct ir_command *dev_command(const struct ir_device *dev, const c
     return NULL;
 }
 
+/* 1 when the device's power-on (on = 1) or power-off sequence has a command of the device that does only
+ * that: PowerOn or PowerOff, by class or name. One the device does not have (a receiver's) does not count. */
+static int seq_is_discrete(const struct ir_device *dev, int on) {
+    int n = on ? dev->power_on_count : dev->power_off_count;
+    const struct activity_step *seq = on ? dev->power_on_steps : dev->power_off_steps;
+    for (int k = 0; seq && k < n; k++) {
+        const struct ir_command *c = dev_command(dev, seq[k].command);
+        if (c && strcmp(c->cls, on ? "power_on" : "power_off") == 0) return 1;
+    }
+    return 0;
+}
+
 /* 1 when command is a power command of the device, on (1) or off (0), the toggle counting for
  * both: by its class, the explicit one ("class", docs/API.md 3.5) or the one of its name; for a
  * HomeAssistant device never by name alone (12.2: a scene named "Power" is not a power command). A command that both power sequences of the device name is
  * its toggle, whatever its name: the stock migration keeps a toggle's own name (a toggle-only
  * device gets it as its power-on and power-off sequence), and sending it as a plain command
- * switched an "on" device off. */
+ * switched an "on" device off. Not when both sequences are discrete: a command beside PowerOn and
+ * PowerOff is one like any other (a plugin's CheckPower, which only asks for the state). */
 static int cmd_is_power(const struct ir_inventory *inv, const char *dev_id, const char *command, int on) {
     const struct ir_device *dev = inv_device(inv, dev_id);
     const struct ir_command *c = dev_command(dev, command);
     if (dev && dev->is_ha && !c) return 0;
     if (c && by_class(dev, c))
         return strcmp(c->cls, on ? "power_on" : "power_off") == 0 || strcmp(c->cls, "power_toggle") == 0;
-    if (dev && in_power_seq(dev, command, 1) && in_power_seq(dev, command, 0)) return 1;
+    if (dev && in_power_seq(dev, command, 1) && in_power_seq(dev, command, 0) &&
+        !(seq_is_discrete(dev, 1) && seq_is_discrete(dev, 0))) return 1;
     return strcasecmp(command, on ? "PowerOn" : "PowerOff") == 0 || strcasecmp(command, "PowerToggle") == 0 ||
            strcasecmp(command, "Power") == 0;
 }
@@ -220,6 +234,8 @@ static void append_device_power(orch_step_t *main_steps, size_t *count, size_t m
                          "%s %s: Delay %dms", pfx, dev->name, st->delay_ms);
             } else if (strcasecmp(st->type, "BTCommand") == 0) {
                 main_steps[main_count].type = STEP_ACT_BTHID;
+                /* the device picks the Bluetooth host the key goes to, as in append_orch_step() */
+                strncpy(main_steps[main_count].device_id, st->device_id, sizeof(main_steps[main_count].device_id) - 1);
                 strncpy(main_steps[main_count].command_name, st->command, sizeof(main_steps[main_count].command_name) - 1);
                 main_steps[main_count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
                 snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
@@ -580,11 +596,13 @@ static void state_to_hint(const char *dev_id) {
 /* A power-off step (PowerOff, PowerToggle, Power; for a HomeAssistant device by class:
  * cmd_is_power()) of a stop sequence, or of a configured PowerOff activity's start sequence, for a
  * device the Hub switched off: left out, it would send the power off again (a toggle would
- * switch it on). One that only its state says is off keeps the step (skip_rule()). */
+ * switch it on). One that only its state says is off keeps the step (skip_rule()), and so does a discrete
+ * one long after the Hub's own (again). */
 static int is_power_off_of(const orch_step_t *s, const char *dev_id);
 static int cold_power_off_step(const struct ir_inventory *inv, const struct activity_step *st) {
     const orch_warm_t *h = st->device_id[0] ? hint_entry(st->device_id, 1) : NULL;
     if (!h || h->by_state || !cmd_is_power(inv, st->device_id, st->command, 0)) return 0;
+    if (h->again && !cmd_is_power(inv, st->device_id, st->command, 1)) return 0;
     printf("[*] Orch: %s of device %s left out: it is off already\n", st->command,
            st->device_id);
     return 1;
@@ -1165,7 +1183,8 @@ void orch_plan_times(const orch_step_t *steps, size_t count, const orch_bg_step_
     *switched_at_ms = *true_end_ms = switched_ms;
     for (size_t b = 0; b < bg_count; b++) {
         if (bg[b].step.level || bg[b].step.not_taken) continue;
-        uint32_t end = (bg[b].anchor_step == 1 ? stop_ms : switched_ms) + bg[b].relative_offset_ms + bg[b].step.delay_ms;
+        uint32_t end = (bg[b].anchor_step == 1 ? stop_ms : switched_ms) + bg[b].relative_offset_ms +
+                       bg[b].step.delay_ms + bg[b].step.hold_ms;
         if (end > *true_end_ms) *true_end_ms = end;
     }
 }
@@ -1358,7 +1377,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
                  * never on: not sent (a toggle would switch it on); the link is still closed, as
                  * after a stop sequence's */
                 const orch_warm_t *off = hint_entry(dev_id, 1);
-                if (in_stop_seq || (!dev_on(dev_id, leaving_devs) && !(off && off->by_state))) {
+                if (in_stop_seq || (!dev_on(dev_id, leaving_devs) && !(off && (off->by_state || off->again)))) {
                     if (defer_bt) deferred_bt[deferred_bt_n++] = dev;
                     else if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
                     continue;
@@ -1713,6 +1732,8 @@ static int build_device_power_inv(const struct ir_inventory *ir_inv, const char 
         device_view_t v;
         device_state_view(dev->id, &v);
         int matches = use_state && v.power == (on ? 1 : 0);
+        info->state_other = v.power == (on ? 0 : 1);
+        info->power_on_delay = dev->power_on_delay > 0 ? (uint32_t)dev->power_on_delay : 0;
         size_t w = 0, cmds = 0;
         int after_skip = 0;
         for (size_t i = 0; i < count; i++) {
@@ -1727,8 +1748,11 @@ static int build_device_power_inv(const struct ir_inventory *ir_inv, const char 
             if (after_skip && steps[i].type == STEP_ACT_DELAY) continue;
             after_skip = 0;
             if (steps[i].type != STEP_ACT_DELAY) cmds++;
+            int toggles = step_is_power_toggle(ir_inv, &steps[i]) || macro_toggles(ir_inv, &steps[i]);
+            if (toggles) info->toggles = 1;
             /* which failed step uncounts the device (orch_tick): a power command of this direction */
             steps[i].power_cmd = (uint8_t)step_is_power(ir_inv, &steps[i], on);
+            if (steps[i].power_cmd && !toggles) info->discrete = 1;
             if (steps[i].power_cmd) set_power(ir_inv, &steps[i], dev->id, on ? ORCH_DIR_ON : ORCH_DIR_OFF, 0);
             if (w != i) steps[w] = steps[i];
             w++;
@@ -1813,7 +1837,8 @@ int orch_device_power_on_kind_inv(const struct ir_inventory *inv, const char *de
 
 /* How a step powers its device off: 0 not at all, 1 with a discrete power off, 2 with a toggle. A
  * Home Assistant command by its class (12.2); else PowerOff is discrete, and PowerToggle, Power and
- * a command that both power sequences of the device name are toggles (cmd_is_power()). */
+ * a command that both power sequences of the device name are toggles, unless both are discrete
+ * (cmd_is_power()). */
 static int step_power_off_kind(const struct ir_inventory *inv, const orch_step_t *s) {
     if (s->type != STEP_ACT_DEVICE_CMD || !s->device_id[0]) return 0;
     char cls[16];
@@ -1893,6 +1918,7 @@ int orch_build_off_resend(orch_step_t *steps, size_t max, size_t *count_out) {
         return -1;
     }
     if (load_ir_inventory(ir) != 0) {
+        free_activity_inventory(acts);
         free(acts);
         free(ir);
         return -1;
@@ -1900,6 +1926,7 @@ int orch_build_off_resend(orch_step_t *steps, size_t max, size_t *count_out) {
     int rc = build_off_resend_inv(acts, ir, steps, max, count_out);
     free_ir_inventory(ir);
     free(ir);
+    free_activity_inventory(acts);
     free(acts);
     return rc;
 }

@@ -7,6 +7,8 @@
  * - D: the 4A first, so the first push already goes to slot 4: still exactly one push.
  * - A push skipped while a remote update is prepared (status 3) is pushed once the update ended
  *   without installing; after an installed update it is left to the remote's own request.
+ * - A push skipped while a remote plugin is sent is pushed after it, also when a remote update was
+ *   installed some time before (its status stays): it was dropped as if that update just ended.
  * BASE_CONTROL builds it against a tree without the fix (stubs for the new calls). */
 #undef main
 #include <stdio.h>
@@ -25,6 +27,10 @@
 int rf_config_push_retry_skipped(void) { return 0; }
 static bool rf_config_push_active(void) { return g_config_push_running; }
 #endif
+
+/* a plugin package on its way to a remote */
+static volatile bool s_plugin_busy;
+bool __wrap_rf_plugin_busy(void) { return s_plugin_busy; }
 
 static int s_failures;
 #define CHECK(cond, ...) do { if (!(cond)) { printf("  [FAIL] " __VA_ARGS__); printf("\n"); s_failures++; } \
@@ -160,6 +166,17 @@ int main(int argc, char **argv) {
         CHECK(rf_config_push_retry_skipped() == 0, "after an installed update the remote's own request pushes");
         wait_drain(1000);
         CHECK(s_cfg_end[1] == 0, "nothing pushed then (CONFIG_END to slot 1: %d)", s_cfg_end[1]);
+
+        printf("[-] Config push skipped during a plugin transfer, that update long over\n");
+        s_plugin_busy = true;
+        config_push_worker(NULL);
+        CHECK(rf_config_push_retry_skipped() == 0, "no push while the plugin is sent");
+        s_plugin_busy = false;
+        started = rf_config_push_retry_skipped();
+        wait_pushes_done();
+        CHECK(started == 1 && s_cfg_end[1] > 0, "the skipped push runs after the transfer (CONFIG_END to slot 1: %d)",
+              s_cfg_end[1]);
+        CHECK(rf_config_push_retry_skipped() == 0, "and only once");
         g_rf_ota.status_code = 0;
     }
 

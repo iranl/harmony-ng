@@ -15,12 +15,19 @@
  *   - host table: no gap_disconnect(0) for a host that never had a link, a host that cannot be
  *     tried now waits for its turn, the pinned BLE remote is found in bt_remote_map.json, the
  *     default-host scan stays inside its buffer, the status file is replaced whole
+ *   - the seconds of connect_host end the attempts to connect the host: the loop, a page that fails
+ *     after it and the host's turn in the queue; a new key starts them again. Without them there is
+ *     no limit
  *   - BLE: forget cancels a connection being set up; the key store gets a record only on change
  *   - link ends for hub_daemon's device state (docs/API.md 13.2): a connection attempt that gets
  *     no answer is "timeout", one the Hub cancelled or a link it closed itself (disconnect_host,
  *     pairing mode) is "hub", another failure "failed", each with the time; a connected host
- *     shows none */
+ *     shows none
+ *   - a host whose link was lost is connected again when the running activity uses it, also when
+ *     keys go to another host; one that closed its link itself, or that the activity does not use,
+ *     is left alone */
 #include "bt_fake_btstack.h"
+#define ACTIVITIES_FILE TEST_DIR "/activities.json"
 
 /* ---- the code ---- */
 #include "../payload/source/hub_btstack/bt_state.c"
@@ -327,6 +334,18 @@ static void test_hosts(void) {
     CHECK(get_pinned_target(a) == 1 && a[5] == 0x05, "the remote's address is found in bt_remote_map.json");
     write_file(MAP_FILE, "{\"remote\":{}}");
     CHECK(get_pinned_target(a) == 0, "a map without an address pins nothing");
+    /* a map with some keys is longer than 1 KB */
+    char *keys = malloc(20000);
+    int kl = snprintf(keys, 20000, "{\"remote\":{\"bdaddr\":\"00:11:22:33:44:06\"},\"activities\":{\"1\":{\"k0\":{}");
+    for (int i = 1; i < 200; i++)
+        kl += snprintf(keys + kl, 20000 - (size_t)kl, ",\"k%d\":{\"action\":\"device_cmd\",\"deviceId\":\"1\",\"command\":\"Up\"}", i);
+    kl += snprintf(keys + kl, 20000 - (size_t)kl, "}}}");
+    write_file(MAP_FILE, keys);
+    free(keys);
+    CHECK(get_pinned_target(a) == 1 && a[5] == 0x06, "the address in a map of %d bytes is found", kl);
+    CHECK(get_pinned_target(a) == 1 && a[5] == 0x06, "also when asked again (the map is read once)");
+    write_file(MAP_FILE, "{\"remote\":{}}");
+    CHECK(get_pinned_target(a) == 0, "and is gone once the map has none");
 
     unlink(HOST_TARGET_FILE);
     char big[4200];
@@ -378,6 +397,48 @@ static void host_json(const char *st, const char *addr, char *out, size_t cap) {
     if (n >= cap) n = cap - 1;
     memcpy(out, p, n);
     out[n] = '\0';
+}
+
+static void test_try_limit(void) {
+    printf("[-] the seconds of connect_host\n");
+    setup_hosts();
+    execute_btstack_cmd("connect_host 00:11:22:33:44:02 1");
+    CHECK(g_host_reconnect_active, "connect_host with 1 s: the loop runs");
+    g_host_connecting = false; /* the attempt had its 5 s */
+    fire(&g_host_reconnect_timer);
+    CHECK(g_host_reconnect_active && count_calls("hid_device_connect 02") == 2, "and tries again within the time");
+    usleep(1100 * 1000);
+    fire(&g_host_reconnect_timer);
+    CHECK(!g_host_reconnect_active, "after the time it ends (it went on for 25 attempts)");
+    host_open_failed(ADDR_B, 0, 0x04);
+    CHECK(!g_host_reconnect_active, "the page that fails afterwards does not start it again");
+    rq_push(ADDR_B);
+    host_reconnect_next();
+    CHECK(!g_host_reconnect_active && rq_count() == 0, "nor does its turn in the queue");
+    fifo_lines("TARGET 00:11:22:33:44:02\nCONSUMER 0223\n");
+    fire(&g_host_reconnect_timer);
+    CHECK(g_host_reconnect_active && g_pending_wake_btn[0], "a new key connects it again and is kept");
+    usleep(1100 * 1000);
+    fire(&g_host_reconnect_timer);
+    host_open_failed(ADDR_B, 0, 0x04);
+    CHECK(!g_host_reconnect_active, "for the same time again, not without a limit");
+
+    setup_hosts();
+    execute_btstack_cmd("connect_host 00:11:22:33:44:02 1");
+    execute_btstack_cmd("connect_host 00:11:22:33:44:02 0"); /* a device without the setting */
+    usleep(1100 * 1000);
+    fire(&g_host_reconnect_timer);
+    CHECK(g_host_reconnect_active, "0 seconds, or none: no limit");
+    stop_host_reconnect();
+    host_open_failed(ADDR_B, 0, 0x04);
+    CHECK(g_host_reconnect_active, "and a failed page starts the loop again while the activity runs");
+
+    setup_hosts();
+    execute_btstack_cmd("connect_host 00:11:22:33:44:02 1");
+    host_link_up(&g_hosts[1]);
+    usleep(1100 * 1000);
+    host_open_failed(ADDR_B, 0, 0x04);
+    CHECK(g_host_reconnect_active, "once the host has connected, the limit is gone");
 }
 
 static void test_link_ends(void) {
@@ -481,6 +542,75 @@ static void test_link_ends(void) {
           strstr(hj, "\"link_ms\": 0") == NULL, "a connected host shows no end, and the time its link came up (%s)", hj);
 }
 
+/* bt_main.c's events for a link that ends: the HID channel closes, then the ACL link is gone */
+static void link_ends(int i, uint8_t reason, unsigned int ms_between) {
+    hci_con_handle_t handle = g_hosts[i].acl_handle;
+    host_link_hid_closed(&g_hosts[i]);
+    g_hosts[i].connected = false;
+    g_hosts[i].hid_cid = 0;
+    g_hosts[i].acl_handle = HCI_CON_HANDLE_INVALID;
+    host_closed_reconnect();
+    g_hosts[i].link_ms -= ms_between;
+    host_link_lost(handle, reason);
+}
+
+/* both hosts connected, keys go to B; the running activity uses both */
+static void setup_two_links(void) {
+    setup_hosts();
+    g_hosts[0].acl_handle = 0x45;
+    g_hosts[1].connected = true;
+    g_hosts[1].hid_cid = 0x42;
+    g_hosts[1].acl_handle = 0x4d;
+    g_active_host_idx = 1;
+}
+
+static bool loop_for(const uint8_t addr[6]) {
+    return g_host_reconnect_active && memcmp(g_host_reconnect_target, addr, 6) == 0;
+}
+
+static void test_link_lost(void) {
+    printf("[-] a host that is not the target loses its link\n");
+    write_file(DEVICES_FILE, "{\"devices\":[{\"id\":\"1\",\"type\":\"BT\",\"bdaddr\":\"00:11:22:33:44:01\"},"
+                             "{\"id\":\"2\",\"type\":\"BT\",\"bdaddr\":\"00:11:22:33:44:02\"},"
+                             "{\"id\":\"3\",\"type\":\"BT\",\"bdaddr\":\"00:11:22:33:44:01\",\"btAutoReconnect\":0}]}");
+    write_file(ACTIVITIES_FILE, "{\"activities\":[{\"id\":\"1\",\"deviceIds\":[\"2\",\"1\"]},{\"id\":\"2\",\"deviceIds\":[\"2\"]},"
+                                "{\"id\":\"3\",\"deviceIds\":[\"2\",\"3\"]}]}");
+    setup_two_links();
+    link_ends(0, 0x08, 0);
+    CHECK(loop_for(ADDR_A) && count_calls("hid_device_connect 01") == 1, "lost (0x08): connected again, though keys go to B");
+    setup_two_links();
+    link_ends(0, 0x13, 0);
+    CHECK(!g_host_reconnect_active, "closed by the host (0x13), as a TV that switches off: left alone");
+    setup_two_links();
+    link_ends(0, 0x08, 20000);
+    CHECK(!g_host_reconnect_active, "its HID channel closed first, its radio off later: left alone");
+    setup_two_links();
+    snprintf(s_activity, sizeof(s_activity), "2");
+    link_ends(0, 0x08, 0);
+    CHECK(!g_host_reconnect_active, "the running activity does not use it: left alone");
+    setup_two_links();
+    snprintf(s_activity, sizeof(s_activity), "3");
+    link_ends(0, 0x08, 0);
+    CHECK(!g_host_reconnect_active, "its device does not reconnect by itself (btAutoReconnect 0): left alone");
+    setup_two_links();
+    snprintf(s_activity, sizeof(s_activity), "-1");
+    link_ends(0, 0x08, 0);
+    CHECK(!g_host_reconnect_active, "no activity runs: left alone");
+    setup_two_links();
+    execute_btstack_cmd("disconnect_host 00:11:22:33:44:01"); /* an activity's power off */
+    link_ends(0, 0x08, 0);
+    CHECK(!g_host_reconnect_active, "the Hub closed it: left alone");
+
+    setup_two_links();
+    link_ends(0, 0x08, 0);
+    link_ends(1, 0x13, 0);
+    CHECK(loop_for(ADDR_B) && rq_count() == 1, "the target closes its link during the loop for A: B first, A waits");
+    setup_two_links();
+    link_ends(1, 0x08, 0);
+    link_ends(0, 0x08, 0);
+    CHECK(loop_for(ADDR_B) && rq_count() == 1, "A is lost during the loop for the target: A waits");
+}
+
 static void test_live_keyboard(void) {
     setup_hosts();
     g_hosts[1].connected = true;
@@ -530,7 +660,9 @@ int main(void) {
     test_text();
     test_files();
     test_hosts();
+    test_try_limit();
     test_link_ends();
+    test_link_lost();
     test_live_keyboard();
     if (g_bthid_fifo_fd >= 0) close(g_bthid_fifo_fd);
     if (system("rm -rf " TEST_DIR) != 0) return 1;

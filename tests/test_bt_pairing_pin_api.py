@@ -177,6 +177,14 @@ def main():
                       "GET /api/remote-status reads the same long file (state %s, not idle)" % big["state"], "%s %s" % (st, r.get("state")))
                 remove_status()
 
+                # without a status file the pinned remote comes from its key map, read whole too
+                keys = {"key%d" % i: {"action": "device_cmd", "deviceId": "1", "command": "Up"} for i in range(60)}
+                ble_map = {"remote": {"bdaddr": "00:11:22:33:44:05"}, "activities": {"1": keys}}
+                hub.http_post("/api/remote-mapping-save", ble_map)
+                st, r = hub.http_get("/api/remote-status")
+                check(st == 200 and r.get("bdaddr") == "00:11:22:33:44:05",
+                      "GET /api/remote-status finds the address in a %d byte map" % len(json.dumps(ble_map)), str(r)[:200])
+
             print("[-] device command PS3:<hex>")
             # the key pipe, as test_bt_api_checks.py reads it (the mock root may hold it too)
             mock_pipe = os.path.join(hub.mock_dir, "bthid_input")

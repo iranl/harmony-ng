@@ -54,6 +54,7 @@ int gist_conf_parse(const char *json, gist_conf *c)
     c->last_auto = get_num(root, "last_auto");
     c->last_try = get_num(root, "last_try");
     c->last_ok = get_num(root, "last_ok");
+    c->token_refused = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "token_refused"));
     const cJSON *f = NULL;
     cJSON_ArrayForEach(f, cJSON_GetObjectItemCaseSensitive(root, "files")) {
         if (c->nfiles >= GIST_FILES_MAX) break;
@@ -101,6 +102,7 @@ char *gist_conf_print(const gist_conf *c)
     cJSON_AddNumberToObject(o, "last_try", (double)c->last_try);
     cJSON_AddNumberToObject(o, "last_ok", (double)c->last_ok);
     cJSON_AddStringToObject(o, "last_error", c->last_error);
+    if (c->token_refused) cJSON_AddTrueToObject(o, "token_refused");
     cJSON_AddItemToObject(o, "files", files_json(c));
     char *out = cJSON_Print(o);
     cJSON_Delete(o);
@@ -138,9 +140,10 @@ long long gist_next_auto(const gist_conf *c, long long now)
 {
     if (!ready(c)) return 0;
     long long every = c->weekly ? 7 * GIST_DAY : GIST_DAY;
-    /* the first one at once (the next check), then every period; a failed try waits an hour */
-    long long next = c->last_auto ? c->last_auto + every : (c->last_try ? c->last_try + 3600 : now);
-    if (c->last_try > c->last_auto && c->last_try + 3600 > next) next = c->last_try + 3600;
+    long long wait = c->token_refused ? GIST_DAY : 3600;
+    /* the first one at once (the next check), then every period; a failed try waits */
+    long long next = c->last_auto ? c->last_auto + every : (c->last_try ? c->last_try + wait : now);
+    if (c->last_try > c->last_auto && c->last_try + wait > next) next = c->last_try + wait;
     return next;
 }
 

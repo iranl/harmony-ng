@@ -34,9 +34,10 @@ static int step_hold_ms(const cJSON *step) {
     return h->valuedouble > HW_HOLD_MAX_MS ? HW_HOLD_MAX_MS : (int)h->valuedouble;
 }
 
-/* A push skipped because a remote update was being prepared or sent: pushed once the update
- * state is idle again (rf_config_push_retry_skipped(), from the main loop) */
-static volatile bool s_skipped_for_update;
+/* A push skipped because a remote update was being prepared or sent, or a remote plugin sent:
+ * pushed once that is over (rf_config_push_retry_skipped(), from the main loop). The last reason
+ * counts. */
+static volatile enum { SKIPPED_NOT, SKIPPED_FOR_UPDATE, SKIPPED_FOR_PLUGIN } s_skipped;
 /* The slot table and which slots hold a remote, when the running push picked its targets
  * (config_push_worker() below) */
 static uint8_t s_push_table[2 * MAX_PAIRED_REMOTES];
@@ -123,12 +124,12 @@ static void queue_ha_device(push_queue_t *q, uint8_t slot, int dev, const cJSON 
     rf_ha_iter_t it;
     rf_ha_entry_t e;
     int total = 0;
-    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan->selects);
+    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan);
     while (rf_ha_page_next(&it, &e)) total++;
-    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan->selects);
+    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan);
     while (rf_ha_page_next(&it, &e)) queue_device_cmd(q, slot, dev, it.idx, total, e.label);
 
-    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan->selects);
+    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan);
     int first = 0;
     do { /* one frame also for a page without a command, so the texts follow it */
         uint8_t payload[25] = {0};
@@ -150,10 +151,13 @@ static void queue_ha_device(push_queue_t *q, uint8_t slot, int dev, const cJSON 
 
     queue_ha_text(q, slot, RF_HA_TEXT_GROUP, dev, 0, 0, push_str(d, "group"));
     if (plan->with_area) queue_ha_text(q, slot, RF_HA_TEXT_AREA, dev, 0, 0, push_str(d, "area"));
-    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan->selects);
+    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan);
     while (rf_ha_page_next(&it, &e)) {
         if (plan->with_label && rf_ha_label_is_long(e.label))
             queue_ha_text(q, slot, RF_HA_TEXT_LABEL, dev, it.idx, 0, e.label);
+        char range[RF_HA_RANGE_TEXT_MAX];
+        if (e.kind == RF_HA_KIND_SLIDER && rf_ha_range_text(e.cmd, range, sizeof(range)))
+            queue_ha_text(q, slot, RF_HA_TEXT_RANGE, dev, it.idx, 0, range);
         for (int k = 0; e.kind == RF_HA_KIND_SELECT && k < RF_HA_OPTIONS_MAX; k++)
             queue_ha_text(q, slot, RF_HA_TEXT_OPTION, dev, it.idx, k, rf_ha_option(e.cmd, k));
     }
@@ -161,7 +165,7 @@ static void queue_ha_device(push_queue_t *q, uint8_t slot, int dev, const cJSON 
     rf_ha_pages_t *pages = &s_push_pages[slot - 1];
     if (pages->n < RF_MAX_DEVICES) {
         snprintf(pages->page[pages->n].id, sizeof(pages->page[0].id), "%.7s", dev_id);
-        pages->page[pages->n++].sum = rf_ha_page_sum(map, d, dev_id, first_select, plan->selects);
+        pages->page[pages->n++].sum = rf_ha_page_sum(map, d, dev_id, first_select, plan);
     }
 }
 
@@ -523,9 +527,10 @@ static void *config_push_once(void *arg) {
         printf("[-] Config push already in progress\n");
         return NULL;
     }
-    if (is_ota_busy() || g_rf_ota.status_code == 3 || rf_plugin_busy()) {
+    bool update = is_ota_busy() || g_rf_ota.status_code == 3;
+    if (update || rf_plugin_busy()) {
         printf("[-] Config push skipped: RF OTA or plugin transfer in progress on slot %d\n", g_rf_ota.target_slot);
-        s_skipped_for_update = true;
+        s_skipped = update ? SKIPPED_FOR_UPDATE : SKIPPED_FOR_PLUGIN;
         pthread_mutex_unlock(&push_lock);
         return NULL;
     }
@@ -906,13 +911,13 @@ static void *config_push_once(void *arg) {
     /* 3b. Device command names, for browsing devices on the remote */
     for (int t = 0; t < num_targets; t++) {
         uint8_t target_slot = target_slots[t];
-        int can_dev_icons = (target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES) &&
-                            ((g_remote_versions[target_slot - 1].caps9 & RF_CAP9_DEVICE_ICONS) != 0);
+        uint8_t caps9 = target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES ? g_remote_versions[target_slot - 1].caps9 : 0;
+        int can_dev_icons = (caps9 & RF_CAP9_DEVICE_ICONS) != 0;
         pthread_mutex_lock(&g_map_lock);
         cJSON *map = get_remote_map_unlocked(target_slot);
         int dev_lim = dev_lims[t];
         rf_ha_plan_t plan;
-        rf_ha_plan_make(map, dev_objs, dev_full_ids, plain_count, dev_order[t], dev_lim, &plan);
+        rf_ha_plan_make(map, dev_objs, dev_full_ids, plain_count, dev_order[t], dev_lim, caps9, &plan);
         for (int i = 0; i < dev_lim; i++) {
             int d = dev_order[t][i];
             dev_icons_t icons = { .q = &queue[t], .slot = target_slot, .dev = (uint8_t)i, .dev_root = dev_root,
@@ -921,7 +926,7 @@ static void *config_push_once(void *arg) {
                 queue_ha_device(&queue[t], target_slot, i, map, dev_objs[d], dev_full_ids[d], plan.first_select[d], &plan);
                 rf_ha_iter_t it;
                 rf_ha_entry_t e;
-                rf_ha_page_begin(&it, map, dev_objs[d], dev_full_ids[d], plan.first_select[d], plan.selects);
+                rf_ha_page_begin(&it, map, dev_objs[d], dev_full_ids[d], plan.first_select[d], &plan);
                 while (can_dev_icons && rf_ha_page_next(&it, &e))
                     if (e.label && e.label[0]) dev_icons_add(&icons, it.idx, e.item, it.from_sbtns, dev_full_ids[d]);
                 dev_icons_flush(&icons);
@@ -1832,18 +1837,19 @@ bool rf_config_push_active(void) {
 }
 
 int rf_config_push_retry_skipped(void) {
-    if (!s_skipped_for_update || is_ota_busy() || rf_plugin_busy()) return 0;
+    if (s_skipped == SKIPPED_NOT || is_ota_busy() || rf_plugin_busy()) return 0;
     int st = g_rf_ota.status_code;
     if (st == 1 || st == 3) return 0; /* still preparing or sending */
-    s_skipped_for_update = false;
-    if (st == 2) {
+    bool update = s_skipped == SKIPPED_FOR_UPDATE;
+    s_skipped = SKIPPED_NOT;
+    if (st == 2 && update) { /* after a plugin transfer, 2 is from some update before it */
         /* the update was installed: the remote restarts and asks for its config itself, and
          * that push goes to every linked remote (a push now would go to a remote that is
          * restarting, and keep its own request out while it waits for it) */
         printf("[*] Skipped config push dropped: the updated remote asks for its config after its restart\n");
         return 0;
     }
-    printf("[*] Config push skipped during the update: pushing now\n");
+    printf("[*] Config push skipped during the %s: pushing now\n", update ? "update" : "plugin transfer");
     rf_request_config_push();
     return 1;
 }

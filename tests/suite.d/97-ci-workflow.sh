@@ -1,7 +1,7 @@
 # CI workflow helpers (sourced by tests/run_mock_suite.sh; bash, set -e)
 
-# .github/scripts/code_changed.sh: the builds and firmware tests are skipped only for a change
-# made of Markdown files that no test names
+# .github/scripts/code_changed.sh, docs_tests.sh, tests/run_docs_tests.sh: the builds and firmware
+# tests are skipped only for a change made of documents, whose own tests run alone
 sh "$SCRIPT_DIR/test_ci_code_changed.sh"
 
 # .github/scripts/last_green.sh, changed_files.sh, kernel_changed.sh: a push lists everything

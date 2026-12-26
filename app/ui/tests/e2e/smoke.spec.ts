@@ -4,6 +4,7 @@ type CspViolation = { directive: string; blockedURI: string };
 
 const layouts = [
   { name: 'compact', width: 360, height: 800 },
+  { name: 'medium', width: 768, height: 1024 },
   { name: 'expanded', width: 1024, height: 800 },
 ] as const;
 

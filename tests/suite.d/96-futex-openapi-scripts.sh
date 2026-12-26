@@ -13,13 +13,11 @@ build_test -Wall -Wextra -O2 -pthread -I"$REPO_ROOT/payload/source" -o "$BUILD_D
 build_test -Wall -Wextra -O2 -pthread -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_ir_learn_capture" "$SCRIPT_DIR/test_ir_learn_capture.c" "$REPO_ROOT/payload/source/ir_i2s.c" -lm && \
     HARMONY_MOCK_DIR="/tmp/harmony_mock" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_ir_learn_capture" cpu
 
-# 6. Run OpenAPI Specification Contract Validation (docs/openapi.yaml must parse as YAML)
 python3 "$SCRIPT_DIR/test_ethernet_apply.py"
-echo "[-] Validating docs/openapi.yaml with PyYAML..."
 python3 "$SCRIPT_DIR/test_mqtt_device_command.py"
-python3 -c "import yaml, sys; yaml.safe_load(open('$REPO_ROOT/docs/openapi.yaml')); print('    openapi.yaml parses')"
 # Every C file in payload/source is built by a build script or a test
 python3 "$SCRIPT_DIR/test_source_orphans.py"
+# 6. OpenAPI specification: it parses (PyYAML) and hub_daemon answers as it says
 echo "[-] Running OpenAPI Specification Test Suite..."
 # --harness: the live contract tests run against hub_daemon_test (they skipped without a daemon)
 python3 "$SCRIPT_DIR/test_openapi.py" --harness --port 9262

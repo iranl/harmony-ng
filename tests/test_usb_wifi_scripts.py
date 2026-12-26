@@ -200,8 +200,8 @@ class InitSupervisor(unittest.TestCase):
 class InitStopFallback(unittest.TestCase):
     def test_hub_util_usbwifi_killed_others_kept(self):
         sb = Sandbox()
-        procs = [subprocess.Popen(["sh", "-c", "sleep 30", "usbwifi"]),
-                 subprocess.Popen(["sh", "-c", "sleep 30", "sntp"])]
+        # a builtin that waits: bash as sh replaces itself with a program such as sleep, name included
+        procs = [subprocess.Popen(["sh", "-c", "read _", name], stdin=subprocess.PIPE) for name in ("usbwifi", "sntp")]
         try:
             sb.script("pidof", f'echo "{procs[0].pid} {procs[1].pid}"\n')
             text = (SCRIPTS / "init.sh").read_text()
@@ -214,9 +214,10 @@ class InitStopFallback(unittest.TestCase):
             self.assertIsNone(procs[1].poll(), "another hub_util process was killed")
         finally:
             for p in procs:
+                p.stdin.close()
                 if p.poll() is None:
                     p.kill()
-                    p.wait()
+                p.wait()
             sb.cleanup()
 
 

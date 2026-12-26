@@ -12,7 +12,9 @@ success. Checks:
     device;
   - a mapping save and a remote layout save that do not fit answer 500 and leave the old file;
   - small saves (settings) still work under the same limit, and no temporary file is left;
-  - ethernet.conf is replaced by a new file (new inode), not truncated and rewritten in place.
+  - ethernet.conf is replaced by a new file (new inode), not truncated and rewritten in place;
+  - a save while a push for every remote is pending does not write that notice again, and one for a
+    single remote, for Home Assistant devices only or unreadable becomes one for every remote.
 """
 
 import json
@@ -131,6 +133,34 @@ def replaced_not_rewritten():
         check(leftovers(hub) == [], "no temporary file left", str(leftovers(hub)))
 
 
+def pending_notice():
+    print("[-] One notice of a pending push")
+    with HubHarness(port=PORT) as hub:
+        paths = [os.path.join(hub.data_dir, n) for n in ("rf_sync_pending_details.json", "rf_sync_pending.flag")]
+
+        def save(name):
+            st, r = hub.http_post("/api/device-save", {"deviceId": "1", "name": name})
+            check(st == 200, "device saved as %s" % name, "%s %s" % (st, r))
+            return [os.stat(p)[stat.ST_INO] if os.path.exists(p) else None for p in paths]
+
+        def for_all():
+            notice = json.loads(read(paths[0]) or b"{}")
+            return notice.get("slot") == 0 and "ha_only" not in notice and "Devices" in notice.get("diff", "")
+
+        first = save("First")
+        check(None not in first and for_all(), "a save says that a push is due", str(read(paths[0])))
+        check(save("Second") == first, "the next save does not write the notice again")
+        for what, text in (("for one remote", '{"slot":2,"diff":"button mappings"}'),
+                           ("for Home Assistant devices only", '{"slot":0,"ha_only":true,"diff":"Devices"}'),
+                           ("cut short", '{"slot":0,"di')):
+            with open(paths[0], "w") as f:
+                f.write(text)
+            save("After a notice %s" % what)
+            check(for_all(), "a notice %s becomes one for every remote" % what, str(read(paths[0])))
+        os.unlink(paths[1])
+        check(save("After a push")[1] is not None, "details left without the flag do not hide the next change")
+
+
 def size_limit():
     """A commands batch that takes devices.json to 1 MB or more (CONFIG_FILE_MAX_BYTES, the size
     hub_rf, hub_btstack and the MQTT inventory still read) is refused with 413 and writes nothing;
@@ -188,6 +218,7 @@ def main():
         os.chmod(wrapper, 0o755)
         full_flash_saves(wrapper)
     replaced_not_rewritten()
+    pending_notice()
     if failed:
         print("config safe writes: %d FAILED" % failed)
         sys.exit(1)

@@ -187,7 +187,7 @@
   <p id={hintId} class="hint">{t('remote.keypad_hint')}</p>
 
   {#if paged && remote.block}
-    <div class="paged">
+    <div class="paged" class:wide>
       <SegmentedTabs
         id={tabsId}
         label={t('remote.control_page')}
@@ -252,6 +252,11 @@
     gap: var(--space-4);
     max-width: 440px;
     margin-inline: auto;
+  }
+
+  /* Its left edge is the page's, as with the standard layout. */
+  .paged.wide {
+    margin-inline-start: 0;
   }
 
   .stage {

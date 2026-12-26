@@ -119,6 +119,8 @@ typedef struct {
     bool hub_close;
     uint8_t link_end;
     uint64_t link_ms;
+    uint64_t try_until_ms;
+    unsigned long try_secs;
 } host_conn_t;
 #include "bt_pages.h"
 #define MAX_HOST_RECONNECT_ATTEMPTS 25

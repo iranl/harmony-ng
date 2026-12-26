@@ -75,12 +75,24 @@ void host_link_acl_dropped(host_conn_t *h, uint8_t reason);
 void host_link_open_failed(host_conn_t *h, uint8_t status);
 /* An outgoing HID connection failed or was cancelled; reconnects only a host still in the table */
 void host_open_failed(const bd_addr_t conn_addr, uint16_t cid, uint8_t status);
+/* A host's link closed: the host keys go to is connected again while an activity runs */
+void host_closed_reconnect(void);
+/* An ACL link whose HID channel closed first ended. A host of the running activity that went away
+ * without closing it (it restarted, or lost its power) is connected again, also when keys go to
+ * another host now. One that closed it is not (a TV that switches off, for example), nor one whose
+ * device does not reconnect by itself. */
+void host_link_lost(hci_con_handle_t handle, uint8_t reason);
 void init_known_hosts(void);
 void try_connect_host_addr(const bd_addr_t addr);
 /* The attempt to this host is over (its HID channel opened or failed): when its own records were
  * served for it, the keyboard with every page is served again (outside pairing mode) */
 void bt_host_sdp_done(const bd_addr_t addr);
 void try_connect_host(void);
+/* The attempts to connect this host, which gets an entry in the host table, end after secs seconds
+ * (0: no limit) */
+void host_try_limit(const bd_addr_t addr, unsigned long secs);
+/* A new request for this host: a limit that has passed no longer counts */
+void host_try_renew(const bd_addr_t addr);
 void start_host_reconnect(const bd_addr_t target, int max_attempts);
 /* Explicit user-initiated connect/test: bypasses the PowerOff suppression. */
 void start_host_reconnect_forced(const bd_addr_t target, int max_attempts);
