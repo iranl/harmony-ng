@@ -1,0 +1,7 @@
+{
+  "version": "4.1.1",
+  "ota_installable": true,
+  "channel": "beta",
+  "release_url": "https://github.com/Harmony-NG/harmony-ng/releases/tag/v4.1.1",
+  "crossing": false
+}
