@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { commandOf } from '../../lib/services/devices';
-import type { Device } from '../../lib/services/types';
+import type { Device, DeviceCommand } from '../../lib/services/types';
 import {
   bindingValueSpec,
+  boundProblem,
+  boundText,
+  boundValue,
+  changeOf,
   formValue,
   haValueSpec,
+  heldWith,
+  replacedBySlider,
   valueFromText,
   valueProblem,
   valueText,
@@ -203,5 +209,152 @@ describe('the value field', () => {
     expect(valueProblem(select, 'Radio')).toBe('option');
     expect(valueProblem(select, 'TV')).toBeNull();
     expect(valueProblem(null, '')).toBeNull();
+  });
+});
+
+describe('a slider changed by a step (docs/API.md 12.4 `by`)', () => {
+  const lamp: Device = {
+    id: '40',
+    name: 'Lamp',
+    type: 'HomeAssistant',
+    commands: [
+      { name: 'BrightnessUp', kind: 'button', ha: { key: 'bright_up' } },
+      { name: 'Brightness', kind: 'slider', by: true, ha: { key: 'brightness' } },
+      { name: 'White', kind: 'slider', by: true, range: [2000, 6500], ha: { key: 'color_temp' } },
+      { name: 'Color', kind: 'slider', ha: { key: 'hue' } },
+      {
+        name: 'Temperature',
+        kind: 'slider',
+        by: true,
+        range: [15, 32],
+        step: 0.5,
+        unit: '°C',
+        ha: { key: 'temperature' },
+      },
+    ],
+  };
+  const command = (name: string) =>
+    lamp.commands.map(commandOf).find((each) => each.name === name)!;
+  const specOf = (name: string, device = lamp) => haValueSpec(device, command(name), [device]);
+  const level = specOf('Brightness');
+  const heat = specOf('Temperature');
+
+  it('has the steps of the slider’s own unit, where the catalog marks it', () => {
+    expect(level).toEqual({ kind: 'slider', by: { unit: '%', step: 1, max: 100 } });
+    expect(specOf('White')).toEqual({ kind: 'slider', by: { unit: 'K', step: 1, max: 4500 } });
+    expect(heat).toMatchObject({ by: { unit: '°C', step: 0.5, max: 17 } });
+    expect(specOf('Color')).toEqual({ kind: 'slider' });
+  });
+
+  it('has them on a Combined device’s command through its target', () => {
+    const both: Device = {
+      id: '41',
+      name: 'Both',
+      type: 'Combined',
+      commands: [{ name: 'Dim', transport: 'ha', ha: { device: '40', key: 'brightness' } }],
+    };
+    expect(bindingValueSpec(both, { command: 'Dim' }, [lamp, both])).toEqual(level);
+  });
+
+  it('shows and reads a step, rounded to the slider’s own', () => {
+    expect(boundText(level, { by: -5 })).toBe('by -5');
+    expect(boundText(level, { value: 0.6 })).toBe('60');
+    expect(boundText(level, undefined)).toBe('');
+    expect(changeOf(level, 'by -5')).toEqual({ sign: '-', amount: '5' });
+    expect(changeOf(level, '-5')).toBeNull();
+    // an option of a list can be any text
+    expect(changeOf(select, 'by +5')).toBeNull();
+
+    expect(boundValue(level, {}, 'by -5')).toEqual({ by: -5 });
+    expect(boundValue(level, {}, 'by +2.4')).toEqual({ by: 2 });
+    expect(boundValue(level, {}, 'by +0.2')).toEqual({ by: 1 });
+    expect(boundValue(heat, {}, 'by +0.5')).toEqual({ by: 0.5 });
+    expect(boundValue(heat, {}, 'by -1.3')).toEqual({ by: -1.5 });
+    expect(boundValue(specOf('White'), {}, 'by +250')).toEqual({ by: 250 });
+  });
+
+  it('stores a value or a step, never both, and keeps the one it still shows', () => {
+    expect(boundValue(level, { by: 2.4 }, 'by +2.4')).toEqual({ by: 2.4 });
+    expect(boundValue(level, { by: 5 }, '40')).toEqual({ value: 0.4 });
+    expect(boundValue(level, { value: 0.4 }, 'by +5')).toEqual({ by: 5 });
+    // a slider the catalog no longer marks
+    expect(boundValue(slider, { by: 5 }, 'by +5')).toEqual({ by: 5 });
+    expect(boundValue(slider, {}, 'by +5')).toEqual({});
+  });
+
+  it.each([
+    ['by +', 'missing'],
+    ['by +0', 'by_range'],
+    ['by +101', 'by_range'],
+    ['by --5', 'by_range'],
+    ['by +x', 'by_range'],
+    ['by +100', null],
+    ['140', 'range'],
+  ])('says why %j would not be sent: %s', (text, problem) => {
+    expect(boundProblem(level, text)).toBe(problem);
+    if (problem) expect(boundValue(level, {}, text)).toEqual({});
+  });
+
+  it('says that a step is not offered now', () => {
+    expect(boundProblem(slider, 'by +5')).toBe('no_by');
+  });
+
+  it('replaces the buttons of a fixed step only where the slider takes one', () => {
+    const plain: Device = {
+      ...lamp,
+      commands: lamp.commands.map((each) => ({ ...commandOf(each), by: undefined })),
+    };
+    expect(replacedBySlider(lamp, command('BrightnessUp'))).toBe(true);
+    expect(replacedBySlider(lamp, command('Brightness'))).toBe(false);
+    expect(replacedBySlider(plain, command('BrightnessUp'))).toBe(false);
+    expect(replacedBySlider({ ...lamp, type: 'IR' }, command('BrightnessUp'))).toBe(false);
+    // The catalog dropped the slider and kept the buttons.
+    const dropped: Device = {
+      ...lamp,
+      commands: lamp.commands
+        .map(commandOf)
+        .map((each) =>
+          each.name === 'Brightness' ? { ...each, ha: { ...each.ha, exported: false } } : each,
+        ),
+    };
+    expect(replacedBySlider(dropped, command('BrightnessUp'))).toBe(false);
+  });
+
+  it('leaves a media player its standard volume buttons', () => {
+    const player: Device = {
+      ...lamp,
+      commands: [
+        { name: 'VolumeUp', kind: 'button', ha: { key: 'volume_up' } },
+        { name: 'VolumeDown', kind: 'button', ha: { key: 'volume_down' } },
+        { name: 'Volume', kind: 'slider', by: true, ha: { key: 'volume' } },
+      ],
+    };
+    const [up, down] = player.commands.map(commandOf);
+    expect(replacedBySlider(player, up!)).toBe(false);
+    expect(replacedBySlider(player, down!)).toBe(false);
+  });
+
+  it('takes the largest amount its hint names', () => {
+    const spec = (low: number, high: number, step: number): HaValueSpec | null => {
+      const target = { name: 'T', kind: 'slider', range: [low, high], step, unit: '°C', by: true };
+      const heater: Device = { ...lamp, commands: [target as DeviceCommand] };
+      return haValueSpec(heater, target as DeviceCommand, [heater]);
+    };
+    expect(boundValue(spec(16, 32.8, 0.1), {}, 'by +16.8')).toEqual({ by: 16.8 });
+    expect(boundValue(spec(5, 32.9, 0.5), {}, 'by -27.9')).toEqual({ by: -27.9 });
+  });
+
+  it('knows what a held key does with a step', () => {
+    const auto = { mode: 'auto', repeats: true };
+    expect(heldWith(auto, level, 'by +5')).toEqual(auto);
+    expect(heldWith(auto, level, '60')).toBe(auto);
+    const target: HaValueSpec = {
+      kind: 'slider',
+      range: { low: 15, high: 32, step: 1, unit: '°C' },
+    };
+    expect(heldWith(auto, target, 'by +1')?.repeats).toBe(false);
+    // A command set to send once per press does so with a step too.
+    const once = { mode: 'fire_once', repeats: false };
+    expect(heldWith(once, level, 'by +5')).toEqual(once);
   });
 });

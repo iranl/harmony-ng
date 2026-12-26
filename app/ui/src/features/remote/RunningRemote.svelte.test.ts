@@ -655,6 +655,50 @@ describe('RunningRemote', () => {
       ]);
     });
 
+    it('sends the step of a key the map gives a slider, clicked, held and from the keyboard', async () => {
+      const dimmer: Device = {
+        id: '3009',
+        name: 'Dimmer',
+        type: 'HomeAssistant',
+        commands: [{ name: 'Brightness', kind: 'slider', by: true, ha: { key: 'brightness' } }],
+      };
+      const step = (by: number) => ({
+        action: 'device_cmd',
+        deviceId: dimmer.id,
+        command: 'Brightness',
+        by,
+      });
+      const { sends, user } = setup({
+        devices: [marantz, streamer, tvWithVolume, dimmer],
+        maps: {
+          1: { activities: { [movieActivity.id]: { VolumeUp: step(5), DirectionUp: step(-5) } } },
+        },
+      });
+      const keypad = await findKeypad();
+      const volumeUp = within(keypad).getByRole('button', { name: 'Volume up' });
+      const sent = { deviceId: dimmer.id, command: 'Brightness', live: true };
+
+      await user.click(volumeUp);
+      expect(sends()).toEqual([{ ...sent, by: 5 }]);
+
+      vi.useFakeTimers();
+      await fireEvent.pointerDown(volumeUp, { button: 0 });
+      await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS + HOLD_BEAT_MS);
+      await fireEvent.pointerUp(volumeUp, { button: 0 });
+      await vi.advanceTimersByTimeAsync(0);
+      await fireEvent.keyDown(keypad, { key: 'ArrowUp' });
+      await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS + HOLD_BEAT_MS);
+      await fireEvent.keyUp(keypad, { key: 'ArrowUp' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sends().slice(1)).toEqual(
+        [5, -5].flatMap((by) =>
+          ['press', 'hold', 'release'].map((action) =>
+            expect.objectContaining({ ...sent, action, by }),
+          ),
+        ),
+      );
+    });
+
     it('sends a key saved in the layout over the step’s choice', async () => {
       const devices = [marantz, streamer, tvWithVolume, lamp];
       const grid = legacyDefaultGrid(activityDevices(movieActivity, devices));

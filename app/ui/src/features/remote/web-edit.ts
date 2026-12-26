@@ -168,6 +168,7 @@ const COMMAND_FIELDS = [
   'transport',
   'plugin',
   'value',
+  'by',
 ] as const;
 
 /** A key without a command of its own: the app's key of its role is then the default one. */
@@ -177,7 +178,7 @@ export function withoutCommand(cell: WebKey): WebKey {
   return next;
 }
 
-/** A key that sends the command picked; its fixed value was the other command's. */
+/** A key that sends the command picked; its fixed value or step was the other command's. */
 export const withCommand = (cell: WebKey | null, { device, command }: CommandMatch): WebKey => ({
   ...withoutCommand(cell ?? {}),
   deviceId: device.id,

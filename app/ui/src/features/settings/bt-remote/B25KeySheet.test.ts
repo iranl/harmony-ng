@@ -17,6 +17,16 @@ const lounge: Device = {
   ],
 };
 
+const lamp: Device = {
+  id: '22',
+  name: 'Lamp',
+  type: 'HomeAssistant',
+  commands: [
+    { name: 'BrightnessUp', kind: 'button', ha: { key: 'bright_up' } },
+    { name: 'Brightness', kind: 'slider', by: true, ha: { key: 'brightness' } },
+  ],
+};
+
 function open(binding: BtKeyBinding, onapply = vi.fn()) {
   // context is also a Svelte option: the props go under `props`.
   render(B25KeySheet, {
@@ -26,7 +36,7 @@ function open(binding: BtKeyBinding, onapply = vi.fn()) {
       inLayer: false,
       layerNames: [],
       binding,
-      devices: [lounge],
+      devices: [lounge, lamp],
       activities: [],
       onapply,
       onclose: vi.fn(),
@@ -54,6 +64,16 @@ describe('B25KeySheet: a Home Assistant value (docs/API.md 12.4)', () => {
     const binding = { action: 'device_cmd', deviceId: '21', command: 'Brightness', value: 0.3333 };
     const onapply = open(binding);
     expect(screen.getByRole('spinbutton', { name: 'Value (%)' })).toHaveValue(33.3);
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(onapply).toHaveBeenCalledWith(binding);
+  });
+
+  it('keeps a stored step, and offers no button that the slider replaces', async () => {
+    const binding = { action: 'device_cmd', deviceId: '22', command: 'Brightness', by: -5 };
+    const onapply = open(binding);
+    expect(screen.getByRole('spinbutton', { name: 'Amount (%)' })).toHaveValue(5);
+    expect(screen.queryByRole('option', { name: 'BrightnessUp' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
     expect(onapply).toHaveBeenCalledWith(binding);

@@ -200,6 +200,17 @@ const nl: Catalog = {
       'Een getal van {low} tot {high}. Tot dan wordt er zonder waarde opgeslagen en verstuurt de Hub niets.',
     not_an_option:
       '{value} wordt nu niet aangeboden. De waarde blijft bewaard en de Hub verstuurt niets tot het apparaat haar weer aanbiedt.',
+    way: 'Wat een druk doet',
+    set: 'Instellen op',
+    increase: 'Verhogen met',
+    decrease: 'Verlagen met',
+    amount: 'Hoeveelheid ({unit})',
+    amount_hint:
+      'In stappen van {step}, tot {max} {unit}, vanaf de waarde die het apparaat dan heeft.',
+    by_range:
+      'Een getal tot {max} {unit}, groter dan 0. Tot dan wordt er zonder waarde opgeslagen en verstuurt de Hub niets.',
+    no_by:
+      'Home Assistant biedt nu geen stappen aan voor deze opdracht. De Hub verstuurt niets tot dat wel zo is.',
   },
   device_new: {
     add: 'Apparaat toevoegen',

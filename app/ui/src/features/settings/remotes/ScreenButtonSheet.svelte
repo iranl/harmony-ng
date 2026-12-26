@@ -10,7 +10,7 @@
   import { choiceOf, pickedFields } from '../../devices/command-choice';
   import CommandField from '../../devices/CommandField.svelte';
   import HaValueField from '../../devices/HaValueField.svelte';
-  import { haValueSpec } from '../../devices/ha-value';
+  import { haValueSpec, heldWith } from '../../devices/ha-value';
   import { storedIconName } from '../../../lib/icons/icon-name.svelte';
   import { deviceIconPaths } from '../../../lib/icons/item-icons';
   import {
@@ -120,7 +120,6 @@
       ? (commands[Number(form.commandIndex)] ?? null)
       : null,
   );
-  const holdInfo = $derived(effectiveHoldBehavior(selectedDevice, selectedCommand));
   const placeholder = $derived(
     form.action === 'sleep_timer'
       ? t('remotes.action_sleep_timer')
@@ -138,6 +137,9 @@
       form.commandIndex === '' ? null : commands[Number(form.commandIndex)],
       devices,
     ),
+  );
+  const holdInfo = $derived(
+    heldWith(effectiveHoldBehavior(selectedDevice, selectedCommand), valueSpec, form.value),
   );
 
   function submit(): void {

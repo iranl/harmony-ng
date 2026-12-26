@@ -5,7 +5,7 @@
   import Sheet from '../../../lib/components/Sheet.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import HaValueField from '../../devices/HaValueField.svelte';
-  import { haValueSpec, valueText } from '../../devices/ha-value';
+  import { boundText, haValueSpec, replacedBySlider } from '../../devices/ha-value';
   import { commandOf } from '../../../lib/services/devices';
   import type { Activity, BtKeyBinding, Device } from '../../../lib/services/types';
   import { NOTHING } from '../remotes/button-map';
@@ -90,7 +90,7 @@
     const device = devices.find((each) => each.id === deviceId);
     const index = device && prev ? boundCommand(device, prev) : -1;
     const command = index >= 0 ? String(index) : '';
-    const value = command ? valueText(valueSpecOf(device, command), prev?.value) : '';
+    const value = command ? boundText(valueSpecOf(device, command), prev) : '';
     return { deviceId, command, value, prev };
   }
 
@@ -139,20 +139,24 @@
     ...devices.map((each) => ({ value: each.id, label: each.name })),
   ];
 
-  function commandOptions(device: Device): SelectOption[] {
+  function commandOptions(device: Device, chosen: string): SelectOption[] {
     const commands = device.commands.map(commandOf);
     const names = commands.map((each) => each.name.toLowerCase());
     return [
       { value: '', label: t('b25.choose') },
-      ...commands.map((each, index) => ({
-        value: String(index),
-        // Two commands of one name differ by transport (docs/API.md 3.10).
-        label:
-          names.indexOf(each.name.toLowerCase()) !== names.lastIndexOf(each.name.toLowerCase()) &&
-          typeof each.transport === 'string'
-            ? `${each.name} (${each.plugin ?? each.transport})`
-            : each.name,
-      })),
+      ...commands
+        .map((each, index) => ({
+          value: String(index),
+          // Two commands of one name differ by transport (docs/API.md 3.10).
+          label:
+            names.indexOf(each.name.toLowerCase()) !== names.lastIndexOf(each.name.toLowerCase()) &&
+            typeof each.transport === 'string'
+              ? `${each.name} (${each.plugin ?? each.transport})`
+              : each.name,
+        }))
+        .filter(
+          ({ value }) => value === chosen || !replacedBySlider(device, commands[Number(value)]!),
+        ),
     ];
   }
 
@@ -234,7 +238,7 @@
   {#if device}
     <SelectField
       label={t('terms.command')}
-      options={commandOptions(device)}
+      options={commandOptions(device, choice.command)}
       bind:value={choice.command}
       error={tried && !choice.command ? t('b25.pick_command') : undefined}
       hint={device.commands.length ? undefined : t('b25.no_commands')}

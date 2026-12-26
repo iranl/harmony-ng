@@ -258,7 +258,7 @@
       </div>
       {#if valueSpec}
         <div class="wide">
-          <HaValueField spec={valueSpec} value={valueShown} onchange={setValue} />
+          <HaValueField spec={valueSpec} value={valueShown} onchange={setValue} changes={false} />
         </div>
       {/if}
       {#if canHold}

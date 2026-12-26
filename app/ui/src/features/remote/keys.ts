@@ -2,6 +2,7 @@ import { t, type MessageKey } from '../../lib/i18n/index.svelte';
 import { commandOf } from '../../lib/services/devices';
 import type { Activity, Device, DeviceCommand } from '../../lib/services/types';
 import { activityDeviceIds } from '../activities/sequence';
+import { changeRepeats, haValueSpec } from '../devices/ha-value';
 
 /** What a key sends: one command of one device. */
 export interface KeyBinding {
@@ -9,6 +10,8 @@ export interface KeyBinding {
   readonly command: DeviceCommand;
   /** The fixed value a saved button sends with a Home Assistant command (docs/API.md 12.4). */
   readonly value?: number | string;
+  /** Instead of `value`: how much the button changes a slider by (12.4). */
+  readonly by?: number;
   /**
    * The caption of a key saved in a layout, in place of its role's (docs/UI_DESIGN.md 7.3): the
    * one the admin gave it, or its command's name when it sends none of the role's commands.
@@ -212,7 +215,7 @@ export function roleKey(role: KeyRole, bindings: KeyBindings): RemoteKey {
     label: binding?.label ?? roleLabel(role),
     captioned: binding?.label !== undefined,
     binding,
-    repeats: binding !== null && holdRepeats(binding.command),
+    repeats: binding !== null && bindingRepeats(binding),
   };
 }
 
@@ -346,6 +349,22 @@ export function holdRepeats(command: DeviceCommand, caption = ''): boolean {
   const name = fold(command.name);
   if (FIRES_ONCE.test(name)) return false;
   return repeatsByName(name) || repeatsByName(fold(caption));
+}
+
+/**
+ * {@link holdRepeats} for what a key sends: a step that changes a slider (docs/API.md 12.4) goes on
+ * changing it whatever the command is named, a thermostat's target once per press. A Combined
+ * device's command names its slider only with all `devices`; the Hub keeps the rule without them.
+ */
+export function bindingRepeats(
+  { device, command, by }: KeyBinding,
+  caption = '',
+  devices: readonly Device[] = [device],
+): boolean {
+  if (by === undefined) return holdRepeats(command, caption);
+  if (command.commandClass === 'fire_once') return false;
+  const spec = haValueSpec(device, command, devices);
+  return spec === null || changeRepeats(spec);
 }
 
 /**

@@ -439,4 +439,18 @@ describe('emptyButtonMap', () => {
     expect(emptyButtonMap(map as unknown as RemoteSlotMap, true)).toBe(true);
     expect(emptyButtonMap(map as unknown as RemoteSlotMap)).toBe(false);
   });
+
+  it('starts a new one on a command its picker offers', () => {
+    const lamp: Device = {
+      id: '30',
+      name: 'Lamp',
+      type: 'HomeAssistant',
+      commands: [
+        { name: 'BrightnessUp', ha: { key: 'bright_up' } },
+        { name: 'Brightness', kind: 'slider', by: true, ha: { key: 'brightness' } },
+      ],
+    };
+    expect(formFor({}, 'short', [lamp], []).commandIndex).toBe('1');
+    expect(formFor({}, 'short', [{ ...lamp, commands: [] }], []).commandIndex).toBe('');
+  });
 });

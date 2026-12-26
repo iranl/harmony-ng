@@ -11,7 +11,7 @@
   import { choiceOf, pickedFields } from '../../devices/command-choice';
   import CommandField from '../../devices/CommandField.svelte';
   import HaValueField from '../../devices/HaValueField.svelte';
-  import { haValueSpec } from '../../devices/ha-value';
+  import { firstOffered, haValueSpec, heldWith } from '../../devices/ha-value';
   import type { Activity, Device, RemoteKeyBinding } from '../../../lib/services/types';
   import {
     buildAction,
@@ -136,9 +136,9 @@
 
   function formAt(of: RemoteKeyBinding, at: StageKey) {
     const fields = formFor(of, at, devices, activities);
-    return fixedDevice === null || stageTarget(of, at)?.command
-      ? fields
-      : { ...fields, deviceId: fixedDevice };
+    if (fixedDevice === null || stageTarget(of, at)?.command) return fields;
+    const first = firstOffered(deviceById(devices, fixedDevice));
+    return { ...fields, deviceId: fixedDevice, commandIndex: first < 0 ? '' : String(first) };
   }
 
   /** The draft with the stage on screen as the form says; an untouched stage stays as stored. */
@@ -198,7 +198,9 @@
       ? (commands[Number(form.commandIndex)] ?? null)
       : null,
   );
-  const holdInfo = $derived(effectiveHoldBehavior(selectedDevice, selectedCommand));
+  const holdInfo = $derived(
+    heldWith(effectiveHoldBehavior(selectedDevice, selectedCommand), valueSpec, form.value),
+  );
   const longMsNum = $derived(
     Number.isFinite(Number(form.longMs)) && Number(form.longMs) > 0 ? Number(form.longMs) : 500,
   );

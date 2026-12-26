@@ -8,7 +8,7 @@ import {
 import type { Device } from '../../lib/services/types';
 import { isRecord } from '../../lib/util/guards';
 import {
-  holdRepeats,
+  bindingRepeats,
   isKeyRole,
   isRoleCommand,
   KEY_COLOURS,
@@ -293,7 +293,7 @@ function webKey(stored: WebKey, bindings: KeyBindings, devices: readonly Device[
     label: caption ?? key.label,
     captioned: caption !== undefined,
     binding,
-    repeats: cell.holdRepeat ?? (binding !== null && holdRepeats(binding.command)),
+    repeats: cell.holdRepeat ?? (binding !== null && bindingRepeats(binding, undefined, devices)),
     // The four colour keys keep theirs.
     tint: (KEY_COLOURS as readonly KeyRole[]).includes(role) ? undefined : tintOf(cell.variant),
   };

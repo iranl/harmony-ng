@@ -210,6 +210,16 @@ const en = {
       'A number from {low} to {high}. Until then it is saved without a value, and the Hub sends nothing.',
     not_an_option:
       '{value} is not offered right now. It stays saved, and the Hub sends nothing until the device offers it again.',
+    way: 'What a press does',
+    set: 'Set to',
+    increase: 'Increase by',
+    decrease: 'Decrease by',
+    amount: 'Amount ({unit})',
+    amount_hint: 'In steps of {step}, up to {max} {unit}, from the value the device has then.',
+    by_range:
+      'A number up to {max} {unit}, more than 0. Until then it is saved without a value, and the Hub sends nothing.',
+    no_by:
+      'Home Assistant does not offer steps for this command right now. The Hub sends nothing until it does.',
   },
   device_new: {
     add: 'Add device',

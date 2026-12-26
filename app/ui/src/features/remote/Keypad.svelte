@@ -145,7 +145,12 @@
     if (!binding) return;
     const press = new KeyPress(
       (action) =>
-        sender.send(binding.device, binding.command, { action, label, value: binding.value }),
+        sender.send(binding.device, binding.command, {
+          action,
+          label,
+          value: binding.value,
+          by: binding.by,
+        }),
       repeats,
     );
     held[event.key] = press;

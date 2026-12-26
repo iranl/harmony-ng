@@ -200,6 +200,17 @@ const it: Catalog = {
       'Un numero da {low} a {high}. Fino ad allora viene salvato senza valore e l’Hub non invia nulla.',
     not_an_option:
       '{value} non è disponibile al momento. Resta salvato e l’Hub non invia nulla finché il dispositivo non lo offre di nuovo.',
+    way: 'Cosa fa una pressione',
+    set: 'Imposta su',
+    increase: 'Aumenta di',
+    decrease: 'Riduci di',
+    amount: 'Quantità ({unit})',
+    amount_hint:
+      'A passi di {step}, fino a {max} {unit}, a partire dal valore che il dispositivo ha in quel momento.',
+    by_range:
+      'Un numero fino a {max} {unit}, maggiore di 0. Fino ad allora viene salvato senza valore e l’Hub non invia nulla.',
+    no_by:
+      'Al momento Home Assistant non offre passi per questo comando. L’Hub non invia nulla finché non li offre.',
   },
   device_new: {
     add: 'Aggiungi dispositivo',

@@ -3,7 +3,7 @@ import type { LayoutButton } from '../../lib/services/remote-layouts';
 import type { Device, DeviceCommand } from '../../lib/services/types';
 import {
   commandKeyName,
-  holdRepeats,
+  bindingRepeats,
   isRoleCommand,
   type KeyBinding,
   type KeyBindings,
@@ -68,11 +68,17 @@ export function savedKey(button: LayoutButton, devices: readonly Device[]): Remo
   const homeAssistant =
     String(device.type).toLowerCase() === 'homeassistant' || command.transport === 'ha';
   const { value } = button;
+  const by = homeAssistant && typeof button.by === 'number' ? button.by : undefined;
   const fixed = typeof value === 'number' || typeof value === 'string' ? value : undefined;
+  const binding: KeyBinding = {
+    device,
+    command,
+    ...(by !== undefined ? { by } : homeAssistant && fixed !== undefined && { value: fixed }),
+  };
   return {
     label,
-    binding: { device, command, ...(homeAssistant && fixed !== undefined && { value: fixed }) },
-    repeats: button.holdRepeat ?? holdRepeats(command, label),
+    binding,
+    repeats: button.holdRepeat ?? bindingRepeats(binding, label, devices),
     tint: tintOf(button.variant),
   };
 }

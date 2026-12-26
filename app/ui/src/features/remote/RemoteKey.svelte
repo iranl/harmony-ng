@@ -27,8 +27,8 @@
   const press = $derived(
     new KeyPress(async (action) => {
       if (key.binding) {
-        const { device, command, value } = key.binding;
-        await sender.send(device, command, { action, label: key.label, value });
+        const { device, command, value, by } = key.binding;
+        await sender.send(device, command, { action, label: key.label, value, by });
       }
     }, key.repeats),
   );
@@ -95,8 +95,8 @@
   // tap. A pointer's own click follows its release, which has sent already.
   function click(event: MouseEvent): void {
     if (event.detail === 0 && key.binding) {
-      const { device, command, value } = key.binding;
-      void sender.send(device, command, { label: key.label, value });
+      const { device, command, value, by } = key.binding;
+      void sender.send(device, command, { label: key.label, value, by });
     }
   }
 </script>

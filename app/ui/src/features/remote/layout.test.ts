@@ -147,6 +147,65 @@ describe('savedButtons', () => {
     ).toEqual(['HDMI 2', 40, undefined, undefined]);
   });
 
+  it('gives a Home Assistant button its step, which goes on while the button is held', () => {
+    const lamp: Device = {
+      id: '23',
+      name: 'Lamp',
+      type: 'HomeAssistant',
+      commands: [
+        { name: 'Brightness', kind: 'slider', by: true, ha: { key: 'brightness' } },
+        {
+          name: 'Temperature',
+          kind: 'slider',
+          by: true,
+          range: [15, 32],
+          step: 0.5,
+          unit: '°C',
+          ha: { key: 'temperature' },
+        },
+      ],
+    };
+    const grid = [
+      { deviceId: '23', command: 'Brightness', label: 'Dimmer', by: -5 },
+      { deviceId: '23', command: 'Brightness', label: 'Low', value: 0.2 },
+      { deviceId: '23', command: 'Brightness', label: 'Once', by: 5, holdRepeat: false },
+      // A target changes once per press, however the button is named.
+      { deviceId: '23', command: 'Temperature', label: 'Volume +', by: 1 },
+    ];
+    const keys = buttonKeys(grid, [lamp], bindKeys([lamp]));
+    // The same target through a Combined device's command, and a command that sends once per press.
+    const room: Device = {
+      id: '24',
+      name: 'Room',
+      type: 'Combined',
+      commands: [
+        { name: 'Warmer', transport: 'ha', ha: { device: '23', key: 'temperature' } },
+        {
+          name: 'Once',
+          commandClass: 'fire_once',
+          transport: 'ha',
+          ha: { device: '23', key: 'brightness' },
+        },
+        { name: 'Light', transport: 'ha', ha: { device: '23', key: 'brightness' } },
+      ],
+    };
+    const through = ['Warmer', 'Once', 'Light'].map((command) => ({
+      deviceId: '24',
+      command,
+      by: 1,
+    }));
+    expect(
+      buttonKeys(through, [room, lamp], bindKeys([room, lamp])).map(({ repeats }) => repeats),
+    ).toEqual([false, false, true]);
+    expect(keys.map(({ binding }) => [binding?.value, binding?.by])).toEqual([
+      [undefined, -5],
+      [0.2, undefined],
+      [undefined, 5],
+      [undefined, 1],
+    ]);
+    expect(keys.map(({ repeats }) => repeats)).toEqual([true, false, false, false]);
+  });
+
   it('gives none for a layout an older legacy remote saved from every device', () => {
     // Saved as it was made for every device: the keypad of devices the activity has not.
     const grid = legacyDefaultGrid(remoteDevicesFixture);
