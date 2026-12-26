@@ -37,6 +37,28 @@ class RamoopsArea(unittest.TestCase):
         self.assertLessEqual(start + size, UBOOT_STACK_TOP_32 - MB, "less than 1 MB below U-Boot's stack (32 MB Hub)")
         self.assertGreaterEqual(start, RAM_BOOT_END, "inside a serial RAM boot's image or the unpacked kernel")
 
+    def test_bootstate_page(self):
+        """U-Boot-NG's boot state (harmony_bootstate.c, U-Boot-NG board code): 4 KB no-map at
+        0x1e20000, right after ramoops, under the same limits; the node points at it."""
+        text = DTS.read_text()
+        m = re.search(r"bootstate_mem: bootstate@([0-9a-f]+) \{(.*?)\};", text, re.S)
+        self.assertTrue(m, "no bootstate reserved-memory node")
+        start, size = (int(x, 16) for x in re.search(r"reg = <0x([0-9a-f]+) 0x([0-9a-f]+)>", m.group(2)).groups())
+        self.assertEqual((int(m.group(1), 16), start, size), (0x1E20000, 0x1E20000, 0x1000))
+        self.assertIn("no-map;", m.group(2))
+        self.assertLessEqual(start + size, UBOOT_STACK_TOP_32 - MB)
+        self.assertIn("memory-region = <&bootstate_mem>;", text)
+        self.assertIn('compatible = "logitech,harmony-hub-bootstate";', text)
+
+    def test_partition_nodes_match_cmdline_partitions(self):
+        """Under U-Boot-NG the partitions come from mtdparts=; the kernel gives each the node with
+        its label only when the node name starts with "partition-" (mtd_check_of_node): mfg's
+        calibration and MAC cells depend on it."""
+        text = DTS.read_text()
+        self.assertNotRegex(text, r"\bpartition@", "a partition node without the partition- prefix")
+        for label in ("u-boot", "kernel", "root", "data", "state", "mfg"):
+            self.assertRegex(text, rf'partition-{label}@[0-9a-f]+ \{{\s*label = "{label}";')
+
 
 if __name__ == "__main__":
     unittest.main()

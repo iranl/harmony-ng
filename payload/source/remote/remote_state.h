@@ -168,6 +168,8 @@ typedef struct {
     uint16_t icon_id; /* stock id or custom id (0x8000 set) from RF_MSG_DEVICE_CMD_ICONS; 0 = none */
     uint8_t flags;    /* RF_BTN_FLAG_ICON_ONLY | RF_BTN_FLAG_CONFIRM */
     char name[23];
+    uint8_t ui_state; /* RF_MSG_UI_STATE: RF_UI_STATE_*; RF_UI_STATE_UNKNOWN (0) draws nothing */
+    uint8_t ui_level; /* 0..100, or RF_UI_LEVEL_NONE */
 } rf_dev_cmd_t;
 
 typedef struct {
@@ -183,6 +185,8 @@ typedef struct {
     uint8_t has_double;   /* 1 = button has a doublePress binding */
     char icon_key[24];    /* optional icon key / function id / semantic name */
     uint16_t icon_id;     /* RF_MSG_BUTTON_ICON: a stock icon id, or a custom one (0x8000 set); 0 = none */
+    uint8_t ui_state;     /* RF_MSG_UI_STATE: RF_UI_STATE_*; RF_UI_STATE_UNKNOWN (0) draws nothing */
+    uint8_t ui_level;     /* 0..100, or RF_UI_LEVEL_NONE */
 } rf_button_t;
 
 typedef struct {
@@ -513,6 +517,12 @@ uint8_t activity_start_page(void);
 bool activity_favorites_enabled(void);
 bool activity_favorites_icon_only(void);
 int get_active_btn_count(uint8_t ctype);
+/* The reported state of the running activity's button (RF_MSG_UI_STATE): RF_UI_STATE_* and its
+ * level (0..100 or RF_UI_LEVEL_NONE); RF_UI_STATE_UNKNOWN when there is none */
+uint8_t get_active_btn_ui_state(uint8_t ctype, int filtered_idx, uint8_t *out_level);
+/* RF_MSG_UI_STATE payload: applied when it belongs to the config held (payload[0]); 0, or -1
+ * for a frame of another config version or one that does not hold together. Any thread. */
+int apply_ui_state(const uint8_t *payload, uint8_t len);
 int get_active_btn_item(uint8_t ctype, int filtered_idx, char *out_label, size_t label_len, uint8_t *out_btn_index, uint8_t *out_atype, char *out_icon, size_t icon_len, uint16_t *out_icon_id, uint8_t *out_width, uint8_t *out_icon_only, uint8_t *out_confirm);
 int get_active_dev_cmd_count(void);
 int get_active_dev_cmd_item(int filtered_idx, char *out_label, size_t label_len, uint8_t *out_btn_index, uint8_t *out_atype, char *out_icon, size_t icon_len, uint16_t *out_icon_id);

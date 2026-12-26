@@ -362,6 +362,16 @@ def test_state(hub, own, other, bridge, tv, bar):
     ev = bridge.event("device_state")
     check(ev is not None and ev["devices"][0].get("device") == tv and "linkedTo" not in ev["devices"][0], "the :all plugin too", ev)
     check(not [m for m in own.drain() if m.get("event") == "device_state"], "no echo to the one that reported it")
+    # the state of single commands (13.4) alone, new and then gone, is its own change as well
+    for p in (own, other):
+        p.drain()
+    for commands in ({"HDMI 2": "on"}, None):
+        time.sleep(1.1)  # one report a second
+        own.report(tv, input="Console", **({"commands": commands} if commands else {}))
+        ev = other.event("device_state")
+        shown = ((ev or {}).get("devices") or [{}])[0].get("commands") or {}
+        check(ev is not None and {n: c["power"] for n, c in shown.items()} == (commands or {}), "the state of its commands: %s" % commands, ev)
+        check(not [m for m in own.drain() if m.get("event") == "device_state"], "no echo of that either")
     ws = hub.ws()
     try:
         ws.drain()

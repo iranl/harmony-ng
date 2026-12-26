@@ -9,6 +9,7 @@
 
 #include "atomic_file.h"
 #include "bt_common.h"
+#include "bt_route.h"
 #include "bt_script.h"
 #include "cJSON.h"
 #include "config_sanitize.h"
@@ -446,7 +447,7 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
             bt_script_cancel(s->string);
         }
     }
-    if (maps[6].after) hub_send_btstack_cmd("reload_map");
+    if (maps[6].after) bt_route_send_all("reload_map");
     printf("[*] Combined %d devices into device %s\n", cJSON_GetArraySize(remap), new_id);
     send_cjson_resp(client_fd, 200, resp);
     close(client_fd);

@@ -5,9 +5,9 @@ use crate::{
     identity::{self, Finder, Identity, Seen},
     policy::Config,
     prompts, resources,
-    server::{Harmony, Shared},
+    server::{CommandsBatchParams, Harmony, Shared, TestSequenceParams},
 };
-use rmcp::model::GetPromptRequestParams;
+use rmcp::{model::GetPromptRequestParams, schemars};
 use serde_json::{json, Value};
 use std::{
     cell::RefCell,
@@ -2142,5 +2142,29 @@ fn virtual_layouts_are_saved_as_the_file_the_apps_read() {
         )
         .unwrap();
         assert_eq!(api.sent.take().unwrap(), file);
+    }
+}
+
+#[test]
+fn sequence_and_batch_items_describe_optional_hub_fields() {
+    for (schema, field, fields) in [
+        (
+            schemars::schema_for!(TestSequenceParams),
+            "steps",
+            ["type", "deviceId", "command", "delay", "hold", "value"],
+        ),
+        (
+            schemars::schema_for!(CommandsBatchParams),
+            "commands",
+            ["name", "raw", "code", "port", "repeats", "transport"],
+        ),
+    ] {
+        let items = &schema.as_value()["properties"][field]["items"];
+        assert_eq!(items["type"], "object");
+        assert_eq!(items["additionalProperties"], true);
+        assert!(items.get("required").is_none());
+        for name in fields {
+            assert!(items["properties"][name].is_object(), "{field}.{name}");
+        }
     }
 }

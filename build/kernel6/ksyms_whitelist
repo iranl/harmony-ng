@@ -23,6 +23,7 @@ devm_input_allocate_device
 devm_ioremap
 devm_kmalloc
 devm_platform_ioremap_resource
+devm_register_reboot_notifier
 devm_request_threaded_irq
 disable_irq
 disable_irq_nosync
@@ -53,6 +54,7 @@ mod_timer
 mutex_lock
 mutex_unlock
 noop_llseek
+of_address_to_resource
 of_device_get_match_data
 platform_driver_unregister
 platform_get_irq

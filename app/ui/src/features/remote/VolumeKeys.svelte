@@ -4,7 +4,7 @@
   import type { RemoteKey } from './keys';
   import type { BlockKey } from './web-layout';
 
-  /** The volume keys, under the arrows (docs/UI_DESIGN.md 7.3). */
+  /** The volume keys, above the arrows (docs/UI_DESIGN.md 7.3). */
   interface Props {
     block: Record<BlockKey, RemoteKey>;
     key: KeySnippet;

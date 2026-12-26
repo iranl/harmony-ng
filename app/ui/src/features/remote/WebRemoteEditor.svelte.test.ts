@@ -207,6 +207,109 @@ describe('the web remote’s editor', () => {
     await waitFor(() => expect(stored()[MOVIE]).toMatchObject({ block: { hidden: true } }));
   });
 
+  it('edits the three places below the arrows as slots, and moves keys in and out', async () => {
+    const { user, stored } = await setup();
+    const places = () => [0, 1, 2].map((slot) => nameAt(`slot-below-${slot}`)!.split(',')[0]);
+    expect(places()).toEqual(['Home', 'Back', 'Exit']);
+
+    await user.click(at('slot-below-0'));
+    expect(screen.getByLabelText('Section')).toHaveDisplayValue('Below the arrows');
+    await user.type(screen.getByLabelText('Label'), 'Start');
+    await user.selectOptions(screen.getByLabelText('Style'), 'Green');
+    await user.selectOptions(screen.getByLabelText('Hold to repeat'), 'Always repeat');
+    await user.click(button('Move later'));
+    expect(places()).toEqual(['Back', 'Start', 'Exit']);
+    expect(screen.getByText('Start, Below the arrows, place 2')).toHaveAttribute('aria-live');
+    await user.click(button('Move later'));
+    expect(button('Move later')).toHaveAttribute('aria-disabled', 'true');
+
+    // Full, the row is offered to its own keys only.
+    await user.click(at('slot-0-0'));
+    const options = () => [...screen.getByLabelText<HTMLSelectElement>('Section').options];
+    expect(options()[0]).toHaveTextContent('Playback');
+    await user.click(at('slot-below-0'));
+    await user.selectOptions(screen.getByLabelText('Section'), 'Playback');
+    expect(nameAt('slot-below-0')).toBe('Empty slot, Below the arrows, place 1');
+    await user.click(at('slot-0-0'));
+    await user.selectOptions(screen.getByLabelText('Section'), 'Below the arrows');
+    expect(places()).toEqual(['Rewind', 'Exit', 'Start']);
+
+    await user.click(at('slot-below-1'));
+    await user.click(button('Remove'));
+    expect(at('slot-below-1')).toHaveFocus();
+    await user.click(button('Undo'));
+    expect(places()).toEqual(['Rewind', 'Exit', 'Start']);
+    await user.click(button('Redo'));
+    await user.click(at('slot-below-2'));
+    await user.click(button('Reset to default'));
+    expect(places()).toEqual(['Rewind', 'Empty slot', 'Home']);
+    await user.click(button('Undo'));
+
+    await user.click(button('Save'));
+    await waitFor(() =>
+      expect(stored()[MOVIE]).toMatchObject({
+        block: {
+          below: [
+            { key: 'rewind' },
+            null,
+            { key: 'home', label: 'Start', variant: 'accent', holdRepeat: true },
+          ],
+        },
+      }),
+    );
+  });
+
+  it('shows Home that no device has, to be given a command', async () => {
+    const { user } = await setup({ id: radioActivity.id });
+    expect(nameAt('slot-below-0')).toBe('Home, No command');
+    await user.click(at('slot-below-0'));
+    await user.click(button('Lamp'));
+    await user.click(screen.getByRole('option', { name: 'Toggle' }));
+    expect(nameAt('slot-below-0')).toBe('Toggle, Lamp, Toggle');
+  });
+
+  it('hides the three places with the block, keeps them, and offers their keys in the grid', async () => {
+    const { user, stored } = await setup();
+    const block = () => button('Arrows and volume');
+    const show = () => screen.getByRole('switch', { name: 'Show in this activity' });
+    await user.click(block());
+    await user.click(show());
+    expect(at('slot-below-0')).toBeNull();
+
+    await user.click(at('slot-4-3'));
+    await user.click(button('Back'));
+    expect(nameAt('slot-4-3')).toMatch(/^Back,/);
+    await user.click(block());
+    await user.click(show());
+    // The key put in the grid stays there; the others are back in their places.
+    expect([0, 1, 2].map((slot) => nameAt(`slot-below-${slot}`)!.split(',')[0])).toEqual([
+      'Home',
+      'Empty slot',
+      'Exit',
+    ]);
+    await user.click(button('Save'));
+    await waitFor(() =>
+      expect(stored()[MOVIE]).toMatchObject({
+        block: { hidden: false, below: [{ key: 'home' }, null, { key: 'exit' }] },
+      }),
+    );
+  });
+
+  it('leaves every key of an older record in its slot when something else is changed', async () => {
+    const nav = { preset: 'navigation', keys: [{ key: 'back' }, null, { key: 'exit' }], later: 2 };
+    const record = { block: { later: 1 }, sections: [nav], later: 3 };
+    const { user, stored } = await setup({ layouts: { [MOVIE]: record } });
+    await user.click(button('Mute, AV Receiver, Mute'));
+    await user.type(screen.getByLabelText('Label'), 'M');
+    await user.click(button('Save'));
+    await waitFor(() =>
+      expect(stored()[MOVIE]).toEqual({
+        ...record,
+        block: { later: 1, keys: { mute: { label: 'M' } }, below: [null, null, null] },
+      }),
+    );
+  });
+
   it('keeps the draft of each activity, and one Save writes them all', async () => {
     const { user, stored } = await setup();
     await user.click(at('slot-0-0'));

@@ -34,6 +34,14 @@
  * top (on a stock Hub: /cache-import of the union root); init moves it into cache/ (renames on
  * the same file system), the staged root file system included.
  *
+ * Boot from a USB stick (U-Boot-NG's boot_usb, kernel argument harmony.usb=<system>; the USB boot
+ * image harmony-hub-usb.uImage, whose initramfs adds a static BusyBox, the USB host and storage
+ * drivers and /usb_root.sh): the helper mounts the stick on /usb and its
+ * /harmony/<system>/rootfs.sqfs on /rom. The overlay's upper layer is the system's data/upper on
+ * the stick, /cache its cache/. Nothing on the flash is mounted or written (U-Boot-NG passes it
+ * read-only). The stick missing or not mountable: the Hub restarts, and U-Boot-NG, whose boot count
+ * this boot did not reset, boots the flash.
+ *
  * Factory reset: with /cache/kernel6/factory-reset present (rc.sh sets it when the Pair button is
  * held at boot) the data partition is erased before anything is mounted from it. The stock
  * firmware's PSKEY files (kernel6/firmware) are put back: they are in no image, and without them
@@ -48,6 +56,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mount.h>
+#include <sys/reboot.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -272,6 +281,36 @@ static int our_root(int n) {
  * read-back. An image that is not valid is set aside (.failed); a flash error keeps it for the
  * next boot (block 0 is erased first, so the half-written root is not mounted meanwhile: the
  * fallback boot runs) */
+/* The kernel a staged root goes with: pending.kernel holds the data CRC of its uImage header
+ * (8 hex digits; written by update.sh, tools/install_kernel6.py and hub_util ubootng-install). A
+ * root staged by an update that was cut in the kernel write, after which another release's kernel
+ * and root were written (the installer app's repair), belongs to no kernel in flash: it is dropped,
+ * never written under the wrong kernel. 1: write it (no tag, or the tag matches, or the kernel
+ * cannot be read); 0: drop it. */
+static int kernel_tag_matches(const char *tag, const uint8_t *hdr, int hlen) {
+    char have[16];
+    if (strlen(tag) < 8 || hlen < 64 || hdr[0] != 0x27 || hdr[1] != 0x05 || hdr[2] != 0x19 || hdr[3] != 0x56)
+        return 1;   /* no tag, or no uImage in flash: nothing to compare, written as before */
+    snprintf(have, sizeof(have), "%02x%02x%02x%02x", hdr[24], hdr[25], hdr[26], hdr[27]);
+    return strncmp(have, tag, 8) == 0;
+}
+
+static int pending_root_matches(const char *tagfile) {
+    char tag[16] = "", dev[32];
+    uint8_t hdr[64];
+    int fd = open(tagfile, O_RDONLY), n;
+    if (fd < 0) return 1;
+    n = read(fd, tag, sizeof(tag) - 1);
+    close(fd);
+    if (n < 8) return 1;
+    tag[8] = '\0';
+    snprintf(dev, sizeof(dev), "/dev/mtd%d", mtd_num("kernel"));
+    if (mtd_num("kernel") < 0 || (fd = open(dev, O_RDONLY)) < 0) return 1;
+    n = read(fd, hdr, sizeof(hdr));
+    close(fd);
+    return kernel_tag_matches(tag, hdr, n);
+}
+
 static void write_pending_root(const char *pending) {
     char dev[32], err[128] = "";
     struct mtd_info_user mi;
@@ -280,7 +319,19 @@ static void write_pending_root(const char *pending) {
     uint8_t *img = NULL;
     int n = mtd_num("root"), fd = -1, mfd = -1, written = 0, ok = 0, flash_error = 0;
 
-    if (stat(pending, &st) != 0) return;
+    char tagfile[96];
+    snprintf(tagfile, sizeof(tagfile), "%s.kernel", pending);
+    if (stat(pending, &st) != 0) {
+        unlink(tagfile);   /* a tag left by a root that is gone would drop the next one */
+        return;
+    }
+    if (!pending_root_matches(tagfile)) {
+        msg("staged root file system dropped: it belongs to another kernel than the one in flash", pending, 0);
+        unlink(pending);
+        unlink(tagfile);
+        sync();
+        return;
+    }
     msg("writing", pending, 0);
     snprintf(dev, sizeof(dev), "/dev/mtd%d", n);
     if (n < 0 || (mfd = open(dev, O_RDWR)) < 0 || ioctl(mfd, MEMGETINFO, &mi) != 0) {
@@ -308,6 +359,7 @@ static void write_pending_root(const char *pending) {
     free(img);
     if (ok) {
         unlink(pending);
+        unlink(tagfile);
         dprintf(2, "init: root file system written (%d blocks)\n", written);
     } else if (flash_error) {
         msg("root file system not written (kept for the next boot):", err, 0);
@@ -445,6 +497,66 @@ static int usb_storage(void) {
     return 0;
 }
 
+#ifndef HARMONY_RECOVERY_RAM
+/* the system U-Boot-NG booted from a USB stick (harmony.usb=<system>), or "" */
+static void usb_system(char *sys, size_t len) {
+    char line[1024];
+    const char *p;
+    int fd = open("/proc/cmdline", O_RDONLY);
+    ssize_t n = fd >= 0 ? read(fd, line, sizeof(line) - 1) : -1;
+    if (fd >= 0) close(fd);
+    sys[0] = 0;
+    line[n > 0 ? n : 0] = 0;
+    for (p = line; (p = strstr(p, "harmony.usb=")); p++) {
+        if (p != line && p[-1] != ' ') continue;
+        p += strlen("harmony.usb=");
+        snprintf(sys, len, "%.*s", (int)strcspn(p, " \n"), p);
+        return;
+    }
+}
+
+/* the root of the USB stick's system (usb_root.sh), switched to: returns only when it failed */
+static void usb_root_boot(const char *sys) {
+    static char *const env[] = { "PATH=/bin:/sbin", NULL };
+    char upper[160], layers[400], cache[160];
+    int st = -1;
+    pid_t pid = fork();
+    if (pid == 0) {
+        execle("/bin/busybox", "sh", "/usb_root.sh", sys, (char *)NULL, env);
+        _exit(127);
+    }
+    if (pid > 0) waitpid(pid, &st, 0);
+    if (pid < 0 || !WIFEXITED(st) || WEXITSTATUS(st) != 0) {
+        msg("USB boot:", "the system is not on a USB stick", 0);
+        return;
+    }
+    snprintf(upper, sizeof(upper), "/usb/harmony/%s/data/upper", sys);
+    snprintf(layers, sizeof(layers), "lowerdir=/rom,upperdir=%s,workdir=/usb/harmony/%s/data/work",
+             upper, sys);
+    snprintf(cache, sizeof(cache), "/usb/harmony/%s/cache", sys);
+    clean_system_dirs(upper);
+    if (mnt("overlay", "/newroot", "overlay", 0, layers) != 0 ||
+        mount(cache, "/cache", NULL, MS_BIND, NULL) != 0) {
+        msg("USB boot:", "cannot mount the root", errno);
+        return;
+    }
+    move_mount("/usb", "/newroot/usb");
+    move_mount("/rom", "/newroot/rom");
+    move_mount("/cache", "/newroot/cache");
+    move_mount("/dev", "/newroot/dev");
+    move_mount("/proc", "/newroot/proc");
+    move_mount("/sys", "/newroot/sys");
+    move_mount("/tmp", "/newroot/tmp");
+    if (chdir("/newroot") != 0 || mount(".", "/", NULL, MS_MOVE, NULL) != 0 || chroot(".") != 0 ||
+        chdir("/") != 0) {
+        msg("cannot switch to", "/newroot", errno);
+        return;
+    }
+    execl("/bin/sh", "sh", "/etc/init.d/rcS", (char *)NULL);
+    msg("cannot run", "/etc/init.d/rcS", errno);
+}
+#endif
+
 static int root_boot(int root_mtd) {
     char dev[32];
     struct stat st;
@@ -524,6 +636,19 @@ int main(void) {
         if (fd > 2) close(fd);
     }
 
+#ifndef HARMONY_RECOVERY_RAM
+    {
+        char sys[64];
+        usb_system(sys, sizeof(sys));
+        if (sys[0]) {
+            usb_root_boot(sys);   /* returns only when it failed: never the flash's data */
+            sync();
+            reboot(RB_AUTOBOOT);
+            for (;;)
+                pause();
+        }
+    }
+#endif
     merge_cache_partition();
 #ifdef HARMONY_RECOVERY_RAM
     /* Emergency RAM-booted recovery (tools/uboot_mm_load.py): keep flash data/+cache mounted at

@@ -12,6 +12,7 @@
   import DiagnoseScreen from './screens/DiagnoseScreen.svelte';
   import DoneScreen from './screens/DoneScreen.svelte';
   import FailedScreen from './screens/FailedScreen.svelte';
+  import RecoveryScreen from './screens/RecoveryScreen.svelte';
   import RemoteScreen from './screens/RemoteScreen.svelte';
   import RunScreen from './screens/RunScreen.svelte';
   import StartScreen from './screens/StartScreen.svelte';
@@ -30,7 +31,8 @@
   let screenArea = $state<HTMLElement>();
   // From the first run on: the screens a run starts from show no empty log before it.
   const showLog = $derived(
-    (install.screen !== 'start' && install.screen !== 'remote') || install.log.length > 0,
+    (install.screen !== 'start' && install.screen !== 'remote' && install.screen !== 'recovery') ||
+      install.log.length > 0,
   );
 
   onMount(() => {
@@ -63,6 +65,8 @@
     </header>
     {#if install.screen === 'remote'}
       <RemoteScreen {install} />
+    {:else if install.screen === 'recovery'}
+      <RecoveryScreen {install} />
     {:else if install.screen === 'start'}
       <StartScreen {install} />
     {:else if install.screen === 'run'}

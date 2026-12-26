@@ -11,6 +11,7 @@
 #include "utf8_cut.h"
 #include "hub_led.h"
 #include "bt_common.h"
+#include "bt_route.h"
 #include "state_watch.h"
 #include "cJSON.h"
 #include "json_number.h"
@@ -1179,14 +1180,20 @@ int run_bt_saved_script(const char *type, const char *bdaddr, const char *script
         return 0;
     }
 
-    int fd = open(BT_TEXT_FIFO, O_WRONLY | O_NONBLOCK);
+    /* the hub_btstack of the host's adapter: the device with that address decides (bt_route.h) */
+    bt_inst_id_t inst;
+    cfg_snap_t *snap = NULL;
+    bt_route_addr(config_store_devices_acquire(&snap), bdaddr, BT_ROLE_HID_HOST, inst);
+    config_store_release(&snap);
+    char fifo[108];
+    int fd = bt_instance_path(fifo, sizeof(fifo), inst, BT_TEXT_FIFO) == 0 ? open(fifo, O_WRONLY | O_NONBLOCK) : -1;
     if (fd < 0) {
         if (bdaddr && bdaddr[0]) {
             char cmd[128];
             snprintf(cmd, sizeof(cmd), "connect_host %s\n", bdaddr);
-            hub_send_btstack_cmd(cmd);
+            hub_send_btstack_cmd_to(inst, cmd);
         } else {
-            hub_send_btstack_cmd("connect_host\n");
+            hub_send_btstack_cmd_to(inst, "connect_host\n");
         }
         if (out && outlen) snprintf(out, outlen, "Bluetooth host not connected; initiating connection");
         return -1;

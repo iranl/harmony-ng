@@ -20,6 +20,8 @@ path = "src/main.rs"
 tauri-build = { workspace = true, features = [] }
 
 [dependencies]
+# The fastboot client of the repair of a Hub in USB recovery (src/recovery.rs).
+hng-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri = { workspace = true, features = [] }

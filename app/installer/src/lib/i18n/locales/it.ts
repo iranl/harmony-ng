@@ -2,6 +2,9 @@ import type { InstallerCatalog } from './en';
 
 const it: InstallerCatalog = {
   start: {
+    repair: 'Un Hub che non si avvia più',
+    repair_hint:
+      'Un Hub con il ripristino via USB (U-Boot-NG): riscrivi il suo sistema, via USB o, per un Hub Pro 2400, via rete.',
     title: 'Cosa vuoi installare?',
     intro:
       'Harmony-NG sostituisce il software del Logitech Harmony Hub e dei suoi telecomandi con schermo. I file originali vengono salvati e verificati prima di installare Harmony-NG.',
@@ -23,6 +26,9 @@ const it: InstallerCatalog = {
     fresh: 'Hub usato: inizia senza dispositivi né attività',
     fresh_hint:
       'Lascia fuori da Harmony-NG la configurazione Logitech del proprietario precedente. Sceglilo prima della prima installazione: da questa app non si può annullare.',
+    uboot_ng: 'Installa anche il ripristino via USB (U-Boot-NG)',
+    uboot_ng_hint:
+      'Aggiunge un bootloader che permette di riparare via USB un Hub che non si avvia più, senza cavo seriale. Solo Harmony Hub, non il Pro 2400. Facoltativo: l’Hub funziona allo stesso modo anche senza. Con esso, tenere premuto Pair all’accensione avvia il ripristino via USB invece del ripristino di fabbrica.',
     stopped: 'L’installazione è stata interrotta.',
     network: 'Hub sulla tua rete',
     searching: 'Ricerca degli Hub sulla tua rete…',
@@ -80,6 +86,7 @@ const it: InstallerCatalog = {
     waited: '{elapsed} di {limit} al massimo',
   },
   run: {
+    title_recovery: 'Riparazione dell’Hub',
     title: 'Installazione di Harmony-NG',
     writing: 'L’Hub è in fase di scrittura: lascialo collegato.',
     stopping:
@@ -125,6 +132,9 @@ const it: InstallerCatalog = {
     confirm_uncut: 'Ferma dopo questa parte',
   },
   done: {
+    recovery_title: 'L’Hub è riparato',
+    recovery_hint:
+      'L’Hub esegue il sistema Linux 6.18 di questa versione, con le sue impostazioni. Un Hub la cui installazione o il cui ritorno è stato interrotto deve eseguire di nuovo quello strumento. La sua interfaccia web può impiegare un minuto a rispondere.',
     title: 'Harmony-NG è installato',
     address: 'Indirizzo dell’Hub',
     open_web_ui: 'Apri l’interfaccia web',
@@ -172,6 +182,22 @@ const it: InstallerCatalog = {
     stopped: 'L’installazione del telecomando è stata interrotta.',
     plug_direct:
       'In una porta del computer stesso: un hub, una docking station o un monitor può rendere il backup molto lento',
+  },
+  recovery: {
+    open: 'Ripara',
+    title: 'Ripara un Hub in ripristino USB',
+    intro:
+      'Per un Hub con il ripristino via USB (U-Boot-NG) che non si avvia più. Il sistema Linux 6.18 di questa release viene riscritto; impostazioni, dispositivi e attività restano.',
+    before: 'Prima di iniziare',
+    enter:
+      'Scollega l’Hub. Tieni premuto Pair mentre lo colleghi a questo computer con un cavo USB dati, finché la sua luce diventa ambra.',
+    auto: 'Un Hub che continua a riavviarsi da solo entra da sé in ripristino USB dopo sette tentativi: la sua luce è ambra. Un Hub bloccato o scollegato no: usa Pair.',
+    pro: 'Un Hub Pro 2400 si ripara via rete: collegalo a questa rete via Ethernet.',
+    steps: 'Passaggi',
+    kernel6_hint: 'Il kernel e il file system root di questa release.',
+    verify_hint: 'L’Hub riavvia il suo sistema.',
+    start: 'Ripara questo Hub',
+    stopped: 'La riparazione è stata interrotta.',
   },
   failed: {
     title: 'L’installazione si è interrotta',
@@ -287,6 +313,9 @@ const it: InstallerCatalog = {
       speed: 'Collegamento: {up} KB/s in invio, {down} KB/s in ricezione',
     },
     detect: {
+      recovery_searching: 'Ricerca di un Hub in ripristino USB, via USB e in rete',
+      recovery_usb: 'Trovato un Hub in ripristino USB via USB ({version})',
+      recovery_udp: 'Trovato un Hub Pro 2400 in ripristino a {address} ({version})',
       looking: 'Ricerca dell’Hub',
       ssh_system: 'L’Hub a {ip} risponde via SSH (sistema Linux 6.18)',
       ssh_ng3: 'L’Hub a {ip} risponde via SSH (kernel originale, Harmony-NG 3.x)',
@@ -336,12 +365,19 @@ const it: InstallerCatalog = {
       skipped_none: 'Saltato: su questo computer non c’è nessun backup per tornare indietro',
     },
     kernel6: {
+      recovery_writing: 'Scrittura del sistema Linux 6.18 di questa release',
+      recovery_kernel: 'Scrittura del kernel',
+      recovery_root: 'Scrittura del file system root',
+      recovery_done: 'Il kernel e il file system root sono scritti',
       kept: 'L’Hub mantiene il suo sistema Linux 6.18',
       moved: 'L’Hub esegue il sistema Linux 6.18 (spostato da {old} a {new})',
       switching: 'Passaggio al sistema Linux 6.18',
       updating: 'Aggiornamento del sistema Linux 6.18',
       unchanged: 'L’Hub ha già questo kernel e questo file system root',
       done: 'L’Hub usa il sistema Linux 6.18',
+      uboot_ng: 'L’Hub usa il sistema Linux 6.18, con il ripristino via USB (U-Boot-NG)',
+      uboot_ng_refused:
+        'L’Hub esegue il sistema Linux 6.18; il ripristino USB (U-Boot-NG) non è stato installato, non è stato scritto nulla',
       remote_kept: 'Il telecomando mantiene il suo sistema Linux 6.18',
       remote_preparing: 'Installazione di ciò che serve al passaggio sul kernel originale',
       remote_done: 'Il telecomando usa il sistema Linux 6.18',
@@ -352,6 +388,8 @@ const it: InstallerCatalog = {
       done: 'Harmony-NG installato',
     },
     verify: {
+      recovery_starting: 'Avvio dell’Hub',
+      recovery_done: 'L’Hub ha avviato il suo sistema',
       checking: 'Verifica dei servizi e dell’interfaccia web',
       moved: 'L’Hub è passato da {old} a {new} dopo la distribuzione',
       done: 'I servizi funzionano e l’interfaccia web risponde',
@@ -400,6 +438,15 @@ const it: InstallerCatalog = {
         'Il telecomando si riavvia con il sistema Linux 6.18. Tienilo carico e collegato al cavo USB finché non torna (da 10 a 40 minuti con il backup). Continuare?',
     },
     error: {
+      recovery_not_found: 'Nessun Hub in ripristino USB trovato entro {limit} s.',
+      recovery_several: 'Trovati {count} Hub in ripristino USB.',
+      recovery_images: 'Il sistema Linux 6.18 di questa release non è utilizzabile: {detail}',
+      recovery_usb_access: 'Impossibile aprire l’Hub in ripristino USB: {detail}',
+      recovery_not_hub:
+        'Il dispositivo in modalità fastboot non è un Hub in ripristino USB ({version}): non è stato scritto nulla.',
+      recovery_device: 'L’Hub in ripristino USB non risponde più: {detail}',
+      recovery_write: 'Scrittura di {part} non riuscita: {detail}',
+      recovery_no_start: 'L’Hub non ha avviato il suo sistema entro {limit} s.',
       host_key_changed: 'La chiave host SSH di {ip} è cambiata.',
       unknown_kernel: '{ip} usa il kernel {release}: non è un Harmony Hub.',
       no_address: 'Non è stato indicato alcun indirizzo dell’Hub.',
@@ -465,6 +512,20 @@ const it: InstallerCatalog = {
       remote_hub_on_usb: 'Su USB c’è un Harmony Hub, non un telecomando.',
     },
     hint: {
+      recovery_not_found:
+        'Tieni premuto Pair mentre colleghi l’Hub, finché la sua luce diventa ambra, poi ricomincia. Un Hub Pro 2400 deve essere su questa rete via Ethernet.',
+      recovery_several: 'Collega solo l’Hub da riparare, poi ricomincia.',
+      recovery_images: 'Usa il programma di installazione di una release completa di Harmony-NG.',
+      recovery_usb_access:
+        'Su Linux, installa la regola udev della release (tools/udev/60-harmony.rules), ricollega l’Hub, poi ricomincia.',
+      recovery_not_hub:
+        'Scollega gli altri dispositivi in modalità fastboot, come un telefono, e ricomincia.',
+      recovery_device:
+        'Lascia l’Hub collegato: resta in ripristino USB finché non viene scritto un sistema. Ricomincia; se la sua luce è spenta, tieni premuto Pair mentre lo colleghi.',
+      recovery_write:
+        'Lascia l’Hub collegato e ricomincia: resta in ripristino USB finché non viene scritto un sistema.',
+      recovery_no_start:
+        'Se la sua luce è ambra, è di nuovo in ripristino USB: ricomincia e invia il log esportato se succede di nuovo.',
       host_key_changed:
         'Verifica che {ip} sia il tuo Hub, poi avvia di nuovo l’installazione e accetta la nuova chiave.',
       check_address: 'Verifica l’indirizzo dell’Hub.',

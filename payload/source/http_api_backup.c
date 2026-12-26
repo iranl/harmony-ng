@@ -9,6 +9,7 @@
 #include "config_sanitize.h"
 #include "resource_cache.h"
 #include "bt_common.h"
+#include "bt_route.h"
 #include "hub_cmd.h"
 #include "cJSON.h"
 #include "rf_slot_table.h"
@@ -888,7 +889,7 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
                             config_store_init();
                             notify_rf_push_config();
                             hub_rf_request("POST", "/api/rf/ha-icons", "{}"); /* reads the chosen icons again */
-                            hub_send_btstack_cmd("reload_map");
+                            bt_route_send_all("reload_map");
                             /* hub_rf reads the slot table at its start: it restarts once idle */
                             if (slot_map_restored && hub_rf_request("POST", "/api/rf/restart", "{}") != 202)
                                 printf("[-] Import: hub_rf not reached, the slot table applies at its next start\n");
@@ -955,7 +956,7 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
                             notify_rf_push_config();
                         }
                         if (strcmp(tgt, "remote-mapping") == 0 || strcmp(tgt, "bt_remote_map") == 0) {
-                            hub_send_btstack_cmd("reload_map");
+                            bt_route_send_all("reload_map");
                         }
                         /* as for a bundle: hub_rf reads the table at its start */
                         if (slot_map_restored && hub_rf_request("POST", "/api/rf/restart", "{}") != 202)

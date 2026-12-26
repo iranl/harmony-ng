@@ -103,10 +103,10 @@ pub struct Launch {
 }
 
 impl Launch {
-    /// `python -u script --json` with its options: `--hub-ip address`, `--start-fresh` and
-    /// `--no-backup` for the Hub, `--skip-file path` and `--no-backup` for a remote. Run from the
-    /// script's folder, unbuffered and in UTF-8, with the OpenSSH of `bundle` (the bundle of
-    /// install_hub.py, which holds the remote's in `remote/`).
+    /// `python -u script --json` with its options: `--hub-ip address`, `--start-fresh`,
+    /// `--no-backup` and `--uboot-ng` for the Hub, `--skip-file path` and `--no-backup` for a
+    /// remote. Run from the script's folder, unbuffered and in UTF-8, with the OpenSSH of `bundle`
+    /// (the bundle of install_hub.py, which holds the remote's in `remote/`).
     pub fn python(
         python: &Python,
         script: &Path,
@@ -114,20 +114,21 @@ impl Launch {
         options: &StartOptions,
     ) -> Self {
         let mut launch = Self::script(python, script, bundle, &["--json"]);
-        let (hub_ip, start_fresh, skip_backup) = match options {
+        let (hub_ip, start_fresh, skip_backup, uboot_ng) = match options {
             StartOptions::Hub {
                 hub_ip,
                 start_fresh,
                 skip_backup,
-            } => (hub_ip.as_ref(), *start_fresh, *skip_backup),
+                uboot_ng,
+            } => (hub_ip.as_ref(), *start_fresh, *skip_backup, *uboot_ng),
             StartOptions::Remote { skip_backup } => {
                 let path = skip_file();
                 launch.args.push("--skip-file".into());
                 launch.args.push(path.to_string_lossy().into_owned());
                 launch.skip_file = Some(path);
-                (None, false, *skip_backup)
+                (None, false, *skip_backup, false)
             }
-            StartOptions::Diagnose { hub_ip } => (hub_ip.as_ref(), false, false),
+            StartOptions::Diagnose { hub_ip } => (hub_ip.as_ref(), false, false, false),
         };
         if let Some(address) = hub_ip {
             launch.args.push("--hub-ip".into());
@@ -138,6 +139,9 @@ impl Launch {
         }
         if skip_backup {
             launch.args.push("--no-backup".into());
+        }
+        if uboot_ng {
+            launch.args.push("--uboot-ng".into());
         }
         launch
     }
@@ -294,6 +298,10 @@ pub enum StartOptions {
         /// No stock backup: the root tool asks before it goes without one.
         #[serde(rename = "skipBackup")]
         skip_backup: bool,
+        /// Opt-in: also install U-Boot-NG, the USB recovery bootloader (Harmony Hub only). A window
+        /// that does not send it installs none.
+        #[serde(rename = "ubootNg", default)]
+        uboot_ng: bool,
     },
     /// `install_remote.py`, from the bundle of install_hub.py: every remote answers at the same
     /// address.
@@ -317,6 +325,7 @@ impl Default for StartOptions {
             hub_ip: None,
             start_fresh: false,
             skip_backup: false,
+            uboot_ng: false,
         }
     }
 }
@@ -401,7 +410,7 @@ impl Installer for ProcessInstaller {
             let _ = stderr_reader.join();
             let output = match ending {
                 Ending::Result => return,
-                Ending::Refused(output) => output,
+                Ending::Refused(output) => *output,
                 Ending::Closed if reader.stopped.load(Ordering::SeqCst) => Output::Stopped,
                 Ending::Closed => Output::Failure {
                     code: FailureCode::NoResult,
@@ -424,7 +433,7 @@ enum Ending {
     /// The installer sent its result.
     Result,
     /// A line was refused and the installer stopped.
-    Refused(Output),
+    Refused(Box<Output>),
     /// stdout closed before a result.
     Closed,
 }
@@ -474,10 +483,10 @@ impl ProcessRun {
                         LineError::UnsupportedVersion(_) => FailureCode::UnsupportedVersion,
                         LineError::Invalid(_) => FailureCode::InvalidLine,
                     };
-                    return Ending::Refused(Output::Failure {
+                    return Ending::Refused(Box::new(Output::Failure {
                         code,
                         detail: error.to_string(),
-                    });
+                    }));
                 }
             }
         }
@@ -775,6 +784,7 @@ mod tests {
             hub_ip: Some("192.0.2.10".into()),
             start_fresh: true,
             skip_backup: true,
+            uboot_ng: false,
         };
         let launch = Launch::python(&python(), Path::new("install_hub.py"), None, &options);
         assert_eq!(
@@ -782,6 +792,25 @@ mod tests {
             ["--hub-ip", "192.0.2.10", "--start-fresh", "--no-backup"]
         );
         assert_eq!(launch.skip_file, None);
+    }
+
+    #[test]
+    fn asks_for_usb_recovery_only_when_chosen() {
+        let options = StartOptions::Hub {
+            hub_ip: None,
+            start_fresh: false,
+            skip_backup: false,
+            uboot_ng: true,
+        };
+        let launch = Launch::python(&python(), Path::new("install_hub.py"), None, &options);
+        assert_eq!(launch.args.last().map(String::as_str), Some("--uboot-ng"));
+        let launch = Launch::python(
+            &python(),
+            Path::new("install_hub.py"),
+            None,
+            &StartOptions::default(),
+        );
+        assert!(!launch.args.iter().any(|a| a == "--uboot-ng"));
     }
 
     #[test]
@@ -836,7 +865,21 @@ mod tests {
             StartOptions::Hub {
                 hub_ip: None,
                 start_fresh: true,
-                skip_backup: false
+                skip_backup: false,
+                uboot_ng: false
+            }
+        );
+        let options: StartOptions = serde_json::from_str(
+            r#"{"device":"hub","hubIp":null,"startFresh":false,"skipBackup":false,"ubootNg":true}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            options,
+            StartOptions::Hub {
+                hub_ip: None,
+                start_fresh: false,
+                skip_backup: false,
+                uboot_ng: true
             }
         );
         let options: StartOptions =

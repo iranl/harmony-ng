@@ -24,6 +24,7 @@
   import { getActivityNames } from './overview';
   import RevertSection from './RevertSection.svelte';
   import ServicesSection from './ServicesSection.svelte';
+  import UsbBootSection from './UsbBootSection.svelte';
   import UsbStorageSection from './UsbStorageSection.svelte';
 
   /**
@@ -161,6 +162,7 @@
 </div>
 
 {#if !isLinux}
+  <UsbBootSection {http} />
   <UsbStorageSection {http} />
 
   <KernelPackagesPanel names={['usb-storage', 'usb-wifi']} {http} />
