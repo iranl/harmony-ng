@@ -135,6 +135,8 @@ const es: InstallerCatalog = {
     recovery_title: 'El Hub está reparado',
     recovery_hint:
       'El Hub funciona con el sistema Linux 6.18 de esta versión, con sus ajustes. Un Hub cuya instalación o vuelta atrás se interrumpió necesita que esa herramienta se ejecute de nuevo. Su interfaz web puede tardar un minuto en responder.',
+    recovery_remote_title: 'El mando está reparado',
+    recovery_remote_hint: 'El mando vuelve a funcionar con Harmony-NG, con sus ajustes.',
     title: 'Harmony-NG está instalado',
     address: 'Dirección del Hub',
     open_web_ui: 'Abrir la interfaz web',
@@ -194,6 +196,8 @@ const es: InstallerCatalog = {
       'Desconecte el Hub. Mantenga pulsado Pair mientras lo conecta a este ordenador con un cable USB de datos, hasta que su luz se ponga ámbar.',
     auto: 'Un Hub que se reinicia solo una y otra vez entra en recuperación por USB por sí mismo tras siete intentos: su luz es ámbar. Un Hub que se cuelga o se desenchufó no lo hace: use Pair.',
     pro: 'Un Hub Pro 2400 se repara por la red: conéctelo a esta red por Ethernet.',
+    remote:
+      'Un mando con pantalla con recuperación por USB se repara por USB: conéctelo a este ordenador y mantenga pulsados OK y Silencio mientras arranca, hasta que su pantalla muestre la banda de fastboot. Un mando cuyo sistema no arranca la muestra por sí solo.',
     steps: 'Pasos',
     kernel6_hint: 'El kernel y el sistema de archivos raíz de esta versión.',
     verify_hint: 'El Hub vuelve a arrancar su sistema.',
@@ -315,6 +319,7 @@ const es: InstallerCatalog = {
       recovery_searching: 'Buscando un Hub en recuperación por USB, por USB y en la red',
       recovery_usb: 'Se encontró un Hub en recuperación por USB ({version})',
       recovery_udp: 'Se encontró un Hub Pro 2400 en recuperación en {address} ({version})',
+      recovery_remote: 'Se encontró un mando en recuperación por USB ({version})',
       looking: 'Buscando el Hub',
       ssh_system: 'El Hub en {ip} responde por SSH (sistema Linux 6.18)',
       ssh_ng3: 'El Hub en {ip} responde por SSH (kernel original, Harmony-NG 3.x)',
@@ -367,6 +372,8 @@ const es: InstallerCatalog = {
       recovery_writing: 'Escribiendo el sistema Linux 6.18 de esta versión',
       recovery_kernel: 'Escribiendo el kernel',
       recovery_root: 'Escribiendo el sistema de archivos raíz',
+      recovery_linux: 'Escribiendo el kernel del mando',
+      recovery_remote_done: 'El kernel del mando está escrito',
       recovery_done: 'El kernel y el sistema de archivos raíz están escritos',
       kept: 'El Hub conserva su sistema Linux 6.18',
       moved: 'El Hub ejecuta el sistema Linux 6.18 (cambiado de {old} a {new})',
@@ -389,6 +396,8 @@ const es: InstallerCatalog = {
     verify: {
       recovery_starting: 'Arrancando el Hub',
       recovery_done: 'El Hub arrancó su sistema',
+      recovery_remote_starting: 'Iniciando el mando',
+      recovery_remote_done: 'El mando inició su sistema',
       checking: 'Comprobando los servicios y la interfaz web',
       moved: 'El Hub pasó de {old} a {new} tras la instalación',
       done: 'Los servicios funcionan y la interfaz web responde',
@@ -446,6 +455,7 @@ const es: InstallerCatalog = {
       recovery_device: 'El Hub en recuperación por USB dejó de responder: {detail}',
       recovery_write: 'Falló la escritura de {part}: {detail}',
       recovery_no_start: 'El Hub no arrancó su sistema en {limit} s.',
+      recovery_remote_no_start: 'El mando no inició su sistema en {limit} s.',
       host_key_changed: 'La clave de host SSH de {ip} ha cambiado.',
       unknown_kernel: '{ip} funciona con el kernel {release}: no es un Harmony Hub.',
       no_address: 'No se indicó ninguna dirección del Hub.',
@@ -522,6 +532,8 @@ const es: InstallerCatalog = {
         'Mantenga el Hub conectado y vuelva a empezar: sigue en recuperación por USB hasta que se escriba un sistema.',
       recovery_no_start:
         'Si su luz es ámbar, vuelve a estar en recuperación por USB: vuelva a empezar y envíe el registro exportado si vuelve a ocurrir.',
+      recovery_remote_no_start:
+        'Si muestra el logotipo con la banda de fastboot, vuelve a estar en recuperación por USB: empiece de nuevo y envíe el registro exportado si vuelve a ocurrir.',
       host_key_changed:
         'Compruebe que {ip} es su Hub, luego vuelva a ejecutar la instalación y acepte la nueva clave.',
       check_address: 'Compruebe la dirección del Hub.',

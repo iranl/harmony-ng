@@ -1,0 +1,351 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Harmony-NG <harmony-ng@invalid>
+Date: Tue, 22 Dec 2026 20:47:42 +0000
+Subject: [PATCH 10/13] arm: davinci: Logitech Harmony screen remote (Juniper),
+ U-Boot-NG
+
+The Harmony Elite, Ultimate and Touch (TI DA850). U-Boot-NG is booted by
+the stock U-Boot 2010.12 from the UBI "kernel" volume, as a uImage linked
+at 0xc2000000 (clear of the stock U-Boot at 0xc1080000 and of its load
+address 0xc0700000); the UBL and the stock U-Boot have set up the PLLs,
+the DDR, the pins and the AEMIF.
+
+It offers USB fastboot (18d1:4ee0, with Microsoft OS descriptors) and
+boots the 6.18 kernel from UBI with ATAGs and the stock bootargs, as the
+stock U-Boot does. NAND: 4-bit hardware ECC in the Linux layout.
+---
+ arch/arm/dts/Makefile                         |  3 +-
+ .../dts/da850-logitech-juniper-u-boot.dtsi    |  9 +++
+ arch/arm/dts/da850-logitech-juniper.dts       | 53 +++++++++++++++++
+ arch/arm/mach-davinci/Kconfig                 |  8 +++
+ board/logitech/harmony-remote/Kconfig         | 12 ++++
+ board/logitech/harmony-remote/Makefile        |  3 +
+ .../logitech/harmony-remote/harmony_remote.c  | 46 +++++++++++++++
+ configs/harmony_remote_defconfig              | 59 +++++++++++++++++++
+ include/configs/harmony-remote.h              | 54 +++++++++++++++++
+ 9 files changed, 246 insertions(+), 1 deletion(-)
+ create mode 100644 arch/arm/dts/da850-logitech-juniper-u-boot.dtsi
+ create mode 100644 arch/arm/dts/da850-logitech-juniper.dts
+ create mode 100644 board/logitech/harmony-remote/Kconfig
+ create mode 100644 board/logitech/harmony-remote/Makefile
+ create mode 100644 board/logitech/harmony-remote/harmony_remote.c
+ create mode 100644 configs/harmony_remote_defconfig
+ create mode 100644 include/configs/harmony-remote.h
+
+diff --git a/arch/arm/dts/Makefile b/arch/arm/dts/Makefile
+index 37d3b6fd..97df0e15 100644
+--- a/arch/arm/dts/Makefile
++++ b/arch/arm/dts/Makefile
+@@ -35,7 +35,8 @@ dtb-$(CONFIG_TARGET_A7Y17LTE) += exynos78x0-axy17lte.dtb
+ 
+ dtb-$(CONFIG_ARCH_DAVINCI) += \
+ 	da850-lcdk.dtb \
+-	da850-lego-ev3.dtb
++	da850-lego-ev3.dtb \
++	da850-logitech-juniper.dtb
+ 
+ dtb-$(CONFIG_ARCH_KIRKWOOD) += \
+ 	kirkwood-atl-sbx81lifkw.dtb \
+diff --git a/arch/arm/dts/da850-logitech-juniper-u-boot.dtsi b/arch/arm/dts/da850-logitech-juniper-u-boot.dtsi
+new file mode 100644
+index 00000000..67339a06
+--- /dev/null
++++ b/arch/arm/dts/da850-logitech-juniper-u-boot.dtsi
+@@ -0,0 +1,9 @@
++// SPDX-License-Identifier: GPL-2.0+
++/* U-Boot additions for the Harmony remote: the NAND driver binds by compatible, its settings come
++ * from include/configs/harmony-remote.h (as the da850-lcdk) */
++
++/ {
++	nand {
++		compatible = "ti,davinci-nand";
++	};
++};
+diff --git a/arch/arm/dts/da850-logitech-juniper.dts b/arch/arm/dts/da850-logitech-juniper.dts
+new file mode 100644
+index 00000000..793d9a92
+--- /dev/null
++++ b/arch/arm/dts/da850-logitech-juniper.dts
+@@ -0,0 +1,53 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Logitech Harmony screen remotes (Elite, Ultimate, Touch: TI DA850 "Juniper"), for U-Boot-NG.
++ *
++ * U-Boot-NG runs after the stock UBL and U-Boot 2010.12, which set up the PLLs, the DDR, the
++ * pin multiplexing and the AEMIF timings: nothing here changes them.
++ */
++
++/dts-v1/;
++#include "da850.dtsi"
++#include <dt-bindings/gpio/gpio.h>
++
++/ {
++	compatible = "logitech,harmony-juniper", "ti,da850";
++	model = "Logitech Harmony remote (Juniper)";
++
++	aliases {
++		serial2 = &serial2;
++		i2c0 = &i2c0;
++	};
++
++	chosen {
++		stdout-path = "serial2:115200n8";
++	};
++
++	memory@c0000000 {
++		device_type = "memory";
++		reg = <0xc0000000 0x04000000>;
++	};
++};
++
++&serial2 {
++	status = "okay";
++};
++
++&gpio {
++	status = "okay";
++};
++
++/* keys, RTC and power: the MSP430 at 0x34 */
++&i2c0 {
++	clock-frequency = <100000>;
++	status = "okay";
++};
++
++&usb_phy {
++	status = "okay";
++};
++
++&usb0 {
++	dr_mode = "peripheral";
++	status = "okay";
++};
+diff --git a/arch/arm/mach-davinci/Kconfig b/arch/arm/mach-davinci/Kconfig
+index 2b84b7c4..ed2062fa 100644
+--- a/arch/arm/mach-davinci/Kconfig
++++ b/arch/arm/mach-davinci/Kconfig
+@@ -15,6 +15,13 @@ config TARGET_LEGOEV3
+ 	select MACH_DAVINCI_DA850_EVM
+ 	select SOC_DA850
+ 
++config TARGET_HARMONY_REMOTE
++	bool "Logitech Harmony screen remote (Juniper), U-Boot-NG"
++	select SOC_DA850
++	help
++	  U-Boot-NG for the Harmony Elite, Ultimate and Touch: booted by the stock U-Boot 2010.12
++	  from the UBI "kernel" volume, it offers USB fastboot to repair the remote.
++
+ endchoice
+ 
+ config SYS_SOC
+@@ -127,5 +134,6 @@ endif
+ 
+ source "board/davinci/da8xxevm/Kconfig"
+ source "board/lego/ev3/Kconfig"
++source "board/logitech/harmony-remote/Kconfig"
+ 
+ endif
+diff --git a/board/logitech/harmony-remote/Kconfig b/board/logitech/harmony-remote/Kconfig
+new file mode 100644
+index 00000000..d02be378
+--- /dev/null
++++ b/board/logitech/harmony-remote/Kconfig
+@@ -0,0 +1,12 @@
++if TARGET_HARMONY_REMOTE
++
++config SYS_BOARD
++	default "harmony-remote"
++
++config SYS_VENDOR
++	default "logitech"
++
++config SYS_CONFIG_NAME
++	default "harmony-remote"
++
++endif
+diff --git a/board/logitech/harmony-remote/Makefile b/board/logitech/harmony-remote/Makefile
+new file mode 100644
+index 00000000..9997ce7e
+--- /dev/null
++++ b/board/logitech/harmony-remote/Makefile
+@@ -0,0 +1,3 @@
++# SPDX-License-Identifier: GPL-2.0+
++
++obj-y	+= harmony_remote.o
+diff --git a/board/logitech/harmony-remote/harmony_remote.c b/board/logitech/harmony-remote/harmony_remote.c
+new file mode 100644
+index 00000000..e760216f
+--- /dev/null
++++ b/board/logitech/harmony-remote/harmony_remote.c
+@@ -0,0 +1,46 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Logitech Harmony screen remotes (Elite, Ultimate, Touch: TI DA850 "Juniper"), U-Boot-NG.
++ *
++ * Booted by the stock U-Boot 2010.12 from the UBI "kernel" volume (bootm of a uImage), after the
++ * stock UBL set up the PLLs and the DDR and the stock U-Boot the pins, the AEMIF and the screen:
++ * nothing of that is done again here.
++ */
++
++#include <init.h>
++#include <asm/arch/davinci_misc.h>
++#include <asm/arch/hardware.h>
++#include <asm/global_data.h>
++#include <asm/io.h>
++#include <asm/mach-types.h>
++
++DECLARE_GLOBAL_DATA_PTR;
++
++const struct lpsc_resource lpsc[] = {
++	{ DAVINCI_LPSC_UART2 },	/* console */
++	{ DAVINCI_LPSC_GPIO },
++	{ DAVINCI_LPSC_AEMIF },	/* NAND */
++};
++
++const int lpsc_size = ARRAY_SIZE(lpsc);
++
++int board_early_init_f(void)
++{
++	/* the console UART out of reset (the stock U-Boot left it so; harmless again) */
++	writel(DAVINCI_UART_PWREMU_MGMT_FREE | DAVINCI_UART_PWREMU_MGMT_URRST |
++	       DAVINCI_UART_PWREMU_MGMT_UTRST, &davinci_uart2_ctrl_regs->pwremu_mgmt);
++
++	return da8xx_configure_lpsc_items(lpsc, ARRAY_SIZE(lpsc)) ? 1 : 0;
++}
++
++int board_init(void)
++{
++	irq_init();
++
++	gd->bd->bi_arch_number = MACH_TYPE_DAVINCI_DA850_EVM;
++	/* ATAGs for the 6.18 kernel (its DTB is appended: it takes the memory size and the
++	 * bootargs from them, as from the stock U-Boot) */
++	gd->bd->bi_boot_params = LINUX_BOOT_PARAM_ADDR;
++
++	return 0;
++}
+diff --git a/configs/harmony_remote_defconfig b/configs/harmony_remote_defconfig
+new file mode 100644
+index 00000000..09476c2b
+--- /dev/null
++++ b/configs/harmony_remote_defconfig
+@@ -0,0 +1,59 @@
++CONFIG_ARM=y
++CONFIG_SKIP_LOWLEVEL_INIT=y
++CONFIG_SYS_THUMB_BUILD=y
++CONFIG_ARCH_DAVINCI=y
++CONFIG_SUPPORT_PASSING_ATAGS=y
++CONFIG_CMDLINE_TAG=y
++CONFIG_TEXT_BASE=0xc2000000
++CONFIG_SYS_MALLOC_LEN=0x200000
++CONFIG_SYS_MALLOC_F_LEN=0x800
++CONFIG_TARGET_HARMONY_REMOTE=y
++CONFIG_NR_DRAM_BANKS=1
++CONFIG_HAS_CUSTOM_SYS_INIT_SP_ADDR=y
++CONFIG_CUSTOM_SYS_INIT_SP_ADDR=0xc1ff0000
++CONFIG_DEFAULT_DEVICE_TREE="da850-logitech-juniper"
++CONFIG_SYS_LOAD_ADDR=0xc0700000
++CONFIG_DYNAMIC_SYS_CLK_FREQ=y
++CONFIG_BOOTDELAY=1
++CONFIG_AUTOBOOT_KEYED=y
++CONFIG_AUTOBOOT_PROMPT="Type ng to stop autoboot in %d s\n"
++CONFIG_AUTOBOOT_STOP_STR="ng"
++CONFIG_USE_BOOTCOMMAND=y
++CONFIG_BOOTCOMMAND="if printenv fbreason; then run fastboot_mode; fi; run linuxboot; setenv fbreason kernel; run fastboot_mode"
++# CONFIG_DISPLAY_CPUINFO is not set
++CONFIG_BOARD_EARLY_INIT_F=y
++CONFIG_HUSH_PARSER=y
++CONFIG_CMD_GPIO=y
++CONFIG_CMD_I2C=y
++CONFIG_CMD_NAND=y
++CONFIG_CMD_MTDPARTS=y
++CONFIG_CMD_UBI=y
++CONFIG_OF_CONTROL=y
++CONFIG_VERSION_VARIABLE=y
++CONFIG_NO_NET=y
++CONFIG_USB_FUNCTION_FASTBOOT=y
++CONFIG_FASTBOOT_BUF_ADDR=0xc0800000
++CONFIG_FASTBOOT_BUF_SIZE=0x1700000
++CONFIG_FASTBOOT_OEM_RUN=y
++CONFIG_DA8XX_GPIO=y
++CONFIG_DM_I2C=y
++CONFIG_SYS_I2C_DAVINCI=y
++CONFIG_MTD=y
++CONFIG_DM_MTD=y
++CONFIG_MTD_RAW_NAND=y
++CONFIG_SYS_NAND_USE_FLASH_BBT=y
++CONFIG_NAND_DAVINCI=y
++CONFIG_PHY=y
++CONFIG_PHY_DA8XX_USB=y
++CONFIG_DM_SERIAL=y
++CONFIG_SYS_NS16550=y
++CONFIG_USB=y
++CONFIG_DM_USB_GADGET=y
++CONFIG_USB_MUSB_GADGET=y
++CONFIG_USB_MUSB_DA8XX=y
++CONFIG_USB_MUSB_PIO_ONLY=y
++CONFIG_USB_GADGET=y
++CONFIG_USB_GADGET_MANUFACTURER="Harmony-NG"
++CONFIG_USB_GADGET_VENDOR_NUM=0x18d1
++CONFIG_USB_GADGET_PRODUCT_NUM=0x4ee0
++CONFIG_USB_GADGET_OS_DESCRIPTORS=y
+diff --git a/include/configs/harmony-remote.h b/include/configs/harmony-remote.h
+new file mode 100644
+index 00000000..bf3ad61a
+--- /dev/null
++++ b/include/configs/harmony-remote.h
+@@ -0,0 +1,54 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * Logitech Harmony screen remotes (Elite, Ultimate, Touch: TI DA850 "Juniper"), U-Boot-NG.
++ * Based on legoev3.h.
++ */
++
++#ifndef __CONFIG_H
++#define __CONFIG_H
++
++/* SoC */
++#define CFG_SYS_EXCEPTION_VECTORS_HIGH
++#define CFG_SYS_OSCIN_FREQ		24000000
++#define CFG_SYS_TIMERBASE		DAVINCI_TIMER0_BASE
++#define CFG_SYS_HZ_CLOCK		clk_get(DAVINCI_AUXCLK_CLKID)
++
++/* 64 MB DDR2 */
++#define PHYS_SDRAM_1			DAVINCI_DDR_EMIF_DATA_BASE
++#define PHYS_SDRAM_1_SIZE		(64 << 20)
++#define CFG_MAX_RAM_BANK_SIZE		(512 << 20)
++#define CFG_SYS_SDRAM_BASE		0xc0000000
++
++/* console: UART2, 115200 */
++#define CFG_SYS_NS16550_CLK		clk_get(DAVINCI_UART2_CLKID)
++
++/*
++ * NAND: Toshiba 128 MB, 2 KB pages, 8-bit bus on AEMIF CS3; 4-bit hardware ECC in the Linux
++ * layout (OOB 24..63), as the UBI area was written by Linux and the stock U-Boot
++ */
++#define CFG_SYS_NAND_CS			3
++#define CFG_SYS_NAND_BASE		DAVINCI_ASYNC_EMIF_DATA_CE3_BASE
++#define CFG_SYS_NAND_MASK_CLE		0x10
++#define CFG_SYS_NAND_MASK_ALE		0x8
++
++/* ATAGs for the 6.18 kernel, as the stock U-Boot passes them */
++#define LINUX_BOOT_PARAM_ADDR		(PHYS_SDRAM_1 + 0x100)
++
++/*
++ * The stock U-Boot's bootargs (the 6.18 kernel keeps its DTB's command line and reads these as
++ * /chosen/u-boot,bootargs), its UBI and its load address. The fastboot buffer sits between the
++ * kernel load address and U-Boot-NG's link address (0xc2000000).
++ */
++#define CFG_EXTRA_ENV_SETTINGS \
++	"bootargs=mem=64M console=ttyS2,115200n8 ubi.mtd=ubi,2048 " \
++		"mtdparts=davinci_nand.1:0x7e00000@0x200000(ubi)\0" \
++	"mtdids=nand0=davinci_nand.1\0" \
++	"mtdparts=mtdparts=davinci_nand.1:0x7e00000@0x200000(ubi)\0" \
++	"loadaddr=0xc0700000\0" \
++	"kernelvol=kernel\0" \
++	"linuxboot=ubi part ubi 2048 && ubi read ${loadaddr} ${kernelvol} && bootm ${loadaddr}\0" \
++	"fastboot_mode=echo Fastboot: ${fbreason}; fastboot usb 0\0"
++
++#include <asm/arch/hardware.h>
++
++#endif /* __CONFIG_H */

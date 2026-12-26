@@ -1,0 +1,48 @@
+From a0948b4d3b1855b6f22552afb7478dc948b6e238 Mon Sep 17 00:00:00 2001
+From: Harmony-NG <harmony-ng@invalid>
+Date: Wed, 23 Dec 2026 12:13:34 +0000
+Subject: [PATCH] harmony-remote: machine number "Logitech Juniper" (3900)
+
+The stock 2.6.37 kernel has machine records for the DA850 EVM, Logitech
+Juniper and Apollo. With the EVM number it ran the EVM's board code and
+hung (no USB, no display). Pass Juniper's number, 3900 (from the stock
+kernel's machine table), as the stock U-Boot does, so that U-Boot-NG
+can start the stock kernel from the volume "linux". The 6.18 kernel
+carries its device tree and ignores the number.
+---
+ board/logitech/harmony-remote/harmony_remote.c | 12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/board/logitech/harmony-remote/harmony_remote.c b/board/logitech/harmony-remote/harmony_remote.c
+index f809b6d5..35b8cc33 100644
+--- a/board/logitech/harmony-remote/harmony_remote.c
++++ b/board/logitech/harmony-remote/harmony_remote.c
+@@ -35,6 +35,9 @@
+ DECLARE_GLOBAL_DATA_PTR;
+ 
+ /* MSP430 keys / RTC / power controller (build/kernel6_remote/drivers/harmony_msp430.c) */
++/* not in mach-types.h: read from the stock kernel's machine table */
++#define MACH_TYPE_LOGITECH_JUNIPER	3900
++
+ #define MSP_BUS			0
+ #define MSP_ADDR		0x34
+ #define MSP_REG_LEVEL0		20	/* 4 bytes, little endian: keys 0-26 held */
+@@ -80,9 +83,12 @@ int board_init(void)
+ {
+ 	irq_init();
+ 
+-	gd->bd->bi_arch_number = MACH_TYPE_DAVINCI_DA850_EVM;
+-	/* ATAGs for the 6.18 kernel (its DTB is appended: it takes the memory size and the
+-	 * bootargs from them, as from the stock U-Boot) */
++	/* "Logitech Juniper", as the stock U-Boot passes it: the stock 2.6.37 kernel (which U-Boot-NG
++	 * starts from "linux" when the remote went back to stock) has three machines, and with the
++	 * DA850 EVM number it runs the EVM's board code and hangs. The 6.18 kernel ignores it.
++	 * ATAGs for both kernels (6.18's DTB is appended: it takes the memory size and the bootargs
++	 * from them, as from the stock U-Boot) */
++	gd->bd->bi_arch_number = MACH_TYPE_LOGITECH_JUNIPER;
+ 	gd->bd->bi_boot_params = LINUX_BOOT_PARAM_ADDR;
+ 
+ 	return 0;
+-- 
+2.43.0
+

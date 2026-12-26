@@ -1,6 +1,9 @@
 //! Repairs a Hub in USB recovery: U-Boot-NG in fastboot, on USB (Hub) or on the network (Hub Pro
 //! 2400). It writes the kernel and the root file system of the release's Linux 6.18 system
 //! (`kernel6/` of the bundle) and starts the Hub. The Hub's settings in its data partition stay.
+//! A screen remote in USB recovery (its U-Boot-NG answers the product `harmony-remote`) gets the
+//! kernel of the remote bundle's `kernel6/` in its UBI volume `linux`: its root file system and
+//! settings are on its data volume, which the repair leaves alone.
 //!
 //! It speaks the same events as `install_hub.py` ([`crate::contract`]), so the window shows it with
 //! its usual screens: `detect` finds the Hub, `kernel6` writes, `verify` starts it and waits for its
@@ -16,8 +19,8 @@ use std::time::{Duration, Instant};
 use hng_core::fastboot::{udp, usb, Client, FastbootError, Transport};
 
 use crate::contract::{
-    Event, HubAddress, LogEvent, LogLevel, LogSource, Reply, ReplyError, ResultError, ResultEvent,
-    ResultStatus, StepEvent, StepId, StepStatus,
+    Event, HubAddress, LogEvent, LogLevel, LogSource, RemoteAddress, Reply, ReplyError,
+    ResultError, ResultEvent, ResultStatus, StepEvent, StepId, StepStatus,
 };
 use crate::recovery_texts::{self as texts, Text};
 use crate::runner::{Installer, Output, Run, Sink};
@@ -32,6 +35,21 @@ const KERNEL_SIZE: usize = 0x1e_0000;
 const ROOT_SIZE: usize = 0x3a_0000;
 /// The Hub's SSH port, which answers once a Hub Pro 2400 on the network runs its system.
 const SSH_PORT: u16 = 22;
+/// The kernel of a screen remote in the remote bundle's `kernel6/`: its UBI volume `linux`.
+pub const REMOTE_KERNEL_IMAGE: &str = "harmony-remote.uImage";
+/// The volume `linux` (build/kernel6_remote/layout.sh: 24 LEBs of 126976 bytes).
+const REMOTE_KERNEL_SIZE: usize = 24 * 126_976;
+/// What the U-Boot-NG of a screen remote answers to `getvar product` (its CONFIG_SYS_BOARD).
+pub const REMOTE_PRODUCT: &str = "harmony-remote";
+/// A remote on USB always answers at this address.
+const REMOTE_ADDRESS: &str = "192.168.2.1";
+
+/// What is in USB recovery: a Hub (or Hub Pro 2400), or a screen remote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Device {
+    Hub,
+    Remote,
+}
 
 /// How long each part waits.
 #[derive(Debug, Clone, Copy)]
@@ -75,8 +93,8 @@ pub trait Hardware: Send + Sync {
     fn look(&self) -> Result<Vec<Found>, FastbootError>;
     /// A fastboot session with `found`.
     fn open(&self, found: &Found) -> Result<Box<dyn Transport + Send>, FastbootError>;
-    /// Whether `found`, started, runs its system.
-    fn started(&self, found: &Found) -> bool;
+    /// Whether `found`, a `device`, started, runs its system.
+    fn started(&self, found: &Found, device: Device) -> bool;
 }
 
 /// The USB, then a broadcast query on the local network.
@@ -107,9 +125,12 @@ impl Hardware for RealHardware {
         })
     }
 
-    fn started(&self, found: &Found) -> bool {
+    fn started(&self, found: &Found, device: Device) -> bool {
         match found {
-            Found::Usb { location } => usb::hub_system_at(location),
+            Found::Usb { location } => match device {
+                Device::Hub => usb::hub_system_at(location),
+                Device::Remote => usb::remote_system_at(location),
+            },
             Found::Udp { peer } => TcpStream::connect_timeout(
                 &SocketAddr::new(peer.ip(), SSH_PORT),
                 Duration::from_secs(2),
@@ -134,32 +155,55 @@ pub fn images_beside(script: &Path) -> PathBuf {
     bundle
 }
 
+/// The folder of a screen remote's Linux 6.18 kernel for the install_hub.py `script`: `kernel6/`
+/// of the remote bundle in `remote/` of the installer bundle, of a remote bundle itself, or the
+/// build output of a checkout.
+pub fn remote_images_beside(script: &Path) -> PathBuf {
+    let root = crate::locate::bundle_root(script).unwrap_or(Path::new("."));
+    let candidates = [
+        root.join("remote").join("kernel6"),
+        root.join("kernel6"),
+        root.join("build").join("output").join("kernel6_remote"),
+    ];
+    candidates
+        .iter()
+        .find(|folder| folder.join(REMOTE_KERNEL_IMAGE).is_file())
+        .unwrap_or(&candidates[0])
+        .clone()
+}
+
+const UIMAGE_MAGIC: [u8; 4] = [0x27, 0x05, 0x19, 0x56];
+
+/// The file `name` of `folder`, checked: it starts with `magic` and fits `size` bytes.
+fn read_image(folder: &Path, name: &str, size: usize, magic: &[u8]) -> Result<Vec<u8>, String> {
+    let path = folder.join(name);
+    let data = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if !data.starts_with(magic) {
+        return Err(format!("{} is not the expected image", path.display()));
+    }
+    if data.len() > size {
+        return Err(format!(
+            "{} is {} bytes, its partition holds {size}",
+            path.display(),
+            data.len()
+        ));
+    }
+    Ok(data)
+}
+
 /// The kernel and the root file system, checked: a uImage and a squashfs that fit their partitions.
 fn read_images(folder: &Path) -> Result<(Vec<u8>, Vec<u8>), String> {
-    let read = |name: &str, size: usize, magic: &[u8]| -> Result<Vec<u8>, String> {
-        let path = folder.join(name);
-        let data = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        if !data.starts_with(magic) {
-            return Err(format!("{} is not the expected image", path.display()));
-        }
-        if data.len() > size {
-            return Err(format!(
-                "{} is {} bytes, its partition holds {size}",
-                path.display(),
-                data.len()
-            ));
-        }
-        Ok(data)
-    };
     Ok((
-        read(KERNEL_IMAGE, KERNEL_SIZE, &[0x27, 0x05, 0x19, 0x56])?,
-        read(ROOT_IMAGE, ROOT_SIZE, b"hsqs")?,
+        read_image(folder, KERNEL_IMAGE, KERNEL_SIZE, &UIMAGE_MAGIC)?,
+        read_image(folder, ROOT_IMAGE, ROOT_SIZE, b"hsqs")?,
     ))
 }
 
-/// Repairs the Hub in USB recovery with the images in `images`.
+/// Repairs the Hub in USB recovery with the images in `images`, or a screen remote with the kernel
+/// in `remote_images`.
 pub struct RecoveryInstaller {
     images: PathBuf,
+    remote_images: Option<PathBuf>,
     hardware: Arc<dyn Hardware>,
     timing: Timing,
 }
@@ -168,9 +212,16 @@ impl RecoveryInstaller {
     pub fn new(images: PathBuf, hardware: Arc<dyn Hardware>, timing: Timing) -> Self {
         Self {
             images,
+            remote_images: None,
             hardware,
             timing,
         }
+    }
+
+    /// Also repairs a screen remote, with the kernel in `folder`.
+    pub fn with_remote_images(mut self, folder: PathBuf) -> Self {
+        self.remote_images = Some(folder);
+        self
     }
 }
 
@@ -195,6 +246,7 @@ impl Installer for RecoveryInstaller {
             shared: Arc::clone(&shared),
             sink,
             images: self.images.clone(),
+            remote_images: self.remote_images.clone(),
             hardware: Arc::clone(&self.hardware),
             timing: self.timing,
         };
@@ -258,6 +310,7 @@ struct Repair {
     shared: Arc<Shared>,
     sink: Sink,
     images: PathBuf,
+    remote_images: Option<PathBuf>,
     hardware: Arc<dyn Hardware>,
     timing: Timing,
 }
@@ -266,13 +319,21 @@ type Step = Result<ResultEvent, Stop>;
 
 impl Repair {
     fn run(&mut self) -> Step {
-        // the images first: nothing is looked for with a release that cannot repair
-        let (kernel, root) = match read_images(&self.images) {
-            Ok(images) => images,
-            Err(detail) => {
-                return Ok(self.fail(StepId::Detect, "recovery_images", texts::images(&detail)))
-            }
-        };
+        // the images first: nothing is looked for with a release that can repair neither a Hub
+        // nor a remote
+        let hub_images = read_images(&self.images);
+        let remote_kernel = self.remote_images.as_deref().map(|folder| {
+            read_image(
+                folder,
+                REMOTE_KERNEL_IMAGE,
+                REMOTE_KERNEL_SIZE,
+                &UIMAGE_MAGIC,
+            )
+        });
+        if let (Err(detail), None | Some(Err(_))) = (&hub_images, &remote_kernel) {
+            let detail = detail.clone();
+            return Ok(self.fail(StepId::Detect, "recovery_images", texts::images(&detail)));
+        }
 
         // detect
         self.step(StepId::Detect, StepStatus::Start, texts::searching());
@@ -346,12 +407,25 @@ impl Repair {
                 ))
             }
         };
+        // a screen remote answers its own product; a Hub its own, or nothing (older U-Boot-NG)
+        let product = fb.getvar("product").unwrap_or_default();
+        let device = if product == REMOTE_PRODUCT {
+            Device::Remote
+        } else {
+            Device::Hub
+        };
         // Google's fastboot id (18d1:4ee0) is also a phone's bootloader's, and anything may answer
-        // over UDP: only U-Boot-NG with the Hub's kernel partition is written to
-        if !hub_bootloader(&version, fb.getvar("partition-size:kernel").ok().as_deref()) {
+        // over UDP: only U-Boot-NG is written to, a Hub with its kernel partition
+        let ours = match device {
+            Device::Remote => version.starts_with("U-Boot"),
+            Device::Hub => {
+                hub_bootloader(&version, fb.getvar("partition-size:kernel").ok().as_deref())
+            }
+        };
+        if !ours {
             self.log(
                 LogLevel::Error,
-                &format!("not a Hub in USB recovery: version-bootloader {version:?}"),
+                &format!("not a {device:?} in USB recovery: version-bootloader {version:?}"),
             );
             return Ok(self.fail(StepId::Detect, "recovery_not_hub", texts::not_hub(&version)));
         }
@@ -359,9 +433,13 @@ impl Repair {
             Found::Usb { location } => {
                 self.log(
                     LogLevel::Info,
-                    &format!("U-Boot-NG on USB ({location}): {version}"),
+                    &format!("U-Boot-NG on USB ({location}): {version}, product \"{product}\""),
                 );
-                self.step(StepId::Detect, StepStatus::Done, texts::found_usb(&version));
+                let text = match device {
+                    Device::Hub => texts::found_usb(&version),
+                    Device::Remote => texts::found_remote(&version),
+                };
+                self.step(StepId::Detect, StepStatus::Done, text);
                 None
             }
             Found::Udp { peer } => {
@@ -378,13 +456,29 @@ impl Repair {
             return Err(Stop);
         }
 
+        // what this device takes, from the images read above
+        let parts: Vec<(&str, Vec<u8>, Text)> = match (device, hub_images, remote_kernel) {
+            (Device::Hub, Ok((kernel, root)), _) => vec![
+                ("kernel", kernel, texts::writing_kernel()),
+                ("root", root, texts::writing_root()),
+            ],
+            (Device::Remote, _, Some(Ok(kernel))) => {
+                vec![("linux", kernel, texts::writing_remote_kernel())]
+            }
+            (Device::Hub, Err(detail), _) | (Device::Remote, _, Some(Err(detail))) => {
+                return Ok(self.fail(StepId::Detect, "recovery_images", texts::images(&detail)));
+            }
+            (Device::Remote, _, None) => {
+                let detail = format!("no {REMOTE_KERNEL_IMAGE} for a screen remote");
+                return Ok(self.fail(StepId::Detect, "recovery_images", texts::images(&detail)));
+            }
+        };
+
         // kernel6: never cut once started
         self.step(StepId::Kernel6, StepStatus::Start, texts::writing());
-        let total = (kernel.len() + root.len()) as u64;
-        for (part, image, text, before) in [
-            ("kernel", &kernel, texts::writing_kernel(), 0u64),
-            ("root", &root, texts::writing_root(), kernel.len() as u64),
-        ] {
+        let total: u64 = parts.iter().map(|(_, image, _)| image.len() as u64).sum();
+        let mut before = 0u64;
+        for (part, image, text) in &parts {
             let mut last = None;
             let result = {
                 let shared = Arc::clone(&self.shared);
@@ -421,53 +515,74 @@ impl Repair {
                 LogLevel::Info,
                 &format!("flash:{part}: {} bytes written", image.len()),
             );
+            before += image.len() as u64;
         }
-        self.step(StepId::Kernel6, StepStatus::Done, texts::written());
+        let written = match device {
+            Device::Hub => texts::written(),
+            Device::Remote => texts::remote_written(),
+        };
+        self.step(StepId::Kernel6, StepStatus::Done, written);
         if self.cancelled() {
             return Err(Stop);
         }
 
         // verify
-        self.step(StepId::Verify, StepStatus::Start, texts::starting());
+        let starting = match device {
+            Device::Hub => texts::starting(),
+            Device::Remote => texts::remote_starting(),
+        };
+        self.step(StepId::Verify, StepStatus::Start, starting.clone());
         // a restart, not continue: the boot decides again (fastboot after "the kernel did not
-        // boot" would end at U-Boot's prompt, and a stock system's entry left no mtdparts)
-        if let Err(error) = fb.reboot() {
+        // boot", or a remote's "no kernel in linux", would end at U-Boot's prompt; a Hub's stock
+        // system's entry left no mtdparts)
+        let left = fb.reboot();
+        if let Err(error) = left {
             // the Hub can leave before its answer comes: it starts all the same
             self.log(LogLevel::Debug, &format!("reboot: {error}"));
         }
         drop(fb);
         let started = Instant::now();
         loop {
-            if self.hardware.started(&found) {
+            if self.hardware.started(&found, device) {
                 break;
             }
             let elapsed = started.elapsed();
             if elapsed >= self.timing.start {
-                return Ok(self.fail(
-                    StepId::Verify,
-                    "recovery_no_start",
-                    texts::no_start(self.timing.start.as_secs()),
-                ));
+                let limit = self.timing.start.as_secs();
+                return Ok(match device {
+                    Device::Hub => {
+                        self.fail(StepId::Verify, "recovery_no_start", texts::no_start(limit))
+                    }
+                    Device::Remote => self.fail(
+                        StepId::Verify,
+                        "recovery_remote_no_start",
+                        texts::remote_no_start(limit),
+                    ),
+                });
             }
             if self.cancelled() {
                 return Err(Stop);
             }
-            self.wait_progress(
-                StepId::Verify,
-                texts::starting(),
-                elapsed,
-                self.timing.start,
-            );
+            self.wait_progress(StepId::Verify, starting.clone(), elapsed, self.timing.start);
             thread::sleep(self.timing.poll);
         }
-        self.step(StepId::Verify, StepStatus::Done, texts::started());
+        let started = match device {
+            Device::Hub => texts::started(),
+            Device::Remote => texts::remote_started(),
+        };
+        self.step(StepId::Verify, StepStatus::Done, started);
         Ok(ResultEvent {
             status: ResultStatus::Ok,
             hub: address.map(|address| HubAddress {
                 address,
                 web_ui: None,
             }),
-            remote: None,
+            // the done screen names the remote: its system answers at its usual address
+            remote: (device == Device::Remote).then(|| RemoteAddress {
+                address: REMOTE_ADDRESS.to_owned(),
+                version: None,
+                paired: false,
+            }),
             backup: None,
             rollback: None,
             speed: None,
@@ -568,6 +683,8 @@ mod tests {
         received: usize,
         fail_flash: bool,
         bootloader: &'static str,
+        /// What `getvar product` answers; None: the variable is not set.
+        product: Option<&'static str>,
     }
 
     impl Transport for FakeTransport {
@@ -600,11 +717,16 @@ mod tests {
             } else if command == "getvar:version-bootloader" {
                 self.pending
                     .push_back(format!("OKAY{}", self.bootloader).into_bytes());
-            } else if command == "reboot" {
-                self.flashed.lock().unwrap().push(("reboot".into(), 0));
+            } else if command == "reboot" || command == "continue" {
+                self.flashed.lock().unwrap().push((command.clone(), 0));
                 self.pending.push_back(b"OKAY".to_vec());
             } else if command == "getvar:partition-size:kernel" {
                 self.pending.push_back(b"OKAY0x00000000001e0000".to_vec());
+            } else if command == "getvar:product" {
+                self.pending.push_back(match self.product {
+                    Some(product) => format!("OKAY{product}").into_bytes(),
+                    None => b"FAILValue not set".to_vec(),
+                });
             } else {
                 self.pending.push_back(b"OKAY".to_vec());
             }
@@ -633,6 +755,9 @@ mod tests {
         look_fails: bool,
         /// What `version-bootloader` answers.
         bootloader: &'static str,
+        product: Option<&'static str>,
+        /// The device each check of a start was asked for.
+        started_as: Mutex<Vec<Device>>,
     }
 
     impl FakeHardware {
@@ -644,6 +769,8 @@ mod tests {
                 starts: true,
                 look_fails: false,
                 bootloader: "U-Boot 2026.10",
+                product: Some("harmony-hub"),
+                started_as: Mutex::default(),
             }
         }
     }
@@ -669,10 +796,12 @@ mod tests {
                 received: 0,
                 fail_flash: self.fail_flash,
                 bootloader: self.bootloader,
+                product: self.product,
             }))
         }
 
-        fn started(&self, _: &Found) -> bool {
+        fn started(&self, _: &Found, device: Device) -> bool {
+            self.started_as.lock().unwrap().push(device);
             self.starts
         }
     }
@@ -694,9 +823,29 @@ mod tests {
         dir
     }
 
+    /// A remote bundle's `kernel6/`: the remote's kernel only.
+    fn remote_images() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let mut kernel = vec![0x27, 0x05, 0x19, 0x56];
+        kernel.resize(200_000, 3);
+        std::fs::write(dir.path().join(REMOTE_KERNEL_IMAGE), kernel).unwrap();
+        dir
+    }
+
     fn run(hardware: Arc<FakeHardware>, images: &Path) -> (Box<dyn Run>, Receiver<Output>) {
+        run_with(hardware, images, None)
+    }
+
+    fn run_with(
+        hardware: Arc<FakeHardware>,
+        images: &Path,
+        remote: Option<&Path>,
+    ) -> (Box<dyn Run>, Receiver<Output>) {
         let (tx, rx) = channel();
-        let installer = RecoveryInstaller::new(images.to_path_buf(), hardware, FAST);
+        let mut installer = RecoveryInstaller::new(images.to_path_buf(), hardware, FAST);
+        if let Some(remote) = remote {
+            installer = installer.with_remote_images(remote.to_path_buf());
+        }
         let run = installer
             .start(Box::new(move |output| {
                 let _ = tx.send(output);
@@ -802,6 +951,115 @@ mod tests {
         for output in &all {
             serde_json::to_string(output).unwrap();
         }
+    }
+
+    #[test]
+    fn repairs_a_remote_with_its_kernel_only() {
+        let dir = images();
+        let remote = remote_images();
+        let mut hardware = FakeHardware::new(vec![vec![Found::Usb {
+            location: "usb:1-3".into(),
+        }]]);
+        hardware.product = Some(REMOTE_PRODUCT);
+        let hardware = Arc::new(hardware);
+        let (_run, rx) = run_with(Arc::clone(&hardware), dir.path(), Some(remote.path()));
+        let all = outputs(rx);
+        assert_eq!(result(&all).status, ResultStatus::Ok);
+        // a restart, not continue: with no kernel in linux, continue ends at U-Boot's prompt
+        assert_eq!(
+            *hardware.flashed.lock().unwrap(),
+            [("linux".to_string(), 200_000), ("reboot".to_string(), 0)]
+        );
+        assert_eq!(*hardware.started_as.lock().unwrap(), [Device::Remote]);
+        assert_eq!(result(&all).remote.as_ref().unwrap().address, "192.168.2.1");
+        assert_eq!(result(&all).hub, None);
+        let keys: Vec<_> = all
+            .iter()
+            .filter_map(|o| match o {
+                Output::Event {
+                    event: Event::Step(s),
+                } if s.status == StepStatus::Done => s.key.clone(),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "detect.recovery_remote",
+                "kernel6.recovery_remote_done",
+                "verify.recovery_remote_done"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_remote_repairs_with_a_remote_bundle_alone() {
+        // the Hub images missing (a remote bundle): a remote is repaired all the same
+        let empty = tempfile::tempdir().unwrap();
+        let remote = remote_images();
+        let mut hardware = FakeHardware::new(vec![vec![Found::Usb {
+            location: "a".into(),
+        }]]);
+        hardware.product = Some(REMOTE_PRODUCT);
+        let (_run, rx) = run_with(Arc::new(hardware), empty.path(), Some(remote.path()));
+        assert_eq!(result(&outputs(rx)).status, ResultStatus::Ok);
+    }
+
+    #[test]
+    fn a_remote_with_no_remote_kernel_is_refused_before_writing() {
+        let dir = images();
+        let mut hardware = FakeHardware::new(vec![vec![Found::Usb {
+            location: "a".into(),
+        }]]);
+        hardware.product = Some(REMOTE_PRODUCT);
+        let hardware = Arc::new(hardware);
+        let (_run, rx) = run(Arc::clone(&hardware), dir.path());
+        let all = outputs(rx);
+        assert_eq!(result(&all).error.as_ref().unwrap().code, "recovery_images");
+        assert!(
+            hardware.flashed.lock().unwrap().is_empty(),
+            "nothing written"
+        );
+    }
+
+    #[test]
+    fn a_remote_that_does_not_start_has_its_own_error() {
+        let remote = remote_images();
+        let mut hardware = FakeHardware::new(vec![vec![Found::Usb {
+            location: "a".into(),
+        }]]);
+        hardware.product = Some(REMOTE_PRODUCT);
+        hardware.starts = false;
+        let dir = images();
+        let (_run, rx) = run_with(Arc::new(hardware), dir.path(), Some(remote.path()));
+        let all = outputs(rx);
+        let error = result(&all).error.as_ref().unwrap();
+        assert_eq!(error.code, "recovery_remote_no_start");
+        assert_eq!(
+            error.hint_key.as_deref(),
+            Some("hint.recovery_remote_no_start")
+        );
+    }
+
+    #[test]
+    fn a_hub_with_no_product_is_a_hub() {
+        let dir = images();
+        let mut hardware = FakeHardware::new(vec![vec![Found::Usb {
+            location: "a".into(),
+        }]]);
+        hardware.product = None;
+        let hardware = Arc::new(hardware);
+        let (_run, rx) = run(Arc::clone(&hardware), dir.path());
+        assert_eq!(result(&outputs(rx)).status, ResultStatus::Ok);
+        assert_eq!(*hardware.started_as.lock().unwrap(), [Device::Hub]);
+        let flashed: Vec<String> = hardware
+            .flashed
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(p, _)| p.clone())
+            .collect();
+        assert_eq!(flashed, ["kernel", "root", "reboot"]);
     }
 
     #[test]
@@ -955,6 +1213,29 @@ mod tests {
         run.shutdown();
         assert!(!run.is_running());
         assert_eq!(outputs(rx).last(), Some(&Output::Stopped));
+    }
+
+    #[test]
+    fn the_remote_kernel_of_an_installer_bundle_a_remote_bundle_or_a_checkout() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("tools").join("install_hub.py");
+        let installer = dir.path().join("remote").join("kernel6");
+        assert_eq!(remote_images_beside(&script), installer);
+        let checkout = dir
+            .path()
+            .join("build")
+            .join("output")
+            .join("kernel6_remote");
+        std::fs::create_dir_all(&checkout).unwrap();
+        std::fs::write(checkout.join(REMOTE_KERNEL_IMAGE), b"x").unwrap();
+        assert_eq!(remote_images_beside(&script), checkout);
+        let bundle = dir.path().join("kernel6");
+        std::fs::create_dir_all(&bundle).unwrap();
+        std::fs::write(bundle.join(REMOTE_KERNEL_IMAGE), b"x").unwrap();
+        assert_eq!(remote_images_beside(&script), bundle);
+        std::fs::create_dir_all(&installer).unwrap();
+        std::fs::write(installer.join(REMOTE_KERNEL_IMAGE), b"x").unwrap();
+        assert_eq!(remote_images_beside(&script), installer);
     }
 
     #[test]
