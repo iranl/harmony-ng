@@ -4917,6 +4917,9 @@ Returns remote firmware chunk update progress.
   }
   ```
 
+#### `POST /api/rf/system-ota-start?slot={1..6}`
+Updates the Linux 6.18 system of a screen remote over RF: its kernel and root file system together (`bin/arm/remote_system.tar`, `build/build_remote_system.sh`). The remote must be on its cradle or a charger. The image comes from `/tmp/remote_system.tar` when it is staged there, else it is downloaded with its signed manifest as for `ota-start`; answers, progress and errors are those of `ota-start` and `GET /api/rf/ota-status` (`image`: `system`). A failed transfer goes on where it stopped at the next call. The remote restarts at the end and goes back to its previous kernel and root file system when it does not hear the Hub within 10 minutes. A remote with U-Boot-NG refuses a bundle without U-Boot-NG support.
+
 #### `POST /api/rf/ota-start?slot={1..6}`
 Starts background remote firmware update (touchscreen remotes only).
 - **Storage & Download Policy**:
@@ -5237,7 +5240,7 @@ by the remote's unit id (`remote_id`), so a slot change does not mix up two remo
                 "installed_at": 1766400000}],
  "on_remote": [{"id": "neon", "type": "theme", "version": "1.0.0", "active": true, "day": false, "night": false}],
  "app": {"id": "snake", "state": "running"},
- "space": {"data_free_kb": 31200, "data_keep_kb": 4096, "tmp_free_kb": 20500, "tmp_need_kb": 5120}}
+ "space": {"data_free_kb": 31200, "data_keep_kb": 4096, "tmp_free_kb": 20500, "tmp_need_kb": 10240}}
 ```
 `installed` is the Hub's record. `live=1` also asks the remote over the radio for its own list
 (`on_remote`, `null` when it does not answer within a few seconds), the app it runs (`app`) and its
@@ -5263,7 +5266,8 @@ library against the remote's), stages it in `/tmp`, and hub_rf sends it over the
   `409` the remote cannot take it (stock kernel, older firmware, another transfer), or a catalog
   install whose package id is not the entry's, or an added repository's entry under an official
   id (also while the official catalog cannot be read; docs/REMOTE_PLUGINS.md 4), `413` larger
-  than 1 MB, `503` hub_rf does not answer, `507` no RAM left on the Hub, or no room on the remote
+  than 4 MB (an upload: the Hub's HTTP server refuses a body over 2 MB first, about 1.5 MB of
+  package), `503` hub_rf does not answer, `507` no RAM left on the Hub, or no room on the remote
   (the Hub asks it first, as `live=1`; a remote that does not report its room checks it itself).
 
 #### GET `/api/remote-plugins/progress`

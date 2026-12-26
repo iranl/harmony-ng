@@ -39,6 +39,7 @@ ARM_SEARCH_PATHS = [
     REPO_ROOT / "build" / "output" / "remote",
     REPO_ROOT / "build" / "output",
     REPO_ROOT / "remote" / "bin",
+    REPO_ROOT / "artifacts" / "kernel6-remote-images",
 ]
 WWW_SEARCH_PATHS = [
     REPO_ROOT / "artifacts" / "webui-assets",
@@ -66,6 +67,7 @@ REMOTE_BINARIES = [
     "remote_ui",
     "remote_ui.ota.gz",
     "remote_ui-shared.ota.gz",
+    "remote_system.tar",  # kernel and root file system (build/build_remote_system.sh), rf_ota.h
 ]
 
 # The remote images hub_rf sends over RF (rf_ota.h) and the remote_ui each packs: the static one,

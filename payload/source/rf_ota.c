@@ -30,10 +30,17 @@
  * CC2544 queues 8 frames: more than about one frame per 2 ms overflows it and frames are lost.
  * At 2 ms the losses still come in bursts on a Harmony Elite (Linux 6.18 image, 51,970 chunks):
  * about 780 rewinds, 111 chunks/s, 429 s. 3 ms was the fastest pace measured: no rewind,
- * 263 chunks/s, 198 s (3.5 ms: 232 chunks/s, 4 ms: 206). */
+ * 263 chunks/s, 198 s (3.5 ms: 232 chunks/s, 4 ms: 206).
+ *
+ * That fixed pace is now only the fallback. The radio reports each frame the remote took (0x42), so
+ * the sender keeps at most OTA_WIN_RADIO_QUEUE frames in its queue of 8 and goes as fast as the
+ * remote fetches them. A radio that reports nothing within OTA_WIN_REPORT_MS gets the fixed pace;
+ * one that did report before had a remote out of reach, and the sender starts counting again. */
 #define OTA_WIN_ACK_EVERY   16
 #define OTA_WIN_GAP_US      3000
 #define OTA_WIN_IN_FLIGHT   64
+#define OTA_WIN_RADIO_QUEUE 6
+#define OTA_WIN_REPORT_MS   100
 #define OTA_WIN_REWIND_MS   300
 #define OTA_WIN_STALL_MS    20000
 /* OTA_END: sent this many times, each waiting this long for the ACK */
@@ -46,7 +53,7 @@ static volatile uint8_t s_win_slot; /* slot of the windowed transfer in progress
 void ota_note_chunk_ack(uint8_t slot, const uint8_t *payload) {
     if (!payload || payload[4] != RF_OTA_WINDOWED) return;
     if (!s_win_slot || (slot & 0x0F) != s_win_slot) return; /* another remote's ACK */
-    uint32_t c = (uint32_t)payload[2] | ((uint32_t)payload[3] << 8);
+    uint32_t c = rf_get_contig(payload);
     if (c > s_win_contig) s_win_contig = c; /* ACKs can arrive out of order */
 }
 
@@ -63,6 +70,13 @@ bool rf_send_windowed(FILE *f, uint8_t target_slot, uint32_t start, uint32_t tot
      * the resends, which must not count as progress or a remote that is gone is retried forever */
     uint64_t last_progress = get_monotonic_ms(), last_rewind = last_progress, t0 = last_progress;
     unsigned rewinds = 0;
+    /* frames in the radio's queue: reports0 = its count of reports at the start */
+    uint32_t reports0, reports, last_reports;
+    bool fixed_pace = false;
+    rf_radio_queue_reset(target_slot);
+    rf_radio_queued(target_slot, &reports0);
+    last_reports = reports0;
+    uint64_t last_report = t0;
 
     while (g_running) {
         uint32_t contig = s_win_contig;
@@ -90,7 +104,25 @@ bool rf_send_windowed(FILE *f, uint8_t target_slot, uint32_t start, uint32_t tot
                    (uint32_t)((contig * 100ULL) / tot_chunks), contig, tot_chunks);
         }
 
-        if (next < tot_chunks && next - contig < OTA_WIN_IN_FLIGHT) {
+        unsigned queued = rf_radio_queued(target_slot, &reports);
+        if (reports != last_reports || queued == 0) {
+            if (reports != last_reports && fixed_pace) {
+                fixed_pace = false; /* only a slow start: the reports pace it again */
+                printf("[*] Hub RF %s: the radio reports deliveries again, paced by them\n", label);
+            }
+            last_reports = reports;
+            last_report = now;
+        } else if (now - last_report > OTA_WIN_REPORT_MS) {
+            if (reports == reports0 && !fixed_pace) {
+                fixed_pace = true;
+                printf("[*] Hub RF %s: the radio reports no deliveries, fixed pace\n", label);
+            }
+            rf_radio_queue_reset(target_slot);
+            last_report = now;
+            queued = 0;
+        }
+
+        if (next < tot_chunks && next - contig < OTA_WIN_IN_FLIGHT && (fixed_pace || queued < OTA_WIN_RADIO_QUEUE)) {
             uint8_t chunk_data[RF_OTA_DATA_BYTES];
             fseek(f, (long)next * RF_OTA_DATA_BYTES, SEEK_SET);
             size_t rd = fread(chunk_data, 1, sizeof(chunk_data), f);
@@ -102,9 +134,9 @@ bool rf_send_windowed(FILE *f, uint8_t target_slot, uint32_t start, uint32_t tot
             bool want_ack = (next + 1 == tot_chunks) || (next % OTA_WIN_ACK_EVERY == 0);
             rf_send_ota_data(target_slot, next, want_ack, chunk_data, rd);
             next++;
-            usleep(OTA_WIN_GAP_US);
+            if (fixed_pace) usleep(OTA_WIN_GAP_US);
         } else {
-            usleep(1000); /* window full or everything sent: wait for ACKs */
+            usleep(fixed_pace ? 1000 : 300); /* window or queue full, or everything sent: wait for reports and ACKs */
         }
     }
     s_win_slot = 0;
@@ -136,6 +168,13 @@ static bool ota_send_windowed(FILE *f, uint8_t target_slot, uint32_t start, uint
 /* rf_blob.c's; this default for the tests that link rf_ota.c without it: no blob ever runs */
 __attribute__((weak)) bool rf_blob_busy(void) {
     return false;
+}
+__attribute__((weak)) rf_blob_result_t rf_blob_send(FILE *f, uint32_t size, uint8_t slot, uint8_t kind, uint8_t fmt,
+                                                    void (*progress)(uint32_t sent, uint32_t total), const char *label,
+                                                    uint8_t *status, uint8_t *detail, char *err, size_t err_sz) {
+    (void)f; (void)size; (void)slot; (void)kind; (void)fmt; (void)progress; (void)label; (void)status; (void)detail;
+    snprintf(err, err_sz, "no blob sender");
+    return RF_BLOB_LOCAL;
 }
 
 bool is_ota_busy(void) {
@@ -470,6 +509,8 @@ static void rf_ota_drop_image(const rf_ota_image_t *img) {
     unlink(img->record);
 }
 
+static const rf_ota_image_t k_system = { RF_OTA_SYSTEM_IMAGE, "/tmp/" RF_OTA_SYSTEM_IMAGE, RF_OTA_SYSTEM_IMAGE_RECORD };
+
 /* An image kept in /tmp for more than 2 hours goes (RAM), with the manifest */
 static void rf_ota_age_out(const rf_ota_image_t *img) {
     struct stat ota_st;
@@ -614,6 +655,7 @@ void *rf_ota_sender_worker(void *arg) {
      * one and of the static one (a release without the shared image, or a failed download). */
     static const rf_ota_image_t k_static = { RF_OTA_STATIC_IMAGE, "/tmp/" RF_OTA_STATIC_IMAGE, RF_OTA_IMAGE_RECORD };
     static const rf_ota_image_t k_shared = { RF_OTA_SHARED_IMAGE, "/tmp/" RF_OTA_SHARED_IMAGE, RF_OTA_SHARED_IMAGE_RECORD };
+    rf_ota_age_out(&k_system); /* 3 MB of RAM kept for a resume: not for ever */
     rf_ota_age_out(&k_static);
     rf_ota_age_out(&k_shared);
     bool shared_ok = rf_remote_takes_shared_image(target_slot);
@@ -921,5 +963,80 @@ void *rf_ota_sender_worker(void *arg) {
         rf_state_note_shared_refused(target_slot, false);
     }
     ota_set_status(2, false, NULL);
+    return NULL;
+}
+
+static const char *system_error_text(uint8_t detail) {
+    switch (detail) {
+        case RF_SYS_ERR_BUNDLE: return "the system bundle is damaged or incomplete";
+        case RF_SYS_ERR_SYSTEM: return "the remote has no Linux 6.18 system to update";
+        case RF_SYS_ERR_UBOOTNG: return "the remote has U-Boot-NG, this bundle does not support it";
+        case RF_SYS_ERR_UNCONFIRMED: return "the remote has not confirmed its last system update yet";
+        case RF_SYS_ERR_VOLUME: return "the kernel does not fit the remote";
+        case RF_SYS_ERR_SPACE: return "not enough free space on the remote";
+        default: return "the remote could not install the system";
+    }
+}
+
+static void system_progress(uint32_t sent, uint32_t total) {
+    (void)total;
+    ota_set_progress(sent, 0);
+}
+
+void *rf_system_ota_worker(void *arg) {
+    uint8_t slot = (uint8_t)(uintptr_t)arg;
+    char err[128];
+
+    pthread_mutex_lock(&g_ota_lock);
+    g_rf_ota.sent_bytes = g_rf_ota.total_bytes = 0;
+    g_rf_ota.sent_chunks = g_rf_ota.total_chunks = 0;
+    snprintf(g_rf_ota.image, sizeof(g_rf_ota.image), "system");
+    pthread_mutex_unlock(&g_ota_lock);
+
+    rf_ota_age_out(&k_system);
+    FILE *f = rf_ota_open_staged(&k_system);
+    bool was_staged = f != NULL;
+    if (!f) f = rf_ota_download(&k_system);
+    if (!f) {
+        ota_set_status(-1, false, "Failed to download the remote system to /tmp");
+        return NULL;
+    }
+    sha256_ctx_t sha;
+    uint8_t digest[32], buf[4096];
+    size_t n, size = 0;
+    sha256_init(&sha);
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
+        sha256_update(&sha, buf, n);
+        size += n;
+    }
+    sha256_final(digest, &sha);
+    rewind(f);
+    /* signed as the other images; only one staged by hand has no manifest next to it */
+    if (!was_staged || access("/tmp/remote_manifest.json", R_OK) == 0) {
+        if (!rf_ota_verify_manifest_for(k_system.name, digest, err, sizeof(err))) {
+            fclose(f);
+            rf_ota_drop_image(&k_system);
+            ota_set_status(-1, false, err);
+            return NULL;
+        }
+        rf_ota_record_image_channel(k_system.record, digest);
+    }
+    pthread_mutex_lock(&g_ota_lock);
+    g_rf_ota.total_bytes = (uint32_t)size;
+    pthread_mutex_unlock(&g_ota_lock);
+    ota_set_status(1, true, NULL);
+    for (int w = 0; w < 600 && (g_config_push_running || rf_blob_busy() || rf_plugin_busy()) && g_running; w++) usleep(100000);
+    rf_wake_remote(slot, 4);
+
+    uint8_t status = 0, detail = 0;
+    rf_blob_result_t r = rf_blob_send(f, (uint32_t)size, slot, RF_BLOB_KIND_SYSTEM, RF_BLOB_FMT_TAR, system_progress,
+                                      "system", &status, &detail, err, sizeof(err));
+    fclose(f);
+    if (r == RF_BLOB_SENT) {
+        rf_ota_drop_image(&k_system);
+        ota_set_status(2, false, NULL);
+    } else { /* the image stays for the next try, which goes on where this one stopped */
+        ota_set_status(-1, false, status == RF_BLOB_INSTALL_FAILED ? system_error_text(detail) : err);
+    }
     return NULL;
 }

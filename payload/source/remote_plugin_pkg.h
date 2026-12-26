@@ -11,7 +11,7 @@
 
 #define RPKG_API                1          /* "api" of the manifests this code reads */
 #define RPKG_MAX_FILES          160        /* files and folders in one package */
-#define RPKG_MAX_UNPACKED       (3u * 1024u * 1024u) /* bytes of all files, unpacked */
+#define RPKG_MAX_UNPACKED       (8u * 1024u * 1024u) /* bytes of all files, unpacked */
 #define RPKG_MAX_JSON           (64 * 1024) /* one JSON file */
 #define RPKG_MAX_LOCALE         (8 * 1024)  /* one locale/<lang>.json: what an app's view reads */
 #define RPKG_MAX_FONT           (512 * 1024) /* one .faa font (the remote reads fonts below this) */

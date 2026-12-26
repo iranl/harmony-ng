@@ -12,6 +12,9 @@ void ota_set_progress(uint32_t sent_bytes, uint16_t sent_chunks);
 void ota_set_status(int status, bool in_prog, const char *err);
 void ota_note_chunk_ack(uint8_t slot, const uint8_t *payload); /* every RF_MSG_ACK; uses windowed OTA chunk ACKs of the remote being updated only */
 void *rf_ota_sender_worker(void *arg);
+/* Sends RF_OTA_SYSTEM_IMAGE (kernel and root file system) to the remote of slot arg; progress and
+ * result as the remote_ui update's (g_rf_ota). The remote checks it, installs it and restarts. */
+void *rf_system_ota_worker(void *arg);
 /* The windowed transfer of RF_OTA_HDR_DATA frames (OTA and remote plugin blobs): true when the
  * remote has every chunk from start to tot_chunks, else err says why */
 bool rf_send_windowed(FILE *f, uint8_t target_slot, uint32_t start, uint32_t tot_chunks, uint32_t tot_bytes,
@@ -27,6 +30,9 @@ bool rf_ota_verify_manifest_for(const char *name, const uint8_t *digest, char *e
  * (rf_remote_takes_shared_image) */
 #define RF_OTA_STATIC_IMAGE "remote_ui.ota.gz"
 #define RF_OTA_SHARED_IMAGE "remote_ui-shared.ota.gz"
+/* The Linux 6.18 system of a screen remote (build/build_remote_system.sh) */
+#define RF_OTA_SYSTEM_IMAGE "remote_system.tar"
+#define RF_OTA_SYSTEM_IMAGE_RECORD "/tmp/remote_system.channel"
 /* The channel a retained remote image (/tmp/remote_ui.ota.gz) was checked for, next to it */
 #define RF_OTA_IMAGE_RECORD "/tmp/remote_ui.ota.channel"
 #define RF_OTA_SHARED_IMAGE_RECORD "/tmp/remote_ui-shared.ota.channel"

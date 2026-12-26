@@ -2685,11 +2685,12 @@ do_apply() {
 
 do_fetch_remote_ota() {
   # REMOTE_OTA_IMAGE (from hub_rf): the static image, or the shared-library one for a remote whose
-  # root file system has the C library (rf_ota.h). Only these two names. Exit 3: the release's
+  # root file system has the C library (rf_ota.h), or the remote's system bundle
+  # (/api/rf/system-ota-start). Only these three names. Exit 3: the release's
   # manifest lists no shared-library image (none downloaded; hub_rf takes the static one at once).
   local image="${REMOTE_OTA_IMAGE:-remote_ui.ota.gz}"
   case "$image" in
-    remote_ui.ota.gz|remote_ui-shared.ota.gz) ;;
+    remote_ui.ota.gz|remote_ui-shared.ota.gz|remote_system.tar) ;;
     *) echo "[-] Unknown remote image ${image}."; return 1 ;;
   esac
   local target="/tmp/${image}"

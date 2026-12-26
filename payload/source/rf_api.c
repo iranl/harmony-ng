@@ -1386,7 +1386,9 @@ void *api_server_worker(void *arg) {
                         ok ? "202 Accepted" : "500 Internal Server Error", ok ? "waking" : "error", slot, ok ? "true" : "false");
                 }
                 write(cli, res, rlen);
-            } else if (route_is(buf, "POST /api/rf/ota-start")) {
+            } else if (route_is(buf, "POST /api/rf/ota-start") || route_is(buf, "POST /api/rf/system-ota-start")) {
+                /* system-ota-start: the remote's kernel and root file system instead of remote_ui */
+                void *(*ota_worker)(void *) = route_is(buf, "POST /api/rf/ota-start") ? rf_ota_sender_worker : rf_system_ota_worker;
                 int slot = qslot > 0 ? qslot : 1;
                 if (is_companion_slot((uint8_t)slot)) {
                     char res[256];
@@ -1422,7 +1424,7 @@ void *api_server_worker(void *arg) {
                         g_rf_ota.status_code = 3;
                         snprintf(g_rf_ota.error_msg, sizeof(g_rf_ota.error_msg), "Preparing OTA update...");
                         pthread_t ota_th;
-                        if (rf_create_thread(&ota_th, 64 * 1024, rf_ota_sender_worker, (void *)(uintptr_t)slot) == 0) {
+                        if (rf_create_thread(&ota_th, 64 * 1024, ota_worker, (void *)(uintptr_t)slot) == 0) {
                             pthread_detach(ota_th);
                             started = 1;
                         } else {

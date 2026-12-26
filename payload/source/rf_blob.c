@@ -43,6 +43,7 @@ const char *rf_blob_status_text(uint8_t st) {
         case RF_BLOB_BAD_DIGEST: return "arrived damaged (SHA-256)";
         case RF_BLOB_INSTALL_FAILED: return "the remote could not install it";
         case RF_BLOB_HAVE: return "the remote has it already";
+        case RF_BLOB_NO_POWER: return "the remote must be on its cradle or a charger";
         default: return "unknown status";
     }
 }
@@ -145,7 +146,7 @@ rf_blob_result_t rf_blob_send(FILE *f, uint32_t size, uint8_t slot, uint8_t kind
         snprintf(err, err_sz, "another blob transfer runs");
         return RF_BLOB_LOCAL;
     }
-    if (is_ota_busy()) {
+    if (is_ota_busy() && kind != RF_BLOB_KIND_SYSTEM) { /* the system update is the OTA that runs */
         pthread_mutex_unlock(&s_send_lock);
         snprintf(err, err_sz, "a remote update runs");
         return RF_BLOB_LOCAL;
@@ -184,10 +185,12 @@ rf_blob_result_t rf_blob_send(FILE *f, uint32_t size, uint8_t slot, uint8_t kind
         res = RF_BLOB_REFUSED;
     } else if (g_ack_payload[4] == RF_OTA_WINDOWED) {
         uint32_t tot = (size + RF_OTA_DATA_BYTES - 1) / RF_OTA_DATA_BYTES;
-        uint32_t resume = (uint32_t)g_ack_payload[6] | ((uint32_t)g_ack_payload[7] << 8);
+        uint32_t resume = rf_get_resume(g_ack_payload);
         if (resume > tot) resume = 0;
         if (resume) printf("[*] Hub RF %s: resuming at chunk %u of %u\n", label, resume, tot);
         ok = rf_send_windowed(f, slot, resume, tot, size, windowed_progress, label, err, err_sz);
+    } else if (size > RF_BLOB_STOP_WAIT_MAX_BYTES) {
+        snprintf(err, err_sz, "%s", rf_blob_status_text(RF_BLOB_TOO_LARGE));
     } else {
         uint32_t resume = (uint32_t)g_ack_payload[2] | ((uint32_t)g_ack_payload[3] << 8);
         ok = send_stop_and_wait(f, slot, resume, size, err, err_sz);

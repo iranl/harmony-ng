@@ -193,9 +193,9 @@ static void *install_worker(void *arg) {
     if (!f) { job_set(JOB_FAILED, "the staged package is gone"); return NULL; }
     fseek(f, 0, SEEK_END);
     long size = ftell(f);
-    if (size <= 0 || (unsigned long)size > RF_BLOB_MAX_BYTES) {
+    if (size <= 0 || (unsigned long)size > RF_PLUGIN_MAX_BYTES) {
         fclose(f);
-        job_set(JOB_FAILED, "the package is empty or larger than 1 MB");
+        job_set(JOB_FAILED, "the package is empty or larger than 4 MB");
         return NULL;
     }
     uint32_t crc = 0;
@@ -248,7 +248,7 @@ static void *install_worker(void *arg) {
         snprintf(err, sizeof(err), "%s", blob_status_text((uint8_t)g_ack_status));
     } else if (g_ack_payload[4] == RF_OTA_WINDOWED) {
         uint32_t tot = ((uint32_t)size + RF_OTA_DATA_BYTES - 1) / RF_OTA_DATA_BYTES;
-        uint32_t resume = (uint32_t)g_ack_payload[6] | ((uint32_t)g_ack_payload[7] << 8);
+        uint32_t resume = rf_get_resume(g_ack_payload);
         if (resume > tot) resume = 0;
         if (resume) printf("[*] Remote plugin transfer: resuming at chunk %u of %u\n", resume, tot);
         ok = rf_send_windowed(f, (uint8_t)slot, resume, tot, (uint32_t)size, job_progress, "plugin", err, sizeof(err));

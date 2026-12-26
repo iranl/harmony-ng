@@ -38,7 +38,7 @@ import ssh_hostkeys  # noqa: E402
 
 WORK_DIR = "/tmp/.rplugin"
 RESULT = f"{WORK_DIR}/result"
-MAX_BYTES = 1024 * 1024
+MAX_BYTES = 4 * 1024 * 1024  # RF_PLUGIN_MAX_BYTES
 DATA_RESERVE_KB = 4096  # what an install keeps free on /data (RPLUGIN_DATA_RESERVE)
 
 
@@ -77,7 +77,7 @@ def pack(folder: pathlib.Path) -> bytes:
                 add(child)
     data = buf.getvalue()
     if len(data) > MAX_BYTES:
-        raise SystemExit(f"package is {len(data)} bytes, more than 1 MB")
+        raise SystemExit(f"package is {len(data)} bytes, more than 4 MB")
     return data
 
 
@@ -174,7 +174,7 @@ def main() -> int:
     if args.cmd == "install":
         data = pack(args.package) if args.package.is_dir() else args.package.read_bytes()
         if len(data) > MAX_BYTES:
-            raise SystemExit("package larger than 1 MB")
+            raise SystemExit("package larger than 4 MB")
         dest = f"{WORK_DIR}/usb.tar.gz"
         remote.run(f"mkdir -p {WORK_DIR} && chmod 700 {WORK_DIR} && cat > {dest}", data=data)
         answer = remote.request("plugin_install", dest)

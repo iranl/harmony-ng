@@ -24,7 +24,7 @@ app reaches the Hub only through the gateway below.
 
 ## 1. Package
 
-A `.tar.gz` of at most 1 MB (3 MB unpacked, 160 files, 4 folder levels):
+A `.tar.gz` of at most 4 MB (8 MB unpacked; 1 MB and 3 MB on remotes up to 4.1.0, and 1 MB for an upload through the web UI; 160 files, 4 folder levels):
 
 ```
 manifest.json      required
@@ -271,7 +271,7 @@ does not know a package installed this way, and its app gets no gateway access u
 installs it through the Hub and accepts its permissions.
 
 `put` copies a data file into an installed app's own folder (`/data/plugin-data/<id>`), for what
-is too large for a package (1 MB) or may not be published with it, such as a game's data file:
+is too large for a package (4 MB) or may not be published with it, such as a game's data file:
 
 ```sh
 python tools/remote_plugin.py put doom DOOM.WAD     # 11 MB: about 20 s over USB

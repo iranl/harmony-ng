@@ -5365,6 +5365,42 @@ paths:
                     error: 'This remote does not report the Linux 6.18 system: switch it over USB first (tools/install_remote_kernel6.py). A remote already on 6.18 needs one install over USB (remote/deploy_remote.py), then it can be updated over RF'
                     ok: false
 
+  /api/rf/system-ota-start:
+    post:
+      tags:
+        - RF & Remote
+      summary: Update a screen remote's Linux 6.18 system over RF
+      description: >-
+        Sends the remote's kernel and root file system together (bin/arm/remote_system.tar, from
+        build/build_remote_system.sh): /tmp/remote_system.tar when it is staged there, else downloaded
+        with the signed manifest as for /api/rf/ota-start. The remote must be on its cradle or a
+        charger. Answers and progress are those of /api/rf/ota-start and GET /api/rf/ota-status
+        (image: system). A failed transfer goes on where it stopped at the next call. The remote
+        restarts at the end and goes back to its previous system when it does not hear the Hub within
+        10 minutes.
+      parameters:
+        - name: slot
+          in: query
+          required: false
+          schema:
+            type: integer
+            enum: [1, 2, 3, 4, 5, 6]
+            default: 1
+      responses:
+        '200':
+          description: System update started
+          content:
+            application/json:
+              example:
+                status: started
+                slot: 1
+                ok: true
+        '400':
+          description: Companion remotes do not support OTA
+        '409':
+          description: >-
+            Update or download already in progress, a config push is running, or the remote needs a
+            USB install first (statuses as for /api/rf/ota-start).
   /api/ui-remote-layout:
     get:
       tags:

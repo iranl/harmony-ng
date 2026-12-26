@@ -489,7 +489,7 @@ int remote_plugin_set_theme(const char *id, int slot) {
 
 /* ---------------------------------------------------------------- blob receiver */
 
-#define BLOB_MAX_CHUNKS ((RF_BLOB_MAX_BYTES + RF_BLOB_CHUNK_BYTES - 1) / RF_BLOB_CHUNK_BYTES)
+#define BLOB_MAX_CHUNKS ((RF_PLUGIN_MAX_BYTES + RF_BLOB_CHUNK_BYTES - 1) / RF_BLOB_CHUNK_BYTES)
 static uint8_t s_bitmap[(BLOB_MAX_CHUNKS + 7) / 8];
 static struct {
     bool open;          /* between an accepted BLOB_START and its END (or the idle drop) */
@@ -502,6 +502,7 @@ static struct {
     uint32_t received;
     uint64_t last_ms;
     FILE *file;
+    uint32_t pos; /* of file, UINT32_MAX when unknown */
 } s_blob;
 
 /* The answer to the last BLOB_END, for a repeated one (its ACK was lost while installing) */
@@ -547,8 +548,7 @@ static void send_ack(uint8_t seq, uint8_t status, uint8_t detail, bool with_cont
     rf_build_ack(&ack, g_remote_slot, seq, status);
     if (with_contig) {
         uint32_t c = blob_contig();
-        ack.payload[2] = (uint8_t)(c & 0xFF);
-        ack.payload[3] = (uint8_t)(c >> 8);
+        rf_put_contig(ack.payload, c);
         ack.payload[4] = RF_OTA_WINDOWED;
     } else {
         ack.payload[2] = detail;
@@ -560,8 +560,13 @@ static bool blob_write(uint32_t idx, const uint8_t *data, uint32_t len) {
     uint32_t off = idx * s_blob.chunk_bytes;
     if (off >= s_blob.size) return false;
     if (len > s_blob.size - off) len = s_blob.size - off;
-    if (!s_blob.file || fseek(s_blob.file, (long)off, SEEK_SET) != 0 || fwrite(data, 1, len, s_blob.file) != len)
+    /* a seek flushes: one for every chunk costs a write to flash for every 26 bytes */
+    if (!s_blob.file || (off != s_blob.pos && fseek(s_blob.file, (long)off, SEEK_SET) != 0) ||
+        fwrite(data, 1, len, s_blob.file) != len) {
+        s_blob.pos = UINT32_MAX;
         return false;
+    }
+    s_blob.pos = off + len;
     if (!chunk_have(idx)) {
         chunk_mark(idx);
         s_blob.received += len;
@@ -596,7 +601,7 @@ static uint8_t blob_start(const rf_frame_t *f) {
                    (uint32_t)f->payload[9] << 24;
     if (kind != RF_BLOB_KIND_PLUGIN || fmt != RF_BLOB_FMT_TGZ || !remote_theme_api_version()) return RF_BLOB_BAD_KIND;
     if (g_is_ota_updating) return RF_BLOB_BUSY;
-    if (size == 0 || size > RF_BLOB_MAX_BYTES) return RF_BLOB_TOO_LARGE;
+    if (size == 0 || size > RF_PLUGIN_MAX_BYTES) return RF_BLOB_TOO_LARGE;
     if (!work_dir_ok()) return RF_BLOB_NO_SPACE;
     bool same = s_blob.resumable && s_blob.size == size && s_blob.crc == crc && s_blob.kind == kind;
     if (!same) {
@@ -620,6 +625,7 @@ static uint8_t blob_start(const rf_frame_t *f) {
         }
     }
     if (!s_blob.file) return RF_BLOB_NO_SPACE;
+    s_blob.pos = UINT32_MAX; /* a file kept open from before is anywhere */
     s_blob.open = true;
     s_blob.resumable = true;
     s_blob.contig = 0;
@@ -652,6 +658,7 @@ static bool blob_digest_ok(const uint8_t *want20) {
         total += n;
     }
     if (f != s_blob.file) fclose(f);
+    else s_blob.pos = UINT32_MAX; /* read to its end: the next write seeks */
     uint8_t digest[32];
     sha256_final(digest, &ctx);
     return total == s_blob.size && ~crc == s_blob.crc && memcmp(digest, want20, 20) == 0;
@@ -866,8 +873,7 @@ bool remote_plugin_handle_frame(const rf_frame_t *f) {
             if (st == RF_BLOB_OK) {
                 ack.payload[4] = RF_OTA_WINDOWED;
                 uint32_t resume = s_blob.chunk_bytes == RF_OTA_DATA_BYTES ? blob_contig() : 0;
-                ack.payload[6] = (uint8_t)(resume & 0xFF);
-                ack.payload[7] = (uint8_t)(resume >> 8);
+                rf_put_resume(ack.payload, resume);
                 /* stop-and-wait senders read the 22-byte chunk to resume from in [2..3] */
                 uint32_t resume22 = s_blob.chunk_bytes == RF_BLOB_CHUNK_BYTES ? blob_contig() : 0;
                 ack.payload[2] = (uint8_t)(resume22 & 0xFF);

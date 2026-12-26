@@ -26,6 +26,7 @@
 #include <linux/interrupt.h>
 #include <linux/miscdevice.h>
 #include <linux/module.h>
+#include <linux/moduleparam.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/slab.h>
@@ -55,7 +56,6 @@ struct cc2544_variant {
 	u32 mode;
 	u32 cs_setup_us;
 	bool whole_frame;	/* a REMOTE_FRAME-byte exchange, not sized by the first byte */
-	u32 byte_gap_us;	/* whole_frame: pause after each byte, chip select held */
 	bool reset_in_sleep;	/* in reset, its lines low, while the system sleeps and at shutdown */
 	bool mask_irq_in_handler; /* level-like IRQ (ath79 handle_simple_irq): mask while thread runs */
 };
@@ -69,9 +69,28 @@ static const struct cc2544_variant hub_variant = {
  * or with doubled bytes (11 11 ff b5 03 03 ...), so the long replies (0x11) and the Hub's
  * frames were lost */
 static const struct cc2544_variant remote_variant = {
-	.mode = SPI_MODE_3, .cs_setup_us = 200, .whole_frame = true, .byte_gap_us = 10,
-	.reset_in_sleep = true,
+	.mode = SPI_MODE_3, .whole_frame = true, .reset_in_sleep = true,
 };
+
+/* remote only. The CC2544 cannot fetch the next frame from the Hub while its chip select is low,
+ * so the time of an exchange limits the transfer speed. The frame goes out as one transfer; the
+ * controller driver makes the pause between bytes (kernel6_remote/patches/0008). */
+static unsigned int remote_hz = 4000000;	/* the CC2544's limit: every frame is damaged at 5 MHz */
+module_param(remote_hz, uint, 0644);
+MODULE_PARM_DESC(remote_hz, "remote: SPI clock (0: spi-max-frequency of the device tree)");
+static unsigned int remote_gap_ns = 2500;	/* clean down to 800 */
+module_param(remote_gap_ns, uint, 0644);
+MODULE_PARM_DESC(remote_gap_ns, "remote: pause between two bytes");
+/* A frame of ours goes slower: at 4 MHz the CC2544 slipped a bit in about one of 1000 key frames
+ * (Harmony Elite), at 2 MHz in none of 3000. */
+#define REMOTE_TX_HZ		2000000U
+#define REMOTE_TX_GAP_NS	5000U
+static unsigned int remote_wake_us = 200;
+module_param(remote_wake_us, uint, 0644);
+MODULE_PARM_DESC(remote_wake_us, "remote: longest wait for the CC2544 to wake after chip select");
+static unsigned int remote_settle_us = 20;
+module_param(remote_settle_us, uint, 0644);
+MODULE_PARM_DESC(remote_settle_us, "remote: from the CC2544's wake signal to the first byte");
 
 struct cc2544 {
 	struct spi_device *spi;
@@ -129,6 +148,49 @@ static void queue_frame(struct cc2544 *c, const u8 *data, int len)
 	wake_up_interruptible(&c->rx_wait);
 }
 
+/* Remote: one REMOTE_FRAME-byte exchange. Chip select interrupts the CC2544, which may sleep
+ * (firmware 72.00, 0x297a): it takes its ready line high once its clock runs, loads its first byte
+ * and takes the interrupt line low. With a frame to read that is the signal to start; without one
+ * the ready line (low before) is, and the first byte follows it. */
+static int remote_xfer(struct cc2544 *c, int n, bool tx)
+{
+	struct spi_controller *ctlr = c->spi->controller;
+	struct spi_transfer *t = c->t;
+	struct spi_message m;
+	unsigned int us;
+	bool frame;
+	int ret;
+
+	spi_bus_lock(ctlr);
+	frame = gpiod_get_value_cansleep(c->dc);
+	/* no bytes: chip select goes low and stays low */
+	memset(t, 0, sizeof(*t));
+	t->cs_change = 1;
+	spi_message_init_with_transfers(&m, t, 1);
+	ret = spi_sync_locked(c->spi, &m);
+	if (ret)
+		goto unlock;
+	for (us = 0; us < remote_wake_us; us += 2) {
+		if (frame ? !gpiod_get_value_cansleep(c->dc) : gpiod_get_value_cansleep(c->ready))
+			break;
+		udelay(2);
+	}
+	udelay(frame ? 2 : min(remote_settle_us, 1000U));
+
+	memset(t, 0, sizeof(*t));
+	t->tx_buf = c->txb;
+	t->rx_buf = c->rxb;
+	t->len = n;
+	t->speed_hz = tx && remote_hz > REMOTE_TX_HZ ? REMOTE_TX_HZ : remote_hz;
+	t->word_delay.value = tx ? REMOTE_TX_GAP_NS : min(remote_gap_ns, 10000U);
+	t->word_delay.unit = SPI_DELAY_UNIT_NSECS;
+	spi_message_init_with_transfers(&m, t, 1);
+	ret = spi_sync_locked(c->spi, &m);
+unlock:
+	spi_bus_unlock(ctlr);
+	return ret;
+}
+
 /* One frame exchange. tx may be NULL (read on interrupt). Returns the received frame length
  * (0: none) or a negative error. */
 static int cc2544_xfer(struct cc2544 *c, const u8 *tx, int tx_len)
@@ -152,27 +214,26 @@ static int cc2544_xfer(struct cc2544 *c, const u8 *tx, int tx_len)
 	if (tx)
 		memcpy(txb, tx, tx_len);
 
+	/* remote: the ready line says that the CC2544 has room for a frame of ours. It goes low on the
+	 * CC2544's next 0.95 ms tick only, and a read (the zeros are no frame) has no use for it. */
+	if (c->var->whole_frame && !tx)
+		goto ready;
 	end = jiffies + msecs_to_jiffies(READY_WAIT_MS);
 	while (gpiod_get_value_cansleep(c->ready)) {
 		if (time_after(jiffies, end)) {
 			ret = -EIO;
 			goto out;
 		}
-		usleep_range(500, 1000);
+		if (c->var->whole_frame)
+			usleep_range(20, 50);
+		else
+			usleep_range(500, 1000);
 	}
 
+ready:
 	if (c->var->whole_frame) {
 		n = max(tx_len, REMOTE_FRAME);
-		memset(t, 0, sizeof(c->t));
-		for (i = 0; i < n; i++) {
-			t[i].tx_buf = &txb[i];
-			t[i].rx_buf = &rxb[i];
-			t[i].len = 1;
-			t[i].delay.value = c->var->byte_gap_us;
-			t[i].delay.unit = SPI_DELAY_UNIT_USECS;
-		}
-		spi_message_init_with_transfers(&m, t, n);
-		ret = spi_sync(c->spi, &m);
+		ret = remote_xfer(c, n, tx);
 		rx_len = ret ? 0 : frame_len(rxb[0]);
 		if (!ret && !rx_len && rxb[0])
 			dev_warn_ratelimited(&c->spi->dev, "frame length 0x%02x unknown\n", rxb[0]);
@@ -248,11 +309,28 @@ static irqreturn_t cc2544_irq(int irq, void *data)
 static irqreturn_t cc2544_irq_thread(int irq, void *data)
 {
 	struct cc2544 *c = data;
-	int n;
+	int n, empty = 0, ret;
 
-	for (n = 0; n < DRAIN_MAX && gpiod_get_value_cansleep(c->dc); n++) {
-		if (cc2544_xfer(c, NULL, 0) < 0)
+	for (n = 0; gpiod_get_value_cansleep(c->dc); n++) {
+		if (n == DRAIN_MAX) {
+			/* The level interrupt comes again once unmasked. An edge does not, with the line
+			 * still high: a thread that stopped here left the frames of a fast transfer
+			 * unread until the next write. The sleep lets the reader run. */
+			if (c->var->mask_irq_in_handler)
+				break;
+			usleep_range(500, 1000);
+			n = 0;
+		}
+		ret = cc2544_xfer(c, NULL, 0);
+		if (ret < 0)
 			break;
+		/* a chip that hangs with the line high: the thread must end, disable_irq() and
+		 * free_irq() (suspend, shutdown, remove) wait for it */
+		empty = ret ? 0 : empty + 1;
+		if (empty == DRAIN_MAX) {
+			dev_warn_ratelimited(&c->spi->dev, "line high, %d reads without a frame\n", empty);
+			break;
+		}
 	}
 	if (c->var->mask_irq_in_handler)
 		enable_irq(irq);

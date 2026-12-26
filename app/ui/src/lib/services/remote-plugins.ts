@@ -11,7 +11,9 @@ type RemotePluginsHttp = Pick<HubHttpClient, 'get' | 'post'>;
 export type RemotePluginType = 'theme' | 'app';
 export type ThemeSlot = 'now' | 'day' | 'night';
 
-/** The Hub refuses a package over 1 MB (`RF_BLOB_MAX_BYTES`). */
+/** An upload goes as base64 in a JSON body, and the Hub's HTTP server takes 2 MB of body at most
+ * (`HTTP_BODY_MAX_LARGE`): about 1.5 MB of package. 1 MB keeps a margin; a catalog package can have
+ * up to 4 MB (`RF_PLUGIN_MAX_BYTES`). */
 export const REMOTE_PLUGIN_MAX_BYTES = 1024 * 1024;
 
 // The live list is a radio round trip to the remote; a command waits for the remote's answer.

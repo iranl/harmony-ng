@@ -62,6 +62,8 @@ int rf_send_frame_acked(rf_frame_t *f, int timeout_ms) {
 }
 int rf_write_cmd(const uint8_t *cmd, size_t len) { (void)cmd; (void)len; return 0; }
 void rf_pending_settings_sent(uint8_t slot) { (void)slot; }
+unsigned rf_radio_queued(uint8_t slot, uint32_t *reports) { (void)slot; if (reports) *reports = 0; return 0; }
+void rf_radio_queue_reset(uint8_t slot) { (void)slot; }
 int rf_wake_remote(uint8_t slot, int attempts) { (void)slot; (void)attempts; return 0; }
 int rf_send_ota_data(uint8_t slot, uint32_t idx, bool ack, const uint8_t *d, size_t sz) {
     (void)slot; (void)idx; (void)ack; (void)d; (void)sz; return 0;
