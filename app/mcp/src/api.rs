@@ -254,12 +254,28 @@ pub trait Api {
 
 /// How patient the client is. The Hub answers most routes within a few
 /// hundred milliseconds; an activity start answers before its commands run.
+/// `long_wait` has the routes that answer only once a longer job is done.
 #[derive(Debug, Clone)]
 pub struct Timing {
     pub connect: Duration,
     pub request: Duration,
     /// Delays before the second and later attempts of a read.
     pub read_retries: Vec<Duration>,
+}
+
+/// How long to wait for a route that answers only when its work is done; `None` for the others.
+fn long_wait(path: &str, body: &Value) -> Option<Duration> {
+    let secs = match path {
+        // The Hub downloads for up to 120 s, then unpacks.
+        "/api/plugins/install" | "/api/plugins/pull" => 130,
+        // The Hub sends the steps first: up to 23 s each (delay, gap between devices, hold). It
+        // starts none after 300 s.
+        "/api/activity-test-sequence" => {
+            12 + (body["steps"].as_array().map_or(0, Vec::len) as u64 * 23).min(323)
+        }
+        _ => return None,
+    };
+    Some(Duration::from_secs(secs))
 }
 
 impl Default for Timing {
@@ -338,6 +354,9 @@ impl Lan {
                     .post(&url)
                     .header("Accept", "application/json")
                     .header("Content-Type", "application/json");
+                if let Some(wait) = long_wait(path, b) {
+                    req = req.config().timeout_global(Some(wait)).build();
+                }
                 if let Some(a) = &auth {
                     req = req.header("Authorization", a);
                 }
@@ -946,26 +965,39 @@ fn sanitize_binding(v: &Value) -> Value {
         return Value::Null;
     };
     let mut out = serde_json::Map::new();
+    // Every field a binding can have (docs/API.md 7.6): a client sends the map back whole, so one
+    // left out here would be lost on that save.
     for k in [
         "action",
+        "type",
         "deviceId",
+        "targetDevice",
         "command",
         "commandId",
+        "transport",
+        "plugin",
+        "value",
         "activity",
+        "activityId",
+        "targetActivity",
+        "layer",
         "label",
         "icon",
         "name",
         "width",
+        "iconOnly",
+        "minutes",
+        "confirm",
+        "longPressMs",
+        "doublePressMs",
     ] {
-        if let Some(val) = obj.get(k).and_then(text) {
-            out.insert(k.to_string(), json!(val));
+        let val = match obj.get(k) {
+            Some(val @ (Value::Number(_) | Value::Bool(_))) => Some(val.clone()),
+            val => val.and_then(text).map(Value::String),
+        };
+        if let Some(val) = val {
+            out.insert(k.to_string(), val);
         }
-    }
-    if let Some(mins) = obj.get("minutes").and_then(Value::as_u64) {
-        out.insert("minutes".into(), json!(mins));
-    }
-    if let Some(confirm) = obj.get("confirm").and_then(Value::as_bool) {
-        out.insert("confirm".into(), json!(confirm));
     }
     for nested in ["longPress", "doublePress", "on", "off"] {
         if let Some(nv) = obj.get(nested) {
@@ -989,19 +1021,61 @@ fn sanitize_binding_map(v: &Value) -> Value {
                     Value::Array(arr.iter().take(64).map(sanitize_binding).collect()),
                 );
             }
+            Value::Array(_) if ck == "deviceOrder" => {
+                out.insert(ck, json!(sanitize_device_ids(val)));
+            }
             Value::Bool(b) => {
                 out.insert(ck, json!(b));
             }
-            Value::String(_) if matches!(ck.as_str(), "numpadDevice" | "startPage") => {
+            Value::String(_) if matches!(ck.as_str(), "numpadDevice" | "startPage" | "icon") => {
                 out.insert(ck, json!(text(val)));
             }
-            Value::Object(_) => {
+            // The screen's navigation keys: a key name for each role.
+            Value::Object(roles) if ck == "navKeys" => {
+                let roles: serde_json::Map<_, _> = roles
+                    .iter()
+                    .take(16)
+                    .filter_map(|(role, key)| Some((text(&json!(role))?, json!(text(key)?))))
+                    .collect();
+                out.insert(ck, Value::Object(roles));
+            }
+            // A key bound to null sends nothing, unlike one the entry does not have.
+            Value::Object(_) | Value::Null => {
                 out.insert(ck, sanitize_binding(val));
             }
             _ => {}
         }
     }
     Value::Object(out)
+}
+
+/// The bindings of a stored map by activity, layer or device id.
+fn sanitize_sections(v: &Value) -> Value {
+    let mut out = serde_json::Map::new();
+    for (key, body) in v.as_object().into_iter().flatten().take(64) {
+        if let Some(key) = text(&json!(key)) {
+            out.insert(key, sanitize_binding_map(body));
+        }
+    }
+    Value::Object(out)
+}
+
+/// A save replaces the whole Bluetooth map, and `BtRemoteMapping` leaves out the parts with a
+/// Bluetooth address (`remote`, `keyboard`) and any field it does not know: what the client does
+/// not send of those stays as stored.
+fn keep_unshown(mapping: &mut Value, stored: &Value) {
+    let (Some(new), Some(old)) = (mapping.as_object_mut(), stored.as_object()) else {
+        return;
+    };
+    for (key, value) in old {
+        match new.get_mut(key) {
+            Some(sent) if key == "remote" => keep_unshown(sent, value),
+            None if !matches!(key.as_str(), "ok" | "activities" | "layers" | "layerSlot") => {
+                new.insert(key.clone(), value.clone());
+            }
+            _ => {}
+        }
+    }
 }
 
 fn resolve_activity(
@@ -1411,30 +1485,6 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation) -> Reply {
                     Value::Object(out)
                 })
                 .unwrap_or_else(|| json!({}));
-            let layers = map["layers"]
-                .as_object()
-                .map(|m| {
-                    let mut out = serde_json::Map::new();
-                    for (name, body) in m.iter().take(32) {
-                        if let Some(cn) = text(&json!(name)) {
-                            out.insert(cn, sanitize_binding_map(body));
-                        }
-                    }
-                    Value::Object(out)
-                })
-                .unwrap_or_else(|| json!({}));
-            let devices = map["devices"]
-                .as_object()
-                .map(|m| {
-                    let mut out = serde_json::Map::new();
-                    for (did, body) in m.iter().take(64) {
-                        if let Some(cd) = text(&json!(did)) {
-                            out.insert(cd, sanitize_binding_map(body));
-                        }
-                    }
-                    Value::Object(out)
-                })
-                .unwrap_or_else(|| json!({}));
             let active_layer = api.get("/api/rf/layer").ok().and_then(|l| {
                 l["slots"]
                     .as_array()?
@@ -1483,8 +1533,11 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation) -> Reply {
                 "active_keys": active_keys,
                 "favorites": favorites,
                 "activities": activities,
-                "layers": layers,
-                "devices": devices,
+                "layers": sanitize_sections(&map["layers"]),
+                "devices": sanitize_sections(&map["devices"]),
+                "deviceOrder": map["deviceOrder"]
+                    .is_array()
+                    .then(|| sanitize_device_ids(&map["deviceOrder"])),
             }))
         }
         Operation::SleepTimer => {
@@ -2485,22 +2538,12 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation) -> Reply {
         Operation::BtRemoteMapping => {
             let map = api.get("/api/remote-mapping")?;
             let remote_name = map.pointer("/remote/name").and_then(text);
-            let activities = map["activities"]
-                .as_object()
-                .map(|m| {
-                    let mut out = serde_json::Map::new();
-                    for (aid, body) in m.iter().take(64) {
-                        if let Some(caid) = text(&json!(aid)) {
-                            out.insert(caid, sanitize_binding_map(body));
-                        }
-                    }
-                    Value::Object(out)
-                })
-                .unwrap_or_else(|| json!({}));
-            // Omit remote.bdaddr strictly.
+            // Omit remote.bdaddr and keyboard.source strictly.
             Ok(json!({
                 "remote_name": remote_name,
-                "activities": activities,
+                "activities": sanitize_sections(&map["activities"]),
+                "layers": sanitize_sections(&map["layers"]),
+                "layerSlot": map["layerSlot"].as_u64(),
             }))
         }
         Operation::VirtualRemoteLayout => {
@@ -2789,7 +2832,10 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation) -> Reply {
                 "direct_buttons_saved": direct_saved,
             }))
         }
-        Operation::SaveBtRemoteMapping { mapping, dry_run } => {
+        Operation::SaveBtRemoteMapping {
+            mut mapping,
+            dry_run,
+        } => {
             if !mapping.is_object() {
                 return Err(invalid_input("mapping must be a JSON object."));
             }
@@ -2801,6 +2847,7 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation) -> Reply {
             if mapping.pointer("/remote/bdaddr").is_some() || mapping.get("bdaddr").is_some() {
                 return Err(invalid_input("Modifying bdaddr is not permitted over MCP."));
             }
+            keep_unshown(&mut mapping, &api.get("/api/remote-mapping")?);
             let size = mapping.to_string().len();
             if size >= MAX_MAPPING_BYTES {
                 return Err(invalid_input(format!(
@@ -2824,6 +2871,15 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation) -> Reply {
             if !layouts.is_object() {
                 return Err(invalid_input("layouts must be a JSON object."));
             }
+            // The Hub stores the body as its file, which has the layouts under this key.
+            // A client may also pass that whole file.
+            let whole =
+                layouts.as_object().is_some_and(|o| o.len() == 1) && layouts["layouts"].is_object();
+            let layouts = if whole {
+                layouts
+            } else {
+                json!({ "layouts": layouts })
+            };
             let size = layouts.to_string().len();
             if size >= MAX_MAPPING_BYTES {
                 return Err(invalid_input(format!(

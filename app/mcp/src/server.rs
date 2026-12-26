@@ -466,7 +466,7 @@ pub struct SaveRemoteConfigParams {
 pub struct SaveBtRemoteMappingParams {
     /// Admin-approved Hub alias.
     pub hub: String,
-    /// Complete BLE remote mapping JSON object (< 256 KB; bdaddr is forbidden).
+    /// Complete BLE remote mapping JSON object (< 256 KB; bdaddr is forbidden, the stored one is kept).
     pub mapping: Value,
     /// When true, validate size and keys without saving.
     #[serde(default)]
@@ -478,7 +478,7 @@ pub struct SaveBtRemoteMappingParams {
 pub struct SaveVirtualRemoteLayoutParams {
     /// Admin-approved Hub alias.
     pub hub: String,
-    /// Virtual remote layout JSON object (< 256 KB).
+    /// All layouts (< 256 KB), as the `layouts` object of harmony_virtual_remote_layout.
     pub layouts: Value,
     /// When true, validate size without saving.
     #[serde(default)]
@@ -1006,7 +1006,7 @@ impl Harmony {
         self.read_op(s.hub, Operation::Remotes).await
     }
 
-    /// Read sanitized button bindings, key layers, screen buttons, favorites and active layer for a remote slot (1..6).
+    /// Read sanitized button bindings, key layers, screen buttons, favorites, device order and active layer for a remote slot (1..6).
     #[tool(annotations(read_only_hint = true))]
     async fn harmony_remote_mapping(
         &self,
@@ -1598,7 +1598,7 @@ impl Harmony {
         .await
     }
 
-    /// Read sanitized key mappings for the paired Bluetooth remote (B25) without its Bluetooth address.
+    /// Read sanitized key mappings and key layers for the paired Bluetooth remote (B25) without its Bluetooth address.
     #[tool(annotations(read_only_hint = true))]
     async fn harmony_bt_remote_mapping(&self, Parameters(s): Parameters<Select>) -> CallToolResult {
         self.read_op(s.hub, Operation::BtRemoteMapping).await

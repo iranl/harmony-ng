@@ -235,9 +235,9 @@ def test_main():
             check(st == 200 and sorted(es) == sorted(["1", "2", "3", "4", "5", "6", "7", "9", "13"] + (["11"] if NO_ROUTE else [])),
                   "only devices with a usable source are listed (8: bt_link without bdaddr, 10: assumed)", str(sorted(es)))
             e9 = es.get("9", {})
-            check(all(k in e9 and e9[k] is None for k in ("volume", "muted", "playing", "app", "level", "color_temp", "hue", "title", "artist", "album", "elapsed", "elapsedAt", "duration", "input")) and
+            check(all(k in e9 and e9[k] is None for k in ("volume", "muted", "playing", "app", "level", "color_temp", "hue", "mode", "fan_mode", "temperature", "title", "artist", "album", "elapsed", "elapsedAt", "duration", "input")) and
                   e9.get("power") == "unknown" and e9.get("available") is False and e9.get("source") == "ha",
-                  "ha entry: unknown until a report comes, the thirteen display fields as null", str(e9))
+                  "ha entry: unknown until a report comes, the sixteen display fields as null", str(e9))
             check("volume" not in es.get("1", {}) and set(es.get("1", {})) == {"device", "source", "available", "power", "input", "since", "age"},
                   "probe entry: the fields of 13.5, no display fields", str(es.get("1")))
             st, one = entries(hub, "?device=7")

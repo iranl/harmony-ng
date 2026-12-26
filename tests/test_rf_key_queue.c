@@ -9,7 +9,10 @@
  *   - The worker sends a queued key at once. It slept a flat 20 ms whenever the queue was
  *     empty, so a key waited up to 20 ms.
  *   - The worker sleeps while idle: next to no CPU time in 300 ms without keys (a wait that
- *     returns at once would show here as a busy loop).
+ *     returns at once would show here as a busy loop), and a few wake-ups at most (it woke 50
+ *     times a second to look at timers that were not running).
+ *   - A companion remote's key held from that sleep repeats on time: after 350 ms, then every
+ *     140 ms.
  */
 #include <pthread.h>
 #include <stdio.h>
@@ -29,7 +32,11 @@ static uint64_t clock_us(clockid_t id) {
     return (uint64_t)ts.tv_sec * 1000000ULL + (uint64_t)ts.tv_nsec / 1000ULL;
 }
 
-uint64_t get_monotonic_ms(void) { return clock_us(CLOCK_MONOTONIC) / 1000ULL; }
+static volatile int s_clock_reads; /* the worker reads the clock in every round */
+uint64_t get_monotonic_ms(void) {
+    __sync_fetch_and_add(&s_clock_reads, 1);
+    return clock_us(CLOCK_MONOTONIC) / 1000ULL;
+}
 void mark_remote_slot_active(uint8_t slot) { (void)slot; }
 bool is_companion_slot(uint8_t slot) { (void)slot; return false; }
 /* a paired screen remote: the map stays cached until the test invalidates it */
@@ -123,7 +130,7 @@ int main(void) {
     CHECK(same, "the release removes its button's queued holds only (%d events, 5 expected)", n);
     if (!same) for (int i = 0; i < n && i < 8; i++) printf("         %d: %s\n", i, s_events[i]);
 
-    /* 2. An idle worker sends a key at once. 31 keys at shifting points of its 20 ms sleep. */
+    /* 2. An idle worker sends a key at once. 31 keys at shifting points of its sleep. */
     uint64_t waits[31];
     for (int i = 0; i < 31; i++) {
         usleep(23000 + (useconds_t)(i * 700)); /* the worker is idle again, at another phase */
@@ -145,9 +152,29 @@ int main(void) {
     /* 3. Idle: the worker sleeps. 300 ms without keys cost next to no CPU time. */
     usleep(50000);
     uint64_t cpu0 = clock_us(CLOCK_PROCESS_CPUTIME_ID);
+    int reads0 = s_clock_reads;
     usleep(300000);
     uint64_t cpu = clock_us(CLOCK_PROCESS_CPUTIME_ID) - cpu0;
+    int reads = s_clock_reads - reads0;
     CHECK(cpu < 30000, "an idle worker uses no CPU (%.1f ms of CPU in 300 ms; limit 30 ms)", cpu / 1000.0);
+    CHECK(reads <= 6, "and does not wake up for nothing (%d clock reads in 300 ms; limit 6)", reads);
+
+    /* 4. A companion key held from that sleep: press, holds from 350 ms on every 140 ms, release */
+    uint8_t held[7] = { 0x20, 0x02, 0x03, 0xE9, 0x00 }, up[7] = { 0x20, 0x02, 0x03 };
+    int before = event_count();
+    uint64_t t0 = clock_us(CLOCK_MONOTONIC);
+    handle_companion_packet(held, sizeof(held));
+    usleep(900000);
+    handle_companion_packet(up, sizeof(up));
+    usleep(50000);
+    int holds = event_count() - before - 2;
+    CHECK(holds >= 3 && holds <= 4 && strcmp(s_events[before], "VolumeUp press") == 0 &&
+          strcmp(s_events[before + 1], "VolumeUp hold") == 0 && strcmp(s_events[before + holds + 1], "VolumeUp release") == 0,
+          "a held companion key: press, %d holds in 900 ms, release", holds);
+    uint64_t first = holds > 0 ? (s_event_us[before + 1] - t0) / 1000 : 0;
+    uint64_t second = holds > 1 ? (s_event_us[before + 2] - t0) / 1000 : 0;
+    CHECK(first >= 350 && first < 450 && second >= first + 140 && second < first + 240,
+          "its repeat keeps its time (first after %d ms, second after %d ms)", (int)first, (int)second);
 
     g_running = false;
     pthread_join(th, NULL);

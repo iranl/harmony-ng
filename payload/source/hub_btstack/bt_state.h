@@ -152,6 +152,10 @@ typedef struct {
     bool hub_close;
     uint8_t link_end;
     uint64_t link_ms;
+    /* When the Hub stops trying to connect it (connect_host <addr> <seconds>, CLOCK_MONOTONIC ms);
+     * 0 = no limit; try_secs is the last limit asked for, which a key after its end starts anew */
+    uint64_t try_until_ms;
+    unsigned long try_secs;
 } host_conn_t;
 
 #define MAX_HOST_RECONNECT_ATTEMPTS 25

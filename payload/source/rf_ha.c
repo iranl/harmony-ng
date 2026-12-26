@@ -32,6 +32,8 @@ typedef struct {
     uint8_t available, power, muted;
     uint16_t level, volume, color_temp, hue; /* 0..RF_HA_SLIDER_SCALE, RF_HA_LEVEL_NONE */
     char input[64];              /* the input's name, "" none */
+    char mode[32], fan_mode[32]; /* a thermostat's, "" none */
+    int16_t temperature;         /* its room's in tenths, RF_HA_TEMP_NONE */
 } ha_state_t;
 
 typedef struct {
@@ -45,7 +47,7 @@ typedef struct {
     bool bridge_acked;
     uint8_t bridge[1 + 2 * RF_HA_ICON_COUNT];
     bool pending[STATES_MAX], acked[STATES_MAX];
-    uint8_t last[STATES_MAX][16]; /* RF_MSG_HA_STATE payload[4..19] it ACKed last */
+    uint8_t last[STATES_MAX][20]; /* RF_MSG_HA_STATE payload[4..23] it ACKed last */
 } ha_slot_t;
 
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -143,6 +145,15 @@ static uint16_t thousandths(const cJSON *j) {
     return (uint16_t)(j->valuedouble * RF_HA_SLIDER_SCALE + 0.5);
 }
 
+static int16_t tenths(const cJSON *j) {
+    if (!cJSON_IsNumber(j) || !(j->valuedouble > -3276 && j->valuedouble < 3276)) return RF_HA_TEMP_NONE;
+    return (int16_t)(j->valuedouble * 10 + (j->valuedouble < 0 ? -0.5 : 0.5));
+}
+
+static void copy_text(char *buf, size_t size, const cJSON *j) {
+    if (cJSON_IsString(j)) snprintf(buf, size, "%s", j->valuestring);
+}
+
 /* One device of hub_daemon's state list (docs/API.md 13.4, 13.5): 1 when its entry changed. Only
  * the source "ha"; an entry without a source is taken as one (POST /api/rf/ha-state). only_new:
  * an entry a post gave already is newer than the list. */
@@ -175,8 +186,10 @@ static int apply_state_locked(const cJSON *it, bool only_new) {
     n.volume = thousandths(cJSON_GetObjectItemCaseSensitive(it, "volume"));
     n.color_temp = thousandths(cJSON_GetObjectItemCaseSensitive(it, "color_temp"));
     n.hue = thousandths(cJSON_GetObjectItemCaseSensitive(it, "hue"));
-    const cJSON *ji = cJSON_GetObjectItemCaseSensitive(it, "input");
-    if (cJSON_IsString(ji)) snprintf(n.input, sizeof(n.input), "%s", ji->valuestring);
+    n.temperature = tenths(cJSON_GetObjectItemCaseSensitive(it, "temperature"));
+    copy_text(n.input, sizeof(n.input), cJSON_GetObjectItemCaseSensitive(it, "input"));
+    copy_text(n.mode, sizeof(n.mode), cJSON_GetObjectItemCaseSensitive(it, "mode"));
+    copy_text(n.fan_mode, sizeof(n.fan_mode), cJSON_GetObjectItemCaseSensitive(it, "fan_mode"));
     if (at < 0) {
         if (unused < 0) return 0;
         at = unused;
@@ -294,25 +307,35 @@ static void put16(uint8_t *p, uint16_t v) {
     p[1] = (uint8_t)(v >> 8);
 }
 
-/* The input's index among the options the remote holds, RF_HA_INPUT_NONE for none */
-static uint8_t input_index(uint8_t slot, const ha_state_t *st) {
+static uint8_t option_index(const cJSON *select, const char *text) {
+    for (int i = 0; text[0] && i < RF_HA_OPTIONS_MAX; i++) {
+        const char *o = rf_ha_option(select, i);
+        if (o && strcmp(o, text) == 0) return (uint8_t)i;
+    }
+    return RF_HA_INPUT_NONE;
+}
+
+/* What of the state depends on the page the remote holds: the index of the input, the mode and the
+ * fan mode among its options, and the level of a range, which stands for other degrees when the
+ * range changed since the push. Not known when the page is not the one the last push sent. */
+static void put_page_values(uint8_t slot, const ha_state_t *st, uint8_t *p) {
+    p[11] = p[20] = p[21] = RF_HA_INPUT_NONE;
     rf_ha_page_t pg;
-    uint8_t idx = RF_HA_INPUT_NONE;
-    if (!st->input[0] || !rf_ha_page_open(slot, st->id, &pg)) return idx;
-    if (pg.current && pg.it.input) {
-        rf_ha_entry_t e;
-        bool shown = false;
-        while (!shown && rf_ha_page_next(&pg.it, &e)) shown = e.field == RF_HA_FIELD_INPUT;
-        for (int i = 0; shown && i < RF_HA_OPTIONS_MAX; i++) {
-            const char *o = rf_ha_option(pg.it.input, i);
-            if (o && strcmp(o, st->input) == 0) {
-                idx = (uint8_t)i;
-                break;
-            }
-        }
+    if (!st->input[0] && !st->mode[0] && !st->fan_mode[0] &&
+        (st->level == RF_HA_LEVEL_NONE || !rf_ha_has_range(st->id))) return; /* most states: no page to plan */
+    if (!rf_ha_page_open(slot, st->id, &pg)) return;
+    const cJSON *c = NULL;
+    char range[RF_HA_RANGE_TEXT_MAX];
+    if (!pg.current) cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(pg.it.dev, "commands"))
+        if (rf_ha_range_text(c, range, sizeof(range))) put16(&p[6], RF_HA_LEVEL_NONE);
+    rf_ha_entry_t e;
+    while (pg.current && rf_ha_page_next(&pg.it, &e)) {
+        if (e.kind != RF_HA_KIND_SELECT) continue;
+        if (e.field == RF_HA_FIELD_INPUT) p[11] = option_index(e.cmd, st->input);
+        else if (e.field == RF_HA_FIELD_MODE) p[20] = option_index(e.cmd, st->mode);
+        else if (e.field == RF_HA_FIELD_FAN_MODE) p[21] = option_index(e.cmd, st->fan_mode);
     }
     rf_ha_page_close();
-    return idx;
 }
 
 typedef enum { SENT, NO_ACK, WAIT, NOT_DUE } send_result_t;
@@ -348,13 +371,14 @@ static bool build_state(uint8_t slot, int i, uint8_t *p) {
     put16(&p[6], st.level);
     put16(&p[8], st.volume);
     p[10] = st.muted;
-    p[11] = input_index(slot, &st);
+    put_page_values(slot, &st, p);
     put16(&p[12], st.color_temp);
     put16(&p[14], st.hue);
     uint16_t kelvin[2]; /* also while it shows a colour: a drag on the white shows its kelvin */
     rf_ha_white_range(st.id, kelvin);
     put16(&p[16], kelvin[0]);
     put16(&p[18], kelvin[1]);
+    put16(&p[22], (uint16_t)st.temperature);
     pthread_mutex_lock(&s_lock);
     due = !s->acked[i] || memcmp(s->last[i], &p[4], sizeof(s->last[i])) != 0;
     pthread_mutex_unlock(&s_lock);
@@ -541,8 +565,9 @@ void rf_ha_tick(void) {
     pthread_mutex_lock(&s_lock);
     if (have && (st.st_ino != s_devices_st.st_ino || st.st_mtime != s_devices_st.st_mtime ||
                  st.st_size != s_devices_st.st_size)) {
-        /* a page may have changed: the input's index of its device goes to none, or comes back; or
-         * the range of a white. Only a frame that differs from the last one goes out. */
+        /* a page may have changed: the index of its device's input or mode and the level of a range
+         * go to none, or come back; or the range of a white. Only a frame that differs from the last
+         * one goes out. */
         s_devices_st = st;
         for (int i = 0; i < STATES_MAX; i++)
             if (s_states[i].id[0]) state_changed_locked(i);

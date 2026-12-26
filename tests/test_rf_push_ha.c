@@ -17,6 +17,8 @@
  *   option; the ACK statuses for a wrong kind, a value out of range, an unknown device and the
  *   bridge away; an entry of the device's screen_buttons, one with a fixed value. enqueue_remote_device_cmd_slot() is
  *   wrapped (-Wl,--wrap) to see what goes to hub_daemon.
+ * - A thermostat: its target only to a remote with RF_CAP9_HA_CLIMATE, with its range as text; the
+ *   fields of its mode and fan speed, and their indexes and the room's temperature in the state.
  * - RF_MSG_HA_STATE: which devices, to whom and when; a newer state in place of one not ACKed yet;
  *   nothing before all is read, during a remote update or while a push must follow. */
 #undef main
@@ -1120,6 +1122,126 @@ int main(void) {
         run_push();
         CHECK(s_icon_syncs == 2, "HA icons: an image that did not arrive with the push is tried again");
         g_paired_remotes[1].active = true;
+    }
+
+    /* a thermostat (docs/API.md 12.2, capability ha_climate) */
+    {
+#define TARGET(limits, step) "{\"name\": \"Temperature\", \"label\": \"Temperature\", \"kind\": \"slider\"," \
+            " \"stateField\": \"level\", \"range\": " limits ", \"step\": " step ", \"unit\": \"°C\"}"
+#define THERMOSTAT(limits, step) "{\"devices\": [{\"id\": \"2\", \"name\": \"Heating\", \"type\": \"HomeAssistant\"," \
+            " \"group\": \"climate\", \"ha\": {\"key\": \"k2\"}, \"commands\": [" TARGET(limits, step) "," \
+            "{\"name\": \"Mode\", \"label\": \"Mode\", \"kind\": \"select\", \"stateField\": \"mode\", \"options\": [\"Off\", \"Heat\"]}," \
+            "{\"name\": \"Fan\", \"label\": \"Fan\", \"kind\": \"select\", \"stateField\": \"fan_mode\", \"options\": [\"Auto\", \"Low\", \"High\"]}," \
+            "{\"name\": \"PowerToggle\", \"label\": \"Toggle\", \"kind\": \"switch\"}]}]}"
+        write_file("/data/harmony/config/devices.json", THERMOSTAT("[15, 32]", "0.5"));
+        write_file("/data/harmony/config/ha_icons.json", "{\"ha_climate\": \"bulb_on.png\"}");
+        write_file("/data/harmony/remote_slot1_map.json", "{\"activities\": {}}");
+        rf_ha_icons_changed();
+        uint8_t was = g_remote_versions[0].caps9;
+        g_remote_versions[0].caps9 = RF_CAP9_DEVICE_ICONS;
+        run_push();
+        h = nth_type(1, RF_MSG_HA_DEVICE, 0);
+        CHECK(h && h->p[2] == 4 && kind_at(h, 0) == RF_HA_KIND_NOT_SENDABLE && kind_at(h, 1) == RF_HA_KIND_SELECT &&
+              kind_at(h, 2) == RF_HA_KIND_SELECT && fields_of(h) == RF_HA_FIELD_POWER << 9 && count_text(1, RF_HA_TEXT_RANGE) == 0 &&
+              count_text(1, RF_HA_TEXT_OPTION) == 5, "thermostat: a remote that does not know it gets no target, its modes without a state");
+        CHECK(value_frame("2", 0, RF_HA_KIND_SLIDER, 500, "Temperature") == RF_HA_VALUE_NO_COMMAND && s_cmds == 0 &&
+              value_frame("2", 1, RF_HA_KIND_SELECT, 1, "Mode") == RF_HA_VALUE_SENT && strcmp(s_value, "\"Heat\"") == 0,
+              "thermostat: ... and may set the mode, not the target");
+        g_remote_versions[0].caps9 |= RF_CAP9_HA_CLIMATE;
+        CHECK(value_frame("2", 1, RF_HA_KIND_SELECT, 1, "Mode") == RF_HA_VALUE_NO_COMMAND,
+              "thermostat: the remote knows it after its update: another page, until the push");
+        run_push();
+        h = nth_type(1, RF_MSG_HA_DEVICE, 0);
+        CHECK(h && kind_at(h, 0) == RF_HA_KIND_SLIDER &&
+              fields_of(h) == (RF_HA_FIELD_LEVEL | RF_HA_FIELD_MODE << 3 | RF_HA_FIELD_FAN_MODE << 6 | RF_HA_FIELD_POWER << 9),
+              "thermostat: the fields of the target, the mode, the fan speed and the switch");
+        CHECK(ha_text(1, RF_HA_TEXT_RANGE, 0, 0, 0, txt, sizeof(txt)) == 1 && strcmp(txt, "15 32 0.5 °C") == 0 &&
+              count_text(1, RF_HA_TEXT_RANGE) == 1, "RF_MSG_HA_TEXT: the target's range, step and unit");
+        CHECK(value_frame("2", 0, RF_HA_KIND_SLIDER, 441, "Temperature") == RF_HA_VALUE_SENT && strcmp(s_value, "0.441") == 0,
+              "thermostat: the target is sent as a slider's value");
+
+        int sv[2];
+        if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) != 0) { perror("socketpair"); exit(1); }
+        memset(s_frame_count, 0, sizeof(s_frame_count));
+        s_stop = 0;
+        g_rf_fd = sv[0];
+        s_radio_fd = sv[1];
+        pthread_t th;
+        pthread_create(&th, NULL, radio_worker, NULL);
+#define ST_CLIMATE(power, fields) "[{\"device\":\"2\",\"available\":true,\"power\":\"" power "\"," fields "}]"
+        rf_ha_slot_started(1, 1);
+        CHECK(wait_frames(RF_MSG_HA_BRIDGE, 1) && u16(&nth_type(1, RF_MSG_HA_BRIDGE, 0)->p[17]) == 467,
+              "RF_MSG_HA_BRIDGE: the icon chosen for the thermostats, the last one");
+        usleep(100000);
+        int at0 = count_type(1, RF_MSG_HA_STATE);
+        post_states(ST_CLIMATE("on", "\"level\":0.441,\"mode\":\"Heat\",\"fan_mode\":\"High\",\"temperature\":21.34"));
+        wait_frames(RF_MSG_HA_STATE, at0 + 1);
+        const frame_t *w = nth_type(1, RF_MSG_HA_STATE, at0);
+        CHECK(w && w->p[5] == 1 && u16(&w->p[6]) == 441 && w->p[11] == RF_HA_INPUT_NONE && w->p[20] == 1 && w->p[21] == 2 &&
+              u16(&w->p[22]) == 213 && w->p[24] == 0, "HA state: a thermostat's target, mode, fan speed and room");
+        usleep(100000);
+        post_states(ST_CLIMATE("off", "\"level\":0.441,\"mode\":\"Off\",\"fan_mode\":\"Turbo\",\"temperature\":-0.5"));
+        wait_frames(RF_MSG_HA_STATE, at0 + 2);
+        w = nth_type(1, RF_MSG_HA_STATE, at0 + 1);
+        CHECK(w && w->p[5] == 0 && u16(&w->p[6]) == 441 && w->p[20] == 0 && w->p[21] == RF_HA_INPUT_NONE &&
+              (int16_t)u16(&w->p[22]) == -5, "HA state: ... off keeps the target; a fan speed not among its options is none; below zero");
+        usleep(100000);
+        post_states(ST_CLIMATE("off", "\"level\":null,\"mode\":\"Off\",\"fan_mode\":null,\"temperature\":null"));
+        wait_frames(RF_MSG_HA_STATE, at0 + 3);
+        w = nth_type(1, RF_MSG_HA_STATE, at0 + 2);
+        CHECK(w && u16(&w->p[6]) == RF_HA_LEVEL_NONE && w->p[20] == 0 && w->p[21] == RF_HA_INPUT_NONE && u16(&w->p[22]) == RF_HA_TEMP_NONE,
+              "HA state: ... nothing known but the mode");
+        usleep(100000);
+        post_states(ST_CLIMATE("on", "\"level\":0.5,\"mode\":\"Heat\",\"fan_mode\":\"Low\",\"temperature\":21"));
+        wait_frames(RF_MSG_HA_STATE, at0 + 4);
+        usleep(100000);
+        /* the room alone */
+        post_states(ST_CLIMATE("on", "\"level\":0.5,\"mode\":\"Heat\",\"fan_mode\":\"Low\",\"temperature\":21.5"));
+        CHECK(wait_frames(RF_MSG_HA_STATE, at0 + 5) && u16(&nth_type(1, RF_MSG_HA_STATE, at0 + 4)->p[22]) == 215,
+              "HA state: ... only the room's temperature is new: sent");
+        usleep(100000);
+        post_states(ST_CLIMATE("on", "\"level\":0.5,\"mode\":\"Heat\",\"fan_mode\":\"Low\",\"temperature\":7000"));
+        CHECK(wait_frames(RF_MSG_HA_STATE, at0 + 6) && u16(&nth_type(1, RF_MSG_HA_STATE, at0 + 5)->p[22]) == RF_HA_TEMP_NONE,
+              "HA state: ... a room's temperature that does not fit the frame is none");
+        usleep(100000);
+        post_states(ST_CLIMATE("on", "\"level\":0.5,\"mode\":\"Heat\",\"fan_mode\":\"Low\",\"temperature\":21"));
+        wait_frames(RF_MSG_HA_STATE, at0 + 7);
+        usleep(100000);
+        /* other limits: 0.5 is another temperature than the remote would show */
+        write_file("/data/harmony/config/devices.json", THERMOSTAT("[5, 30]", "0.5"));
+        rf_keymap_invalidate_devices_cache();
+        rf_ha_tick();
+        wait_frames(RF_MSG_HA_STATE, at0 + 8);
+        w = nth_type(1, RF_MSG_HA_STATE, at0 + 7);
+        CHECK(w && u16(&w->p[6]) == RF_HA_LEVEL_NONE && w->p[20] == RF_HA_INPUT_NONE && w->p[21] == RF_HA_INPUT_NONE &&
+              u16(&w->p[22]) == 210, "HA state: another range since the push: no target, no mode, until the next one");
+        CHECK(value_frame("2", 0, RF_HA_KIND_SLIDER, 441, "Temperature") == RF_HA_VALUE_NO_COMMAND && s_cmds == 0,
+              "thermostat: ... and a target from the old range is refused");
+        s_stop = 1;
+        shutdown(sv[0], SHUT_RDWR);
+        pthread_join(th, NULL);
+        close(sv[0]);
+        close(sv[1]);
+        g_rf_fd = -1;
+
+        /* 24 devices of 10 targets: their ranges do not fit beside the groups, so none goes */
+        char *big = malloc(262144);
+        strcpy(big, "{\"devices\": [");
+        for (int d = 0; d < 24; d++) {
+            sprintf(big + strlen(big), "%s{\"id\": \"%d\", \"name\": \"HA %d\", \"type\": \"HomeAssistant\", \"group\": \"climate\","
+                    " \"ha\": {\"key\": \"h%d\"}, \"commands\": [", d ? "," : "", 10 + d, d, d);
+            for (int k = 0; k < 10; k++) sprintf(big + strlen(big), "%s" TARGET("[%d, 32]", "1"), k ? "," : "", k);
+            strcat(big, "]}");
+        }
+        strcat(big, "]}");
+        write_file("/data/harmony/config/devices.json", big);
+        free(big);
+        run_push();
+        int greyed = 0;
+        for (int i = 0; i < 240; i++) greyed += kind_at(nth_type(1, RF_MSG_HA_DEVICE, i / 10), i % 10) == RF_HA_KIND_NOT_SENDABLE;
+        CHECK(count_type(1, RF_MSG_HA_DEVICE) == 24 && greyed == 240 && count_text(1, RF_HA_TEXT_RANGE) == 0 &&
+              count_text(1, RF_HA_TEXT_GROUP) == 24, "budget: too many ranges: none, and the targets are 0xF");
+        g_remote_versions[0].caps9 = was;
     }
 
     if (s_fail)

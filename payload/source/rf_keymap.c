@@ -303,6 +303,14 @@ void rf_devices_cache_unlock(void) {
     pthread_mutex_unlock(&g_rf_devices_lock);
 }
 
+void rf_activities_cache_lock(void) {
+    pthread_mutex_lock(&g_rf_activities_lock);
+}
+
+void rf_activities_cache_unlock(void) {
+    pthread_mutex_unlock(&g_rf_activities_lock);
+}
+
 void rf_keymap_invalidate_activities_cache(void) {
     pthread_mutex_lock(&g_rf_activities_lock);
     if (g_rf_activities_cache) {
@@ -363,6 +371,7 @@ cJSON *rf_get_devices_cache(void) {
     return g_rf_devices_cache;
 }
 
+/* The caller holds rf_activities_cache_lock() */
 cJSON *rf_get_activities_cache(void) {
     if (!g_rf_activities_cache) {
         FILE *f = fopen("/data/harmony/config/activities.json", "r");
@@ -1082,8 +1091,8 @@ static cJSON *resolve_hard_btn_cfg_at_unlocked(uint8_t slot, const char *button_
 
     if (!btn_cfg && is_numpad_key_name(button_name)) {
         /* the activity's number pad, or the fallback's when the activity has no entry, or one that
-         * holds only its navigation keys (rf_map_entry_nav_only()): such an entry binds nothing of
-         * its own, so a map keeps the number pad it had before the keys were added */
+         * holds only its navigation keys or device order (rf_map_entry_nav_only()): such an entry
+         * binds nothing of its own, so a map keeps the number pad it had before they were added */
         cJSON *nd_src = (act_obj && !rf_map_entry_nav_only(act_obj)) ? act_obj : fallback_activity_obj(acts, map);
         cJSON *jnd_dis = nd_src ? cJSON_GetObjectItemCaseSensitive(nd_src, "numpadDisabled") : NULL;
         cJSON *jnd_dev = nd_src ? cJSON_GetObjectItemCaseSensitive(nd_src, "numpadDevice") : NULL;
@@ -2425,6 +2434,20 @@ void handle_companion_packet(const uint8_t *pkt, size_t len) {
     pthread_mutex_unlock(&s_companion_lock);
 }
 
+/* How long the worker may sleep with an empty queue: 20 ms while check_companion_timeouts() or
+ * the tick has a repeat, a long press or the end of a double press to time; else until a key is
+ * queued. The 1 s is for g_running and for the 35 s a key without its release is kept. */
+static int dispatch_wait_ms(void) {
+    bool timing = false;
+    pthread_mutex_lock(&s_companion_lock);
+    for (int s = 0; s < MAX_PAIRED_REMOTES; s++) timing |= s_companion_state[s].current_key != 0;
+    pthread_mutex_unlock(&s_companion_lock);
+    pthread_mutex_lock(&s_kd_lock);
+    timing |= kd_has_pending(&s_kd_table) != 0;
+    pthread_mutex_unlock(&s_kd_lock);
+    return timing ? 20 : 1000;
+}
+
 void *dispatch_worker(void *arg) {
     (void)arg;
     rf_queue_wake_init();
@@ -2445,12 +2468,12 @@ void *dispatch_worker(void *arg) {
         pthread_mutex_unlock(&g_rf_q_mutex);
 
         if (!has_event) {
-            /* Sleep until something is queued, 20 ms at most for the companion timeouts. It
-             * was a flat 20 ms sleep, so a key waited up to 20 ms here. */
+            /* Sleep until something is queued (a companion key too: its press is queued after
+             * its state is set), or a key's time has to be looked at */
             struct pollfd pfd = { .fd = s_wake_pipe[0], .events = POLLIN };
             if (s_wake_pipe[0] < 0) {
                 usleep(20000);
-            } else if (poll(&pfd, 1, 20) > 0) {
+            } else if (poll(&pfd, 1, dispatch_wait_ms()) > 0) {
                 char drain[32];
                 while (read(s_wake_pipe[0], drain, sizeof(drain)) > 0) {}
             }

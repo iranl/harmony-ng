@@ -25,8 +25,8 @@ export const FAVORITES_OPTIONS = {
 export type StartPage = 'commands' | 'numpad' | 'favorites';
 
 /**
- * An activity's own fields, which the Hub sends for each entry: its lists, the grid's switches and
- * the page it opens on.
+ * An activity's own fields, which the Hub sends for each entry: its lists, the grid's switches, the
+ * page it opens on, its navigation keys and the order of its devices.
  */
 const OWN_FIELDS = [
   'screen_buttons',
@@ -35,6 +35,7 @@ const OWN_FIELDS = [
   'startPage',
   'numpadFirst',
   'navKeys',
+  'deviceOrder',
 ];
 
 /** The activities' "Off / idle" entry, which the editor's Off context shows. */
@@ -246,14 +247,15 @@ function onDevicePage(
   return binding && binding.confirm !== true ? { source: 'default', binding } : found;
 }
 
-/** An entry holding only its navigation keys binds nothing of its own (rf_map_entry_nav_only()). */
+/** An entry holding only its navigation keys or the order of its devices binds nothing of its own
+ * (rf_map_entry_nav_only()). */
 function navOnly(entry: Entry): boolean {
   const keys = Object.keys(entry);
-  return keys.length > 0 && keys.every((k) => k === 'navKeys');
+  return keys.length > 0 && keys.every((k) => k === 'navKeys' || k === 'deviceOrder');
 }
 
 /** The activity's number pad device, as hub_rf finds it: its own entry, or the fallback's when it has
- * none or one with only navigation keys. */
+ * none or one that binds nothing. */
 function numpadDeviceOf(activities: Activities, activityId: string): string | null {
   const own = activities[activityId];
   const entry = isEntry(own) && !navOnly(own) ? own : fallbackEntry(activities);

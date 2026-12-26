@@ -82,6 +82,18 @@ int main(void)
     d.last_try = T0 + 7 * GIST_DAY;   /* that try failed */
     CHECK(!gist_auto_due(&d, T0 + 7 * GIST_DAY + 600) && gist_auto_due(&d, T0 + 7 * GIST_DAY + 3600),
           "a failed try waits an hour");
+    d.token_refused = 1;
+    CHECK(!gist_auto_due(&d, T0 + 8 * GIST_DAY - 1) && gist_auto_due(&d, T0 + 8 * GIST_DAY), "a refused token waits a day");
+    char *refused = gist_conf_print(&d);
+    gist_conf r;
+    CHECK(refused && gist_conf_parse(refused, &r) == 0 && r.token_refused, "and still does after a restart");
+    free(refused);
+    memset(&r, 0, sizeof r);
+    snprintf(r.token, sizeof r.token, "%s", d.token);
+    snprintf(r.passphrase, sizeof r.passphrase, "%s", d.passphrase);
+    r.enabled = r.token_refused = 1;
+    r.last_try = T0;
+    CHECK(gist_next_auto(&r, T0 + 60) == T0 + GIST_DAY, "a refused token before the first backup waits a day too");
 
     /* the settings file keeps everything; the public form has no secrets */
     char *txt = gist_conf_print(&c);

@@ -35,6 +35,10 @@ extern int g_dry_run;
 static struct cfg_snap_slot g_devices_snap;
 static struct cfg_snap_slot g_activities_snap;
 static pthread_mutex_t g_cfg_lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
+/* The slots' current pointers and reference counts, nothing else: never held over a file, so a key
+ * press does not wait for a save. Taken inside g_cfg_lock, or alone. A slot's current version only
+ * changes with both locks held, so either one is enough to read it. */
+static pthread_mutex_t g_snap_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_cfg_depth = 0;        /* nesting of config_store_lock() by the thread holding it */
 static unsigned g_cfg_changed = 0; /* change notices to send at the outermost unlock */
 static size_t g_devices_bytes = 0; /* devices.json as last read or written (config_store_devices_bytes) */
@@ -52,6 +56,27 @@ static struct input_position {
     unsigned revision;
 } positions[MAX_IR_DEVICES];
 static unsigned input_revision;
+
+/* The two changes of a slot's current version, for a caller that holds g_cfg_lock */
+static int snap_publish(struct cfg_snap_slot *slot, cJSON *tree) {
+    pthread_mutex_lock(&g_snap_lock);
+    int rc = cfg_snap_publish(slot, tree);
+    pthread_mutex_unlock(&g_snap_lock);
+    return rc;
+}
+
+static void snap_unpublish(struct cfg_snap_slot *slot) {
+    pthread_mutex_lock(&g_snap_lock);
+    cfg_snap_unpublish(slot);
+    pthread_mutex_unlock(&g_snap_lock);
+}
+
+static cfg_snap_t *snap_acquire(struct cfg_snap_slot *slot) {
+    pthread_mutex_lock(&g_snap_lock);
+    cfg_snap_t *snap = cfg_snap_acquire(slot);
+    pthread_mutex_unlock(&g_snap_lock);
+    return snap;
+}
 
 static const cJSON *find_device_node(const cJSON *tree, const char *id) {
     const cJSON *dev;
@@ -250,8 +275,8 @@ int config_store_init(void) {
     pthread_mutex_lock(&g_cfg_lock);
     /* a reader still holding the old trees keeps them until its release */
     memset(positions, 0, sizeof(positions));
-    cfg_snap_unpublish(&g_devices_snap);
-    cfg_snap_unpublish(&g_activities_snap);
+    snap_unpublish(&g_devices_snap);
+    snap_unpublish(&g_activities_snap);
 
     const char *dev_path = HARMONY_DEVICES_FILE;
     cJSON *devices = NULL;
@@ -281,7 +306,7 @@ int config_store_init(void) {
         devices = cJSON_CreateObject();
         cJSON_AddArrayToObject(devices, "devices");
     }
-    if (cfg_snap_publish(&g_devices_snap, devices) != 0) cJSON_Delete(devices);
+    if (snap_publish(&g_devices_snap, devices) != 0) cJSON_Delete(devices);
 
     const char *act_path = HARMONY_ACTIVITIES_FILE;
     cJSON *activities = NULL;
@@ -306,7 +331,7 @@ int config_store_init(void) {
         activities = cJSON_CreateObject();
         cJSON_AddArrayToObject(activities, "activities");
     }
-    if (cfg_snap_publish(&g_activities_snap, activities) != 0) cJSON_Delete(activities);
+    if (snap_publish(&g_activities_snap, activities) != 0) cJSON_Delete(activities);
     pthread_mutex_unlock(&g_cfg_lock);
     /* the remotes still have the old order: offer the push once */
     if (reordered) notify_rf_push_config();
@@ -396,7 +421,7 @@ cJSON *config_store_activities_copy(void) {
 static const cJSON *config_store_acquire(struct cfg_snap_slot *slot, cfg_snap_t **snap) {
     config_store_lock();
     if (!slot->current) config_store_init();
-    *snap = cfg_snap_acquire(slot);
+    *snap = snap_acquire(slot);
     config_store_unlock();
     return *snap ? (*snap)->tree : NULL;
 }
@@ -405,21 +430,27 @@ const cJSON *config_store_devices_acquire(cfg_snap_t **snap) {
     return config_store_acquire(&g_devices_snap, snap);
 }
 
+const cJSON *config_store_devices_acquire_now(cfg_snap_t **snap) {
+    *snap = snap_acquire(&g_devices_snap);
+    /* none before the first load and after an invalidation: the file is read, which takes the lock */
+    return *snap ? (*snap)->tree : config_store_devices_acquire(snap);
+}
+
 const cJSON *config_store_activities_acquire(cfg_snap_t **snap) {
     return config_store_acquire(&g_activities_snap, snap);
 }
 
 void config_store_release(cfg_snap_t **snap) {
     if (!snap || !*snap) return;
-    pthread_mutex_lock(&g_cfg_lock);
+    pthread_mutex_lock(&g_snap_lock);
     cfg_snap_release(snap);
-    pthread_mutex_unlock(&g_cfg_lock);
+    pthread_mutex_unlock(&g_snap_lock);
 }
 
 int config_store_snapshots_held(void) {
-    pthread_mutex_lock(&g_cfg_lock);
+    pthread_mutex_lock(&g_snap_lock);
     int held = g_devices_snap.held + g_activities_snap.held;
-    pthread_mutex_unlock(&g_cfg_lock);
+    pthread_mutex_unlock(&g_snap_lock);
     return held;
 }
 
@@ -463,9 +494,9 @@ static int config_store_save(struct cfg_snap_slot *slot, cJSON *tree, void (*san
         forget_changed_inputs(tree);
         g_devices_bytes = len;
     }
-    if (cfg_snap_publish(slot, tree) != 0) {
+    if (snap_publish(slot, tree) != 0) {
         /* out of memory: the file is saved, the next reader loads it again */
-        cfg_snap_unpublish(slot);
+        snap_unpublish(slot);
         cJSON_Delete(tree);
     }
     g_cfg_changed |= changed;
@@ -515,8 +546,8 @@ int config_store_save_devices_ha_gated(cJSON *tree) {
     }
     config_store_lock();
     g_devices_bytes = len;
-    if (cfg_snap_publish(&g_devices_snap, tree) != 0) {
-        cfg_snap_unpublish(&g_devices_snap);
+    if (snap_publish(&g_devices_snap, tree) != 0) {
+        snap_unpublish(&g_devices_snap);
         cJSON_Delete(tree);
     }
     g_cfg_changed |= CFG_CHANGED_DEVICES_HA;
@@ -591,27 +622,34 @@ const char *config_store_save_error(int rc, const char *what) {
     return act ? "Could not save the activities (flash full?)" : "Could not save the devices (flash full?)";
 }
 
-void notify_rf_push_config(void) {
-    write_file_atomic("/data/harmony/rf_sync_pending_details.json",
-                      "{\"slot\":0,\"diff\":\"Devices and activities updated. Push settings to sync remotes.\"}\n");
-    char ts[32];
-    snprintf(ts, sizeof(ts), "%ld\n", (long)time(NULL));
-    write_file_atomic("/data/harmony/rf_sync_pending.flag", ts);
-}
-
-/* The remote the pending notice is for, 0 for all of them */
-static int pending_sync_slot(void) {
+/* The remote the pending notice is for, 0 for all of them, -1 when it cannot be read; *ha_only: only
+ * for those that take HomeAssistant devices */
+static int pending_sync_slot(int *ha_only) {
     char buf[512];
+    *ha_only = 0;
     FILE *f = fopen("/data/harmony/rf_sync_pending_details.json", "r");
-    if (!f) return 0;
+    if (!f) return -1;
     size_t n = fread(buf, 1, sizeof(buf) - 1, f);
     fclose(f);
     buf[n] = '\0';
     cJSON *j = cJSON_Parse(buf);
     const cJSON *js = cJSON_GetObjectItemCaseSensitive(j, "slot");
-    int slot = cJSON_IsNumber(js) ? js->valueint : 0;
+    int slot = cJSON_IsNumber(js) ? js->valueint : -1;
+    *ha_only = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "ha_only"));
     cJSON_Delete(j);
     return slot;
+}
+
+/* A notice for every remote that is pending already is kept: each save would write the same two
+ * files to the flash again. A push that ends compares the configuration before it removes one. */
+void notify_rf_push_config(void) {
+    int ha_only;
+    if (access("/data/harmony/rf_sync_pending.flag", F_OK) == 0 && pending_sync_slot(&ha_only) == 0 && !ha_only) return;
+    write_file_atomic("/data/harmony/rf_sync_pending_details.json",
+                      "{\"slot\":0,\"diff\":\"Devices and activities updated. Push settings to sync remotes.\"}\n");
+    char ts[32];
+    snprintf(ts, sizeof(ts), "%ld\n", (long)time(NULL));
+    write_file_atomic("/data/harmony/rf_sync_pending.flag", ts);
 }
 
 /* Whether a paired remote takes HomeAssistant devices, from the capabilities hub_rf keeps in
@@ -643,7 +681,8 @@ static int a_remote_takes_ha_devices(void) {
  * remote that takes them, there is nothing to add to it. */
 void notify_rf_push_config_ha(void) {
     if (access("/data/harmony/rf_sync_pending.flag", F_OK) == 0) {
-        if (pending_sync_slot() > 0 && a_remote_takes_ha_devices()) notify_rf_push_config();
+        int ha_only;
+        if (pending_sync_slot(&ha_only) > 0 && a_remote_takes_ha_devices()) notify_rf_push_config();
         return;
     }
     write_file_atomic("/data/harmony/rf_sync_pending_details.json",
@@ -657,8 +696,8 @@ void notify_rf_push_config_ha(void) {
 void config_store_invalidate_cache(void) {
     pthread_mutex_lock(&g_cfg_lock);
     memset(positions, 0, sizeof(positions));
-    cfg_snap_unpublish(&g_devices_snap);
-    cfg_snap_unpublish(&g_activities_snap);
+    snap_unpublish(&g_devices_snap);
+    snap_unpublish(&g_activities_snap);
     pthread_mutex_unlock(&g_cfg_lock);
     /* an import wrote the files: the next reader loads them */
     void (*listener)(void) = __atomic_load_n(&g_devices_listener, __ATOMIC_ACQUIRE);

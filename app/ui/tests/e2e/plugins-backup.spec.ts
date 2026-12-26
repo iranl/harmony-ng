@@ -15,6 +15,7 @@ interface Plugin {
   restarts: number;
   compatible: boolean;
   pid?: number;
+  description?: string;
 }
 
 const plugin = (id: string, name: string, version = '1.0.0'): Plugin => ({
@@ -241,6 +242,28 @@ test('the line for a search with no match takes no room while there are matches'
     await expect(page.getByText('No matching plugins')).toBeVisible();
     await page.getByLabel('Search plugins').fill('');
   }
+});
+
+test('the switches and the buttons of the plugin cards in one row line up', async ({ page }) => {
+  const hub = await fakeHub(page);
+  hub.plugins.push({
+    ...plugin('demo-tall', 'Demo Plugin With A Name That Takes More Than One Line (v2)'),
+    description: 'A description that takes many more lines than the other one. '.repeat(5),
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/#/settings/plugins');
+
+  const cards = page.getByRole('tabpanel').getByRole('article');
+  await expect(cards).toHaveCount(2);
+  // All measures in one call: the connection banner can push the page down between two calls.
+  const [first, second] = await cards.evaluateAll((elements) =>
+    elements.map((card) =>
+      [card, card.querySelector('[role="switch"]')!, card.querySelector('button:not([role])')!].map(
+        (element) => Math.round(element.getBoundingClientRect().top),
+      ),
+    ),
+  );
+  expect(second).toEqual(first);
 });
 
 test('runs a plugin lifecycle, installs from the marketplace and by hand, and edits repositories', async ({

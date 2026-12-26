@@ -60,6 +60,7 @@ const nb: Catalog = {
     retry: 'Prøv igjen',
     delete: 'Slett',
     back: 'Tilbake',
+    done: 'Ferdig',
     show_password: 'Vis passord',
     hide_password: 'Skjul passord',
     reorder: 'Endre rekkefølge',
@@ -188,10 +189,14 @@ const nb: Catalog = {
   ha_value: {
     level: 'Verdi (%)',
     level_hint: 'Fra 0 til 100, for eksempel en lysstyrke på 60 %, med én desimal.',
+    degrees: 'Verdi ({unit})',
+    degrees_hint: 'Fra {low} til {high}, i trinn på {step}.',
     option: 'Verdi',
     none: 'Ingen verdi',
     missing: 'Ingen verdi ennå: Huben sender ingenting før en er satt.',
     range: 'En prosent fra 0 til 100. Til da lagres den uten verdi, og Huben sender ingenting.',
+    degrees_range:
+      'Et tall fra {low} til {high}. Til da lagres den uten verdi, og Huben sender ingenting.',
     not_an_option:
       '{value} tilbys ikke nå. Verdien blir lagret, og Huben sender ingenting før enheten tilbyr den igjen.',
   },
@@ -217,6 +222,20 @@ const nb: Catalog = {
     template_help: 'Malene kommer med kommandoene sine, klare til bruk.',
     setup_question: 'Fullfør oppsettet',
     setup_help: 'Kontroller navnet, behold transportene du vil ha, og fyll ut feltene.',
+    commands_question: 'Hvordan vil du legge til kommandoene?',
+    commands_help:
+      '{name} er opprettet. Legg til kommandoene nå, eller senere fra fanen Kommandoer.',
+    commands_ways: 'Måter å legge til kommandoer på',
+    commands_learn: 'Lær inn fra fjernkontrollen',
+    commands_learn_help: 'Trykk på hver tast på fjernkontrollen foran huben.',
+    commands_search: 'Søk i databasene',
+    commands_search_help: 'Finn produsent og modell, og importer kodene.',
+    commands_paste: 'Lim inn en kode',
+    commands_paste_help: 'En kode eller en liste med koder du allerede har.',
+    commands_add: 'Legg til kommandoer over {transport}',
+    commands_net_help: 'Skriv inn adressen, og deretter kommandoene.',
+    commands_plugin_help: 'Fra katalogen til utvidelsen, eller med en egendefinert kode.',
+    commands_later: 'Senere',
     kinds: 'Enhetstyper',
     chosen: 'Valgt',
     kind_ir: 'Infrarød',
@@ -2329,6 +2348,7 @@ const nb: Catalog = {
     bt_delay_hint:
       'Etter kommandoen ovenfor. En tast sendt til enheten kobler til igjen med en gang.',
     bt_duration: 'Fortsett å prøve i (s)',
+    bt_duration_hint: '0: så lenge aktiviteten kjører.',
     calibrate: 'Mål forsinkelsen',
     calibrate_intro:
       'Slå av enheten, og start så: huben sender kommandoen nedenfor og måler hvor lang tid verten bruker på å koble til.',
@@ -2462,6 +2482,7 @@ const nb: Catalog = {
     proposed: 'Vi fylte inn disse ut fra enhetene du valgte. {set} av {total} angitt.',
     undo: 'Angre',
     no_input: 'Ingen inngangsendring',
+    input_in_condition: 'Bare under en betingelse',
     no_inputs_at_all: 'Ingen av disse enhetene har innganger.',
     without_inputs: 'Ingen innganger: {names}',
     sequences: 'Trinn for å slå på og av',
@@ -2526,6 +2547,7 @@ const nb: Catalog = {
     no_steps: 'Ingen trinn.',
     add_command: 'Legg til en kommando',
     add_delay: 'Legg til en pause',
+    add_condition: 'Legg til en betingelse',
     add_switched: 'Legg til punktet «Byttet»',
     step_kind: 'Trinn {position}',
     step_command: 'Kommando',
@@ -2542,7 +2564,51 @@ const nb: Catalog = {
     switched_note: 'Aktiviteten regnes som startet her; trinnene etter dette kjører i bakgrunnen.',
     step_if: 'Trinn {position}: betingelse',
     if_note:
-      'Her sjekker Huben en enhet og kjører deretter én av to lister med trinn. Du kan flytte eller slette den; appen kan ikke redigere den ennå.',
+      'Her sjekker Huben en enhet og kjører deretter én av to lister med trinn. Du kan flytte eller slette den; for å redigere den trengs en Hub som kjører betingelser.',
+    if_help:
+      'Huben sjekker den når byttet kommer hit, og sender deretter trinnene i én av de to listene.',
+    condition_mode: 'Den er oppfylt når',
+    condition_all: 'Alle er oppfylt',
+    condition_any: 'Én av dem er oppfylt',
+    condition_row: 'Betingelse {position}',
+    condition_compare: 'Sammenligning',
+    condition_is: 'Er',
+    condition_is_not: 'Er ikke',
+    condition_state: 'Tilstand',
+    condition_when: 'Når',
+    condition_at_start: 'Da byttet startet',
+    condition_now: 'Nå, ved dette trinnet',
+    condition_wait: 'Vent på en kjent tilstand (sekunder)',
+    condition_wait_hint:
+      'Etter et bytte tar det litt tid før Huben kjenner tilstanden til en enhet.',
+    condition_add: 'Sjekk én tilstand til',
+    condition_delete: 'Slett betingelse {position}',
+    condition_kept:
+      'Denne betingelsen har grupper som appen ikke kan redigere: Den beholdes som den er.',
+    condition_broken:
+      'Den nevner en enhet eller en tilstand som ikke finnes lenger, så aktiviteten kan ikke lagres slik: Slett dette trinnet.',
+    condition_branch: 'Trinn {position}: {branch}',
+    condition_unknown: 'Hvis tilstanden ikke er kjent',
+    condition_unknown_pick: 'Velg hva som skal skje',
+    condition_unknown_then: 'Kjør «Da»',
+    condition_unknown_else: 'Kjør «Ellers»',
+    condition_unknown_hint:
+      'For eksempel når en enhet ikke svarer. Velg listen som ikke gjør skade.',
+    condition_then: 'Da',
+    condition_else: 'Ellers',
+    condition_state_refused: 'Enheten kan ikke ha denne tilstanden: velg en annen.',
+    condition_never_known:
+      'Huben kjenner ikke denne tilstanden til enheten, så den regnes som ikke kjent. Det kan du endre med «Hvor tilstanden kommer fra» i enhetens innstillinger.',
+    condition_assumed:
+      'Når tilstanden ikke er kjent, går Huben ut fra kommandoene den har sendt, og det kan være feil.',
+    condition_bt_link:
+      'Denne tilstanden kommer fra Bluetooth-koblingen: Når Huben selv har lukket den, som når den slår av enheten, vet den ikke om enheten er på.',
+    condition_power:
+      'Huben slår selv enhetene på og av, uansett hvilken liste som kjører: velg en annen kommando.',
+    condition_text: '{device}: {state}',
+    condition_text_not: 'ikke ({part})',
+    condition_text_any: 'én av ({parts})',
+    condition_text_all: 'alle ({parts})',
     rules: 'Når det er ferdig, og hvis det mislykkes',
     done_when: 'Trinnet er ferdig',
     done_sent: 'Når kommandoen er sendt',
@@ -2562,6 +2628,7 @@ const nb: Catalog = {
     state_shows: 'Tilstanden viser',
     state_input: 'Inngang {input}',
     state_link: 'Bluetooth-kobling åpen',
+    state_available: 'Kan nås',
     state_never: 'Enhetens tilstand viser aldri dette etter denne kommandoen: velg noe annet.',
     state_seconds: 'I høyst (sekunder)',
     state_seconds_hint:
@@ -2614,6 +2681,18 @@ const nb: Catalog = {
       '{sequence}, trinn {step}: ingenting bekrefter {command}. Velg «Når kommandoen er sendt».',
     problem_step_unverified:
       '{sequence}, trinn {step}: tilstanden til {device} kan ikke vise det trinnet venter på. Velg noe annet.',
+    problem_condition_device_missing:
+      '{sequence}, trinn {step}: betingelsen nevner en enhet som ikke lenger finnes på huben.',
+    problem_condition_state_missing:
+      '{sequence}, trinn {step}: {device} kan ikke ha tilstanden betingelsen nevner.',
+    problem_condition_never_known:
+      '{sequence}, trinn {step}: huben kjenner ikke tilstanden til {device} som betingelsen sjekker.',
+    problem_condition_unknown_missing:
+      '{sequence}, trinn {step}: velg hva som skal skje hvis tilstanden ikke er kjent.',
+    problem_condition_empty:
+      '{sequence}, trinn {step}: legg til et trinn under «Da» eller «Ellers».',
+    problem_condition_power:
+      '{sequence}, trinn {step}: {command} slår {device} på eller av, og det kan ikke et trinn under en betingelse gjøre.',
     problem_input_twice: '{sequence}, trinn {step}: {device} bytter inngang igjen ({command}).',
     problem_switched_twice: '{sequence}, trinn {step}: bare det første «Byttet»-punktet teller.',
     save_failed: 'Huben lagret ikke aktiviteten: {reason}',
@@ -3839,6 +3918,7 @@ const nb: Catalog = {
     fan: 'Vifter',
     media_player: 'Mediespillere',
     scene: 'Scener og skript',
+    climate: 'Termostater',
     standard: 'Standardikon',
     reset: 'Standard',
     use: 'Bruk dette ikonet',

@@ -30,6 +30,8 @@ uint8_t g_hub_rf_addr[4] = {0};
 uint8_t g_remote_slot = 0x01;
 bool g_has_paired_device = false;
 uint8_t g_fw_version = 0;
+volatile bool g_radio_heard;
+bool g_radio_silent;
 volatile bool g_pairing_mode = false;
 volatile bool g_config_push_running = false;
 uint8_t g_config_version = 1;

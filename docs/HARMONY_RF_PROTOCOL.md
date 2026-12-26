@@ -271,7 +271,7 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x3B` | `RF_MSG_HA_TEXT` | Hub -> Remote | A Home Assistant device's group or area, a command's label or a `select` option (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
 | `0x3C` | `RF_MSG_HA_BRIDGE` | Hub -> Remote | Whether the Home Assistant bridge is connected, and the icons chosen for Home Assistant (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
 | `0x3D` | `RF_MSG_HA_VALUE` | Remote -> Hub | Send a Home Assistant `slider` or `select` command with a value from the device pages (ACK'd, 5.3) |
-| `0x3E` | `RF_MSG_HA_STATE` | Hub -> Remote | A Home Assistant device's state: availability, power, level, volume, mute, input, and a light's white and colour (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
+| `0x3E` | `RF_MSG_HA_STATE` | Hub -> Remote | A Home Assistant device's state: availability, power, level, volume, mute, input, a light's white and colour, and a thermostat's mode, fan speed and room temperature (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
 | `0x3F` | (reserved) | | Taken by a proposal not on main yet (avias8's Now Playing, #959); not to be used for anything else |
 | `0x40` | `RF_MSG_BLOB_START` | Both | Start of a blob transfer (ACK'd), a plugin package (remote plugins, only to remotes that report a theme or plugin API in `payload[10..11]` of the version report) or an IR kind: kind, format, size, CRC-32; the ACK says how the data may come and where to resume. See "Blob transfer and infrared from the remote" below |
 | `0x41` | `RF_MSG_BLOB_CHUNK` | Both | A blob's chunk by index, up to 22 bytes (ACK'd, stop-and-wait); Hub to remote, the windowed OTA data frames may carry the blob instead |
@@ -376,6 +376,10 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   - `0x10` (`RF_CAP9_HA_OWN_ORDER`): keeps the flag `RF_HA_DEV_OWN_ORDER` of `RF_MSG_HA_DEVICE`. The
     Hub sends it to every remote with `RF_CAP_HA_DEVICES`; an older one does not store it, so this
     bit makes the Hub push again too.
+  - `0x20` (`RF_CAP9_HA_CLIMATE`): knows a thermostat's target, a slider with a range, step and unit
+    (`RF_MSG_HA_TEXT` `4`), and the state fields `mode` and `fan_mode`. To a remote without the bit
+    the Hub sends such a slider as not sendable (`0xF`), since it would set the target by the percent,
+    and no `4`. The bit makes the Hub push again too.
 - `payload[10]`: the remote plugin (app) API the remote runs (`RF_REMOTE_PLUGIN_API`), `0` = none.
 - `payload[11]`: the theme package API (`RF_REMOTE_THEME_API`), `0` = none. Both are `0` on the
   stock kernel (read from `uname` at each report, like `RF_CAP_TIME64_KERNEL`): the Hub offers
@@ -385,7 +389,7 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   to a remote whose number is at least the manifest's `api` (`theme_api` for a theme). Such a
   remote sends 12 bytes.
 
-The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`, and `caps9` when it is not 0). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys, device-page icons, Home Assistant pages): when a known remote reports other capabilities (`caps`, or `RF_CAP9_DEVICE_ICONS`, `RF_CAP9_HA_LIGHT_COLOR` or `RF_CAP9_HA_OWN_ORDER` of `caps9`) with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
+The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`, and `caps9` when it is not 0). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys, device-page icons, Home Assistant pages): when a known remote reports other capabilities (`caps`, or `RF_CAP9_DEVICE_ICONS`, `RF_CAP9_HA_LIGHT_COLOR`, `RF_CAP9_HA_OWN_ORDER` or `RF_CAP9_HA_CLIMATE` of `caps9`) with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
 
 #### `RF_MSG_DEVICE_CMD_ICONS` (`0x46`, Hub -> Remote, ACK'd)
 Sent only to remotes reporting `RF_CAP9_DEVICE_ICONS` (`0x01` in `VERSION_REPORT` `payload[9]`), and only for runs of consecutive entries that have an icon or a flag. Each frame follows the `RF_MSG_DEVICE_CMD_CHUNK` (`0x12`) frames of the entries it covers: the Hub sends a run when a later entry with an icon or a flag does not follow it directly, after its seventh entry, or at the end of the page, so the frame can come between the `0x12` frames of one device (for entries 0 to 6, after entry 7's `0x12`):
@@ -929,13 +933,14 @@ frame with `payload[2]` `0` in the same place, so its texts (`RF_MSG_HA_TEXT`) s
 - `payload[3..14]`: The kinds, 4 bits per command in the order of `RF_MSG_DEVICE_CMD_CHUNK`: the
   command `first + i` in `payload[3 + i / 2]`, the low nibble for an even `i`. `0` `button`, `1`
   `switch`, `2` `slider`, `3` `select` (docs/API.md 12.2, `kind`); `0xF` shown, not sendable (a
-  command that is not exported, or a `select` whose options were left out, below): the remote
+  command that is not exported, a `select` whose options were left out, below, or a slider with a
+  range for a remote without `RF_CAP9_HA_CLIMATE`): the remote
   shows it greyed and sends nothing. A remote that gets another value does the same.
 - `payload[15]`: First command index `first` of this frame (`0`, `24`, `48`, ...).
 - `payload[16..24]`: The state field each command shows (docs/API.md 12.2, `stateField`), 3 bits
   per command: the command `first + i` in the bits `3 * i` to `3 * i + 2` of the 9 bytes read as
   one little-endian number. `0` none, `1` `power`, `2` `muted`, `3` `level`, `4` `volume`, `5`
-  `input`, `6` `color_temp`, `7` `hue`; a remote that does not know a value takes it as `0`. The
+  `input`, `6` `color_temp`, `7` `hue`, and for a `select` `6` `mode`, `7` `fan_mode`; a remote that does not know a value takes it as `0`. The
   values come in `RF_MSG_HA_STATE`. The Hub fills in 12.2's defaults (`power` for a `switch`,
   `level` for a `slider`) and sends only the pairs a remote can draw, `0` for every other command:
   - `1` and `2` for a `button` or a `switch`;
@@ -943,7 +948,9 @@ frame with `payload[2]` `0` in the same place, so its texts (`RF_MSG_HA_TEXT`) s
     before them draws a plain slider without a state, which still sends);
   - `5` for the device's input `select` (12.2: the first exported `select` of class `input`, or,
     without a class, with `stateField` `input`), also when it has no `stateField`. Another
-    `select` with `stateField` `input` gets `0`: the state's `input` is not one of its options.
+    `select` with `stateField` `input` gets `0`: the state's `input` is not one of its options;
+  - `6` and `7` for a `select` with `stateField` `mode` or `fan_mode` (a thermostat's), to a remote
+    with `RF_CAP9_HA_CLIMATE`; `0` to any other, which then shows the list without the one chosen.
 
 When the slot's map has `devices.<id>.screen_buttons` for the device, its entries are the
 commands. An entry that names a command which is not a `HomeAssistant` command of this device is
@@ -959,9 +966,10 @@ of the options for `select`.
 Hub -> remote, in the config push, after the device's `RF_MSG_HA_DEVICE` (ACK'd). One frame per
 20 bytes of each text:
 - `payload[0]`: What the text is: `0` the device's `group`, `1` its `area`, `2` a command's
-  label, `3` a `select` option.
+  label, `3` a `select` option, `4` the range of a slider (only to a remote with
+  `RF_CAP9_HA_CLIMATE`).
 - `payload[1]`: Device index.
-- `payload[2]`: Command index (texts `2` and `3`), else `0`.
+- `payload[2]`: Command index (texts `2`, `3` and `4`), else `0`.
 - `payload[3]`: Option index, 0 to 15 (text `3`), else `0`.
 - `payload[4]`: Offset of this part in the text.
 - `payload[5..24]`: Text bytes, NUL-padded.
@@ -973,8 +981,8 @@ What is sent:
   default) or by `area` (a choice kept on the remote, `ha_group_by` in its settings), as agreed
   in discussion #351. A device with no icon of its own gets the icon of its `group`: `light` a
   bulb, `switch` a plug, `input_boolean` a power symbol, `cover` blinds, `fan` a fan,
-  `media_player` a speaker, `scene` the power icon (the theme's where it has one, else the stock
-  image); another group keeps the icon guessed from the name. The groups by domain show the
+  `media_player` a speaker, `scene` the power icon, `climate` a thermostat (the theme's where it has
+  one, else the stock image); another group keeps the icon guessed from the name. The groups by domain show the
   same icon; the "Home Assistant" row shows the remote's stock home control image
   (`notification/home.png`). An icon chosen on the Hub replaces the row's or a
   group's (`RF_MSG_HA_BRIDGE`). A device's icon guessed from its name (the Hub sent it none) does
@@ -983,12 +991,16 @@ What is sent:
   is longer than 22 bytes. The label of an entry of `screen_buttons` is that entry's `label`.
 - The `options` of a `select` command (1 to 16, 1 to 31 bytes each), in their order. The
   remote's option index is the one it sends back in `RF_MSG_HA_VALUE`.
+- The `range`, `step` and `unit` of a thermostat's target (docs/API.md 12.2), in one text with a
+  space between them: `15 32 0.5 °C`, up to 63 bytes, the numbers with a decimal point. A slider
+  without this text is a percentage.
 
 Texts are UTF-8. A remote joins the parts before it draws them, so a part may end inside a
 character. The Hub sends at most 255 of these frames in a push, a bound on the push's time: past
 that, it leaves out the command labels first (the remote keeps the 22 bytes of
 `RF_MSG_DEVICE_CMD_CHUNK`), then the areas. The groups always fit (32 devices, at most 2 frames
-each). When the options still do not fit, the Hub leaves out the options of whole `select`
+each). The ranges come next, one or two frames each: should they ever not fit beside the groups, the
+Hub sends none, and those sliders with the kind `0xF`. When the options still do not fit, the Hub leaves out the options of whole `select`
 commands, from the last device's last one back, and sends those commands with the kind `0xF`
 (`RF_MSG_HA_DEVICE`), so the remote never shows part of a list. The count covers
 the whole push, so the Hub makes it before the push's first frame, which carries the total.
@@ -997,10 +1009,10 @@ the whole push, so the Hub makes it before the push's first frame, which carries
 Hub -> remote, outside the config push (ACK'd):
 - `payload[0]`: `0x01` the bridge is connected, `0x00` it is not (`connected` of
   `GET /api/ha-bridge`, docs/API.md 12.6).
-- `payload[1..16]`: The icons chosen on the Hub for Home Assistant (a setting of the Hub's web
-  app, `/api/ha-bridge/icons`, docs/API.md 12.6), 8 icon ids, 16-bit
+- `payload[1..18]`: The icons chosen on the Hub for Home Assistant (a setting of the Hub's web
+  app, `/api/ha-bridge/icons`, docs/API.md 12.6), 9 icon ids, 16-bit
   little-endian: the "Home Assistant" row, then the groups `light`, `switch`, `input_boolean`,
-  `cover`, `fan`, `media_player`, `scene`. An id is a stock icon's, or a custom icon's (`0x8000`
+  `cover`, `fan`, `media_player`, `scene`, `climate` (`0` from an older Hub). An id is a stock icon's, or a custom icon's (`0x8000`
   set) whose image the Hub sends before, as for any custom icon; `0` keeps the remote's own icon.
   A frame of one byte (none chosen) reads the same.
 
@@ -1044,14 +1056,15 @@ configuration changes.
 
 So the Hub keeps, per slot, a checksum of the bytes the push sends for each `HomeAssistant`
 device's page: the kind and state field of each command (`RF_MSG_HA_DEVICE`), its label
-(`RF_MSG_DEVICE_CMD_CHUNK`, `RF_MSG_HA_TEXT`) and its options, in order. It keeps them with the
+(`RF_MSG_DEVICE_CMD_CHUNK`, `RF_MSG_HA_TEXT`), its range and its options, in order. It keeps them with the
 config version of that push in `/data/harmony/remote_slot<N>_version.json` (`ha_pages`), written
 when the push completes, so they survive a restart of `hub_rf` or of the Hub. A device's page is
 out of date for a slot when the checksum of the page it would push now differs, when the slot has
 none for the device, or when the remote's last `RF_MSG_VERSION_REPORT` names another config
 version than the one kept. Until the next push the Hub then:
-- sends `0xFF` as `input` in the device's `RF_MSG_HA_STATE`. The other fields go as usual: the
-  remote draws them by the state fields it was pushed, and they carry no index;
+- sends `0xFF` as `input`, `mode` and `fan_mode` in the device's `RF_MSG_HA_STATE`, and `0xFFFF` as
+  `level` when a slider of the page has a range: the remote may hold another one. The other fields go
+  as usual: the remote draws them by the state fields it was pushed, and they carry no index;
 - answers `0x01` to a `RF_MSG_HA_VALUE` for the device.
 
 The slot's other devices are not affected.
@@ -1083,7 +1096,7 @@ and `switch` commands go on with `RF_MSG_DEVICE_CMD_INDEX` as today. ACK status
   the next frame).
 
 The remote sends a slider's value once, when the finger lifts, in thousandths; while the finger
-moves nothing is sent. A sideways drag may start anywhere on the slider but in the 40 pixels at the
+moves nothing is sent (a slider with a range has buttons instead, below). A sideways drag may start anywhere on the slider but in the 40 pixels at the
 left edge of the screen, which stay the page's (the swipe that goes Back); the track starts after
 them, so the knob can be taken at 0 % too (a closed cover, a light that is off). It moves the value
 by the distance dragged, from the value shown; with no value known it takes the point under the
@@ -1100,15 +1113,25 @@ while the volume is not known. A tap sends nothing. From a key:
 - a slider whose state field is `color_temp` sends `0` already from `980` on, since the coldest
   comes back a little off. It and one whose state field is `hue` send `0`, the light's warmest
   white or red, when no value is shown and none was sent;
-- a `select` sends the option after the one shown (`input` of `RF_MSG_HA_STATE`), or after the
-  last one it sent when none is known.
+- a `select` sends the option after the one shown (`input`, `mode` or `fan_mode` of
+  `RF_MSG_HA_STATE`), or after the last one it sent when none is known;
+- a slider with a range goes one step up, as its "+".
+
+A slider with a range (`RF_MSG_HA_TEXT` `4`), a thermostat's target, has a "-" and a "+" with the
+target between them, in its unit, and under it the temperature of the room. A press goes to the next
+step from the value shown, counted from the start of the range, at most the last one within it. The
+remote shows the new target at once and sends it once, as thousandths of the range, 1 s after the
+last press, or right away before anything else the user sends (another value, a command, a key, an
+activity or one of its buttons). While the target is not known,
+nothing is sent. The remote rounds a value to the step it stands for.
 
 For up to 6 s after it sends a value the remote keeps showing it, also when a `RF_MSG_HA_STATE`
 with another value comes: that frame may have left before Home Assistant applied the value. It then
 shows the last value it got. A frame with the value sent ends the wait; for a slider a value at most
 `10` away counts as the one sent, since it comes back rounded (a light keeps its brightness in steps
 of 1/255, a cover or a fan in whole percents), and for `color_temp` and `hue` one at most `20` away (a
-light keeps its white in whole mireds; `hue` round the circle, so `990` is `10` away from `0`). A
+light keeps its white in whole mireds; `hue` round the circle, so `990` is `10` away from `0`); for a
+slider with a range less than half a step. A
 light shows either its white or its colour: a value sent for one ends a resend of the other, also
 when only the ACK of that one is missing, and the other's slider shows no value while the one sent
 is held. The new state usually takes 2 to 4 s: Home Assistant gathers changes for 2 s (docs/API.md
@@ -1117,7 +1140,8 @@ is held. The new state usually takes 2 to 4 s: Home Assistant gathers changes fo
 The icons and flags of `RF_MSG_DEVICE_CMD_ICONS` hold on these pages too. With **Confirm** the first
 press only asks on the row and the second one, within 4 s, sends: a slider or a `select` stepped
 with a key keeps the value asked for, which a tap on the slider or `OK` then sends (another drag
-sends the value it ends at); in the list of a `select`'s options each option asks for itself. A
+sends the value it ends at); a thermostat's "-" and "+" change the value asked for, and a tap between
+them or `OK` sends it; in the list of a `select`'s options each option asks for itself. A
 button or a switch shows its icon, alone with **Icon only**; a slider and a `select` show their name
 and value, without an icon. `remote_ui` draws the slider of a light's white or colour as a band of
 the colours it can take, with the one chosen in the knob. Left of the band stand the white's kelvin
@@ -1126,9 +1150,12 @@ and `RGB` for the colour.
 
 The remote has at most one `RF_MSG_HA_VALUE` in flight per command. A newer value replaces one
 still waiting for its ACK: the remote never sends again a value older than the last one it sent,
-so a late resend cannot undo the newer value. After the last try with no ACK (the remote out of
-range, or a Hub before 5.3, which drops the type unread), the remote shows that the value was not
-sent and goes back to the last value it knows (`RF_MSG_HA_STATE`).
+so a late resend cannot undo the newer value. Nor does it send a device's value again once a command
+of that device or its `mode` went out, or a thermostat's target, `mode` or `fan_mode` once a key, an
+activity or one of its buttons did: one that came after the command that switches the heating off
+could switch it on again. After the last try with no ACK (the remote out of range, or a Hub before
+5.3, which drops the type unread), the remote shows that the value was not sent and goes back to the
+last value it knows (`RF_MSG_HA_STATE`).
 
 #### `RF_MSG_HA_STATE` (`0x3E`)
 Hub -> remote, outside the config push (ACK'd): the state of one `HomeAssistant` device as
@@ -1151,15 +1178,21 @@ Home Assistant reports it (docs/API.md 13.4; read with `GET /api/device-state`, 
   little-endian numbers, the warmest first; `0` and `0` none. Also sent while the light shows a
   colour or is off. At most one of `color_temp` and `hue` has a value: a remote takes a frame with
   both (zeros from a Hub that does not know them) as neither.
-- `payload[20..24]`: `0` for now (no remote may read them).
+- `payload[20]`: `mode`: the index of a thermostat's mode in the `options` of its `select` with that
+  state field, as `input`; `0xFF` none.
+- `payload[21]`: `fan_mode`, as `mode`.
+- `payload[22..23]`: `temperature`, what a thermostat measures, in tenths of a degree, 16-bit
+  little-endian, signed; `0x7FFF` none.
+- `payload[24]`: `0` for now (no remote may read it).
 
-A Hub that sends state fields `6` and `7` fills `payload[12..19]`; an older one sends `0` there.
+An older Hub sends `0` in the fields it does not know: `payload[12..19]` without a light's white and
+colour, `payload[20..23]` without thermostats. A remote takes `payload[20..23]` all `0` as none.
 
 On each command the remote shows the field its `stateField` names (`RF_MSG_HA_DEVICE`,
 `payload[16..24]`): `level`, `volume`, `color_temp` or `hue` on a slider, `power` or `muted` on a
-button or a switch, `input` on a `select`. A command with field `0` shows no state. A field shows whenever the device
+button or a switch, `input`, `mode` or `fan_mode` on a `select`. A command with field `0` shows no state. A field shows whenever the device
 is available and the field is known, whatever `power` is: a cover reports `power` `unknown` and its position in
-`level`. `power` `off` makes a `level` slider show `0`. A device that is not available shows no
+`level`. `power` `off` makes a `level` slider show `0`, but one with a range keeps showing its target. A device that is not available shows no
 value. The remote keeps a value until the next frame or the value it sends itself. `remote_ui`
 draws the icon of a device whose power is off greyed and faded in its device lists: the same icon,
 the one set on the device or else the one of its group (above), with no separate image for off. A
@@ -1173,7 +1206,7 @@ pending. At most one `RF_MSG_HA_BRIDGE` or `RF_MSG_HA_STATE` is in flight per sl
 first. A slot gets neither while a push, an RF OTA or a blob transfer (below: the IR tables, a remote
 plugin) runs: they stay pending and go after it.
 
-The Hub sends a device's frame when any of these fields changes (also `input` to `0xFF` when the
+The Hub sends a device's frame when any of these fields changes (also the indexes to `0xFF` when the
 page changes, or another `range`), to the remotes named at `RF_MSG_HA_BRIDGE`; after `RF_MSG_HA_BRIDGE` at the end of a push (all devices); and all of them
 again after a `RF_MSG_VERSION_REPORT` with the Hub's config version (`remote_ui` started and has
 none). Only the devices the remote's last push carried get one: a device exported since waits for
@@ -1181,7 +1214,8 @@ the next push. Before its first push since `hub_rf` started a remote gets every 
 that does not ACK one (asleep) gets the rest the next time it is heard. `hub_daemon` gives
 `hub_rf` the changes of its `device_state` event on `POST /api/rf/ha-state` (`{"devices":
 [{"device": "11", "available": true, "power": "on", "level": 0.07, "volume": null, "muted": null,
-"input": null, "color_temp": null, "hue": null}]}`, at most once a second per device, docs/API.md 13). When it gives every device's state
+"input": null, "color_temp": null, "hue": null, "mode": null, "fan_mode": null, "temperature":
+null}]}`, at most once a second per device, docs/API.md 13). When it gives every device's state
 (after its start, or some seconds after a post that failed) the first post also has `"all"`, the
 ids of all of them (`{"all": ["11", "13"], "devices": [...]}`): `hub_rf` drops the devices it does
 not name.
@@ -1245,7 +1279,9 @@ bit `0x80` ("RF remote", `IR_PORT_REMOTE`) is sent from the remote, not from the
   own. ACK status: `0x00` sending, `0x01` another IR config version or no such code (the Hub pushes
   the config again), `0x02` failed, `0x03` busy. A remote that does not answer is woken once with
   `RF_MSG_WAKE`. The Hub asks the remote that started the running activity, else the remote heard
-  last. A press repeats on the remote until its release, 60 s at most.
+  last; only one whose IR config has the Hub's present list of commands, as the index counts in
+  that list. A press repeats on the remote until its release, 60 s at most: the release goes to the
+  same remote with the index of the press.
 
 #### Remote plugins: blob transfer (`0x40`..`0x42`), `RF_MSG_PLUGIN_CTRL` (`0x44`), `RF_MSG_PLUGIN_DATA` (`0x45`)
 docs/REMOTE_PLUGINS.md describes the packages; these frames carry them. Only a remote that reports

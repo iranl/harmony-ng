@@ -228,7 +228,7 @@ test('keeps the snackbar above the Save bar of a remote, at the end of the page'
   );
 });
 
-test('keeps the Save bar of a remote above the bottom navigation of a medium window', async ({
+test('keeps the Save bar of a remote at the bottom of a medium window, beside the rail', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 700, height: 520 });
@@ -237,7 +237,8 @@ test('keeps the Save bar of a remote above the bottom navigation of a medium win
   const save = page.getByRole('button', { name: 'Save to the Hub' });
   await expect(save).toBeVisible();
 
-  const { y, height } = (await save.boundingBox())!;
+  const { x, y, height } = (await save.boundingBox())!;
   const navigation = (await page.getByRole('navigation', { name: 'Primary' }).boundingBox())!;
-  expect(y + height).toBeLessThanOrEqual(navigation.y);
+  expect(y + height).toBeLessThanOrEqual(520);
+  expect(x).toBeGreaterThanOrEqual(navigation.x + navigation.width);
 });

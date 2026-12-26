@@ -205,7 +205,9 @@ int config_store_init(void);
  *        const cJSON *root = config_store_devices_acquire(&snap);  (NULL when out of memory)
  *        ... read root ...
  *        config_store_release(&snap);  (on every path; clears snap, NULL is ignored)
- *    A save meanwhile does not touch it; the old tree is freed at its last release.
+ *    A save meanwhile does not touch it; the old tree is freed at its last release. The acquire
+ *    waits for a change that is being made, a write to flash included, so what it gets is never
+ *    older than the files. A key press does not wait: config_store_devices_acquire_now().
  *  - a writer holds the lock for the whole change, so no other save can slip in between, and
  *    changes its own deep copy:
  *        config_store_lock();
@@ -231,6 +233,10 @@ void config_store_set_write_gate(int (*busy)(void));
 #define CATALOG_APPLYING_MSG "catalog being applied"
 typedef struct cfg_snap cfg_snap_t;
 const cJSON *config_store_devices_acquire(cfg_snap_t **snap);
+/* The same without the wait: during a save, the list as it was before it. For what is sent to a
+ * device (hw_action.c, through resource_cache.h): the flash can take seconds, and a remote's key
+ * older than HUB_KEY_STALE_MS is dropped. */
+const cJSON *config_store_devices_acquire_now(cfg_snap_t **snap);
 const cJSON *config_store_activities_acquire(cfg_snap_t **snap);
 void config_store_release(cfg_snap_t **snap);
 /* References not given back yet (tests check that every acquire was released) */

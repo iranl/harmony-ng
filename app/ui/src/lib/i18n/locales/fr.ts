@@ -60,6 +60,7 @@ const fr: Catalog = {
     retry: 'Réessayer',
     delete: 'Supprimer',
     back: 'Retour',
+    done: 'Terminé',
     show_password: 'Afficher le mot de passe',
     hide_password: 'Masquer le mot de passe',
     reorder: 'Réorganiser',
@@ -188,11 +189,15 @@ const fr: Catalog = {
   ha_value: {
     level: 'Valeur (%)',
     level_hint: 'De 0 à 100, par exemple une luminosité de 60 %, au dixième près.',
+    degrees: 'Valeur ({unit})',
+    degrees_hint: 'De {low} à {high}, par pas de {step}.',
     option: 'Valeur',
     none: 'Aucune valeur',
     missing: 'Pas encore de valeur : le Hub n’envoie rien tant qu’aucune n’est choisie.',
     range:
       'Un pourcentage de 0 à 100. D’ici là, la valeur n’est pas enregistrée et le Hub n’envoie rien.',
+    degrees_range:
+      'Un nombre de {low} à {high}. D’ici là, la valeur n’est pas enregistrée et le Hub n’envoie rien.',
     not_an_option:
       '{value} n’est pas proposé pour le moment. La valeur reste enregistrée et le Hub n’envoie rien tant que l’appareil ne la propose pas à nouveau.',
   },
@@ -218,6 +223,20 @@ const fr: Catalog = {
     template_help: 'Les modèles arrivent avec leurs commandes, prêtes à l’emploi.',
     setup_question: 'Terminez les réglages',
     setup_help: 'Vérifiez le nom, gardez les transports voulus et remplissez les champs.',
+    commands_question: 'Comment voulez-vous ajouter ses commandes ?',
+    commands_help:
+      '{name} est créé. Ajoutez ses commandes maintenant, ou plus tard dans son onglet Commandes.',
+    commands_ways: 'Façons d’ajouter des commandes',
+    commands_learn: 'Apprendre de sa télécommande',
+    commands_learn_help: 'Appuyez sur chaque touche de la télécommande devant le Hub.',
+    commands_search: 'Chercher dans les bases de données',
+    commands_search_help: 'Trouvez sa marque et son modèle, puis importez ses codes.',
+    commands_paste: 'Coller un code',
+    commands_paste_help: 'Un code ou une liste de codes que vous avez déjà.',
+    commands_add: 'Ajouter des commandes {transport}',
+    commands_net_help: 'Saisissez son adresse, puis ses commandes.',
+    commands_plugin_help: 'Depuis le catalogue du plugin, ou avec un code personnalisé.',
+    commands_later: 'Plus tard',
     kinds: 'Types d’appareil',
     chosen: 'Choisi',
     kind_ir: 'Infrarouge',
@@ -2364,6 +2383,7 @@ const fr: Catalog = {
     bt_delay_hint:
       'Après la commande ci-dessus. Une touche envoyée à l’appareil reconnecte tout de suite.',
     bt_duration: 'Essayer pendant (s)',
+    bt_duration_hint: '0 : tant que l’activité est en cours.',
     calibrate: 'Mesurer le délai',
     calibrate_intro:
       'Éteignez l’appareil puis lancez : le Hub envoie la commande ci-dessous et mesure le temps que l’hôte met à se connecter.',
@@ -2499,6 +2519,7 @@ const fr: Catalog = {
       'Nous avons rempli ces valeurs d’après les appareils choisis. {set} sur {total} renseignées.',
     undo: 'Annuler',
     no_input: 'Pas de changement d’entrée',
+    input_in_condition: 'Seulement sous une condition',
     no_inputs_at_all: 'Aucun de ces appareils n’a d’entrées.',
     without_inputs: 'Sans entrées : {names}',
     sequences: 'Étapes d’allumage et d’extinction',
@@ -2563,6 +2584,7 @@ const fr: Catalog = {
     no_steps: 'Aucune étape.',
     add_command: 'Ajouter une commande',
     add_delay: 'Ajouter un délai',
+    add_condition: 'Ajouter une condition',
     add_switched: 'Ajouter le point Switched',
     step_kind: 'Étape {position}',
     step_command: 'Commande',
@@ -2580,7 +2602,51 @@ const fr: Catalog = {
       'L’activité compte comme démarrée ici ; les étapes suivantes s’exécutent en arrière-plan.',
     step_if: 'Étape {position} : condition',
     if_note:
-      'Le Hub vérifie ici un appareil, puis exécute l’une des deux listes d’étapes. Vous pouvez la déplacer ou la supprimer ; l’app ne peut pas encore la modifier.',
+      'Le Hub vérifie ici un appareil, puis exécute l’une des deux listes d’étapes. Vous pouvez la déplacer ou la supprimer ; pour la modifier, il faut un Hub qui gère les conditions.',
+    if_help:
+      'Le Hub la vérifie quand le changement arrive ici, puis envoie les étapes de l’une des deux listes.',
+    condition_mode: 'Elle est vraie quand',
+    condition_all: 'Toutes sont vraies',
+    condition_any: 'L’une d’elles est vraie',
+    condition_row: 'Condition {position}',
+    condition_compare: 'Comparaison',
+    condition_is: 'Est',
+    condition_is_not: 'N’est pas',
+    condition_state: 'État',
+    condition_when: 'Quand',
+    condition_at_start: 'Au début du changement',
+    condition_now: 'Maintenant, à cette étape',
+    condition_wait: 'Attendre un état connu (secondes)',
+    condition_wait_hint:
+      'Après un changement, il faut un moment au Hub pour connaître l’état d’un appareil.',
+    condition_add: 'Vérifier un autre état',
+    condition_delete: 'Supprimer la condition {position}',
+    condition_kept:
+      'Cette condition contient des groupes que l’app ne peut pas modifier : elle reste telle quelle.',
+    condition_broken:
+      'Elle désigne un appareil ou un état qui n’existe plus, l’activité ne peut donc pas être enregistrée ainsi : supprimez cette étape.',
+    condition_branch: 'Étape {position} : {branch}',
+    condition_unknown: 'Si l’état n’est pas connu',
+    condition_unknown_pick: 'Choisissez quoi faire',
+    condition_unknown_then: 'Exécuter « Alors »',
+    condition_unknown_else: 'Exécuter « Sinon »',
+    condition_unknown_hint:
+      'Par exemple quand un appareil ne répond pas. Choisissez la liste sans risque.',
+    condition_then: 'Alors',
+    condition_else: 'Sinon',
+    condition_state_refused: 'L’appareil ne peut pas avoir cet état : choisissez-en un autre.',
+    condition_never_known:
+      'Le Hub ne connaît pas cet état de l’appareil, il compte donc comme non connu. « D’où vient son état » dans les réglages de l’appareil peut changer cela.',
+    condition_assumed:
+      'Quand l’état n’est pas connu, le Hub se fie aux commandes qu’il a envoyées et peut se tromper.',
+    condition_bt_link:
+      'Cet état vient du lien Bluetooth : quand le Hub a fermé le lien lui-même, par exemple en éteignant l’appareil, il ne sait pas si l’appareil est allumé.',
+    condition_power:
+      'Le Hub allume et éteint lui-même les appareils, quelle que soit la liste : choisissez une autre commande.',
+    condition_text: '{device} : {state}',
+    condition_text_not: 'pas ({part})',
+    condition_text_any: 'l’une de ({parts})',
+    condition_text_all: 'toutes ({parts})',
     rules: 'Quand elle est finie, et en cas d’échec',
     done_when: 'L’étape est finie',
     done_sent: 'Dès que la commande est envoyée',
@@ -2602,6 +2668,7 @@ const fr: Catalog = {
     state_shows: 'Son état montre',
     state_input: 'Entrée {input}',
     state_link: 'Lien Bluetooth ouvert',
+    state_available: 'Joignable',
     state_never:
       'L’état de l’appareil ne montre jamais cela après cette commande : choisissez autre chose.',
     state_seconds: 'Pendant au plus (secondes)',
@@ -2656,6 +2723,18 @@ const fr: Catalog = {
       '{sequence}, étape {step} : rien ne confirme {command}. Choisissez « Dès que la commande est envoyée ».',
     problem_step_unverified:
       '{sequence}, étape {step} : l’état de {device} ne peut pas montrer ce que l’étape attend. Choisissez autre chose.',
+    problem_condition_device_missing:
+      '{sequence}, étape {step} : la condition désigne un appareil qui n’existe plus sur le Hub.',
+    problem_condition_state_missing:
+      '{sequence}, étape {step} : {device} ne peut pas avoir l’état indiqué par la condition.',
+    problem_condition_never_known:
+      '{sequence}, étape {step} : le Hub ne connaît pas l’état de {device} que la condition vérifie.',
+    problem_condition_unknown_missing:
+      '{sequence}, étape {step} : choisissez quoi faire si l’état n’est pas connu.',
+    problem_condition_empty:
+      '{sequence}, étape {step} : ajoutez une étape sous « Alors » ou « Sinon ».',
+    problem_condition_power:
+      '{sequence}, étape {step} : {command} allume ou éteint {device}, ce qu’une étape sous une condition ne peut pas faire.',
     problem_input_twice: '{sequence}, étape {step} : {device} change encore d’entrée ({command}).',
     problem_switched_twice: '{sequence}, étape {step} : seul le premier point Switched compte.',
     save_failed: 'Le Hub n’a pas enregistré l’activité : {reason}',
@@ -3895,6 +3974,7 @@ const fr: Catalog = {
     fan: 'Ventilateurs',
     media_player: 'Lecteurs multimédias',
     scene: 'Scènes et scripts',
+    climate: 'Thermostats',
     standard: 'Icône standard',
     reset: 'Par défaut',
     use: 'Utiliser cette icône',

@@ -356,6 +356,15 @@ textarea {
   box-shadow: var(--focus-ring);
 }
 
+/*
+ * A heading takes the focus when its screen opens, for screen readers, and does nothing itself: no
+ * ring. Safari counts that focus as :focus-visible, even after a click.
+ */
+h1:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -60,6 +60,7 @@ const de: Catalog = {
     retry: 'Wiederholen',
     delete: 'Löschen',
     back: 'Zurück',
+    done: 'Fertig',
     show_password: 'Passwort anzeigen',
     hide_password: 'Passwort ausblenden',
     reorder: 'Neu anordnen',
@@ -189,11 +190,15 @@ const de: Catalog = {
   ha_value: {
     level: 'Wert (%)',
     level_hint: 'Von 0 bis 100, etwa eine Helligkeit von 60 %, auf ein Zehntel genau.',
+    degrees: 'Wert ({unit})',
+    degrees_hint: 'Von {low} bis {high}, in Schritten von {step}.',
     option: 'Wert',
     none: 'Kein Wert',
     missing: 'Noch kein Wert: Der Hub sendet nichts, bis einer gesetzt ist.',
     range:
       'Ein Prozentwert von 0 bis 100. Bis dahin wird ohne Wert gespeichert, und der Hub sendet nichts.',
+    degrees_range:
+      'Eine Zahl von {low} bis {high}. Bis dahin wird ohne Wert gespeichert, und der Hub sendet nichts.',
     not_an_option:
       '{value} wird gerade nicht angeboten. Der Wert bleibt gespeichert, und der Hub sendet nichts, bis das Gerät ihn wieder anbietet.',
   },
@@ -221,6 +226,20 @@ const de: Catalog = {
     setup_question: 'Einrichtung abschließen',
     setup_help:
       'Prüfen Sie den Namen, behalten Sie die gewünschten Übertragungswege und füllen Sie die Felder aus.',
+    commands_question: 'Wie möchten Sie die Befehle hinzufügen?',
+    commands_help:
+      '{name} ist angelegt. Fügen Sie die Befehle jetzt hinzu oder später im Tab „Befehle“.',
+    commands_ways: 'Wege, Befehle hinzuzufügen',
+    commands_learn: 'Von der Fernbedienung lernen',
+    commands_learn_help: 'Drücken Sie jede Taste der Fernbedienung vor dem Hub.',
+    commands_search: 'Datenbanken durchsuchen',
+    commands_search_help: 'Hersteller und Modell suchen, dann die Codes importieren.',
+    commands_paste: 'Code einfügen',
+    commands_paste_help: 'Ein Code oder eine Liste von Codes, die Sie schon haben.',
+    commands_add: 'Befehle über {transport} hinzufügen',
+    commands_net_help: 'Geben Sie die Adresse ein, dann die Befehle.',
+    commands_plugin_help: 'Aus dem Katalog des Plugins oder mit einem eigenen Code.',
+    commands_later: 'Später',
     kinds: 'Gerätetypen',
     chosen: 'Gewählt',
     kind_ir: 'Infrarot',
@@ -2376,6 +2395,7 @@ const de: Catalog = {
     bt_delay: 'Warten vor dem Verbinden (s)',
     bt_delay_hint: 'Nach dem Befehl oben. Eine an das Gerät gesendete Taste verbindet sofort.',
     bt_duration: 'Versuchen für (s)',
+    bt_duration_hint: '0: solange die Aktivität läuft.',
     calibrate: 'Verzögerung messen',
     calibrate_intro:
       'Schalten Sie das Gerät aus und starten Sie: Der Hub sendet den Befehl unten und misst, wie lange der Host zum Verbinden braucht.',
@@ -2512,6 +2532,7 @@ const de: Catalog = {
       'Diese Werte haben wir anhand der gewählten Geräte ausgefüllt. {set} von {total} gesetzt.',
     undo: 'Rückgängig',
     no_input: 'Kein Eingangswechsel',
+    input_in_condition: 'Nur unter einer Bedingung',
     no_inputs_at_all: 'Keines dieser Geräte hat Eingänge.',
     without_inputs: 'Ohne Eingänge: {names}',
     sequences: 'Ein- und Ausschaltschritte',
@@ -2576,6 +2597,7 @@ const de: Catalog = {
     no_steps: 'Keine Schritte.',
     add_command: 'Befehl hinzufügen',
     add_delay: 'Pause hinzufügen',
+    add_condition: 'Bedingung hinzufügen',
     add_switched: 'Switched-Punkt hinzufügen',
     step_kind: 'Schritt {position}',
     step_command: 'Befehl',
@@ -2593,7 +2615,51 @@ const de: Catalog = {
       'Ab hier gilt die Aktion als gestartet; die folgenden Schritte laufen im Hintergrund.',
     step_if: 'Schritt {position}: Bedingung',
     if_note:
-      'Der Hub prüft hier ein Gerät und führt dann eine von zwei Schrittlisten aus. Du kannst sie verschieben oder löschen; bearbeiten kann die App sie noch nicht.',
+      'Der Hub prüft hier ein Gerät und führt dann eine von zwei Schrittlisten aus. Du kannst sie verschieben oder löschen; zum Bearbeiten ist ein Hub nötig, der Bedingungen ausführt.',
+    if_help:
+      'Der Hub prüft sie, wenn der Wechsel hier ankommt, und sendet dann die Schritte einer der beiden Listen.',
+    condition_mode: 'Sie trifft zu, wenn',
+    condition_all: 'Alle zutreffen',
+    condition_any: 'Eine davon zutrifft',
+    condition_row: 'Bedingung {position}',
+    condition_compare: 'Vergleich',
+    condition_is: 'Ist',
+    condition_is_not: 'Ist nicht',
+    condition_state: 'Zustand',
+    condition_when: 'Wann',
+    condition_at_start: 'Zu Beginn des Wechsels',
+    condition_now: 'Jetzt, bei diesem Schritt',
+    condition_wait: 'Auf bekannten Zustand warten (Sekunden)',
+    condition_wait_hint:
+      'Nach dem Schalten eines Geräts dauert es einen Moment, bis der Hub seinen Zustand kennt.',
+    condition_add: 'Weiteren Zustand prüfen',
+    condition_delete: 'Bedingung {position} löschen',
+    condition_kept:
+      'Diese Bedingung hat Gruppen, die die App nicht bearbeiten kann: Sie bleibt, wie sie ist.',
+    condition_broken:
+      'Sie nennt ein Gerät oder einen Zustand, den es nicht mehr gibt, daher lässt sich die Aktivität so nicht speichern: Lösche diesen Schritt.',
+    condition_branch: 'Schritt {position}: {branch}',
+    condition_unknown: 'Wenn der Zustand nicht bekannt ist',
+    condition_unknown_pick: 'Wähle, was passieren soll',
+    condition_unknown_then: '„Dann“ ausführen',
+    condition_unknown_else: '„Sonst“ ausführen',
+    condition_unknown_hint:
+      'Zum Beispiel, wenn ein Gerät nicht antwortet. Wähle die Liste, die nichts Falsches auslöst.',
+    condition_then: 'Dann',
+    condition_else: 'Sonst',
+    condition_state_refused: 'Das Gerät kann diesen Zustand nicht haben: einen anderen wählen.',
+    condition_never_known:
+      'Der Hub kennt diesen Zustand des Geräts nicht, er gilt also als nicht bekannt. Ändern lässt sich das mit „Woher sein Zustand kommt“ in den Einstellungen des Geräts.',
+    condition_assumed:
+      'Ist der Zustand nicht bekannt, richtet sich der Hub nach den gesendeten Befehlen und kann sich irren.',
+    condition_bt_link:
+      'Dieser Zustand kommt von der Bluetooth-Verbindung: Hat der Hub sie selbst geschlossen, etwa beim Ausschalten des Geräts, weiß er nicht, ob das Gerät an ist.',
+    condition_power:
+      'Der Hub schaltet die Geräte selbst ein und aus, egal welche Liste läuft: einen anderen Befehl wählen.',
+    condition_text: '{device}: {state}',
+    condition_text_not: 'nicht ({part})',
+    condition_text_any: 'eine von ({parts})',
+    condition_text_all: 'alle ({parts})',
     rules: 'Wann er fertig ist und was bei einem Fehler passiert',
     done_when: 'Der Schritt ist fertig',
     done_sent: 'Sobald der Befehl gesendet ist',
@@ -2614,6 +2680,7 @@ const de: Catalog = {
     state_shows: 'Sein Zustand zeigt',
     state_input: 'Eingang {input}',
     state_link: 'Bluetooth-Verbindung offen',
+    state_available: 'Erreichbar',
     state_never: 'Der Zustand des Geräts zeigt das nach diesem Befehl nie: etwas anderes wählen.',
     state_seconds: 'Höchstens (Sekunden)',
     state_seconds_hint:
@@ -2669,6 +2736,18 @@ const de: Catalog = {
       '{sequence}, Schritt {step}: Nichts bestätigt {command}. „Sobald der Befehl gesendet ist“ wählen.',
     problem_step_unverified:
       '{sequence}, Schritt {step}: Der Zustand von {device} kann nicht zeigen, worauf der Schritt wartet. Etwas anderes wählen.',
+    problem_condition_device_missing:
+      '{sequence}, Schritt {step}: die Bedingung nennt ein Gerät, das es auf dem Hub nicht mehr gibt.',
+    problem_condition_state_missing:
+      '{sequence}, Schritt {step}: {device} kann den Zustand aus der Bedingung nicht haben.',
+    problem_condition_never_known:
+      '{sequence}, Schritt {step}: der Hub kennt den Zustand von {device} nicht, den die Bedingung prüft.',
+    problem_condition_unknown_missing:
+      '{sequence}, Schritt {step}: wähle, was passieren soll, wenn der Zustand nicht bekannt ist.',
+    problem_condition_empty:
+      '{sequence}, Schritt {step}: füge unter „Dann“ oder „Sonst“ einen Schritt hinzu.',
+    problem_condition_power:
+      '{sequence}, Schritt {step}: {command} schaltet {device} ein oder aus, was ein Schritt unter einer Bedingung nicht darf.',
     problem_input_twice:
       '{sequence}, Schritt {step}: {device} wechselt den Eingang erneut ({command}).',
     problem_switched_twice: '{sequence}, Schritt {step}: nur der erste Switched-Punkt zählt.',
@@ -3920,6 +3999,7 @@ const de: Catalog = {
     fan: 'Ventilatoren',
     media_player: 'Mediaplayer',
     scene: 'Szenen und Skripte',
+    climate: 'Thermostate',
     standard: 'Standardsymbol',
     reset: 'Standard',
     use: 'Dieses Symbol verwenden',

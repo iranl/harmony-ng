@@ -15,12 +15,14 @@ concurrency:
 
 jobs:
   changes:
-    # A change that only touches Markdown files no test reads (the roadmap, guides) skips the
-    # builds and the firmware tests; every other change runs them. A pull request is compared with
+    # A change that only touches documents (Markdown files, docs/openapi.yaml) skips the builds and
+    # the firmware tests: the tests that read those documents run in the job "docs-tests". Every
+    # other change runs everything. A pull request is compared with
     # main, a push to main with the last commit of main whose CI run passed
     # (.github/scripts/last_green.sh): merges whose run failed, or was replaced while it waited,
     # count too. The kernels build when that change touched them (.github/scripts/kernel_changed.sh).
-    # The list is .github/scripts/changed_files.sh, the rule .github/scripts/code_changed.sh
+    # The list is .github/scripts/changed_files.sh, the rule .github/scripts/code_changed.sh, the
+    # tests of the documents .github/scripts/docs_tests.sh
     # (tests/test_ci_changed_files.sh, test_ci_code_changed.sh).
     name: Changed Files
     runs-on: ubuntu-latest
@@ -30,6 +32,7 @@ jobs:
     outputs:
       code: ${{ steps.check.outputs.code }}
       kernel: ${{ steps.kernel.outputs.kernel }}
+      docs_tests: ${{ steps.docs.outputs.tests }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,6 +52,12 @@ jobs:
         run: |
           code=$(sh .github/scripts/code_changed.sh < "$RUNNER_TEMP/changed.txt")
           echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: Tests of the changed documents
+        id: docs
+        run: |
+          # "all" is the job of the firmware tests, which then run too (code_changed.sh)
+          tests=$(sh .github/scripts/docs_tests.sh < "$RUNNER_TEMP/changed.txt")
+          echo "tests=$(printf '%s\n' "$tests" | sed '/^all$/d' | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
       - name: Kernel sources changed?
         id: kernel
         run: |
@@ -100,6 +109,30 @@ jobs:
         run: |
           python scripts/bump_version.py --sync
           git diff --exit-code || (echo "Version numbers out of sync! Run 'python scripts/bump_version.py --sync'" && exit 1)
+
+  docs-tests:
+    # The tests that read a changed document (docs/openapi.yaml against hub_daemon, the sections and
+    # the role table of API.md, the links in the release bundles, ...), also when code changed with it.
+    name: Document Tests
+    needs: changes
+    # without an answer of the check the job runs too, with the test of the links
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_tests != '') }}
+    # the same pinned image as the firmware tests: some of these tests build hub_daemon
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install PyYAML (docs/openapi.yaml validation)
+        run: python -m pip install pyyaml
+      - name: Run the tests of the changed documents
+        env:
+          DOCS_TESTS: ${{ needs.changes.outputs.docs_tests }}
+        run: |
+          tr -s ' ' '\n' <<< "${DOCS_TESTS:-tests/test_release_bundle_docs.py}" | bash tests/run_docs_tests.sh
 
   build-webui:
     name: Build WebUI & Validate Assets
@@ -292,7 +325,7 @@ jobs:
   test-mock-system:
     # Firmware code (Hub daemons, remote UI, device scripts, web UI) built and run on the host
     # against mock hardware; Python only drives the tests. Runs on every change except one made of
-    # Markdown files no test reads (job "changes" above). The host tools
+    # documents (job "changes" above; their tests are in the job "docs-tests"). The host tools
     # have their own workflow (host-tools.yml). The tests are split in six groups of about the
     # same length that run on separate machines at the same time (tests/suite_groups.sh deals the
     # files by their times in tests/suite.d/times.txt; tests/test_suite_groups.sh checks that the

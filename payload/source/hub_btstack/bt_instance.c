@@ -218,14 +218,7 @@ bool bt_instance_owns_device(const cJSON *dev) {
 
 /* ---- devices.json and bt_remote_map.json, read again when they change ---- */
 
-typedef struct {
-    time_t mtime;
-    long mtime_ns; /* JFFS2 keeps none: 0 there */
-    off_t size;
-    bool have;
-} bti_file_sig_t;
-
-static bool bti_file_changed(const char *path, bti_file_sig_t *sig) {
+bool bti_file_changed(const char *path, bti_file_sig_t *sig) {
     struct stat st;
     if (stat(path, &st) != 0) {
         bool was = sig->have;
@@ -240,7 +233,7 @@ static bool bti_file_changed(const char *path, bti_file_sig_t *sig) {
     return true;
 }
 
-static cJSON *bti_read_json(const char *path, long max) {
+cJSON *bti_read_json(const char *path, long max) {
     FILE *f = fopen(path, "r");
     if (!f) return NULL;
     fseek(f, 0, SEEK_END);

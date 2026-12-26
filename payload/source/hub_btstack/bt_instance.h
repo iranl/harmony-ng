@@ -11,6 +11,8 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <sys/types.h>
+#include <time.h>
 
 #include "../bt_adapters.h"
 #include "cJSON.h"
@@ -41,6 +43,17 @@ bool bt_instance_owns_device(const cJSON *dev);
 bool bt_instance_owns_host_addr(const uint8_t addr[6]);
 /* The BLE remote is this instance's: bt_remote_map.json's remote.btAdapter, else role ble_remote */
 bool bt_instance_owns_ble_remote(void);
+/* A file read again only when it changed: true when path differs from what sig says, which then
+ * has the new state. One sig for each file and reader, zeroed at first. */
+typedef struct {
+    time_t mtime;
+    long mtime_ns; /* JFFS2 keeps none: 0 there */
+    off_t size;
+    bool have;
+} bti_file_sig_t;
+bool bti_file_changed(const char *path, bti_file_sig_t *sig);
+/* The JSON of a file below max bytes; NULL when there is none */
+cJSON *bti_read_json(const char *path, long max);
 /* --list-instances: the configured ids, one per line */
 void bt_instance_list(FILE *out);
 /* BD_ADDR of hciN as "AA:BB:CC:DD:EE:FF" and its bus (1 USB, 3 UART, ...): 0, or -1 when there

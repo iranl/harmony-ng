@@ -60,6 +60,7 @@ const it: Catalog = {
     retry: 'Riprova',
     delete: 'Elimina',
     back: 'Indietro',
+    done: 'Fine',
     show_password: 'Mostra password',
     hide_password: 'Nascondi password',
     reorder: 'Riordina',
@@ -188,11 +189,15 @@ const it: Catalog = {
   ha_value: {
     level: 'Valore (%)',
     level_hint: 'Da 0 a 100, ad esempio una luminosità del 60 %, al decimo.',
+    degrees: 'Valore ({unit})',
+    degrees_hint: 'Da {low} a {high}, a passi di {step}.',
     option: 'Valore',
     none: 'Nessun valore',
     missing: 'Ancora nessun valore: l’Hub non invia nulla finché non ne viene impostato uno.',
     range:
       'Una percentuale da 0 a 100. Fino ad allora viene salvato senza valore e l’Hub non invia nulla.',
+    degrees_range:
+      'Un numero da {low} a {high}. Fino ad allora viene salvato senza valore e l’Hub non invia nulla.',
     not_an_option:
       '{value} non è disponibile al momento. Resta salvato e l’Hub non invia nulla finché il dispositivo non lo offre di nuovo.',
   },
@@ -218,6 +223,20 @@ const it: Catalog = {
     template_help: 'I modelli arrivano con i loro comandi, pronti all’uso.',
     setup_question: 'Completa la configurazione',
     setup_help: 'Controlla il nome, tieni i trasporti che vuoi e compila i campi.',
+    commands_question: 'Come vuoi aggiungere i suoi comandi?',
+    commands_help:
+      '{name} è stato creato. Aggiungi i suoi comandi ora, o più tardi dalla scheda Comandi.',
+    commands_ways: 'Modi per aggiungere comandi',
+    commands_learn: 'Impara dal suo telecomando',
+    commands_learn_help: 'Premi ogni tasto del telecomando davanti all’Hub.',
+    commands_search: 'Cerca nei database',
+    commands_search_help: 'Trova produttore e modello, poi importa i codici.',
+    commands_paste: 'Incolla un codice',
+    commands_paste_help: 'Un codice o un elenco di codici che hai già.',
+    commands_add: 'Aggiungi comandi {transport}',
+    commands_net_help: 'Inserisci il suo indirizzo, poi i suoi comandi.',
+    commands_plugin_help: 'Dal catalogo del plugin o con un codice personalizzato.',
+    commands_later: 'Più tardi',
     kinds: 'Tipi di dispositivo',
     chosen: 'Scelto',
     kind_ir: 'Infrarossi',
@@ -647,7 +666,7 @@ const it: Catalog = {
       one: '{count} passaggio',
       other: '{count} passaggi',
     },
-    hold_class_label: 'Comportamento alla pressione',
+    hold_class_label: 'Comportamento tenendo premuto',
     hold_class_auto: 'Auto (predefinito protocollo)',
     hold_class_repeatable: 'Ripetibile (ripeti finché premuto)',
     hold_class_fire_once: 'Attivazione singola',
@@ -1071,7 +1090,7 @@ const it: Catalog = {
     start_page_favorites: 'Preferiti',
     numpad_device: 'I tasti numerici vanno a',
     numpad_device_hint:
-      'Un tasto assegnato qui ha la precedenza; gli altri inviano il comando con lo stesso nome del dispositivo.',
+      'Un tasto assegnato qui ha la precedenza; gli altri inviano il comando del dispositivo con il nome del tasto.',
     numpad_device_keys: 'Ogni tasto come assegnato',
     gestures: 'Gesti',
     gestures_hint:
@@ -1088,9 +1107,9 @@ const it: Catalog = {
     source_reserved: 'Riservato alla navigazione',
     nav_keys: 'Tasti di navigazione',
     nav_keys_hint:
-      "I tasti che si muovono nello schermo mentre questa attività è in corso. Un tasto scelto qui comanda lo schermo e non viene inviato all'Hub.",
+      "I tasti per muoversi nello schermo mentre questa attività è in corso. Un tasto scelto qui comanda lo schermo e non viene inviato all'Hub.",
     nav_keys_hint_off:
-      "I tasti che si muovono nello schermo quando nessuna attività è in corso. Un tasto scelto qui comanda lo schermo e non viene inviato all'Hub.",
+      "I tasti per muoversi nello schermo quando nessuna attività è in corso. Un tasto scelto qui comanda lo schermo e non viene inviato all'Hub.",
     nav_role_up: 'Su',
     nav_role_down: 'Giù',
     nav_role_left: 'Sinistra (pagina precedente)',
@@ -1108,7 +1127,7 @@ const it: Catalog = {
     hint_default:
       'Dalle assegnazioni di Spento / Inattivo, che ogni attività eredita. Assegna il tasto per sostituirla qui.',
     hint_name:
-      "Non c'è nulla di assegnato: l'Hub invia il comando con lo stesso nome del dispositivo.",
+      "Non c'è nulla di assegnato: l'Hub invia il comando del dispositivo con il nome del tasto.",
     hint_fixed: "L'Hub termina sempre l'attività con questo tasto.",
     hint_layer: "Non in questo livello: vale l'assegnazione dell'attività.",
     hint_device:
@@ -1126,7 +1145,7 @@ const it: Catalog = {
       "Script salvato: {script}. L'Hub non esegue script dai tasti del telecomando: scegli un'altra azione.",
     preset_navigation: 'Navigazione e volume da un dispositivo',
     preset_navigation_detail:
-      'Frecce, OK, Indietro, volume, canali, riproduzione e tasti colorati prendono i comandi con lo stesso nome del dispositivo.',
+      'Frecce, OK, Indietro, volume, canali, riproduzione e tasti colorati prendono i comandi del dispositivo con gli stessi nomi.',
     preset_numbers: 'Tasti numerici da un dispositivo',
     preset_numbers_detail: '0-9, il trattino e Invio prendono i comandi numerici del dispositivo.',
     preset_device: 'Dispositivo',
@@ -2338,6 +2357,7 @@ const it: Catalog = {
     bt_delay: 'Attesa prima di riconnettere (s)',
     bt_delay_hint: 'Dopo il comando qui sopra. Un tasto inviato al dispositivo riconnette subito.',
     bt_duration: 'Continua a provare per (s)',
+    bt_duration_hint: '0: finché l’attività è in corso.',
     calibrate: 'Misura il ritardo',
     calibrate_intro:
       'Spegni il dispositivo, poi avvia: l’Hub invia il comando qui sotto e misura quanto tempo impiega l’host a connettersi.',
@@ -2474,6 +2494,7 @@ const it: Catalog = {
       'Abbiamo compilato questi valori in base ai dispositivi scelti. {set} di {total} impostati.',
     undo: 'Annulla',
     no_input: 'Nessun cambio di ingresso',
+    input_in_condition: 'Solo sotto una condizione',
     no_inputs_at_all: 'Nessuno di questi dispositivi ha ingressi.',
     without_inputs: 'Senza ingressi: {names}',
     sequences: 'Passi di accensione e spegnimento',
@@ -2538,6 +2559,7 @@ const it: Catalog = {
     no_steps: 'Nessun passo.',
     add_command: 'Aggiungi un comando',
     add_delay: 'Aggiungi una pausa',
+    add_condition: 'Aggiungi una condizione',
     add_switched: 'Aggiungi il punto Switched',
     step_kind: 'Passo {position}',
     step_command: 'Comando',
@@ -2555,7 +2577,50 @@ const it: Catalog = {
       'Qui l’attività conta come avviata; i passi successivi vengono eseguiti in background.',
     step_if: 'Passo {position}: condizione',
     if_note:
-      'Qui l’Hub controlla un dispositivo, poi esegue una di due liste di passi. Puoi spostarla o eliminarla; l’app non può ancora modificarla.',
+      'Qui l’Hub controlla un dispositivo, poi esegue una di due liste di passi. Puoi spostarla o eliminarla; per modificarla serve un Hub che gestisce le condizioni.',
+    if_help:
+      'L’Hub la controlla quando il cambio arriva qui, poi invia i passi di una delle due liste.',
+    condition_mode: 'È vera quando',
+    condition_all: 'Sono vere tutte',
+    condition_any: 'Ne è vera una',
+    condition_row: 'Condizione {position}',
+    condition_compare: 'Confronto',
+    condition_is: 'È',
+    condition_is_not: 'Non è',
+    condition_state: 'Stato',
+    condition_when: 'Quando',
+    condition_at_start: 'All’inizio del cambio',
+    condition_now: 'Ora, a questo passo',
+    condition_wait: 'Attendi uno stato noto (secondi)',
+    condition_wait_hint:
+      'Dopo un cambio, l’Hub ha bisogno di un momento per conoscere lo stato di un dispositivo.',
+    condition_add: 'Controlla un altro stato',
+    condition_delete: 'Elimina la condizione {position}',
+    condition_kept: 'Questa condizione ha gruppi che l’app non può modificare: resta com’è.',
+    condition_broken:
+      'Indica un dispositivo o uno stato che non c’è più, quindi l’attività non può essere salvata così: elimina questo passo.',
+    condition_branch: 'Passo {position}: {branch}',
+    condition_unknown: 'Se lo stato non è noto',
+    condition_unknown_pick: 'Scegli cosa fare',
+    condition_unknown_then: 'Esegui «Allora»',
+    condition_unknown_else: 'Esegui «Altrimenti»',
+    condition_unknown_hint:
+      'Per esempio quando un dispositivo non risponde. Scegli la lista che non fa danni.',
+    condition_then: 'Allora',
+    condition_else: 'Altrimenti',
+    condition_state_refused: 'Il dispositivo non può avere questo stato: scegline un altro.',
+    condition_never_known:
+      'L’Hub non conosce questo stato del dispositivo, quindi vale come non noto. Puoi cambiarlo con «Da dove viene il suo stato» nelle impostazioni del dispositivo.',
+    condition_assumed:
+      'Quando lo stato non è noto, l’Hub si basa sui comandi che ha inviato e può sbagliare.',
+    condition_bt_link:
+      'Questo stato viene dal collegamento Bluetooth: dopo che l’Hub stesso ha chiuso il collegamento, come quando spegne il dispositivo, non sa se il dispositivo è acceso.',
+    condition_power:
+      'L’Hub accende e spegne da sé i dispositivi, qualunque lista esegua: scegli un altro comando.',
+    condition_text: '{device}: {state}',
+    condition_text_not: 'non ({part})',
+    condition_text_any: 'una di ({parts})',
+    condition_text_all: 'tutte ({parts})',
     rules: 'Quando è concluso e cosa fare se non riesce',
     done_when: 'Il passo è concluso',
     done_sent: 'Appena il comando è inviato',
@@ -2576,6 +2641,7 @@ const it: Catalog = {
     state_shows: 'Il suo stato mostra',
     state_input: 'Ingresso {input}',
     state_link: 'Collegamento Bluetooth aperto',
+    state_available: 'Raggiungibile',
     state_never:
       'Lo stato del dispositivo non mostra mai questo dopo questo comando: scegli altro.',
     state_seconds: 'Per al massimo (secondi)',
@@ -2630,6 +2696,18 @@ const it: Catalog = {
       '{sequence}, passo {step}: nulla conferma {command}. Scegli «Appena il comando è inviato».',
     problem_step_unverified:
       '{sequence}, passo {step}: lo stato di {device} non può mostrare ciò che il passo attende. Scegli altro.',
+    problem_condition_device_missing:
+      '{sequence}, passo {step}: la condizione indica un dispositivo che non è più sull’Hub.',
+    problem_condition_state_missing:
+      '{sequence}, passo {step}: {device} non può avere lo stato indicato dalla condizione.',
+    problem_condition_never_known:
+      '{sequence}, passo {step}: l’Hub non conosce lo stato di {device} che la condizione controlla.',
+    problem_condition_unknown_missing:
+      '{sequence}, passo {step}: scegli cosa fare se lo stato non è noto.',
+    problem_condition_empty:
+      '{sequence}, passo {step}: aggiungi un passo sotto «Allora» o «Altrimenti».',
+    problem_condition_power:
+      '{sequence}, passo {step}: {command} accende o spegne {device}, cosa che un passo sotto una condizione non può fare.',
     problem_input_twice: '{sequence}, passo {step}: {device} cambia di nuovo ingresso ({command}).',
     problem_switched_twice: '{sequence}, passo {step}: conta solo il primo punto Switched.',
     save_failed: 'L’Hub non ha salvato l’attività: {reason}',
@@ -3559,7 +3637,7 @@ const it: Catalog = {
     clear_key: 'Cancella tasto',
     auto_map: 'Assegnazione automatica',
     auto_map_hint:
-      'Assegna accensione, ingresso, numeri, colori, frecce, OK, Indietro, Home, volume, muto e canali ai comandi con lo stesso nome di questo dispositivo, per l’attività o il livello qui sopra.',
+      'Assegna accensione, ingresso, numeri, colori, frecce, OK, Indietro, Home, volume, muto e canali ai comandi di questo dispositivo con lo stesso nome, per l’attività o il livello qui sopra.',
     auto_mapped: {
       one: '{count} tasto assegnato: controllalo, poi salva.',
       other: '{count} tasti assegnati: controllali, poi salva.',
@@ -3719,7 +3797,7 @@ const it: Catalog = {
     theme_system: 'Sistema',
     theme_system_hint: 'Segue l’impostazione chiara o scura del dispositivo.',
     theme_plugin_hint: 'Un plugin di tema di questo Hub.',
-    theme_plugin_missing: 'Questo Hub ora non ha questo tema. Torna quando il Hub lo ha di nuovo.',
+    theme_plugin_missing: 'Questo Hub ora non ha questo tema. Torna quando l’Hub lo ha di nuovo.',
     about: 'Informazioni',
     version: 'Versione',
     licences: 'Licenze',
@@ -3733,7 +3811,7 @@ const it: Catalog = {
     legacy_ui_hint: 'L’interfaccia precedente dell’Hub, mantenuta finché questa app la sostituisce',
   },
   hold_ui: {
-    section_title: 'Comportamento alla pressione',
+    section_title: 'Comportamento tenendo premuto',
     presets_label: 'Preset tempi',
     preset_fast: 'Veloce',
     preset_standard: 'Predefinito',
@@ -3862,6 +3940,7 @@ const it: Catalog = {
     fan: 'Ventilatori',
     media_player: 'Lettori multimediali',
     scene: 'Scene e script',
+    climate: 'Termostati',
     standard: 'Icona standard',
     reset: 'Predefinita',
     use: 'Usa questa icona',

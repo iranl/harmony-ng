@@ -33,10 +33,11 @@ typedef struct {
 static pthread_mutex_t s_codes_lock = PTHREAD_MUTEX_INITIALIZER;
 static ir_code_ref_t *s_codes;
 static int s_code_count;
+static uint32_t s_codes_sum; /* of the commands of s_codes in their order: the same sum, the same indexes */
 
 /* What a slot holds: the IR config version it took (-1: none yet, or another one) */
 static int s_slot_cfg_ver[MAX_PAIRED_REMOTES];
-static uint32_t s_slot_cfg_crc[MAX_PAIRED_REMOTES];
+static uint32_t s_slot_codes_sum[MAX_PAIRED_REMOTES]; /* s_codes_sum when that config was built */
 static int s_slot_cfg_init;
 static volatile uint8_t s_activity_slot; /* the remote that asked for the running activity */
 
@@ -99,6 +100,12 @@ static void codes_free_locked(void) {
     s_code_count = 0;
 }
 
+static uint32_t command_sum(const char *dev, const char *cmd, const char *cmd_id) {
+    char b[176];
+    int n = snprintf(b, sizeof(b), "%.63s\n%.63s\n%.31s\n", dev ? dev : "", cmd ? cmd : "", cmd_id ? cmd_id : "");
+    return rf_crc32((const uint8_t *)b, (size_t)n);
+}
+
 /* s_codes from the devices; the same list for every slot */
 static void codes_rebuild_locked(void) {
     codes_free_locked();
@@ -153,6 +160,9 @@ static void codes_rebuild_locked(void) {
         }
     }
     rf_devices_cache_unlock();
+    s_codes_sum = (uint32_t)s_code_count;
+    for (int i = 0; i < s_code_count; i++)
+        s_codes_sum = s_codes_sum * 31u + command_sum(s_codes[i].dev, s_codes[i].cmd, s_codes[i].cmd_id);
 }
 
 /* The index of a command in s_codes: by its id, else by its name; -1 when it is none of them */
@@ -296,6 +306,7 @@ static void binds_build_locked(uint8_t slot, binds_t *b) {
     char acts[RF_MAX_ACTIVITIES + 1][32];
     int nacts = 0;
     snprintf(acts[nacts++], sizeof(acts[0]), "-1");
+    rf_activities_cache_lock();
     cJSON *aroot = rf_get_activities_cache();
     cJSON *alist = cJSON_IsArray(aroot) ? aroot : cJSON_GetObjectItemCaseSensitive(aroot, "activities");
     cJSON *a = NULL;
@@ -304,6 +315,7 @@ static void binds_build_locked(uint8_t slot, binds_t *b) {
         jid(a, "id", acts[nacts], sizeof(acts[0]));
         if (acts[nacts][0] && strcmp(acts[nacts], "-1") != 0) nacts++;
     }
+    rf_activities_cache_unlock();
 
     pthread_mutex_lock(&g_map_lock);
     cJSON *map = get_remote_map_unlocked(slot);
@@ -544,6 +556,9 @@ static int push_locked(uint8_t slot, uint8_t cfg_ver) {
     uint8_t *cfg = NULL;
     size_t cfg_len = 0;
     if (rf_ir_build_config(slot, cfg_ver, &cfg, &cfg_len) != 0) return -1;
+    pthread_mutex_lock(&s_codes_lock);
+    uint32_t sum = s_codes_sum;
+    pthread_mutex_unlock(&s_codes_lock);
     ir_rcfg_t parsed;
     int has_codes = ir_rcfg_parse(cfg, cfg_len, &parsed) == 0 && parsed.code_count > 0;
     int rc = 0;
@@ -559,7 +574,7 @@ static int push_locked(uint8_t slot, uint8_t cfg_ver) {
     rc = blob_send(slot, RF_BLOB_KIND_IR_CONFIG, "IR config", cfg, cfg_len);
     if (rc == 0) {
         s_slot_cfg_ver[slot - 1] = cfg_ver;
-        s_slot_cfg_crc[slot - 1] = rf_crc32(cfg, cfg_len);
+        s_slot_codes_sum[slot - 1] = sum;
     } else {
         s_slot_cfg_ver[slot - 1] = -1;
     }
@@ -573,17 +588,23 @@ void rf_ir_note_activity_slot(uint8_t slot) {
     if (slot >= 1 && slot <= MAX_PAIRED_REMOTES) s_activity_slot = slot;
 }
 
-static int slot_ready(int s) {
-    return slot_can_ir((uint8_t)s) && s_slot_cfg_ver[s - 1] >= 0;
+/* The press each remote may still repeat (command_sum(), 0: none) and the index it was sent with */
+static uint32_t s_press_cmd[MAX_PAIRED_REMOTES];
+static int s_press_idx[MAX_PAIRED_REMOTES];
+
+/* The remote must hold the list the index was looked up in (sum): in an older config, of a remote
+ * that slept through a push or is being sent the new one, it can be another command. */
+static int slot_ready(int s, uint32_t sum) {
+    return slot_can_ir((uint8_t)s) && s_slot_cfg_ver[s - 1] >= 0 && s_slot_codes_sum[s - 1] == sum;
 }
 
-static int pick_slot(int slot) {
-    if (slot >= 1 && slot <= MAX_PAIRED_REMOTES) return slot_ready(slot) ? slot : 0;
-    if (s_activity_slot && slot_ready(s_activity_slot)) return s_activity_slot;
+static int pick_slot(int slot, uint32_t sum) {
+    if (slot >= 1 && slot <= MAX_PAIRED_REMOTES) return slot_ready(slot, sum) ? slot : 0;
+    if (s_activity_slot && slot_ready(s_activity_slot, sum)) return s_activity_slot;
     int best = 0;
     uint32_t best_seen = 0;
     for (int s = 1; s <= MAX_PAIRED_REMOTES; s++) {
-        if (!slot_ready(s)) continue;
+        if (!slot_ready(s, sum)) continue;
         uint32_t seen = g_paired_remotes[s - 1].last_seen_mono_s;
         if (!best || seen > best_seen) {
             best = s;
@@ -598,13 +619,31 @@ int rf_ir_play(int slot, const char *dev_id, const char *cmd, const char *cmd_id
     slot_state_init();
     if (used_slot) *used_slot = 0;
     if (is_ota_busy()) return RF_IR_PLAY_BUSY;
-    pthread_mutex_lock(&s_codes_lock);
-    if (!s_codes) codes_rebuild_locked();
-    int idx = code_find_locked(dev_id, cmd, cmd_id);
-    pthread_mutex_unlock(&s_codes_lock);
-    if (idx < 0) return RF_IR_PLAY_NO_CODE;
-    int s = pick_slot(slot);
-    if (!s) return RF_IR_PLAY_NO_REMOTE;
+    int s = 0, idx = -1;
+    uint32_t cmd_sum = command_sum(dev_id, cmd, cmd_id);
+    /* a release goes where its press went, with the same index (the remote knows the key by it),
+     * whatever config was pushed in between */
+    for (int i = 1; action == RF_IR_ACT_RELEASE && i <= MAX_PAIRED_REMOTES; i++) {
+        if (s_press_cmd[i - 1] != cmd_sum || !slot_can_ir((uint8_t)i) || (slot && slot != i)) continue;
+        s = i;
+        idx = s_press_idx[i - 1];
+        s_press_cmd[i - 1] = 0;
+        break;
+    }
+    if (!s) {
+        pthread_mutex_lock(&s_codes_lock);
+        if (!s_codes) codes_rebuild_locked();
+        idx = code_find_locked(dev_id, cmd, cmd_id);
+        uint32_t sum = s_codes_sum;
+        pthread_mutex_unlock(&s_codes_lock);
+        if (idx < 0) return RF_IR_PLAY_NO_CODE;
+        s = pick_slot(slot, sum);
+        if (!s) return RF_IR_PLAY_NO_REMOTE;
+    }
+    if (action == RF_IR_ACT_PRESS) {
+        s_press_cmd[s - 1] = cmd_sum;
+        s_press_idx[s - 1] = idx;
+    }
     if (used_slot) *used_slot = s;
     uint8_t p[5] = { (uint8_t)s_slot_cfg_ver[s - 1], (uint8_t)idx, (uint8_t)(idx >> 8), (uint8_t)action,
                      (uint8_t)(toggle < 0 ? 0xFF : (toggle ? 1 : 0)) };

@@ -248,6 +248,12 @@ static int read_name(const uint8_t *pkt, size_t len, size_t *pos, char *out, siz
     return 0;
 }
 
+/* A name this responder answers, or could be in conflict with: the service, an instance, a
+ * hostname (all with "harmony-ng") or the service enumeration */
+static int name_is_ours(const char *name) {
+    return strcasestr(name, "harmony-ng") != NULL || mdns_name_eq(name, MDNS_ENUM_SERVICE);
+}
+
 int mdns_parse_query(const uint8_t *pkt, size_t len, mdns_query_t *q) {
     if (!pkt || !q || len < 12) return -1;
     memset(q, 0, sizeof(*q));
@@ -266,7 +272,7 @@ int mdns_parse_query(const uint8_t *pkt, size_t len, mdns_query_t *q) {
         tmp.unicast = (c & 0x8000) != 0;
         tmp.cls = c & 0x7FFF;
         pos += 4;
-        if (q->nq < 8) q->q[q->nq++] = tmp;
+        if (q->nq < 8 && name_is_ours(tmp.name)) q->q[q->nq++] = tmp;
     }
     for (int i = 0; i < an; i++) {
         mdns_rr_t tmp;
@@ -284,7 +290,7 @@ int mdns_parse_query(const uint8_t *pkt, size_t len, mdns_query_t *q) {
             read_name(pkt, len, &rp, tmp.rdname, sizeof(tmp.rdname));
         }
         pos += rdlen;
-        if (q->nan < 8) q->an[q->nan++] = tmp;
+        if (q->nan < 8 && name_is_ours(tmp.name)) q->an[q->nan++] = tmp;
     }
     return 0;
 }

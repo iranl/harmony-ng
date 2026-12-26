@@ -16,7 +16,8 @@
     steps: WizardStep[];
     current: number;
     reachable: number;
-    onselect: (index: number) => void;
+    /** Reopens a step; left out when none can be any more. */
+    onselect?: (index: number) => void;
     question: string;
     help: string;
     /** Standing conditions above the steps (a list that could not be read). */

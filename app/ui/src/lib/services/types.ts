@@ -504,6 +504,13 @@ export interface DeviceStateEntry {
   color_temp?: number | null;
   /** 0 to 1: a light's colour, 0 to 360 degrees. */
   hue?: number | null;
+  /**
+   * A thermostat's mode and fan speed, texts of its own `select` commands, and the temperature it
+   * measures, in the unit of its target (docs/API.md 13.4, capability `ha_climate`).
+   */
+  mode?: string | null;
+  fan_mode?: string | null;
+  temperature?: number | null;
   /** Optional media metadata (docs/API.md 13.4, capability `device_state_media`). */
   title?: string | null;
   artist?: string | null;
@@ -849,6 +856,13 @@ export interface DeviceCommand {
   /** A `select` command's choices (12.2). */
   options?: string[];
   /**
+   * What 0 and 1 of a `slider` stand for (12.2): a thermostat's target, in steps of `step`, or a
+   * light's white in kelvin, without `step` and `unit`.
+   */
+  range?: number[];
+  step?: number;
+  unit?: string;
+  /**
    * A Home Assistant device's command: its `key`. A Combined device's `ha` command (3.10): the
    * `HomeAssistant` device and command key it points at.
    */
@@ -862,11 +876,12 @@ export interface DeviceCommand {
  */
 /**
  * One of a device's inputs (docs/API.md 3.2): its name, and the device's command that selects it.
- * A `HomeAssistant` device's come from its input select (12.2), each with that select command.
+ * One without a command is reached through the device's `inputSwitching`. A `HomeAssistant`
+ * device's come from its input select (12.2), each with that select command.
  */
 export interface DeviceInput {
   name: string;
-  command: string;
+  command?: string;
 }
 
 export interface Device {
@@ -875,6 +890,8 @@ export interface Device {
   type: string;
   /** Its inputs, when it has a list (capability `device_inputs`). */
   inputs?: DeviceInput[];
+  /** How the inputs without a command are reached: the device's menu (docs/API.md 4.6a). */
+  inputSwitching?: Record<string, unknown> | null;
   manufacturer?: string;
   model?: string;
   icon?: string;
@@ -994,11 +1011,34 @@ export interface ActivityStep {
   verify?: StepVerify;
   /** What a failure does; left out, it is reported and the sequence goes on. */
   on_fail?: 'retry' | 'ask' | 'abort' | (string & {});
-  /** The branches of an `If` step (docs/API.md 4.6c); its other fields stay as they came. */
+  /** The condition of an `If` step (docs/API.md 4.6c), and the branch that runs when it is unknown. */
+  when?: StepCondition;
+  on_unknown?: 'then' | 'else' | (string & {});
+  /** The branches of an `If` step. */
   then?: ActivityStep[];
   else?: ActivityStep[];
   order?: number;
   [key: string]: unknown;
+}
+
+/**
+ * The condition of an `If` step (docs/API.md 4.6c): one state of a device, or a group (`all`, `any`,
+ * `not`) with no field beside it.
+ */
+export interface StepCondition {
+  deviceId?: string;
+  is?: 'on' | 'off' | 'input' | 'available' | 'link_up' | (string & {});
+  /** With `input` only: the name of one of the device's `inputs`. */
+  value?: string;
+  /** `start`: the state when the switch began; left out, the state now. */
+  at?: 'start' | (string & {});
+  /** How long to wait for a state that is not known yet, 0 to 30000; not with `at`. */
+  wait_ms?: number;
+  /** Take what the Hub believes from the commands it sent when the state is not known. */
+  assumed?: boolean;
+  all?: StepCondition[];
+  any?: StepCondition[];
+  not?: StepCondition;
 }
 
 /** What the device state has to show for a `verified` step (docs/API.md 4.6). */

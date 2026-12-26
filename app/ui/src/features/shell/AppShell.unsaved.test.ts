@@ -105,10 +105,7 @@ describe('AppShell unsaved changes', () => {
     await discard('Devices', '#/devices');
   });
 
-  it.each([
-    ['bottom bar', 700],
-    ['navigation rail', 1024],
-  ])('asks before a tab of the %s leaves the form', async (_name, width) => {
+  it.each([600, 1024])('asks before a tab of the rail leaves the form at %i px', async (width) => {
     setWidth(width);
     const field = await openForm();
     const navigation = screen.getByRole('navigation', { name: 'Primary' });

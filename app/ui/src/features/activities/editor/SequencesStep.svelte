@@ -28,6 +28,8 @@
     selected: SequenceId;
     /** Offers when a step is done and what its failure does (capability `fsm`). */
     rules?: boolean;
+    /** Offers If steps (capability `step_conditions`). */
+    conditions?: boolean;
   }
 
   let {
@@ -37,6 +39,7 @@
     liveTest,
     selected = $bindable(),
     rules = false,
+    conditions = false,
   }: Props = $props();
 
   const tabsId = 'sequences';
@@ -80,6 +83,7 @@
       devices={choices}
       turnsOff={powerOff}
       {rules}
+      {conditions}
     />
     {@render test(draft.startSequence)}
   {:else}
@@ -89,6 +93,7 @@
       devices={choices}
       turnsOff={!powerOff}
       {rules}
+      {conditions}
     />
     {@render test(draft.stopSequence)}
   {/if}

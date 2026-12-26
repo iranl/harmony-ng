@@ -149,6 +149,9 @@ void ui_page_marks(int x, int y, int pages, int pitch, int position, bool more_l
  * Overlays such as Help and the Sleep Timer suppress the track. */
 int activity_pages(int *current);
 int ui_top_nav_pages(ui_view_t *out, int max, int *cur_idx);
+int ui_row_size_extra(void);
+int ui_tile_h(int w, int h);
+bool ui_draw_tile(int x, int y, int w, int h, const char *icon, const char *caption, uint16_t colour);
 int ui_screen_btn_row_h(void);
 int ui_list_row_h(void);
 int ui_list_row_pitch(void);
@@ -203,6 +206,7 @@ void render_activities_screen(void);
 void render_devices_screen(void);
 int screen_btns_hit(int x, int y, int scroll);
 void screen_btns_item_y(int idx, int *top_rel, int *bot_rel, int *total_h);
+int screen_btns_nearest_row(int px);
 bool execute_confirmable_btn(uint8_t ctype, int filtered_idx);
 void screen_btn_touch_down(int x, int y, uint64_t now_ms);
 void screen_btn_touch_move(int x, int y);
@@ -216,6 +220,11 @@ bool screen_btn_touch_up(void);
 #define HA_KNOB 28
 #define HA_TRACK_X (HA_BACK_EDGE + HA_KNOB / 2)
 #define HA_TRACK_W (FB_WIDTH - 8 - 12 - HA_TRACK_X)
+/* A thermostat's target has a "-" and a "+" button instead of a track: a touch left or right of its
+ * middle, HA_TEMP_SIDE wide */
+#define HA_TEMP_SIDE 76
+#define HA_TEMP_BTN_W 56
+#define HA_TEMP_BTN_H 46
 /* A drag along a Home Assistant slider (remote_ui_devices.c): down arms it, move returns true once the
  * touch is the slider's (no page swipe or list scroll then), up sends the value and returns true */
 void ha_slider_touch_down(int x, int y);
@@ -230,6 +239,7 @@ void ui_draw_hold_dots(int right_x, int cy, unsigned pulse);
 void render_favorites_screen(void);
 bool favorites_open(void);
 bool favorites_is_for(const char *act_id);
+int favorites_row_pitch(void);
 int favorites_item_at(int x, int y, int scroll);
 void favorites_item_y(int idx, int *top_rel, int *bot_rel, int *total_h);
 void favorites_press(int n);
@@ -295,9 +305,8 @@ bool gestures_touch_active(void);
 /* A swipe's key is held (for at most a minute): the screen stays on and the remote does not
  * suspend, as for a held hard key (remote_power.c remote_suspend_blocked()) */
 bool gestures_key_held(void);
-/* The main loop saw a touch wake the screen: on the gesture screen's pad that touch sends nothing */
-void gestures_touch_woke(void);
-/* The finger lifted while the screen was off: a held swipe key is released, the touch ends */
+/* The finger lifted while the screen was off, or its touch woke the screen: a held swipe key is
+ * released, the touch ends */
 void gestures_screen_off_lift(void);
 
 void render_settings_screen(void);

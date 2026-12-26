@@ -60,6 +60,7 @@ const es: Catalog = {
     retry: 'Reintentar',
     delete: 'Eliminar',
     back: 'Atrás',
+    done: 'Listo',
     show_password: 'Mostrar contraseña',
     hide_password: 'Ocultar contraseña',
     reorder: 'Reordenar',
@@ -187,10 +188,14 @@ const es: Catalog = {
   ha_value: {
     level: 'Valor (%)',
     level_hint: 'De 0 a 100, como un brillo del 60 %, con una décima de precisión.',
+    degrees: 'Valor ({unit})',
+    degrees_hint: 'De {low} a {high}, en pasos de {step}.',
     option: 'Valor',
     none: 'Sin valor',
     missing: 'Aún sin valor: el Hub no envía nada hasta que se fije uno.',
     range: 'Un porcentaje de 0 a 100. Mientras tanto se guarda sin valor y el Hub no envía nada.',
+    degrees_range:
+      'Un número de {low} a {high}. Mientras tanto se guarda sin valor y el Hub no envía nada.',
     not_an_option:
       '{value} no se ofrece ahora. Sigue guardado y el Hub no envía nada hasta que el dispositivo lo vuelva a ofrecer.',
   },
@@ -216,6 +221,20 @@ const es: Catalog = {
     template_help: 'Las plantillas traen sus comandos, listos para usar.',
     setup_question: 'Termine la configuración',
     setup_help: 'Compruebe el nombre, conserve los transportes que quiera y rellene los campos.',
+    commands_question: '¿Cómo quiere añadir sus comandos?',
+    commands_help:
+      '{name} está creado. Añada sus comandos ahora, o más tarde en su pestaña Comandos.',
+    commands_ways: 'Formas de añadir comandos',
+    commands_learn: 'Aprender de su mando',
+    commands_learn_help: 'Pulse cada tecla del mando delante del Hub.',
+    commands_search: 'Buscar en las bases de datos',
+    commands_search_help: 'Busque su fabricante y su modelo, y luego importe sus códigos.',
+    commands_paste: 'Pegar un código',
+    commands_paste_help: 'Un código o una lista de códigos que ya tiene.',
+    commands_add: 'Añadir comandos {transport}',
+    commands_net_help: 'Indique su dirección y luego sus comandos.',
+    commands_plugin_help: 'Del catálogo del plugin o con un código personalizado.',
+    commands_later: 'Más tarde',
     kinds: 'Tipos de dispositivo',
     chosen: 'Elegido',
     kind_ir: 'Infrarrojos',
@@ -2337,6 +2356,7 @@ const es: Catalog = {
     bt_delay_hint:
       'Tras el comando de arriba. Una tecla enviada al dispositivo reconecta enseguida.',
     bt_duration: 'Seguir intentando durante (s)',
+    bt_duration_hint: '0: mientras la actividad esté en marcha.',
     calibrate: 'Medir el retardo',
     calibrate_intro:
       'Apague el dispositivo e inicie: el Hub envía el comando de abajo y mide cuánto tarda el host en conectarse.',
@@ -2472,6 +2492,7 @@ const es: Catalog = {
       'Hemos rellenado estos valores según los dispositivos elegidos. {set} de {total} definidas.',
     undo: 'Deshacer',
     no_input: 'Sin cambio de entrada',
+    input_in_condition: 'Solo bajo una condición',
     no_inputs_at_all: 'Ninguno de estos dispositivos tiene entradas.',
     without_inputs: 'Sin entradas: {names}',
     sequences: 'Pasos de encendido y apagado',
@@ -2536,6 +2557,7 @@ const es: Catalog = {
     no_steps: 'Sin pasos.',
     add_command: 'Añadir un comando',
     add_delay: 'Añadir una pausa',
+    add_condition: 'Añadir una condición',
     add_switched: 'Añadir el punto Switched',
     step_kind: 'Paso {position}',
     step_command: 'Comando',
@@ -2553,7 +2575,50 @@ const es: Catalog = {
       'Aquí la actividad cuenta como iniciada; los pasos siguientes se ejecutan en segundo plano.',
     step_if: 'Paso {position}: condición',
     if_note:
-      'El Hub comprueba aquí un dispositivo y luego ejecuta una de dos listas de pasos. Puedes moverla o eliminarla; la app aún no puede editarla.',
+      'El Hub comprueba aquí un dispositivo y luego ejecuta una de dos listas de pasos. Puedes moverla o eliminarla; para editarla hace falta un Hub que ejecute condiciones.',
+    if_help:
+      'El Hub la comprueba cuando el cambio llega aquí y luego envía los pasos de una de las dos listas.',
+    condition_mode: 'Se cumple cuando',
+    condition_all: 'Se cumplen todas',
+    condition_any: 'Se cumple una de ellas',
+    condition_row: 'Condición {position}',
+    condition_compare: 'Comparación',
+    condition_is: 'Es',
+    condition_is_not: 'No es',
+    condition_state: 'Estado',
+    condition_when: 'Cuándo',
+    condition_at_start: 'Al empezar el cambio',
+    condition_now: 'Ahora, en este paso',
+    condition_wait: 'Esperar un estado conocido (segundos)',
+    condition_wait_hint:
+      'Tras un cambio, el Hub necesita un momento para conocer el estado de un dispositivo.',
+    condition_add: 'Comprobar otro estado',
+    condition_delete: 'Eliminar la condición {position}',
+    condition_kept: 'Esta condición tiene grupos que la app no puede editar: se queda como está.',
+    condition_broken:
+      'Nombra un dispositivo o un estado que ya no existe, así que la actividad no se puede guardar así: elimina este paso.',
+    condition_branch: 'Paso {position}: {branch}',
+    condition_unknown: 'Si no se conoce el estado',
+    condition_unknown_pick: 'Elige qué hacer',
+    condition_unknown_then: 'Ejecutar «Entonces»',
+    condition_unknown_else: 'Ejecutar «Si no»',
+    condition_unknown_hint:
+      'Por ejemplo, cuando un dispositivo no responde. Elige la lista que no cause problemas.',
+    condition_then: 'Entonces',
+    condition_else: 'Si no',
+    condition_state_refused: 'El dispositivo no puede tener este estado: elige otro.',
+    condition_never_known:
+      'El Hub no conoce este estado del dispositivo, así que cuenta como no conocido. Puedes cambiarlo con «De dónde viene su estado» en los ajustes del dispositivo.',
+    condition_assumed:
+      'Cuando no se conoce el estado, el Hub se guía por los comandos que envió y puede equivocarse.',
+    condition_bt_link:
+      'Este estado viene del enlace Bluetooth: cuando el propio Hub ha cerrado el enlace, como al apagar el dispositivo, no sabe si el dispositivo está encendido.',
+    condition_power:
+      'El Hub enciende y apaga los dispositivos por sí mismo, sea cual sea la lista: elige otro comando.',
+    condition_text: '{device}: {state}',
+    condition_text_not: 'no ({part})',
+    condition_text_any: 'una de ({parts})',
+    condition_text_all: 'todas ({parts})',
     rules: 'Cuándo termina y qué pasa si falla',
     done_when: 'El paso termina',
     done_sent: 'En cuanto se envía el comando',
@@ -2574,6 +2639,7 @@ const es: Catalog = {
     state_shows: 'Su estado muestra',
     state_input: 'Entrada {input}',
     state_link: 'Enlace Bluetooth abierto',
+    state_available: 'Accesible',
     state_never: 'El estado del dispositivo nunca muestra esto tras este comando: elige otra cosa.',
     state_seconds: 'Durante como máximo (segundos)',
     state_seconds_hint:
@@ -2627,6 +2693,17 @@ const es: Catalog = {
       '{sequence}, paso {step}: nada confirma {command}. Elige «En cuanto se envía el comando».',
     problem_step_unverified:
       '{sequence}, paso {step}: el estado de {device} no puede mostrar lo que espera el paso. Elige otra cosa.',
+    problem_condition_device_missing:
+      '{sequence}, paso {step}: la condición nombra un dispositivo que ya no está en el Hub.',
+    problem_condition_state_missing:
+      '{sequence}, paso {step}: {device} no puede tener el estado que nombra la condición.',
+    problem_condition_never_known:
+      '{sequence}, paso {step}: el Hub no conoce el estado de {device} que comprueba la condición.',
+    problem_condition_unknown_missing:
+      '{sequence}, paso {step}: elige qué hacer si no se conoce el estado.',
+    problem_condition_empty: '{sequence}, paso {step}: añade un paso en «Entonces» o en «Si no».',
+    problem_condition_power:
+      '{sequence}, paso {step}: {command} enciende o apaga {device}, y un paso bajo una condición no puede hacerlo.',
     problem_input_twice:
       '{sequence}, paso {step}: {device} cambia de entrada otra vez ({command}).',
     problem_switched_twice: '{sequence}, paso {step}: solo cuenta el primer punto Switched.',
@@ -3863,6 +3940,7 @@ const es: Catalog = {
     fan: 'Ventiladores',
     media_player: 'Reproductores',
     scene: 'Escenas y scripts',
+    climate: 'Termostatos',
     standard: 'Icono estándar',
     reset: 'Predeterminado',
     use: 'Usar este icono',
