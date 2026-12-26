@@ -2154,6 +2154,9 @@ fn gemini_gets_an_object_schema_for_json_arrays() {
 
     let commands = serde_json::to_value(schemars::schema_for!(CommandsBatchParams)).unwrap();
     assert_eq!(commands["properties"]["commands"]["type"], "array");
-    assert_eq!(commands["properties"]["commands"]["items"]["type"], "object");
+    assert_eq!(
+        commands["properties"]["commands"]["items"]["type"],
+        "object"
+    );
     assert_ne!(commands["properties"]["commands"]["items"], true);
 }
