@@ -1,0 +1,11 @@
+{
+  "channel": "pr:1035",
+  "kind": "pr",
+  "pr": 1035,
+  "branch": null,
+  "sha": "22e8f13d4ad540f069e5944699469b7e7a5748a4",
+  "run": 47,
+  "built_at": "2026-12-23T14:54:38Z",
+  "version": "4.0.1.47",
+  "platform": "v4-time64"
+}

@@ -1,0 +1,6 @@
+{
+  "version": "4.1.0.51",
+  "ota_installable": true,
+  "channel": "nightly",
+  "release_url": "https://github.com/Harmony-NG/harmony-ng/commits/main"
+}

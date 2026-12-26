@@ -1,0 +1,32 @@
+{
+  "builds": [
+    {
+      "kind": "nightly",
+      "channel": "nightly",
+      "pr": null,
+      "branch": null,
+      "folder": "nightly",
+      "title": "main",
+      "version": "4.1.0.51",
+      "sha": "9ea8bd72064a92a3931e7bf026d5474450cc5d0e",
+      "run": 51,
+      "built_at": "2026-12-26T09:03:22Z",
+      "platform": "v4-time64",
+      "size": 9264357
+    },
+    {
+      "kind": "pr",
+      "channel": "pr:1035",
+      "pr": 1035,
+      "branch": null,
+      "folder": "pr/1035",
+      "title": "feat(hub): U-Boot-NG, USB/network fastboot recovery for the Harmony Hub",
+      "version": "4.0.1.47",
+      "sha": "22e8f13d4ad540f069e5944699469b7e7a5748a4",
+      "run": 47,
+      "built_at": "2026-12-23T14:54:38Z",
+      "platform": "v4-time64",
+      "size": 8957847
+    }
+  ]
+}
