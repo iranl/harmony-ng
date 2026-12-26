@@ -400,9 +400,9 @@ int remote_plugin_catalog_download(const char *id, const char *out_path, char sh
     snprintf(url, sizeof(url), "%s", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pick, "url")));
     snprintf(sha_out, 65, "%s", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pick, "sha256")));
     cJSON_Delete(cat);
-    int rc = fetch(url, out_path, RF_BLOB_MAX_BYTES, PACKAGE_MAX_MS);
+    int rc = fetch(url, out_path, RF_PLUGIN_MAX_BYTES, PACKAGE_MAX_MS);
     if (rc != 0) {
-        snprintf(err, err_sz, rc == RUN_TOO_BIG ? "the package is larger than 1 MB" : "the package could not be downloaded");
+        snprintf(err, err_sz, rc == RUN_TOO_BIG ? "the package is larger than 4 MB" : "the package could not be downloaded");
         return rc == RUN_TOO_BIG ? 413 : 502;
     }
     return 0;

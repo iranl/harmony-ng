@@ -157,9 +157,11 @@ static uint8_t blob_start(const rf_frame_t *f) {
     if (g_is_ota_updating) return RF_BLOB_BUSY;
     if (size == 0 || size > RF_BLOB_MAX_BYTES) return RF_BLOB_TOO_LARGE;
     bool same = s_blob.resumable && s_blob.k == k && s_blob.size == size && s_blob.crc == crc;
+    /* a resume is checked again (external power, an unconfirmed system), except the room: the
+     * part already received holds its share of it */
+    uint8_t st = k->accept(fmt, size, crc);
+    if (st != RF_BLOB_OK && (!same || st != RF_BLOB_NO_SPACE)) return st;
     if (!same) {
-        uint8_t st = k->accept(fmt, size, crc);
-        if (st != RF_BLOB_OK) return st;
         blob_close(false);
         memset(s_bitmap, 0, sizeof(s_bitmap));
         memset(&s_blob, 0, sizeof(s_blob));
@@ -261,7 +263,8 @@ bool remote_blob_handle_frame(const rf_frame_t *f) {
                 status = s_blob.k->install(s_blob.k->path, &detail);
                 if (status != RF_BLOB_OK)
                     printf("[-] Blob kind %u not installed (status %u, %u)\n", (unsigned)s_blob.k->kind, status, detail);
-                blob_close(false);
+                /* taken off the cradle before the end: the whole file waits for the next START */
+                blob_close(status == RF_BLOB_NO_POWER);
             }
             s_end_status = status;
             s_end_detail = detail;

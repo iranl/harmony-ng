@@ -41,9 +41,12 @@ class Box:
         (self.dev / "ubi0_0").write_bytes(UBOOT)
         self.kernel.write_bytes(OLD)
         self.ng = ng
-        self.stub("ubiupdatevol", '[ -f "$T/cut.kernel" ] && { echo torn > "$1"; exit 1; }; cat "$2" > "$1"')
+        # a cut write leaves the volume torn, and UBI refuses to read it until a write works
+        self.stub("ubiupdatevol", '[ -f "$T/cut.kernel" ] && { echo torn > "$1"; echo "$1" > "$T/unreadable"; exit 1; }; '
+                                  'cat "$2" > "$1"; rm -f "$T/unreadable"')
         self.stub("reboot", 'touch "$T/rebooted"')
-        self.stub("bb", 'exec "$@"')
+        self.stub("bb", '[ -f "$T/unreadable" ] && [ "$1" != ubiupdatevol ] && '
+                        'case "$*" in *"$(cat "$T/unreadable")"*) exit 1 ;; esac; exec "$@"')
         self.stub("sync", ":")
         (self.k / "rootfs.sqfs").write_text("rootfs old")
         (self.k / "init").write_text("old init")
@@ -148,10 +151,16 @@ def main():
         b = box(ng)
         (b.t / "cut.kernel").touch()
         assert b.install("apply") == 5 and b.has("kernel.old") and not b.has("rootfs.sqfs.new")
+        # ...and the next try works: the kept kernel.old is the one that goes back if unconfirmed
+        (b.t / "cut.kernel").unlink()
+        b.bundle()
+        assert b.install("apply") == 0 and (b.k / "kernel.old").read_bytes() == OLD
+        assert b.boot() == ("new", "new") and b.boot() == ("old", "old")
         # refused, nothing changed
         b = box(ng)
         (b.d / "rootfs.sqfs").write_text("damaged")
         assert b.install("apply") == 1 and b.state() == ("old", "old") and not b.has("kernel.old")
+        assert not b.d.exists(), "a refused bundle stays on the data volume"
         b = box(ng)
         for v in b.ubi.iterdir():
             (v / "data_bytes").write_text("100\n")

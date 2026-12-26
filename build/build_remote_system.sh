@@ -22,7 +22,7 @@ done
 tr -d '\r' < "$SRC/system_install.sh" > "$T/install.sh"
 (cd "$T" && md5sum * > MD5SUMS)
 mkdir -p "$(dirname "$OUT")"
-# install.sh first: the remote unpacks it alone before the rest
+# install.sh and MD5SUMS first, for a reader of the tar; the remote unpacks it all at once
 (cd "$T" && tar --format=ustar --owner=0 --group=0 --numeric-owner --mode=755 \
     --mtime="@${SOURCE_DATE_EPOCH:-0}" -cf "$OUT" install.sh MD5SUMS $(ls | grep -vxE 'install.sh|MD5SUMS'))
 size=$(stat -c %s "$OUT")

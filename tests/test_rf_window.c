@@ -1,12 +1,13 @@
 /* The windowed sender (rf_send_windowed) against a radio with the CC2544's queue: it must never
  * overflow the queue (a refused frame costs a rewind), recover from a lost frame, count past
- * 65535 chunks (transfers above 1.7 MB), and fall back to the fixed pace with a radio that does
- * not report deliveries. Runs the real hub_rf sources (main renamed), /dev/rfspi is a socket pair. */
+ * 65535 chunks (transfers above 1.7 MB), fall back to the fixed pace with a radio that does
+ * not report deliveries, and leave the fixed pace when the reports only came late. Runs the real hub_rf sources (main renamed), /dev/rfspi is a socket pair. */
 #undef main
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 #include "rf_ota.h"
 #include "rf_spi.h"
@@ -81,6 +82,19 @@ static bool transfer(uint32_t chunks) {
     return ok;
 }
 
+static void *reports_later(void *arg) {
+    (void)arg;
+    usleep(150000); /* after the sender's 100 ms without a report */
+    s_reports = 1;
+    return NULL;
+}
+
+static double now_s(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec + t.tv_nsec / 1e9;
+}
+
 int main(void) {
     int sv[2];
     if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv)) return 1;
@@ -97,6 +111,14 @@ int main(void) {
     s_reports = 0;
     CHECK(transfer(400), "a radio without delivery reports: no fixed pace");
     CHECK(s_refused == 0, "fixed pace: %u frames refused", s_refused);
+    /* the first report after 150 ms: 3000 chunks at the fixed 3 ms would take 9 s */
+    pthread_t c;
+    pthread_create(&c, NULL, reports_later, NULL);
+    double t0 = now_s();
+    CHECK(transfer(3000), "reports from 150 ms on: did not arrive");
+    double el = now_s() - t0;
+    pthread_join(c, NULL);
+    CHECK(el < 4.0, "reports from 150 ms on: %.1f s, still at the fixed pace", el);
 
     printf(s_failures ? "test_rf_window: %d FAILED\n" : "test_rf_window: OK\n", s_failures);
     fflush(stdout);

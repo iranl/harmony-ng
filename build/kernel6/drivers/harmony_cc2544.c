@@ -309,7 +309,7 @@ static irqreturn_t cc2544_irq(int irq, void *data)
 static irqreturn_t cc2544_irq_thread(int irq, void *data)
 {
 	struct cc2544 *c = data;
-	int n;
+	int n, empty = 0, ret;
 
 	for (n = 0; gpiod_get_value_cansleep(c->dc); n++) {
 		if (n == DRAIN_MAX) {
@@ -321,8 +321,16 @@ static irqreturn_t cc2544_irq_thread(int irq, void *data)
 			usleep_range(500, 1000);
 			n = 0;
 		}
-		if (cc2544_xfer(c, NULL, 0) < 0)
+		ret = cc2544_xfer(c, NULL, 0);
+		if (ret < 0)
 			break;
+		/* a chip that hangs with the line high: the thread must end, disable_irq() and
+		 * free_irq() (suspend, shutdown, remove) wait for it */
+		empty = ret ? 0 : empty + 1;
+		if (empty == DRAIN_MAX) {
+			dev_warn_ratelimited(&c->spi->dev, "line high, %d reads without a frame\n", empty);
+			break;
+		}
 	}
 	if (c->var->mask_irq_in_handler)
 		enable_irq(irq);

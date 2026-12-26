@@ -7,7 +7,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/sysinfo.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -67,6 +69,13 @@ static const remote_blob_kind_t s_kind = { RF_BLOB_KIND_SYSTEM, SYS_PART, accept
 void remote_system_init(void) {
     unlink(SYS_PART); /* of an earlier run: its chunk list is gone, it cannot be resumed */
     s_unconfirmed = access(SYS_BY_RF, F_OK) == 0 && access(SYS_UNCONFIRMED, F_OK) == 0;
+    /* system.new of a refused or cut install, from before this boot (a running install.sh apply
+     * changes it after the boot) */
+    struct stat st;
+    struct sysinfo si;
+    if (stat(SYS_NEW, &st) == 0 && sysinfo(&si) == 0 && st.st_mtime < time(NULL) - si.uptime &&
+        system("rm -rf " SYS_NEW) != 0)
+        printf("[!] System update: " SYS_NEW " not removed\n");
     /* confirmed by something else (the USB installer), or a cut after the confirm's first sync:
      * a later unconfirmed update would write this kernel.old back next to a newer root file system */
     if (access(SYS_UNCONFIRMED, F_OK) != 0 && access(SYS_DIR "/rootfs.sqfs.new", F_OK) != 0 &&

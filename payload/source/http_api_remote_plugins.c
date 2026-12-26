@@ -566,23 +566,15 @@ int remote_plugins_install_file(int slot, const char *tar_path, const char *want
         if (lstat(p, &ps) == 0 && now - ps.st_mtime > STAGE_MAX_AGE_S) unlink(p);
     }
     if (d) closedir(d);
-    if (!tmp_room((uint64_t)st.st_size)) {
-        snprintf(err, err_sz, "not enough free RAM on the Hub to stage the package");
-        status = 507;
-        goto out;
-    }
+    /* the unpacked tree (up to 8 MB of RAM) is checked: it goes before the package is staged, and
+     * the package is moved, not copied (both in /tmp) */
+    remove_tree(dir);
     char staged[160];
     snprintf(staged, sizeof(staged), RF_PLUGIN_STAGE_DIR "/%s-%u.%u.%u.tar.gz", m.id, m.ver[0], m.ver[1], m.ver[2]);
-    if (strcmp(staged, tar_path) != 0) {
-        size_t len = 0;
-        char *data = read_file_text_alloc(tar_path, RF_PLUGIN_MAX_BYTES + 1, &len);
-        int ok = data && len == (size_t)st.st_size && atomic_file_write(staged, data, len) == 0;
-        free(data);
-        if (!ok) {
-            snprintf(err, err_sz, "cannot stage the package");
-            status = 500;
-            goto out;
-        }
+    if (strcmp(staged, tar_path) != 0 && rename(tar_path, staged) != 0) {
+        snprintf(err, err_sz, "cannot stage the package");
+        status = 500;
+        goto out;
     }
     char path[320];
     snprintf(path, sizeof(path), "/api/rf/plugin-install?slot=%d&id=%s&path=%s", slot, m.id, staged);

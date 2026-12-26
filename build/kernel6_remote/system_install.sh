@@ -72,23 +72,41 @@ write_kernel() {
     return 1
 }
 
+# kernel.old only when this run saved it: one kept by an earlier failed kernel write is the last
+# good kernel on the remote
 undo() {
-    rm -f "$K/rootfs.sqfs.staged" "$K/rootfs.staged.kernel" "$K/kernel.old" "$K/kernel.old.md5" "$K/system.rf"
+    rm -f "$K/rootfs.sqfs.staged" "$K/rootfs.staged.kernel" "$K/system.rf"
+    [ "$saved" = 1 ] && rm -f "$K/kernel.old" "$K/kernel.old.md5"
     rm -rf "$D"
     sync
 }
 
 apply() {
-    check
+    (check) || { rc=$?; rm -rf "$D"; exit $rc; }
     rm -f "$K/rootfs.sqfs.new" "$K/rootfs.sqfs.failed" "$K/system.rf"
-    # the running kernel, with the length its header gives (an update leaves nothing else behind it)
-    $B cat "$DEV/$KV" > "$K/kernel.old" && md5 "$K/kernel.old" > "$K/kernel.old.md5" ||
-        { undo; refuse $ERR_SPACE "the running kernel was not saved"; }
-    # init first: the new one runs with the old kernel too, and it is what takes a staged image
+    saved=0
+    if [ -s "$K/kernel.old" ] && [ "$(md5 "$K/kernel.old")" = "$($B cat "$K/kernel.old.md5" 2>/dev/null)" ] &&
+       ! $B head -c 64 "$DEV/$KV" >/dev/null 2>&1; then
+        # UBI does not read a volume whose update was cut: the kernel kept by that failure stays
+        say "the kernel volume cannot be read: the kept kernel.old stays"
+    else
+        # the whole running kernel volume (a kernel and what an update left behind it)
+        saved=1
+        $B cat "$DEV/$KV" > "$K/kernel.old" && md5 "$K/kernel.old" > "$K/kernel.old.md5" ||
+            { undo; refuse $ERR_SPACE "the running kernel was not saved"; }
+    fi
+    # init first: the new one runs with the old kernel too, and it is what takes a staged image.
+    # All copies flushed before the first rename: UBIFS does not write a file's data out on a
+    # rename, and a cut could leave an empty /kernel6/init
+    names=
     for f in usb_gadget.sh layout.sh init; do
         [ -s "$D/$f" ] || continue
-        { cp "$D/$f" "$K/$f.tmp" && chmod 755 "$K/$f.tmp" && mv -f "$K/$f.tmp" "$K/$f"; } ||
-            { undo; refuse $ERR_SPACE "$f was not written"; }
+        { cp "$D/$f" "$K/$f.tmp" && chmod 755 "$K/$f.tmp"; } || { undo; refuse $ERR_SPACE "$f was not written"; }
+        names="$names $f"
+    done
+    sync
+    for f in $names; do
+        mv -f "$K/$f.tmp" "$K/$f" || { undo; refuse $ERR_SPACE "$f was not written"; }
     done
     { mv -f "$D/rootfs.sqfs" "$K/rootfs.sqfs.staged" &&
       echo "$(md5 "$D/uImage") $(size_of "$D/uImage")" > "$K/rootfs.staged.kernel"; } ||

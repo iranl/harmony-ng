@@ -722,9 +722,10 @@ class Confirm(Base):
     MARK = "/mnt/data/kernel6/rootfs.unconfirmed"
 
     def test_confirms_when_the_current_image_booted(self):
-        r = self.inst.r = FakeRemote({self.KEY: b"/kernel6/rootfs.sqfs\n", self.MARK: b""})
+        # with what an update over RF keeps until its confirm (a later fallback would use it)
+        r = self.inst.r = FakeRemote({self.KEY: b"/kernel6/rootfs.sqfs\n", **{f"/mnt/data/kernel6/{f}": b"" for f in irk.CONFIRM_FILES}})
         self.assertTrue(self.inst.confirm())
-        self.assertNotIn(self.MARK, r.files)
+        self.assertFalse(set(r.files) & {f"/mnt/data/kernel6/{f}" for f in irk.CONFIRM_FILES})
 
     def test_does_not_confirm_on_the_fallback_image(self):
         r = self.inst.r = FakeRemote({self.KEY: b"/kernel6/rootfs.sqfs.old\n", self.MARK: b""})
@@ -750,9 +751,9 @@ class WaitBack(Base):
     def test_confirms_the_new_image(self):
         r = self.inst.r
         r.files.update({self.KEY: b"/kernel6/rootfs.sqfs\n", "/mnt/data/kernel6/rootfs.sqfs": b"rootfs-new",
-                        "/mnt/data/kernel6/rootfs.unconfirmed": b""})
+                        **{f"/mnt/data/kernel6/{f}": b"" for f in irk.CONFIRM_FILES}})
         self.inst.wait_back()
-        self.assertNotIn("/mnt/data/kernel6/rootfs.unconfirmed", r.files)
+        self.assertFalse(set(r.files) & {f"/mnt/data/kernel6/{f}" for f in irk.CONFIRM_FILES})
 
     def test_rerun_after_a_revert_is_not_confirmed(self):
         # init reverted: the previous image is rootfs.sqfs again (and booted), the new one .failed
@@ -786,9 +787,9 @@ class FirstSwitch(Base):
         # the boot: data volume at /mnt/data, .new promoted, mark set
         r.release = "6.18.65-harmony"
         r.files.update({self.KEY: b"/kernel6/rootfs.sqfs\n", "/mnt/data/kernel6/rootfs.sqfs": b"rootfs-new",
-                        "/mnt/data/kernel6/rootfs.unconfirmed": b""})
+                        **{f"/mnt/data/kernel6/{f}": b"" for f in irk.CONFIRM_FILES}})
         self.inst.wait_back()
-        self.assertNotIn("/mnt/data/kernel6/rootfs.unconfirmed", r.files)
+        self.assertFalse(set(r.files) & {f"/mnt/data/kernel6/{f}" for f in irk.CONFIRM_FILES})
 
     def test_stock_under_ubootng_keeps_it_and_writes_linux(self):
         """the way back to stock kept U-Boot-NG, which starts the stock kernel from "linux": the switch
