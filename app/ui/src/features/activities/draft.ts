@@ -3,6 +3,7 @@ import { commandOf, POWER_NAMES, type PowerAction } from '../../lib/services/dev
 import type { Activity, ActivityStep, Device } from '../../lib/services/types';
 import {
   activityDeviceIds,
+  allSteps,
   commandMissing,
   commandStep,
   isPowerStep,
@@ -12,6 +13,15 @@ import {
   stepUsesCommand,
   withCommand,
 } from './sequence';
+import {
+  branchesEmpty,
+  conditionLeaves,
+  leafDevice,
+  neverKnown,
+  stateRefused,
+  unknownChosen,
+} from './conditions';
+import { hasLostState, hasLostWait, stepPowers, withoutLostWait } from './step-rules';
 
 /**
  * An activity being edited: what the editor changes, and the stored activity's other fields,
@@ -110,7 +120,7 @@ export function inputCommands(device: Device): string[] {
   return device.commands.filter(isInputCommand).map((command) => commandOf(command).name);
 }
 
-/** Of the activity's devices that have inputs, how many switch to one. */
+/** Of the activity's devices that have inputs, how many switch to one, under a condition or not. */
 export function inputCount(
   draft: ActivityDraft,
   devices: readonly Device[],
@@ -118,7 +128,7 @@ export function inputCount(
   const withInputs = draftDevices(draft, devices).filter(
     (device) => inputCommands(device).length > 0,
   );
-  const set = withInputs.filter((device) => deviceInput(draft, device) !== null).length;
+  const set = withInputs.filter((device) => sendsInput(draft.startSequence, device)).length;
   return { set, total: withInputs.length };
 }
 
@@ -128,7 +138,17 @@ function inputStepIndex(steps: readonly ActivityStep[], device: Device): number 
   return steps.findIndex((step) => stepUsesCommand(step, device.id, inputs));
 }
 
-/** The input the activity switches the device to, `null` when none. */
+/** Whether a step switches the device to an input, those in the branches of an If step included. */
+function sendsInput(steps: readonly ActivityStep[], device: Device): boolean {
+  return inputStepIndex(allSteps(steps), device) >= 0;
+}
+
+/** Whether only a step under a condition switches the device to an input. */
+export function inputInCondition(draft: ActivityDraft, device: Device): boolean {
+  return deviceInput(draft, device) === null && sendsInput(draft.startSequence, device);
+}
+
+/** The input the activity switches the device to whatever a condition says, `null` when none. */
 export function deviceInput(draft: ActivityDraft, device: Device): string | null {
   const index = inputStepIndex(draft.startSequence, device);
   return index < 0 ? null : (draft.startSequence[index].command ?? null);
@@ -148,7 +168,7 @@ export function withDeviceInput(
   const index = inputStepIndex(next, device);
   if (index >= 0) {
     if (input === null) next.splice(index, 1);
-    else next[index] = withCommand(next[index], device.id, input);
+    else next[index] = withoutLostWait(withCommand(next[index], device.id, input), device);
     return next;
   }
   if (input === null) return next;
@@ -273,7 +293,8 @@ export function proposeInputs(
   let startSequence = draft.startSequence;
   const proposed = new Map<string, string>();
   for (const device of chosen) {
-    if (inputStepIndex(startSequence, device) >= 0) continue;
+    // One under a condition is the user's answer too: a second one would defeat the condition.
+    if (sendsInput(startSequence, device)) continue;
     const input = proposedInput(
       device,
       chosen.filter((other) => other !== device),
@@ -307,6 +328,14 @@ export type ProblemCode =
   | 'step_command_missing'
   | 'step_command_unknown'
   | 'step_device_outside'
+  | 'step_unconfirmed'
+  | 'step_unverified'
+  | 'condition_device_missing'
+  | 'condition_state_missing'
+  | 'condition_never_known'
+  | 'condition_unknown_missing'
+  | 'condition_empty'
+  | 'condition_power'
   | 'input_twice'
   | 'switched_twice';
 
@@ -321,10 +350,96 @@ export interface DraftProblem {
   readonly command?: string;
 }
 
+/**
+ * The checks of one command step, its device and its command; the device when the Hub has it. A
+ * step in a branch of an If step is reported at that step (`at`).
+ */
+function checkCommand(
+  draft: ActivityDraft,
+  step: ActivityStep,
+  devices: readonly Device[] | null,
+  rules: boolean,
+  at: Pick<DraftProblem, 'sequence' | 'step'>,
+  problems: DraftProblem[],
+): Device | undefined {
+  const command = step.command ?? '';
+  if (stepKind(step) !== 'command' || RAW_BT.test(command) || devices === null) return undefined;
+  const device = devices.find((candidate) => candidate.id === step.deviceId);
+  if (!device) {
+    problems.push({ level: 'error', code: 'step_device_missing', command, ...at });
+    return undefined;
+  }
+  const known = device.commands.map((command) => commandOf(command).name);
+  if (!known.some((name) => name.toLowerCase() === command.toLowerCase())) {
+    problems.push({
+      level: 'warning',
+      code: 'step_command_unknown',
+      device: device.name,
+      command,
+      ...at,
+    });
+  } else if (rules && hasLostWait(step, device)) {
+    problems.push({ level: 'warning', code: 'step_unconfirmed', command, ...at });
+  } else if (rules && hasLostState(step, device)) {
+    problems.push({ level: 'warning', code: 'step_unverified', device: device.name, ...at });
+  }
+  // Power Off has no devices of its own: its steps may name any device.
+  if (draft.id !== POWER_OFF_ID && !draft.deviceIds.includes(device.id)) {
+    problems.push({ level: 'warning', code: 'step_device_outside', device: device.name, ...at });
+  }
+  return device;
+}
+
+/**
+ * The checks of an If step and of every step in its branches, all reported at it, each problem
+ * once. What stops the save is what the Hub refuses (docs/API.md 4.6c).
+ */
+function checkCondition(
+  draft: ActivityDraft,
+  step: ActivityStep,
+  devices: readonly Device[] | null,
+  rules: boolean,
+  at: Pick<DraftProblem, 'sequence' | 'step'>,
+): DraftProblem[] {
+  const problems: DraftProblem[] = [];
+  const add = (
+    level: DraftProblem['level'],
+    code: ProblemCode,
+    named: Pick<DraftProblem, 'device' | 'command'> = {},
+  ) => problems.push({ level, code, ...named, ...at });
+  const checkIf = (condition: ActivityStep) => {
+    for (const leaf of conditionLeaves(condition.when)) {
+      if (devices === null) break;
+      const device = devices.find(({ id }) => id === leafDevice(leaf));
+      if (!device) add('error', 'condition_device_missing');
+      else if (stateRefused(leaf, device)) {
+        add('error', 'condition_state_missing', { device: device.name });
+      } else if (neverKnown(leaf, device)) {
+        add('warning', 'condition_never_known', { device: device.name });
+      }
+    }
+    if (!unknownChosen(condition)) add('error', 'condition_unknown_missing');
+    if (branchesEmpty(condition)) add('error', 'condition_empty');
+  };
+  for (const inner of allSteps([step])) {
+    if (stepKind(inner) === 'if') checkIf(inner);
+    else if (commandMissing(inner)) add('error', 'step_command_missing');
+    else {
+      const device = checkCommand(draft, inner, devices, rules, at, problems);
+      if (device && stepPowers(inner, device)) {
+        add('error', 'condition_power', { device: device.name, command: inner.command });
+      }
+    }
+  }
+  const texts = problems.map((problem) => JSON.stringify(problem));
+  return problems.filter((_, index) => texts.indexOf(texts[index]!) === index);
+}
+
 function checkSequence(
   draft: ActivityDraft,
   sequence: 'start' | 'stop',
   devices: readonly Device[] | null,
+  rules: boolean,
 ): DraftProblem[] {
   const steps = sequence === 'start' ? draft.startSequence : draft.stopSequence;
   const problems: DraftProblem[] = [];
@@ -340,28 +455,13 @@ function checkSequence(
       problems.push({ level: 'error', code: 'step_command_missing', ...at });
       return;
     }
-    if (kind !== 'command') return;
-    const command = step.command ?? '';
-    if (RAW_BT.test(command) || devices === null) return;
-    const device = devices.find((candidate) => candidate.id === step.deviceId);
-    if (!device) {
-      problems.push({ level: 'error', code: 'step_device_missing', command, ...at });
+    if (kind === 'if') {
+      problems.push(...checkCondition(draft, step, devices, rules, at));
       return;
     }
-    const known = device.commands.map((command) => commandOf(command).name);
-    if (!known.some((name) => name.toLowerCase() === command.toLowerCase())) {
-      problems.push({
-        level: 'warning',
-        code: 'step_command_unknown',
-        device: device.name,
-        command,
-        ...at,
-      });
-    }
-    // Power Off has no devices of its own: its steps may name any device.
-    if (draft.id !== POWER_OFF_ID && !draft.deviceIds.includes(device.id)) {
-      problems.push({ level: 'warning', code: 'step_device_outside', device: device.name, ...at });
-    }
+    const command = step.command ?? '';
+    const device = checkCommand(draft, step, devices, rules, at, problems);
+    if (!device) return;
     const isInput = inputCommands(device).some(
       (name) => name.toLowerCase() === command.toLowerCase(),
     );
@@ -385,11 +485,13 @@ function checkSequence(
 /**
  * The checks made before a save: a name, devices the Hub still has, steps that name a device
  * and a command it has, one input per device. Errors first. Without the Hub's devices (`null`,
- * not read yet or not readable) the checks that need them are left out rather than failed.
+ * not read yet or not readable) the checks that need them are left out rather than failed. `rules`:
+ * the Hub runs the rules of a step (`hasStepRules`), which are then checked too.
  */
 export function checkDraft(
   draft: ActivityDraft,
   devices: readonly Device[] | null,
+  rules = false,
 ): DraftProblem[] {
   const problems: DraftProblem[] = [];
   if (draft.name.trim() === '') problems.push({ level: 'error', code: 'name_missing' });
@@ -399,8 +501,26 @@ export function checkDraft(
     }
   }
   problems.push(
-    ...checkSequence(draft, 'start', devices),
-    ...checkSequence(draft, 'stop', devices),
+    ...checkSequence(draft, 'start', devices, rules),
+    ...checkSequence(draft, 'stop', devices, rules),
   );
   return problems.sort((a, b) => (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1));
+}
+
+/**
+ * Whether the draft has a warning the stored activity did not have. A step that only moved keeps
+ * its warnings: they are compared without its position.
+ */
+export function hasNewWarning(
+  draft: ActivityDraft,
+  saved: ActivityDraft,
+  devices: readonly Device[] | null,
+  rules = false,
+): boolean {
+  const warnings = (of: ActivityDraft) =>
+    checkDraft(of, devices, rules)
+      .filter(({ level }) => level === 'warning')
+      .map((warning) => JSON.stringify({ ...warning, step: undefined }));
+  const known = warnings(saved);
+  return warnings(draft).some((warning) => !known.includes(warning));
 }

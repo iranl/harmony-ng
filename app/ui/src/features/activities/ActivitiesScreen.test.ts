@@ -1,7 +1,7 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { cleanup, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { SnackbarService } from '../../lib/components/snackbar.svelte.js';
 import { routerContext } from '../../lib/router/context';
 import { createRouter } from '../../lib/router/router.svelte';
@@ -19,6 +19,7 @@ import type {
 import { FakeWebSocket } from '../../test/fixtures/fakeWebSocket';
 import { rfStatusFixture } from '../../test/fixtures/rfStatus';
 import { activityIconPaths } from '../../lib/icons/item-icons';
+import { rememberSlot } from '../settings/remotes/remote-page';
 import ActivitiesScreen from './ActivitiesScreen.svelte';
 
 const inventory: Inventory = {
@@ -73,6 +74,8 @@ interface Options {
   /** A real store: the screen then goes through a real activity control, as in the app. */
   hub?: HubStore;
   rfStatus?: RfStatusEvent | null;
+  /** A wide window: the rows show all their buttons. */
+  wide?: boolean;
 }
 
 function renderScreen(options: Options = {}) {
@@ -100,7 +103,7 @@ function renderScreen(options: Options = {}) {
     expectTransition: vi.fn(),
     rfStatus: options.rfStatus ?? null,
   };
-  render(ActivitiesScreen, {
+  const { unmount } = render(ActivitiesScreen, {
     context: routerContext(router),
     props: {
       http: http as unknown as HubHttpClient,
@@ -111,9 +114,10 @@ function renderScreen(options: Options = {}) {
       control: options.hub
         ? new ActivityControl(options.hub, http as unknown as HubHttpClient)
         : control,
+      wide: { current: options.wide ?? false },
     },
   });
-  return { http, posts, navigate, snackbar, control };
+  return { http, posts, navigate, snackbar, control, unmount };
 }
 
 const rows = () => within(screen.getByRole('list', { name: 'All activities' }));
@@ -276,31 +280,41 @@ describe('ActivitiesScreen', () => {
     expect(fetchState).toHaveBeenCalledWith('/api/activity', { timeoutMs: 3000 });
   });
 
-  it('opens the editor, a copy and the Power Off steps', async () => {
-    const { navigate } = renderScreen();
+  it('has Start and the way to the editor only, and opens a new activity', async () => {
+    const { navigate } = renderScreen({ rfStatus: rfStatusFixture as RfStatusEvent });
 
     await userEvent.click(await screen.findByRole('button', { name: 'New activity' }));
-    await userEvent.click(screen.getByRole('button', { name: 'More for Watch TV' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
-    await userEvent.click(screen.getByRole('button', { name: 'More for Music' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
-    await userEvent.click(screen.getByRole('button', { name: 'More for Power Off' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Edit the power-off steps' }));
 
-    expect(navigate.mock.calls.map(([path]) => path)).toEqual([
-      '/activities/new',
-      '/activities/1/edit',
-      '/activities/new/2',
-      '/activities/-1/edit',
-    ]);
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/activities/new');
+    expect(
+      rows()
+        .getAllByRole('button')
+        .map((button) => button.title),
+    ).toEqual(['Start Watch TV', 'Start Music']);
+  });
+
+  it('shows the moves in place of Start while Reorder is on', async () => {
+    renderScreen({ running });
+
+    const reorder = await screen.findByRole('button', { name: 'Reorder' });
+    expect(reorder).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(reorder);
+
+    expect(reorder).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      rows()
+        .getAllByRole('button')
+        .map((button) => button.title),
+    ).toEqual(['Move Watch TV up', 'Move Watch TV down', 'Move Music up', 'Move Music down']);
+    await userEvent.click(reorder);
+    expect(rows().getByRole('button', { name: 'Start Music' })).toBeInTheDocument();
   });
 
   it('moves an activity down by saving the whole activity with its new order', async () => {
     const { posts, http } = renderScreen();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'More for Watch TV' }));
-    expect(screen.getByRole('menuitem', { name: 'Move up' })).toBeDisabled();
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Move down' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Reorder' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Move Watch TV down' }));
 
     expect(posts).toEqual([
       {
@@ -329,7 +343,7 @@ describe('ActivitiesScreen', () => {
 
   it('saves what the Hub stores now when Retry resends a reorder', async () => {
     const { posts, http, snackbar } = renderScreen();
-    await screen.findByRole('button', { name: 'More for Watch TV' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Reorder' }));
     // Meanwhile another client renamed Music: the list read back after the failure has it.
     const renamed = list();
     renamed.activities = renamed.activities.map((activity) =>
@@ -339,8 +353,7 @@ describe('ActivitiesScreen', () => {
       path === '/api/inventory' ? inventory : renamed,
     );
     http.post.mockRejectedValueOnce(new HubError('network', 'Cannot reach the Hub'));
-    await userEvent.click(screen.getByRole('button', { name: 'More for Watch TV' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Move down' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Move Watch TV down' }));
     await vi.waitFor(() => expect(snackbar.current?.message).toContain('Cannot reach the Hub'));
 
     const retry = snackbar.current?.action;
@@ -352,60 +365,33 @@ describe('ActivitiesScreen', () => {
     expect(posts[0].body).toMatchObject({ id: '2', name: 'Music room', order: 1 });
   });
 
-  it('changes the icon from the list, saved at once', async () => {
-    const { posts, snackbar } = renderScreen();
-
-    await userEvent.click(await screen.findByRole('button', { name: 'More for Music' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Change icon' }));
-    const sheet = screen.getByRole('dialog', { name: 'Change icon' });
-    await userEvent.click(within(sheet).getByRole('radio', { name: 'Night' }));
-
-    expect(posts).toEqual([
-      { path: '/api/activity-save', body: expect.objectContaining({ id: '2', icon: 'night.png' }) },
-    ]);
-    expect(snackbar.current?.message).toBe('Icon of Music changed');
+  it('opens an activity’s keys on the first remote, or on the last one edited', async () => {
+    onTestFinished(() => localStorage.clear());
+    for (const slot of [1, 2]) {
+      const { navigate } = renderScreen({
+        rfStatus: rfStatusFixture as RfStatusEvent,
+        wide: true,
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Buttons of Music' }));
+      expect(navigate).toHaveBeenLastCalledWith(`/settings/remotes/${slot}/buttons/2`);
+      cleanup();
+      rememberSlot(2);
+    }
   });
 
-  it('opens an activity’s keys on the remote picked among those paired', async () => {
-    const { navigate } = renderScreen({ rfStatus: rfStatusFixture as RfStatusEvent });
+  it('opens the editor from the row itself, which never starts the activity', async () => {
+    const { control } = renderScreen();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'More for Music' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Buttons' }));
-    const sheet = screen.getByRole('dialog', { name: 'Keys of Music on which remote?' });
-    expect(within(sheet).getByRole('button', { name: /Harmony Ultimate/ })).toBeInTheDocument();
-    await userEvent.click(within(sheet).getByRole('button', { name: /Harmony Companion/ }));
-
-    expect(navigate).toHaveBeenCalledWith('/settings/remotes/2/buttons/2');
-    expect(screen.queryByRole('dialog', { name: /on which remote/ })).toBeNull();
-  });
-
-  it('opens the keys at once with one remote, and offers no Buttons entry without one', async () => {
-    const one = { ...rfStatusFixture, slots: rfStatusFixture.slots.slice(1, 2) } as RfStatusEvent;
-    const { navigate } = renderScreen({ rfStatus: one });
-
-    await userEvent.click(await screen.findByRole('button', { name: 'More for Music' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Buttons' }));
-    expect(navigate).toHaveBeenCalledWith('/settings/remotes/2/buttons/2');
-
-    document.body.innerHTML = '';
-    renderScreen({ rfStatus: { ...rfStatusFixture, slots: [] } as RfStatusEvent });
-    await userEvent.click(await screen.findByRole('button', { name: 'More for Music' }));
-    expect(screen.queryByRole('menuitem', { name: 'Buttons' })).toBeNull();
-  });
-
-  it('deletes an activity only once confirmed', async () => {
-    const { posts } = renderScreen();
-
-    await userEvent.click(await screen.findByRole('button', { name: 'More for Music' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
-    const dialog = screen.getByRole('alertdialog', { name: 'Delete Music?' });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(posts).toEqual([]);
-
-    await userEvent.click(screen.getByRole('button', { name: 'More for Music' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    expect(posts).toEqual([{ path: '/api/activity-delete', body: { id: '2' } }]);
+    const row = await screen.findByRole('link', { name: /^Music/ });
+    expect(row).toHaveAttribute('href', '#/activities/2/edit');
+    // The buttons are beside the link, not in it: a click on one never opens the editor.
+    expect(within(row).queryAllByRole('button')).toEqual([]);
+    expect(screen.getByRole('link', { name: /^Power Off/ })).toHaveAttribute(
+      'href',
+      '#/activities/-1/edit',
+    );
+    await userEvent.click(row);
+    expect(control.startActivity).not.toHaveBeenCalled();
   });
 
   it('lets the user role run activities, and nothing more', async () => {
@@ -413,7 +399,9 @@ describe('ActivitiesScreen', () => {
 
     expect(await screen.findByRole('button', { name: 'Start Music' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'New activity' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^More for/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reorder' })).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(document.querySelector('.chevron')).toBeNull();
   });
 
   it('says when the list cannot be read and reads it again on Retry', async () => {
@@ -447,20 +435,183 @@ describe('ActivitiesScreen', () => {
     expect(http.get).toHaveBeenLastCalledWith('/api/activities');
   });
 
-  it('reads the list again and confirms when Retry deletes after a failure', async () => {
-    const { http, snackbar } = renderScreen();
-    http.post.mockRejectedValueOnce(new HubError('http', 'Activity is running'));
-    await userEvent.click(await screen.findByRole('button', { name: 'More for Music' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    expect(snackbar.current?.message).toBe('Could not delete Music: Activity is running');
+  describe('on a wide window', () => {
+    /** A Hub that stores the orders it is sent, with three activities. */
+    async function renderWide(options: Options = {}) {
+      const stored = list();
+      stored.activities.push({ ...stored.activities[1]!, id: '3', name: 'Radio', order: 3 });
+      const screenOf = renderScreen({ ...options, wide: true, activities: stored });
+      screenOf.http.get.mockImplementation(async (path: string) =>
+        path === '/api/inventory'
+          ? inventory
+          : { ...stored, activities: [...stored.activities].sort((a, b) => a.order - b.order) },
+      );
+      const store = async (path: string, body: unknown) => {
+        screenOf.posts.push({ path, body });
+        const { id, order } = body as { id: string; order: number };
+        stored.activities = stored.activities.map((activity) =>
+          activity.id === id ? { ...activity, order } : activity,
+        );
+        return { ok: true };
+      };
+      screenOf.http.post.mockImplementation(store);
+      await screen.findByRole('button', { name: /^(Start|Turn off) Watch TV$/ });
+      const orders = () => stored.activities.map(({ name, order }) => [name, order]);
+      /** Holds the answer to the next change, until the function returned is called. */
+      const holdNext = (): (() => void) => {
+        let answer = (): void => {};
+        const held = new Promise<void>((resolve) => (answer = resolve));
+        screenOf.http.post.mockImplementationOnce(async (path, body) => {
+          await held;
+          return store(path, body);
+        });
+        return answer;
+      };
+      return { ...screenOf, stored, orders, holdNext };
+    }
+    const names = () =>
+      rows()
+        .getAllByRole('listitem')
+        .map((row) => row.querySelector('.title')?.textContent);
 
-    const reads = http.get.mock.calls.length;
-    // The snackbar host closes it when its action is chosen.
-    const retry = snackbar.current?.action;
-    snackbar.dismiss();
-    retry?.onclick();
-    await vi.waitFor(() => expect(snackbar.current?.message).toBe('Music deleted'));
-    expect(http.get.mock.calls.length).toBeGreaterThan(reads);
+    it('names every button after its activity, tooltip included, and has no menu', async () => {
+      await renderWide({ rfStatus: rfStatusFixture as RfStatusEvent });
+
+      const buttons = within(rows().getAllByRole('listitem')[1]!).getAllByRole('button');
+      expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
+        'Start Music',
+        'Buttons of Music',
+        'Move Music up',
+        'Move Music down',
+      ]);
+      for (const button of buttons) expect(button.title).toBe(button.getAttribute('aria-label'));
+      expect(screen.queryByRole('button', { name: 'Reorder' })).toBeNull();
+    });
+
+    it('offers no keys to edit without a remote', async () => {
+      await renderWide();
+
+      expect(screen.queryByRole('button', { name: 'Buttons of Music' })).toBeNull();
+    });
+
+    it('keeps every quick move, and the focus on the button of the moved row', async () => {
+      const { posts, orders, holdNext } = await renderWide();
+      // The Hub takes its time over the first save: the other moves come meanwhile.
+      const answer = holdNext();
+
+      const down = screen.getByRole('button', { name: 'Move Watch TV down' });
+      down.focus();
+      await userEvent.keyboard('{Enter}');
+      expect(names()).toEqual(['Music', 'Watch TV', 'Radio']);
+      expect(down).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      expect(names()).toEqual(['Music', 'Radio', 'Watch TV']);
+      expect(down).toHaveFocus();
+      expect(posts).toEqual([]);
+
+      // At the end the button does nothing more, and still keeps the focus.
+      expect(down).toHaveAttribute('aria-disabled', 'true');
+      await userEvent.keyboard('{Enter}');
+      expect(names()).toEqual(['Music', 'Radio', 'Watch TV']);
+
+      answer();
+      await vi.waitFor(() =>
+        expect(orders()).toEqual([
+          ['Watch TV', 3],
+          ['Music', 1],
+          ['PowerOff', 0],
+          ['Radio', 2],
+        ]),
+      );
+      expect(names()).toEqual(['Music', 'Radio', 'Watch TV']);
+      expect(down).toHaveFocus();
+    });
+
+    it('puts the rows back when the Hub refuses a move, and Retry makes all of it', async () => {
+      const { http, stored, snackbar } = await renderWide();
+      http.post.mockRejectedValueOnce(new HubError('network', 'Cannot reach the Hub'));
+
+      await userEvent.click(screen.getByRole('button', { name: 'Move Radio up' }));
+      await vi.waitFor(() => expect(snackbar.current?.message).toContain('Cannot reach the Hub'));
+      expect(names()).toEqual(['Watch TV', 'Music', 'Radio']);
+
+      snackbar.current?.action?.onclick();
+      await vi.waitFor(() => expect(names()).toEqual(['Watch TV', 'Radio', 'Music']));
+      await vi.waitFor(() =>
+        expect(stored.activities.find(({ name }) => name === 'Radio')?.order).toBe(2),
+      );
+    });
+
+    it('saves a later move too when the user leaves the page before the first is stored', async () => {
+      const { posts, orders, holdNext, unmount } = await renderWide();
+      const answer = holdNext();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Move Watch TV down' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Move Watch TV up' }));
+      unmount();
+      answer();
+
+      // Two saves for the move down, two for the move back up.
+      await vi.waitFor(() => expect(posts).toHaveLength(4));
+      expect(orders()).toEqual([
+        ['Watch TV', 1],
+        ['Music', 2],
+        ['PowerOff', 0],
+        ['Radio', 3],
+      ]);
+    });
+
+    it('makes the move when Retry is pressed after the user left the page', async () => {
+      const { http, orders, snackbar, unmount } = await renderWide();
+      http.post.mockRejectedValueOnce(new HubError('network', 'Cannot reach the Hub'));
+
+      await userEvent.click(screen.getByRole('button', { name: 'Move Radio up' }));
+      await vi.waitFor(() => expect(snackbar.current?.message).toContain('Cannot reach the Hub'));
+      unmount();
+      snackbar.current?.action?.onclick();
+
+      await vi.waitFor(() =>
+        expect(orders()).toEqual([
+          ['Watch TV', 1],
+          ['Music', 3],
+          ['PowerOff', 0],
+          ['Radio', 2],
+        ]),
+      );
+    });
+
+    it('marks the moves the first and last rows cannot make', async () => {
+      const { posts } = await renderWide();
+
+      const up = screen.getByRole('button', { name: 'Move Watch TV up' });
+      expect(up).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByRole('button', { name: 'Move Music up' })).not.toHaveAttribute(
+        'aria-disabled',
+      );
+      expect(screen.getByRole('button', { name: 'Move Radio down' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+      await userEvent.click(up);
+      expect(posts).toEqual([]);
+    });
+
+    it('keeps every action while an activity starts', async () => {
+      await renderWide({ running: { ...running, state: 1 } });
+
+      expect(screen.getByRole('button', { name: 'Move Watch TV down' })).toBeEnabled();
+      expect(screen.getByRole('link', { name: /^Watch TV/ })).toBeInTheDocument();
+    });
+
+    it('gives the user role no icon but Start', async () => {
+      await renderWide({ role: 'user' });
+
+      const buttons = rows().getAllByRole('button');
+      expect(buttons.map((button) => button.title)).toEqual([
+        'Start Watch TV',
+        'Start Music',
+        'Start Radio',
+      ]);
+    });
   });
 });

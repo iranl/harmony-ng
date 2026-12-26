@@ -1,5 +1,6 @@
+import { pluginThemeId } from '../../lib/design/app-theme';
 import { initTheme, type ThemeStore } from '../../lib/design/theme.svelte';
-import { getLocale, LOCALES, t } from '../../lib/i18n/index.svelte';
+import { getLocale, LOCALES, type MessageKey, t } from '../../lib/i18n/index.svelte';
 import { appHubHttp, appHubs } from '../../lib/services/app-hub';
 import type { HubStore } from '../../lib/services/hub.svelte';
 import type { HubHttpClient } from '../../lib/services/http';
@@ -8,11 +9,16 @@ import { getNetworkStatus } from '../../lib/services/network';
 import { getPlugins } from '../../lib/services/plugins';
 import { getHubStatus } from '../../lib/services/system';
 import { isRemote } from '../../lib/services/rf-status';
+import { isRolledBack } from '../../lib/services/update';
 import { hasAddress } from './bluetooth/bt-model';
 import type { HubStatus, NetworkStatus, PluginList, RfSlot } from '../../lib/services/types';
 import type { HubUpdate } from '../update/hub-update.svelte';
+import { rolledBackMessage } from '../update/offer';
+import type { Updates } from '../update/updates.svelte';
 import { remoteName, slotSummary } from './remotes/slot-summary';
 import { formatMegabytes, formatUptime } from './system/format';
+
+type ThemeLabel = Extract<MessageKey, `status.theme_${string}`>;
 
 /** The parts of a status line, shown with a middle dot between them. */
 const line = (...parts: (string | null | undefined | false)[]): string | undefined =>
@@ -35,10 +41,11 @@ export class SettingsStatus {
 
   constructor(
     private readonly hub: StatusHub,
-    private readonly update: Pick<HubUpdate, 'offer' | 'following'>,
+    private readonly update: Pick<HubUpdate, 'offer' | 'following' | 'rolledBack'>,
+    private readonly updates: Pick<Updates, 'count' | 'run' | 'plugins'>,
     private readonly http: Pick<HubHttpClient, 'get'> = appHubHttp,
     private readonly hubs: Pick<HubsStore, 'active'> = appHubs(),
-    private readonly theme: Pick<ThemeStore, 'preference'> = initTheme(),
+    private readonly theme: Pick<ThemeStore, 'preference' | 'appThemes'> = initTheme(),
   ) {}
 
   /** The Hub answers: the reads of {@link load} would fail before. */
@@ -58,6 +65,7 @@ export class SettingsStatus {
 
   readonly lines: Readonly<Record<string, string | undefined>> = $derived.by(() => ({
     hub: this.hubLine(),
+    updates: this.updatesLine(),
     remotes: this.remotesLine(),
     bluetooth: this.bluetoothLine(),
     integrations: this.integrationsLine(),
@@ -81,11 +89,15 @@ export class SettingsStatus {
         )
       : undefined,
     hubs: this.hubs.active?.name ?? t('status.this_hub'),
-    app: line(
-      t(`status.theme_${this.theme.preference}`),
-      LOCALES.find((locale) => locale.code === getLocale())?.name,
-    ),
+    app: line(this.themeLabel(), LOCALES.find((locale) => locale.code === getLocale())?.name),
   }));
+
+  /** A built-in theme's name, or an app theme plugin's own (its id until the Hub's list is in). */
+  private themeLabel(): string {
+    const id = pluginThemeId(this.theme.preference);
+    if (id !== null) return this.theme.appThemes.find((theme) => theme.id === id)?.name ?? id;
+    return t(`status.theme_${this.theme.preference.replaceAll('-', '_')}` as ThemeLabel);
+  }
 
   private ram(): string | undefined {
     const kb = this.status?.mem_total_kb;
@@ -104,8 +116,19 @@ export class SettingsStatus {
       this.ram(),
       this.update.following
         ? t('status.updating')
-        : offer && t(offer.kind === 'repair' ? 'status.repair' : 'status.update_available'),
+        : offer &&
+            !isRolledBack(offer) &&
+            t(offer.kind === 'repair' ? 'status.repair' : 'status.update_available'),
     );
+  }
+
+  /** How many updates wait; the plugins count once the Updates screen has read their catalog. */
+  private updatesLine(): string {
+    if (this.update.following || this.updates.run) return t('status.updating');
+    const count = this.updates.count;
+    if (count) return t('updates.status_count', { count });
+    if (this.update.rolledBack) return rolledBackMessage(this.update.rolledBack);
+    return t(this.updates.plugins ? 'updates.status_current' : 'updates.status_current_hub');
   }
 
   /** The Harmony remotes, then the Bluetooth remote (a Homatics B25), as the legacy badges did. */

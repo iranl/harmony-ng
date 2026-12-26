@@ -18,9 +18,16 @@ python3 "$SCRIPT_DIR/test_activity_help_answer.py"
 python3 "$SCRIPT_DIR/test_activity_help_state.py"
 # 3.8: Help's list of single fixes and one device's fix
 python3 "$SCRIPT_DIR/test_activity_help_fix.py"
+# If steps in a sequence: save, import, start, Help, a restart, what a condition names (tests/test_orch_if.c has the machine's cases)
+python3 "$SCRIPT_DIR/test_activity_conditions.py"
 python3 "$SCRIPT_DIR/test_mdns.py"
 # tools/hub_discovery.py against the daemon's own mDNS and SSDP responders
 python3 "$SCRIPT_DIR/test_hub_discovery_daemon.py"
 python3 "$SCRIPT_DIR/test_import_validate.py"
 python3 "$SCRIPT_DIR/test_auth_hardening.py"
 python3 "$SCRIPT_DIR/test_no_lan_responders.py"
+# encrypted gist backups (backup_gist.c, docs/API.md 9.3): the rules, then end to end against a stand-in GitHub
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_backup_gist" "$SCRIPT_DIR/test_backup_gist.c" \
+    "$REPO_ROOT/payload/source/backup_gist.c" "$REPO_ROOT/payload/source/http_util.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && \
+    "$BUILD_DIR/test_backup_gist"
+python3 "$SCRIPT_DIR/test_backup_gist.py"

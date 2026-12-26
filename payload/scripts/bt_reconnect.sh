@@ -1,12 +1,21 @@
 #!/bin/sh
 # Hub BT Reconnect: fast reconnect tries for 30 seconds after activity start
-PID_FILE="/tmp/hub_bt_reconnect.pid"
+# bt_reconnect.sh <target> [duration] [delay] [instance]: instance is the hub_btstack of the
+# host's Bluetooth adapter (docs/API.md 6.10); left out or "default": the only one with one adapter
+INSTANCE="$4"
+case "$INSTANCE" in
+  ""|default) SUFFIX=""; DATA_DIR="/data/harmony" ;;
+  *[!a-z0-9]*) echo "bt_reconnect.sh: bad instance '$INSTANCE'" >&2; exit 2 ;;
+  *) [ ${#INSTANCE} -le 8 ] || { echo "bt_reconnect.sh: bad instance '$INSTANCE'" >&2; exit 2; }
+     SUFFIX="-$INSTANCE"; DATA_DIR="/data/harmony/bt/$INSTANCE" ;;
+esac
+PID_FILE="/tmp/hub_bt_reconnect$SUFFIX.pid"
 LOG="/tmp/harmony-bt-reconnect.log"
-STATUS_FILE="/tmp/bthid_status"
-CMD_FILE="/tmp/hub_btstack_cmd"
+STATUS_FILE="/tmp/bthid_status$SUFFIX"
+CMD_FILE="/tmp/hub_btstack_cmd$SUFFIX"
 # Default host (pinned by hub_btstack at the last pairing); config/devices.json "bdaddr" is the
 # only device-to-host mapping
-HOST_TARGET_FILE="/data/harmony/bthid_host_target"
+HOST_TARGET_FILE="$DATA_DIR/bthid_host_target"
 DEVICES_FILE="/data/harmony/config/devices.json"
 
 # Log rotation (tail not available on hub busybox)
@@ -31,7 +40,9 @@ echo $$ > "$PID_FILE"
 trap 'rm -f "$PID_FILE"' EXIT INT TERM
 
 TARGET="$1"
-DURATION="${2:-60}"
+LIMIT="${2:-0}"   # seconds hub_btstack keeps trying; 0: no limit, watched here for 60 s
+DURATION="$LIMIT"
+[ "$DURATION" -gt 0 ] || DURATION=60
 DELAY="${3:-0}"
 if [ "$DELAY" -gt 0 ]; then
     log "BT reconnect: waiting ${DELAY}s before starting supervision"
@@ -83,7 +94,7 @@ log "BT reconnect supervision started for $TARGET (window=${DURATION}s, attempts
 # Trigger BTstack connection once
 if pidof hub_btstack >/dev/null 2>&1; then
     # written whole, then renamed: hub_btstack polls this file and must never read it half written
-    echo "connect_host $TARGET $DURATION" > "$CMD_FILE.new.$$" && mv -f "$CMD_FILE.new.$$" "$CMD_FILE"
+    echo "connect_host $TARGET $LIMIT" > "$CMD_FILE.new.$$" && mv -f "$CMD_FILE.new.$$" "$CMD_FILE"
 fi
 
 ATTEMPT=1

@@ -16,6 +16,8 @@
 #include "rf_sync.h"
 #include "rf_ota.h"
 #include "rf_spi.h"
+#define RF_PLUGIN_STUBS_BUSY_ONLY
+#include "rf_plugin_stubs.h"
 #include "rf_keymap.h"
 #include "timezone_db.h"
 #include "hub_led.h"
@@ -42,6 +44,7 @@ int rf_send_frame_acked(rf_frame_t *f, int timeout_ms) {
     return s_mock_ack_res;
 }
 int rf_write_cmd(const uint8_t *cmd, size_t len) { (void)cmd; (void)len; return 0; }
+void rf_pending_settings_sent(uint8_t slot) { (void)slot; }
 int rf_wake_remote(uint8_t slot, int attempts) { (void)slot; (void)attempts; return 0; }
 int rf_send_ota_data(uint8_t slot, uint32_t idx, bool ack, const uint8_t *d, size_t sz) {
     (void)slot; (void)idx; (void)ack; (void)d; (void)sz; return 0;

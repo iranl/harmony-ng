@@ -2,7 +2,7 @@
 """Install or update the Linux 6.18 Hub system over SSH (Windows, macOS, Linux; needs only
 Python 3 and the OpenSSH client).
 
-    python tools/install_kernel6.py <hub-ip> [--key KEY] [--no-deploy] [--yes]
+    python tools/install_kernel6.py <hub-ip> [--key KEY] [--no-deploy] [--yes] [--uboot-ng]
 
 What it does depends on what the Hub runs:
 
@@ -15,7 +15,8 @@ What it does depends on what the Hub runs:
                           in the data partition (the rescue BusyBox too when it fits, else after
                           the first boot), empties /cache but its BusyBox (the 6.18 system makes
                           a new one; the kernel image is staged there), writes the 6.18 kernel
-                          and restarts.
+                          and restarts. A stock system under U-Boot-NG (the way back to stock
+                          keeps it) keeps it: the 6.18 kernel goes behind it, to 0x70000.
   6.18, old flash layout  the switch to one data partition (stock data + cache): stages the
   (a "cache" partition)   image and the boot flags in the data partition, writes the kernel and
                           restarts. Everything else in /cache goes (a deploy puts it back).
@@ -23,6 +24,12 @@ What it does depends on what the Hub runs:
                           and root partitions are read and compared with the images first: what
                           they already hold is not written again (and nothing at all, no restart,
                           when both match and no failed kernel write is marked); --force writes both.
+
+--uboot-ng (opt-in) then installs U-Boot-NG (u-boot-ng-hub.uImage, build/build_uboot_ng.sh): a
+bootloader the stock U-Boot starts, which gives USB fastboot recovery (Pair held at power-on, seven
+failed boots, or a bad kernel) instead of the serial console. hub_util ubootng-install moves the
+kernel to 0x70000 and stages the root for 0x250000, then the Hub restarts through it; on a Hub that
+has U-Boot-NG it writes the newer one in place.
 
 The kernel's init then does the rest at the restart (build/kernel6/init.c): it erases the old
 cache file system once, moves the staged files (cache-import/ at the data partition's top) into
@@ -84,6 +91,10 @@ RESCUE_SCRIPTS = ("rc.sh", "udhcpc.sh", "modprobe.sh", "usb_gadget.sh")
 STOCK_FIRMWARE = ("csr8811-a06.psr", "csr8811-a08.psr", "csr8811-a08-pb1.psr")
 # boot flags that survive the switch to one data partition (build/kernel6/init.c, rc.sh)
 KEEP_FLAGS = ("usb-storage", "serial-console")
+# The front light while the tool works (docs/HUB_LED.md; payload/source/hub_led.h): red and green
+# alternating slowly while it prepares with the services stopped, fast while it writes flash
+# (do not unplug), red flashing slowly when it stopped with nothing written
+LED_WORKING, LED_WRITING, LED_FAILED = 15, 10, 3
 # Harmony-NG files a deploy puts back: always (stock-era builds, wrong C library for 6.18) ...
 STOCK_ERA = ("/data/harmony/lib", "/data/codex", "/data/test_hub_tx", "/data/rf_pair_test")
 # ... and the stock-era binaries in /data/harmony/bin except the SSH server (dropbearmulti and its
@@ -111,6 +122,12 @@ STOCK_COPIES_TEST = '[ -f "$p" ] && [ ! -x "$p" ]'
 STOCK_COPIES_RM = ("for p in " + " ".join(STOCK_COPIES) + f"; do {STOCK_COPIES_TEST} && rm -f \"$p\"; done; true")
 
 STOCK, OLD_LAYOUT, CURRENT = "stock", "old-layout", "current"
+# behind U-Boot-NG and its env (0x70000) up to the stock root (0x1f0000): payload/source/ubootng.h
+UBOOTNG_KERNEL_MAX = 0x1f0000 - 0x70000
+# the uImage name at the start of the stock "kernel" partition, by the static hub_util (the stock
+# BusyBox has no dd)
+UBOOTNG_PROBE = ("k=$(grep '\"kernel\"' /proc/mtd | cut -d: -f1); "
+                 "[ -n \"$k\" ] && /tmp/k6_hub_util uimage-name /dev/$k 2>/dev/null; true")
 # marks of a failed OTA kernel step (payload/scripts/update.sh): a written kernel clears them
 KERNEL_MARKS = "/tmp/harmony_kernel_incomplete /data/harmony/kernel_retry"
 # the switch's backup: the partitions, and the mark (RAM) that names it for a run after it
@@ -148,11 +165,10 @@ def complete_backup(d: pathlib.Path) -> bool:
     return all((d / f"{p}.bin").is_file() for p in BACKUP_PARTS)
 
 
-def size_walk_cmd(paths: tuple[str, ...], stock_copies: tuple[str, ...] = ()) -> str:
-    """Shell command that prints the KB of the regular files under paths (sizes from "ls -ld",
-    links not followed, dropbear*, scp and ssh left out). Shell builtins, ls and awk only: it runs
-    on the stock BusyBox 1.13.4. stock_copies: counted only where they are copies
-    (STOCK_COPIES_TEST)."""
+def file_walk_cmd(paths: tuple[str, ...], stock_copies: tuple[str, ...] = ()) -> str:
+    """Shell command that prints an "ls -ld" line for each regular file under paths (links not
+    followed, dropbear*, scp and ssh left out). Shell builtins and ls only: it runs on the stock
+    BusyBox 1.13.4. stock_copies: only where they are copies (STOCK_COPIES_TEST)."""
     copies = ""
     if stock_copies:
         merged = " ".join(f"'{p}'" for p in stock_copies)
@@ -163,7 +179,30 @@ def size_walk_cmd(paths: tuple[str, ...], stock_copies: tuple[str, ...] = ()) ->
             'elif [ -d "$f" ]; then walk "$f"; fi; done; }; '
             '{ for p in ' + " ".join(f"'{p}'" for p in paths) + '; do '
             'if [ -L "$p" ]; then :; elif [ -f "$p" ]; then ls -ld "$p"; elif [ -d "$p" ]; then walk "$p"; fi; '
-            f"done; {copies}}} 2>/dev/null | awk '{{ s += $5 }} END {{ print int(s / 1024) }}'")
+            f"done; {copies}}} 2>/dev/null")
+
+
+def size_walk_cmd(paths: tuple[str, ...], stock_copies: tuple[str, ...] = ()) -> str:
+    """Shell command that prints the KB the files of file_walk_cmd add up to"""
+    return file_walk_cmd(paths, stock_copies) + " | awk '{ s += $5 } END { print int(s / 1024) }'"
+
+
+STICK_BOOT = ("Error: this Hub runs a system from a USB stick, and the flash is read-only there. Nothing was "
+              "changed. The stick system takes software updates (the kernel included), or "
+              "tools/install_usb_boot.py --update; to install on the flash, "
+              "unplug the stick and restart the Hub.")
+
+
+# the restart of an install came back on a USB stick system: the flash's new system waits there
+STICK_BACK = ("Error: the Hub restarted on its USB stick system (U-Boot-NG boots the stick's default system "
+              "first), not on the flash. The kernel is written to the flash; its root file system is written "
+              "at the flash's next boot. Unplug the stick (or on the Hub: sh /usr/lib/kernel6/usb_boot.sh off), "
+              "restart the Hub (/data/harmony/safe_reboot.sh), then run this tool again to finish.")
+
+
+def stick_boot(cmdline: str) -> bool:
+    """U-Boot-NG booted a system from a USB stick (harmony.usb=<name> in /proc/cmdline)"""
+    return any(arg.startswith("harmony.usb=") for arg in cmdline.split())
 
 
 def detect_mode(uname_r: str, proc_mtd: str) -> str:
@@ -240,14 +279,25 @@ BACKUP_BLOCK_TIMEOUT = 120
 BACKUP_STALL = 120
 
 
+class _StreamCut(Exception):
+    """A backup stream that the link cut (Hub.pull_volumes): message, and the last line ssh said"""
+
+    def __init__(self, message: str, said: str):
+        super().__init__(message)
+        self.message, self.said = message, said
+
+
 class Hub:
     name = "Hub"   # in messages (tools/install_remote_kernel6.py: "remote")
+    # how long a login or a copy that fails on the link is tried again (s, tools/ssh_session.py
+    # retry_link): none for a Hub; a remote's USB link can reset for a moment (#1114)
+    LINK_WAIT = 0
 
     def __init__(self, host: str, key: str | None):
         self._host = host
         self.key = key
         # the short commands: one login for the run (tools/ssh_session.py); transfers have their own
-        self.session = ssh_session.Session(self._base())
+        self.session = ssh_session.Session(self._base(), self.LINK_WAIT)
 
     @property
     def host(self) -> str:
@@ -258,7 +308,7 @@ class Hub:
         """The device moved to another address: the next command logs in there"""
         self.close()
         self._host = host
-        self.session = ssh_session.Session(self._base())
+        self.session = ssh_session.Session(self._base(), self.LINK_WAIT)
 
     def close(self) -> None:
         """Ends the session; the next command logs in again"""
@@ -285,6 +335,14 @@ class Hub:
             raise SystemExit(f"Error: on the {self.name}: {remote.splitlines()[0][:80]}\n{r.stderr.strip()}")
         return r.stdout
 
+    def led(self, value: int) -> None:
+        """The Hub's front light (docs/HUB_LED.md, payload/source/hub_led.h), on the stock kernel as
+        on 6.18 (the same driver file); best effort: a light that does not change stops nothing."""
+        try:
+            self.run(f"echo {int(value)} > /sys/class/input/input0/led 2>/dev/null; true", check=False, timeout=20)
+        except (subprocess.TimeoutExpired, SystemExit):
+            pass
+
     def check_link(self) -> None:
         """Before a backup over USB: the link's speed, and what to try when it is slow (tools/link_speed.py)"""
         link_speed.check(self._base(), self.host)
@@ -292,18 +350,33 @@ class Hub:
     def reachable(self) -> bool:
         """Whether root logs in; the session it opens stays for the commands that follow"""
         try:
-            return self.session.run("true", timeout=20).returncode == 0
+            return self.session.run("true", timeout=20, login_wait=0).returncode == 0
         except subprocess.TimeoutExpired:
             return False
 
     def push(self, local: pathlib.Path | bytes, remote: str) -> None:
         """Copies a file (or bytes) to the Hub and checks its MD5 there."""
         data = local if isinstance(local, bytes) else local.read_bytes()
-        meter = progress.Meter(len(data))
-        r = ssh_hostkeys.run_with_input(self._cmd(f"cat > '{remote}'"), data, timeout=900, sent=meter.add)
-        meter.end()
+        def copy() -> subprocess.CompletedProcess:
+            # a whole new copy each time (cat > replaces the file): safe to repeat
+            meter = progress.Meter(len(data))
+            r = ssh_hostkeys.run_with_input(self._cmd(f"cat > '{remote}'"), data, timeout=900, sent=meter.add)
+            meter.end()
+            r.stderr = r.stderr.decode(errors="replace") if isinstance(r.stderr, bytes) else r.stderr
+            return r
+
+        tries = [0]
+        def counted() -> subprocess.CompletedProcess:
+            tries[0] += 1
+            return copy()
+
+        r = ssh_session.retry_link(counted, self.LINK_WAIT, f"copying to {remote}")
+        if tries[0] > 1:
+            # the link dropped: the session opened before it may be dead without ssh knowing yet, and a
+            # checksum sent into it would fail with no second try. The next command logs in again.
+            self.close()
         if r.returncode != 0:
-            raise SystemExit(f"Error: copying to {remote}: {r.stderr.decode(errors='replace').strip()}")
+            raise SystemExit(f"Error: copying to {remote}: {r.stderr.strip() or 'the connection was lost'}")
         if self.run(f"md5sum '{remote}'").split()[0] != hashlib.md5(data).hexdigest():
             raise SystemExit(f"Error: {remote} on the {self.name} does not match the local file")
 
@@ -315,9 +388,18 @@ class Hub:
         f = part.open("xb")
         mtd = re.fullmatch(r"/dev/mtd[0-9]+", remote)
         try:
+            total = self.mtd_size(remote) if mtd else size
+            tries = [0]
+
+            def read() -> subprocess.CompletedProcess:
+                # a whole new read each time (reading changes nothing on the target): safe to repeat
+                tries[0] += 1
+                f.seek(0)
+                f.truncate()
+                return progress.stream(self._cmd(f"cat '{remote}'"), f, progress.Meter(total), BACKUP_STREAM_TIMEOUT)
+
             try:
-                meter = progress.Meter(self.mtd_size(remote) if mtd else size)
-                r = progress.stream(self._cmd(f"cat '{remote}'"), f, meter, BACKUP_STREAM_TIMEOUT)
+                r = ssh_session.retry_link(read, self.LINK_WAIT, f"reading {remote}")
             except subprocess.TimeoutExpired:
                 if not mtd:
                     raise
@@ -331,8 +413,11 @@ class Hub:
                 self._pull_blocks(remote, f)
             else:
                 if r.returncode != 0:
-                    raise SystemExit(f"Error: reading {remote}: {r.stderr.decode(errors='replace').strip()}")
+                    said = r.stderr.decode(errors="replace").strip()
+                    raise SystemExit(f"Error: reading {remote}: {said or 'the connection was lost'}")
             f.close()
+            if tries[0] > 1:
+                self.close()   # as in push(): the session may have died with the link
             checksum = self.run(f"md5sum '{remote}'").split()
             if not part.stat().st_size or not checksum or checksum[0] != md5_file(part):
                 raise SystemExit(f"Error: the copy of {remote} does not match the {self.name}")
@@ -352,7 +437,29 @@ class Hub:
         8.6), cut at their sizes; then each device's MD5 on the target against its copy. The devices
         whose copy differs; None when stop() asked to end it (the files are then incomplete: the
         caller deletes them). An error when the stream ends short or stalls BACKUP_STALL seconds. bb:
-        the BusyBox prefix of md5sum."""
+        the BusyBox prefix of md5sum. A stream that the link cut is read again from the start (reading
+        changes nothing on the target), for up to LINK_WAIT seconds from the cut."""
+        give_up = None
+        while True:
+            try:
+                return self._pull_volumes_once(parts, stop, bb)
+            except _StreamCut as cut:
+                now = time.monotonic()
+                if give_up is None:
+                    give_up = now + self.LINK_WAIT
+                    if now + ssh_session.RETRY_PAUSE <= give_up:
+                        print(f"  [!] the backup stream: no link to the target ({cut.said or 'no answer'}); "
+                              f"reading it again for up to {round(self.LINK_WAIT)} s", file=sys.stderr, flush=True)
+                if now + ssh_session.RETRY_PAUSE > give_up:
+                    raise SystemExit(cut.message) from None
+                for _, _, local in parts:
+                    local.unlink(missing_ok=True)
+                self.close()   # the session may have died with the link: the checksums log in again
+                time.sleep(ssh_session.RETRY_PAUSE)
+
+    def _pull_volumes_once(self, parts: list[tuple[str, int, pathlib.Path]],
+                           stop: Callable[[], bool], bb: str) -> list[str] | None:
+        """pull_volumes() without the second try: _StreamCut when the link cut the stream"""
         total = sum(size for _, size, _ in parts)
         proc = subprocess.Popen(self._cmd("cat " + " ".join(f"'{dev}'" for dev, _, _ in parts)),
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -374,6 +481,7 @@ class Hub:
         reader.start()
         threading.Thread(target=errors, daemon=True).start()
         moved, moved_at, meter = 0, time.monotonic(), progress.Meter(total)
+        rc = None
         try:
             while reader.is_alive():
                 reader.join(0.5)
@@ -388,6 +496,10 @@ class Hub:
                                      "incomplete. Check the connection and retry.")
             meter.update(done[0])
             meter.end()
+            try:
+                rc = proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
         finally:
             proc.kill()
             proc.wait()
@@ -396,8 +508,13 @@ class Hub:
                 proc.stdout.close()
         if done[0] != total:
             said = bytes(err).decode(errors="replace").strip()
-            raise SystemExit(f"Error: the backup stream ended at {done[0]} of {total} bytes. Backup incomplete."
-                             + (f" {said}" if said else ""))
+            message = (f"Error: the backup stream ended at {done[0]} of {total} bytes. Backup incomplete."
+                       + (f" {said}" if said else ""))
+            # ssh says nothing at LogLevel=ERROR when its keepalive ends a silent link (exit status
+            # 255); a cat that ends early by itself is no link failure
+            if (not said and rc == 255) or ssh_session.link_error(said):
+                raise _StreamCut(message, said.splitlines()[-1] if said else "")
+            raise SystemExit(message)
         return [dev for dev, _, local in parts
                 if self.run(f"{bb}md5sum '{dev}'").split()[:1] != [md5_file(local)]]
 
@@ -429,6 +546,22 @@ class Hub:
             raise SystemExit(f"Error: the Hub has no \"{name}\" partition")
         return f"/dev/{n}"
 
+    def mtd_if_any(self, name: str) -> str:
+        """/dev/mtdN of the partition, "" when the Hub has none"""
+        n = self.run(f"grep '\"{name}\"' /proc/mtd | cut -d: -f1").strip()
+        return f"/dev/{n}" if n else ""
+
+
+
+def kernel_tag(uimage: pathlib.Path) -> str:
+    """The data CRC of a uImage header, 8 hex digits ("" when it is no uImage): the tag of the
+    kernel a staged root goes with (/cache/kernel6/rootfs.sqfs.kernel, build/kernel6/init.c)."""
+    try:
+        hdr = uimage.read_bytes()[:64]
+    except OSError:
+        return ""
+    return hdr[24:28].hex() if len(hdr) == 64 and hdr[:4] == b"\x27\x05\x19\x56" else ""
+
 
 class Installer:
     def __init__(self, hub: Hub, files: pathlib.Path, scripts: pathlib.Path, stock_root: pathlib.Path | None,
@@ -455,7 +588,10 @@ class Installer:
         self.backup_dir: pathlib.Path | None = None   # the stock-mode backup of this run
         # where write_kernel copies the kernel image: RAM, or /cache when the switch from stock emptied it
         self.kernel_path = "/tmp/k6_flash.uImage"
+        # the stock system under U-Boot-NG (the way back to stock keeps it): the kernel goes behind it
+        self.keep_ubootng = False
         self.unsafe = contextlib.ExitStack()   # the part a stop must not cut (stop_services)
+        self.services_down = False   # stopped by this run, and the kernel not touched yet: failed_light()
 
     def same_as_hub(self) -> tuple[bool, bool]:
         """(the kernel partitions hold this kernel and no failed write is marked, the root partition
@@ -479,10 +615,12 @@ class Installer:
         nothing stops the run (uncut.section, closed by main()): a cut would leave the Hub without
         services, half emptied or with a half-written kernel."""
         self.unsafe.enter_context(uncut.section("installing the Linux 6.18 system, then restarting the Hub on it"))
+        self.services_down = True
         # hub_rf first, gracefully: the CC2544 shares the SPI bus with the flash (AGENTS.md)
         self.hub.run("touch /tmp/harmony_stop; for p in $(cat /tmp/harmony_supervisors.pid 2>/dev/null); "
                      "do kill -9 $p; done; killall -15 hub_rf 2>/dev/null; sleep 1; "
                      "killall -9 hub_rf hub_btstack hub_daemon hal luaworks 2>/dev/null; sleep 2; true")
+        self.hub.led(LED_WORKING)
 
     def prepare_staged(self, kernel6_dir: str) -> None:
         """What an earlier run of this tool left in kernel6_dir (one that stopped at the kernel
@@ -518,6 +656,27 @@ class Installer:
     def start_services(self) -> None:
         """After a refusal on a 6.18 Hub: Harmony-NG back (best effort)."""
         self.hub.run("rm -f /tmp/harmony_stop; (/data/harmony/init.sh start >/dev/null 2>&1 &); true", check=False)
+        self.services_down = False
+
+    def steady_light(self) -> None:
+        """The light hub_daemon chose (/tmp/hub_led_steady), else the led_mode setting's, as
+        update.sh led_restore: after LED_WRITING on a path that goes on without a restart
+        (hub_daemon writes the light only when its value changes)."""
+        self.hub.run("v=$(cat /tmp/hub_led_steady 2>/dev/null); case \"$v\" in [0-9]|1[0-5]) ;; *) "
+                     "m=$(sed -n 's/.*\"led_mode\": *\"\\([^\"]*\\)\".*/\\1/p' /data/harmony/config/settings.json 2>/dev/null); "
+                     "case \"$m\" in off|always_off) v=0 ;; red) v=1 ;; amber|orange) v=5 ;; *) v=4 ;; esac ;; esac; "
+                     "echo $v > /sys/class/input/input0/led 2>/dev/null; true", check=False)
+
+    @contextlib.contextmanager
+    def failed_light(self):
+        """A run that ends with an error between stop_services() and the kernel write, without the
+        services started again: the light says so, not "busy" or "writing" until the restart."""
+        try:
+            yield
+        except BaseException:
+            if self.services_down:
+                self.hub.led(LED_FAILED)
+            raise
 
     def free_kb(self, path: str) -> int:
         # the stock BusyBox has no df: Harmony-NG's own in /cache/bin, else (a freshly rooted stock
@@ -525,11 +684,15 @@ class Installer:
         out = self.hub.run(f"(/cache/bin/busybox df -k '{path}' || df -k '{path}') 2>/dev/null | "
                            "awk 'NR == 2 { print $4 }'").strip()
         if not out.isdigit():
-            if self.hub.run("[ -x /tmp/k6_hub_util ] && echo ok; true").strip() != "ok":
-                self.hub.push(self.hub_util, "/tmp/k6_hub_util")
-                self.hub.run("chmod 755 /tmp/k6_hub_util")
+            self.push_hub_util()
             out = self.hub.run(f"/tmp/k6_hub_util df '{path}' 2>/dev/null; true").strip()
         return int(out) if out.isdigit() else -1   # -1: could not be measured
+
+    def push_hub_util(self) -> None:
+        """The static hub_util at /tmp/k6_hub_util, for what the stock BusyBox lacks (df, dd)"""
+        if self.hub.run("[ -x /tmp/k6_hub_util ] && echo ok; true").strip() != "ok":
+            self.hub.push(self.hub_util, "/tmp/k6_hub_util")
+            self.hub.run("chmod 755 /tmp/k6_hub_util")
 
     def size_kb(self, paths: tuple[str, ...], stock_copies: tuple[str, ...] = ()) -> int:
         """KB the files under paths add up to by their sizes, without the SSH server STOCK_ERA_BIN
@@ -539,6 +702,15 @@ class Installer:
         the Hub gives no number."""
         out = self.hub.run(size_walk_cmd(paths, stock_copies)).strip()
         return int(out) if out.isdigit() else -1
+
+    def largest_files(self, but: tuple[str, ...], count: int = 5) -> str:
+        """The largest files in /data outside of but, a line each, for the refusal for lack of room"""
+        files = []
+        for line in self.hub.run(file_walk_cmd(("/data",)) + "; true", check=False).splitlines():
+            f = line.split(None, 8)   # mode, links, owner, group, size, date (3), path
+            if len(f) == 9 and f[4].isdigit() and not any(f[8] == p or f[8].startswith(p + "/") for p in but):
+                files.append((int(f[4]), f[8]))
+        return "".join(f"  {(size + 1023) // 1024:5} KB  {path}\n" for size, path in sorted(files, reverse=True)[:count])
 
     def need_kb(self) -> int:
         """Room the root file system image needs, with a margin. The rescue BusyBox comes after it,
@@ -588,14 +760,22 @@ class Installer:
         """The root file system image and the rescue scripts to kernel6_dir on the Hub, then the
         rescue BusyBox when the data partition (data_top) still has room for it. Else it waits for
         the first boot of the 6.18 system (one data partition, about 10 MB; push_rescue_busybox)."""
+        self.hub.led(LED_WRITING)
         stale = " ".join(f"'{p}'" for p in self.stale)
         self.hub.run(f"mkdir -p '{kernel6_dir}'; rm -f '{kernel6_dir}/rootfs.sqfs.failed' {stale}; true")
         for s in RESCUE_SCRIPTS:
             self.hub.push((self.scripts / s).read_bytes().replace(b"\r\n", b"\n"), f"{kernel6_dir}/{s}")
         self.hub.run(f"chmod 755 '{kernel6_dir}'/*.sh")
+        # the kernel the root goes with (build/kernel6/init.c drops a staged root whose kernel is not
+        # in flash, as after a cut install repaired with another release)
+        tag = kernel_tag(self.flash)
         if not self.rootfs_staged:
             self.hub.push(self.rootfs, f"{kernel6_dir}/rootfs.sqfs.new")
+            if tag:
+                self.hub.run(f"echo {tag} > '{kernel6_dir}/rootfs.sqfs.kernel'")
             self.hub.run(f"mv -f '{kernel6_dir}/rootfs.sqfs.new' '{kernel6_dir}/rootfs.sqfs'")
+        elif tag:
+            self.hub.run(f"echo {tag} > '{kernel6_dir}/rootfs.sqfs.kernel'")
         if not self.rescue_bb:
             print("[!] No static BusyBox (tools/bin/busybox, or LINK=static build/build_busybox.sh mips): the "
                   "fallback boot will have no rescue shell")
@@ -736,10 +916,14 @@ class Installer:
             self.kernel_path = "/tmp/k6_flash.uImage"
             self.hub.push(self.flash, self.kernel_path)
         kernel_path = self.kernel_path
-        k, k2 = self.hub.mtd("kernel"), self.hub.mtd("kernel2")
+        # kernel + kernel2 (stock U-Boot layout), or the one kernel partition of the U-Boot-NG layout
+        k, k2 = self.hub.mtd("kernel"), self.hub.mtd_if_any("kernel2")
+        self.hub.led(LED_WRITING)
+        self.services_down = False   # from here on the result below says what the light shows
         try:
             out = self.hub.run(f"chmod 755 /tmp/k6_hub_util; killall -9 hub_rf hub_btstack 2>/dev/null; sleep 1; "
-                               f"/tmp/k6_hub_util flash-image {kernel_path} {k} {k2} 2>&1; echo \"rc=$?\"",
+                               f"/tmp/k6_hub_util flash-image {'--keep-ubootng ' if self.keep_ubootng else ''}"
+                               f"{kernel_path} {k} {k2} 2>&1; echo \"rc=$?\"",
                                check=False)
         except subprocess.TimeoutExpired:
             out = ""
@@ -755,11 +939,12 @@ class Installer:
         if rc in ("2", "3", "126", "127") and not incomplete:
             if staged_root:
                 # never a new root under the old kernel (build/kernel6/init.c writes it at any boot)
-                self.hub.run(f"rm -f '{staged_root}'; true", check=False)
+                self.hub.run(f"rm -f '{staged_root}' '{staged_root}.kernel'; true", check=False)
                 self.start_services()
                 raise SystemExit(f"Error: flash-image wrote nothing (exit {rc}): the old kernel is whole, the staged "
                                  "root file system image was removed again and Harmony-NG started again. Run this "
                                  "tool again.")
+            self.hub.led(LED_FAILED)
             keep = (f" The backup for tools/rollback_kernel6.py is {self.backup_dir}: keep it (a run after a "
                     "restart backs up the Hub as it is now)." if self.backup_dir else "")
             raise SystemExit(f"Error: flash-image wrote nothing (exit {rc}): the old kernel is whole.{keep} The Hub "
@@ -768,10 +953,69 @@ class Installer:
         self.hub.run(": > /tmp/harmony_kernel_incomplete; true", check=False)
         raise SystemExit(f"Error: flash-image failed (exit {rc or 'unknown'}): the kernel partition may be "
                          "incomplete. Do not restart or unplug the Hub: run this tool again now. If the Hub "
-                         "will not boot, recover over serial with tools/uboot_mm_load.py and "
-                         "harmony-hub-recovery.uImage (see docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
+                         "will not boot: with U-Boot-NG (USB recovery) it starts fastboot (amber), repair it with "
+                         "the installer app over USB; without it, recover over serial with tools/uboot_mm_load.py "
+                         "and harmony-hub-recovery.uImage (see docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
+
+    def install_uboot_ng(self, image: pathlib.Path) -> bool:
+        """--uboot-ng (opt-in): U-Boot-NG, the USB fastboot recovery bootloader, on a Hub that runs this
+        6.18 system (hub_util ubootng-install, payload/source/ubootng.c). On the stock layout it moves
+        the kernel to 0x70000 and stages the root for 0x250000; True when the Hub must restart for
+        that. On a Hub that has U-Boot-NG it writes the newer one in place (no restart). Exit 3 of
+        hub_util: nothing written (a warning, the run goes on: U-Boot-NG is optional); 4: nothing written, an earlier install was cut; 5: the update in
+        place was cut (only U-Boot-NG was written: run it again, never restart first); anything else
+        stops the run with what to do (never "run it again": the moved kernel is gone from flash)."""
+        print("=== U-Boot-NG (USB recovery bootloader) ===")
+        self.hub.push(self.hub_util, "/tmp/k6_hub_util")
+        self.hub.push(image, "/tmp/u-boot-ng.uImage")
+        self.unsafe.enter_context(uncut.section("writing U-Boot-NG, the Hub's boot loader"))
+        self.hub.run("touch /tmp/harmony_stop; for p in $(cat /tmp/harmony_supervisors.pid 2>/dev/null); "
+                     "do kill -9 $p; done; killall -15 hub_rf 2>/dev/null; sleep 1; "
+                     "killall -9 hub_rf hub_btstack 2>/dev/null; sleep 2; true")
+        self.hub.led(LED_WRITING)
+        try:
+            out = self.hub.run("chmod 755 /tmp/k6_hub_util; /tmp/k6_hub_util ubootng-install /tmp/u-boot-ng.uImage 2>&1; "
+                               "echo \"rc=$?\"", check=False)
+        except subprocess.TimeoutExpired:
+            out = ""
+        for ln in out.splitlines():
+            if not ln.startswith("rc="):
+                print(f"  {ln}")
+        rc = next((ln[3:].strip() for ln in reversed(out.splitlines()) if ln.startswith("rc=")), "")
+        self.hub.run("rm -f /tmp/u-boot-ng.uImage; true", check=False)
+        if rc == "0":
+            if "Restart the Hub" in out:
+                return True
+            self.steady_light()
+            self.start_services()   # a newer U-Boot-NG in place: it starts at the next boot
+            return False
+        if rc in ("2", "3", "126", "127"):
+            # U-Boot-NG is optional: a refusal (a Hub Pro 2400, no room in /cache, a staged update)
+            # wrote nothing, and the run goes on (install_hub.py: the deploy follows)
+            self.steady_light()
+            self.start_services()
+            print("[!] U-Boot-NG was not installed (nothing was written; the reason is above). The Hub runs on "
+                  "as before; the rest of the install goes on.")
+            return False
+        if rc == "4":
+            # an earlier run was cut: its kernel is gone from flash, nothing this run could write fixes it
+            self.steady_light()
+            self.start_services()
+            raise SystemExit("Error: an earlier U-Boot-NG install on this Hub was cut (above: what to do). Nothing "
+                             "was written now. Do not run --uboot-ng again.")
+        if rc == "5":
+            # the update in place: kernel and root untouched, U-Boot-NG alone is cut; a run finishes it
+            self.start_services()
+            raise SystemExit("Error: updating U-Boot-NG in place failed (above: the reason). The kernel and root "
+                             "are untouched. Do not restart the Hub (it would need the serial console): run this "
+                             "tool again with --uboot-ng now, it writes U-Boot-NG again.")
+        raise SystemExit("Error: writing U-Boot-NG failed (above: the reason and what to do). Running this tool "
+                         "again cannot finish it: the kernel it moved is no longer in flash. Keep the Hub running "
+                         "until you have read the message. After a restart, amber means USB recovery (fastboot: "
+                         "repair it with the installer app); nothing at all means it needs the serial console.")
 
     def restart(self) -> None:
+        self.services_down = False   # an error after this is no failed copy: the restarted Hub sets its light
         self.hub.run("(/data/harmony/bin/hub_sync || /cache/bin/busybox sync || sync) 2>/dev/null || true; sleep 2; "
                      "for m in $(awk '$3 == \"jffs2\" { print $2 }' /proc/mounts); do mount -o remount,ro $m 2>/dev/null; done; "
                      "/bin/sh -c true && (sleep 1; echo b > /proc/sysrq-trigger 2>/dev/null; reboot -f) >/dev/null 2>&1 &",
@@ -779,13 +1023,14 @@ class Installer:
 
     def _probe_relocated_candidate(self, ip: str, pinned_keys: list[str]) -> tuple[str, str, str] | None:
         """Verify candidate IP matches the pinned SSH host key. Returns ('ok', rel, ip) on the
-        expected Linux 6.18 overlay root, ('unexpected', rel, ip) when the pinned key matches on
-        another system, or None if unreachable / host key differs."""
+        expected Linux 6.18 overlay root, ('stick', rel, ip) on a USB stick system (made with
+        --copy-data it has the same host key), ('unexpected', rel, ip) when the pinned key matches
+        on another system, or None if unreachable / host key differs."""
         pin_file = ssh_hostkeys.write_temp_known_hosts(ip, pinned_keys)
         try:
             check_cmd = (
                 "uname -r; echo ---MTD---; cat /proc/mtd; echo ---OVR---; "
-                "grep -c '^overlay / overlay' /proc/mounts; true"
+                "grep -c '^overlay / overlay' /proc/mounts; echo ---CMD---; cat /proc/cmdline; true"
             )
             cmd = ssh_hostkeys.pinned_probe_command(ip, pin_file, key_file=self.hub.key, command=check_cmd)
             try:
@@ -802,7 +1047,10 @@ class Installer:
             if len(parts_ovr) != 2:
                 return None
             mtd = parts_ovr[0]
-            ovr = parts_ovr[1].strip().splitlines()[0].strip() if parts_ovr[1].strip() else ""
+            ovr, _, cmdline = parts_ovr[1].partition("---CMD---")
+            ovr = ovr.strip()
+            if stick_boot(cmdline):
+                return "stick", rel, ip
             try:
                 if detect_mode(rel, mtd) == CURRENT and ovr == "1":
                     return "ok", rel, ip
@@ -853,6 +1101,11 @@ class Installer:
         attempts = 0
         while time.time() < end:
             if self.hub.reachable():
+                # U-Boot-NG boots a USB stick's default system first (docs/USB_BOOT.md): that one
+                # runs with the flash read-only, and is no place for the rest of the install
+                cmdline = self.hub.run("cat /proc/cmdline", check=False)
+                if stick_boot(cmdline):
+                    raise SystemExit(STICK_BACK)
                 rel = self.hub.run("uname -r").strip()
                 mtd = self.hub.run("cat /proc/mtd")
                 if detect_mode(rel, mtd) == CURRENT and self.hub.run("grep -c '^overlay / overlay' /proc/mounts; true").strip() == "1":
@@ -871,6 +1124,8 @@ class Installer:
                     state, rel, new_ip = hit
                     ssh_hostkeys.record_pinned_keys(new_ip, pinned_keys)
                     self.hub.host = new_ip
+                    if state == "stick":
+                        raise SystemExit(STICK_BACK)
                     if state != "ok":
                         raise SystemExit(
                             f"Error: the Hub is back at {new_ip} but not as expected ({rel}; root file system boot: no). "
@@ -898,17 +1153,39 @@ class Installer:
         free = self.room_kb("/data")
         if free < 0:
             raise SystemExit("Error: the free space of the data partition could not be measured: nothing was changed.")
-        files = self.size_kb(STOCK_ERA + ("/data/harmony/bin",) + REDEPLOYABLE, STOCK_COPIES)
+        removable = STOCK_ERA + ("/data/harmony/bin",) + REDEPLOYABLE
+        files = self.size_kb(removable, STOCK_COPIES)
         if files < 0:
             raise SystemExit("Error: the files in the data partition could not be counted: nothing was changed.")
         if free + files // 2 < need:
-            raise SystemExit(f"Error: the data partition has {free} KB free and not enough files a deploy puts "
-                             f"back to reach the {need} KB the 6.18 system needs. Nothing was changed. Remove "
-                             "plugins or custom icons (or move them to a USB stick) and run this again.")
+            # (a USB stick, as make_room says, needs the 6.18 system)
+            largest = self.largest_files(removable)
+            raise SystemExit(f"Error: the 6.18 system needs {need} KB in the data partition and {free} KB are free. "
+                             f"The files the switch can remove ({files} KB) free about {files // 2} KB more, since "
+                             f"they are stored compressed: {need - free - files // 2} KB are missing. Nothing was "
+                             "changed.\n"
+                             + (f"The largest other files in /data:\n{largest}" if largest else "")
+                             + "Remove plugins or custom icons and run this again.")
         return need
+
+    def ubootng_in_kernel(self) -> bool:
+        """The stock system runs under U-Boot-NG: the stock "kernel" partition (0x10000) starts
+        with U-Boot-NG, the stock kernel is behind it (hub_util restore keeps U-Boot-NG). The switch
+        then writes the 6.18 kernel behind it too (flash-image --keep-ubootng); it must fit before
+        the stock root (0x1f0000), which stays mounted until the restart."""
+        self.push_hub_util()
+        name = self.hub.run(UBOOTNG_PROBE, check=False)
+        if not name.startswith("U-Boot-NG"):
+            return False
+        if self.flash.is_file() and self.flash.stat().st_size > UBOOTNG_KERNEL_MAX:
+            raise SystemExit(f"Error: {self.flash.name} is {self.flash.stat().st_size} bytes: behind U-Boot-NG "
+                             f"there are {UBOOTNG_KERNEL_MAX}. Nothing was changed.")
+        print("  U-Boot-NG starts this stock system: it stays, the 6.18 kernel goes behind it")
+        return True
 
     def from_stock(self) -> None:
         h = self.hub
+        self.keep_ubootng = self.ubootng_in_kernel()
         if h.run("ls /lib/firmware/csr8811-a06.psr /lib/firmware/csr8811-a08.psr "
                  "/lib/firmware/csr8811-a08-pb1.psr >/dev/null 2>&1 && echo ok; true").strip() != "ok":
             raise SystemExit("Error: the stock PSKEY files are missing from /lib/firmware")
@@ -952,6 +1229,8 @@ class Installer:
         self.hub.run('for p in /cache/* /cache/.[!.]*; do [ "$p" = /cache/bin ] || rm -rf "$p"; done; true',
                      check=False)
         self.stage("/cache-import/kernel6", "/data")
+        # the first 6.18 start has no Harmony-NG yet (the deploy follows): rc.sh shows "busy", not "failed"
+        h.run("touch /cache-import/kernel6/installing; true", check=False)
         h.run("mkdir -p /kernel6/firmware && cp " + " ".join(f"/lib/firmware/{n}" for n in STOCK_FIRMWARE)
               + " /kernel6/firmware/")
         print("=== Writing the 6.18 kernel ===")
@@ -1087,6 +1366,9 @@ def main() -> None:
                     help="passed to build/deploy_hub.py: leave out the Logitech setup already on the Hub "
                          "(a second-hand Hub's devices and activities)")
     ap.add_argument("--yes", "-y", action="store_true", help="do not ask for confirmation before installing or updating")
+    ap.add_argument("--uboot-ng", action="store_true",
+                    help="afterwards install U-Boot-NG (u-boot-ng-hub.uImage in --files): USB recovery with "
+                         "fastboot instead of the serial console; moves the kernel and root partitions")
     ssh_hostkeys.add_reset_option(ap, "the Hub")
     backup_location.add_option(ap)
     a = ap.parse_args()
@@ -1102,16 +1384,25 @@ def main() -> None:
     inst = Installer(Hub(a.host, find_key(a.key)), files, scripts, stock_root if stock_root.is_dir() else None,
                      backup_folder(), force=a.force)
     inst.check_files()
+    # beside the images (a release bundle's kernel6/), else a checkout's build/build_uboot_ng.sh output
+    uboot_ng = next((p for p in (files / "u-boot-ng-hub.uImage", repo / "build" / "output" / "uboot_ng" / "u-boot-ng-hub.uImage")
+                     if p.is_file()), files / "u-boot-ng-hub.uImage")
+    if a.uboot_ng and not uboot_ng.is_file():
+        raise SystemExit(f"Error: not found: {uboot_ng} (build/build_uboot_ng.sh)")
 
     h = inst.hub
     if not h.reachable():
         raise SystemExit(f"Error: no SSH login as root on {a.host}")
+    # booted from a USB stick (U-Boot-NG, docs/USB_BOOT.md): the flash is read-only and has no
+    # kernel partition. Before anything is asked or stopped, as update.sh does
+    if stick_boot(h.run("cat /proc/cmdline", check=False)):
+        raise SystemExit(STICK_BOOT)
     mode = detect_mode(h.run("uname -r"), h.run("cat /proc/mtd"))
     print(f"=== {a.host}: " + {STOCK: "stock kernel: switch to the Linux 6.18 system",
                                 OLD_LAYOUT: "6.18 system, old flash layout: switch to one data partition",
                                 CURRENT: "6.18 system: update"}[mode] + " ===")
     inst.refuse_during_update()
-    with inst.unsafe:
+    with inst.unsafe, inst.failed_light():
         if mode == CURRENT:
             changed = inst.update(confirm=None if a.yes else lambda: confirm_install(CURRENT))
         else:
@@ -1119,6 +1410,10 @@ def main() -> None:
                 confirm_install(mode)
             changed = {STOCK: inst.from_stock, OLD_LAYOUT: inst.from_old_layout}[mode]() is not False
         if changed:
+            inst.wait_back()
+        if a.uboot_ng and inst.install_uboot_ng(uboot_ng):
+            print("=== Restarting through U-Boot-NG ===")
+            inst.restart()
             inst.wait_back()
         inst.push_rescue_busybox()
     deploy = find_deploy_tool()

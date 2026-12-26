@@ -41,6 +41,7 @@ int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, cons
 int device_state_report(const cJSON *obj, int sender, cJSON **answer) { (void)obj; (void)sender; if (answer) *answer = NULL; return 200; }
 int plugin_mgr_is_on_demand(const char *plugin_id) { (void)plugin_id; return 0; }
 int plugin_mgr_send_on_demand(const char *plugin_id, const char *json_payload) { (void)plugin_id; (void)json_payload; return -1; }
+int plugin_mgr_output_plugin_state(const char *plugin_id) { (void)plugin_id; return 0; }
 /* The device list: hw_action.c takes a copy today; with the shared-snapshot change it takes a
  * reference instead. Both forms are here so this test builds either way. */
 static cJSON *device_list_new(void) {
@@ -169,7 +170,8 @@ static int take_writes(char out[4][256]) {
 static char s_script[128];
 static int s_scripts;
 static int s_script_rc;
-static int take_script(const char *device_id, const char *bdaddr, const char *script) {
+static int take_script(const char *device_id, const char *inst, const char *bdaddr, const char *script) {
+    (void)inst;
     s_scripts++;
     snprintf(s_script, sizeof(s_script), "%s %s %s", device_id, bdaddr, script);
     return s_script_rc;

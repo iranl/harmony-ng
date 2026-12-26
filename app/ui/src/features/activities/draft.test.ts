@@ -5,7 +5,10 @@ import {
   draftChanged,
   draftFromActivity,
   duplicateDraft,
+  hasNewWarning,
   inputCommands,
+  inputCount,
+  inputInCondition,
   isInputCommand,
   newDraft,
   nextOrder,
@@ -47,6 +50,15 @@ const lamp: Device = {
   commands: [{ name: 'On' }, { name: 'Scene', class: 'input' }],
 };
 const devices = [tv, receiver, console_, streamer, lamp];
+
+/** An If step with nothing wrong but its branches, which are empty. */
+const condition = {
+  type: 'If',
+  when: { deviceId: '3', is: 'on', assumed: true },
+  on_unknown: 'else',
+  then: [],
+  else: [],
+};
 
 const stored: Activity = {
   id: '7',
@@ -178,6 +190,27 @@ describe('inputs', () => {
 
     expect([...proposed]).toEqual([['1', 'InputGame']]);
     expect(startSequence).toEqual([commandStep('6', 'Scene'), commandStep('1', 'InputGame')]);
+  });
+
+  it('are not proposed beside one under a condition, which that would defeat', () => {
+    const condition: ActivityStep = {
+      type: 'If',
+      when: { deviceId: '1', is: 'on', at: 'start' },
+      on_unknown: 'else',
+      then: [],
+      else: [commandStep('1', 'InputGame')],
+    };
+    const draft = { ...newDraft([]), deviceIds: ['1', '5', '6'], startSequence: [condition] };
+    expect(inputInCondition(draft, receiver)).toBe(true);
+    expect(inputInCondition(draft, lamp)).toBe(false);
+    expect(inputCount(draft, devices)).toEqual({ set: 1, total: 2 });
+
+    const { startSequence, proposed } = proposeInputs(draft, devices);
+    expect([...proposed]).toEqual([['6', 'Scene']]);
+    expect(startSequence).toEqual([condition, commandStep('6', 'Scene')]);
+    // One that is sent whatever the condition says is the activity's input.
+    const both = { ...draft, startSequence: [condition, commandStep('1', 'InputBluetooth')] };
+    expect(inputInCondition(both, receiver)).toBe(false);
   });
 
   it('are taken back without the steps added since, nor an input changed since', () => {
@@ -341,10 +374,162 @@ describe('checkDraft', () => {
     ]);
   });
 
+  it('checks the steps in the branches of an If step, at the step', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
+    const nested = { ...condition, then: [commandStep('9', 'Play')] };
+    draft.startSequence = [
+      delayStep(),
+      { ...condition, then: [commandStep('3', 'InputHdmi1')], else: [nested, delayStep()] },
+      { ...condition, then: [commandStep('6', 'Scene')] },
+    ];
+
+    expect(checkDraft(draft, devices)).toEqual([
+      {
+        level: 'error',
+        code: 'step_device_missing',
+        sequence: 'start',
+        step: 2,
+        command: 'Play',
+      },
+      {
+        level: 'warning',
+        code: 'step_device_outside',
+        sequence: 'start',
+        step: 3,
+        device: 'Lamp',
+      },
+    ]);
+  });
+
+  it('finds a wait that nothing ends, on a Hub that runs the rules', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
+    draft.stopSequence = [delayStep(), { ...commandStep('3', 'InputHdmi1'), complete: 'acked' }];
+
+    expect(checkDraft(draft, devices)).toEqual([]);
+    expect(checkDraft(draft, devices, true)).toEqual([
+      {
+        level: 'warning',
+        code: 'step_unconfirmed',
+        sequence: 'stop',
+        step: 2,
+        command: 'InputHdmi1',
+      },
+    ]);
+  });
+
+  it('finds such a wait in a branch of an If step, at the step', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
+    const wait = { ...commandStep('3', 'InputHdmi1'), complete: 'acked' };
+    draft.startSequence = [{ ...condition, else: [wait] }];
+
+    expect(checkDraft(draft, devices)).toEqual([]);
+    expect(checkDraft(draft, devices, true)).toEqual([
+      {
+        level: 'warning',
+        code: 'step_unconfirmed',
+        sequence: 'start',
+        step: 1,
+        command: 'InputHdmi1',
+      },
+    ]);
+  });
+
+  it('finds what the Hub refuses in a condition, each problem once', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3', '5'] };
+    const gone = { deviceId: '99', is: 'on' };
+    const noInput = { deviceId: '3', is: 'input', value: 'HDMI 9' };
+    draft.startSequence = [
+      delayStep(),
+      { type: 'If', when: { all: [gone, { not: gone }, noInput] }, then: [], else: [] },
+      {
+        ...condition,
+        then: [commandStep('3', ''), commandStep('5', 'PowerToggle')],
+        else: [{ ...condition, else: [commandStep('5', '')] }],
+      },
+    ];
+
+    const at = { level: 'error', sequence: 'start' };
+    expect(checkDraft(draft, devices)).toEqual([
+      { ...at, code: 'condition_device_missing', step: 2 },
+      { ...at, code: 'condition_state_missing', step: 2, device: 'TV' },
+      { ...at, code: 'condition_unknown_missing', step: 2 },
+      { ...at, code: 'condition_empty', step: 2 },
+      { ...at, code: 'step_command_missing', step: 3 },
+      { ...at, code: 'condition_power', step: 3, device: 'Console', command: 'PowerToggle' },
+    ]);
+    // Without the devices, only what the step itself says.
+    expect(checkDraft(draft, null).map(({ code }) => code)).toEqual([
+      'condition_unknown_missing',
+      'condition_empty',
+      'step_command_missing',
+    ]);
+  });
+
+  it('warns of a condition on a state that the Hub never knows', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
+    const when = { deviceId: '3', is: 'on' };
+    const step = { ...condition, when, then: [delayStep()] };
+    draft.stopSequence = [step];
+    const seen = devices.map((device) => ({ ...device, stateSource: 'probe' as const }));
+
+    expect(checkDraft(draft, seen)).toEqual([]);
+    expect(checkDraft(draft, devices)).toEqual([
+      { level: 'warning', code: 'condition_never_known', sequence: 'stop', step: 1, device: 'TV' },
+    ]);
+    draft.stopSequence = [{ ...step, when: { ...when, assumed: true } }];
+    expect(checkDraft(draft, devices)).toEqual([]);
+  });
+
+  it('finds a wait for a state that its device cannot show', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
+    draft.startSequence = [
+      { ...commandStep('3', 'InputHdmi1'), complete: 'verified', verify: { condition: 'on' } },
+    ];
+    const seen = devices.map((device) => ({ ...device, stateSource: 'probe' as const }));
+
+    expect(checkDraft(draft, devices)).toEqual([]);
+    expect(checkDraft(draft, seen, true)).toEqual([]);
+    expect(checkDraft(draft, devices, true)).toEqual([
+      { level: 'warning', code: 'step_unverified', sequence: 'start', step: 1, device: 'TV' },
+    ]);
+  });
+
+  it('finds such a state in a branch of an If step, at the step', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
+    const verified = {
+      ...commandStep('3', 'InputHdmi1'),
+      complete: 'verified',
+      verify: { condition: 'on' },
+    };
+    draft.startSequence = [{ ...condition, then: [verified] }];
+    const seen = devices.map((device) => ({ ...device, stateSource: 'probe' as const }));
+
+    expect(checkDraft(draft, seen, true)).toEqual([]);
+    expect(checkDraft(draft, devices, true)).toEqual([
+      { level: 'warning', code: 'step_unverified', sequence: 'start', step: 1, device: 'TV' },
+    ]);
+  });
+
   it('lets the Power Off steps name any device', () => {
     const powerOff = { ...newDraft([]), id: '-1', name: 'PowerOff' };
     powerOff.startSequence = [commandStep('3', 'PowerOff')];
 
     expect(checkDraft(powerOff, devices)).toEqual([]);
+  });
+});
+
+describe('hasNewWarning', () => {
+  const saved = { ...newDraft([]), id: '2', name: 'TV', deviceIds: ['3'] };
+  saved.startSequence = [delayStep(), commandStep('3', 'Mute')];
+
+  it('leaves out the warnings the activity was stored with, moved steps included', () => {
+    expect(hasNewWarning(saved, saved, devices)).toBe(false);
+    const moved = { ...saved, startSequence: [...saved.startSequence].reverse() };
+    expect(hasNewWarning(moved, saved, devices)).toBe(false);
+  });
+
+  it('finds the one a change brought, and leaves errors to checkDraft', () => {
+    expect(hasNewWarning({ ...saved, deviceIds: [] }, saved, devices)).toBe(true);
+    expect(hasNewWarning({ ...saved, name: '' }, saved, devices)).toBe(false);
   });
 });

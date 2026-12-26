@@ -99,20 +99,39 @@ int http_api_plugins_handle(int client_fd, const char *method, const char *path,
         return 1;
     }
 
+    /* GET /api/plugins/app-themes - the app themes any signed-in user can apply (docs/PLUGINS.md) */
+    if (strcmp(path, "/api/plugins/app-themes") == 0 && strcmp(method, "GET") == 0) {
+        cJSON *resp = cJSON_CreateObject();
+        cJSON_AddBoolToObject(resp, "ok", 1);
+        cJSON_AddItemToObject(resp, "themes", plugin_mgr_app_themes_json());
+        send_cjson_resp(client_fd, 200, resp);
+        cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
     /* 2. GET /api/plugins/marketplace - List available repo plugins */
     if (strcmp(path, "/api/plugins/marketplace") == 0 && strcmp(method, "GET") == 0) {
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", 1);
         int force = (query && (strstr(query, "refresh=1") || strstr(query, "forceReload=1"))) ? 1 : 0;
         cJSON *cat = plugin_mgr_get_marketplace_catalog(force);
-        /* each entry: whether this Harmony-NG can run it (min_harmony_version, platform), for the UIs */
-        cJSON *e = NULL;
-        cJSON_ArrayForEach(e, cat) {
+        /* each entry: whether this Harmony-NG can run it (min_harmony_version, platform), for the UIs.
+         * An entry for another kind of box (a Linux-only plugin on a Hub) is not listed at all. */
+        cJSON *e = cat ? cat->child : NULL;
+        while (e) {
+            cJSON *next = e->next;
+            if (!plugin_mgr_platform_listed(e)) {
+                cJSON_Delete(cJSON_DetachItemViaPointer(cat, e));
+                e = next;
+                continue;
+            }
             char why[128];
             int ok = plugin_mgr_version_ok(e, why, sizeof(why)) == 0 && plugin_mgr_platform_ok(e, why, sizeof(why)) == 0;
             cJSON_DeleteItemFromObjectCaseSensitive(e, "compatible");
             cJSON_AddBoolToObject(e, "compatible", ok);
             if (!ok) cJSON_AddStringToObject(e, "incompatible_reason", why);
+            e = next;
         }
         cJSON_AddItemToObject(resp, "marketplace", cat ? cat : cJSON_CreateArray());
         send_cjson_resp(client_fd, 200, resp);

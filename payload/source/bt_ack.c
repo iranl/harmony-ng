@@ -1,5 +1,6 @@
 /* Bluetooth acknowledgements, hub_daemon's side (bt_ack.h) */
 #include "bt_ack.h"
+#include "bt_adapters.h" /* instances: one hub_btstack per adapter */
 #include "hw_action.h" /* HW_BTN_ACTION_* */
 #include "mono_cond.h"
 
@@ -40,6 +41,7 @@ typedef struct {
     char addr[18];
     bt_ack_done_fn done; /* NULL: none, or called */
     void *done_arg;
+    int inst; /* the instance (s_inst) it went to: its stop ends it */
 } req_t;
 
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -49,15 +51,22 @@ static void cond_init(void) { mono_cond_init(&s_cond); }
 static req_t s_req[REQ_MAX];
 static uint32_t s_next_id;
 
-/* the hub_btstack that said HELLO */
 static int s_fd = -1;
-static long s_pid;          /* 0: none (no HELLO, or it is gone) */
-static unsigned long s_seq; /* sequence number of its last HELLO or link event */
-/* link_sync (the reader thread alone uses these): wanted after a lost event, sent at most once a
- * second; every 5 s while no HELLO is known (one missed at a start), every 30 s anyway (a lost
- * last event shows no gap) */
-static long long s_sync_ms;
-static int s_sync_wanted;
+/* The hub_btstack instances, one per Bluetooth adapter (bt_adapters.h); [0] is "default", the
+ * only one with one adapter. A slot is taken by a configured instance (bt_ack_set_instances) or
+ * by one that said HELLO; pid and seq under s_lock.
+ * link_sync (sync_ms and sync_wanted under s_lock too, but for the start): wanted
+ * after a lost event, sent at most once a second; every 5 s while no HELLO is known (one missed
+ * at a start), every 30 s anyway (a lost last event shows no gap) */
+typedef struct {
+    char id[BT_ADAPTER_ID_MAX + 1]; /* "": a free slot */
+    int configured;
+    long pid;          /* 0: none (no HELLO, or it is gone) */
+    unsigned long seq; /* sequence number of its last HELLO or link event */
+    long long sync_ms;
+    int sync_wanted;
+} inst_t;
+static inst_t s_inst[BT_ADAPTERS_MAX] = {{BT_INSTANCE_DEFAULT, 1, 0, 0, 0, 0}};
 #define SYNC_MIN_MS 1000
 static long long s_sync_no_hello_ms = 5000;
 static long long s_sync_every_ms = 30000;
@@ -67,6 +76,7 @@ static long long s_nack_log_ms;
 static int s_nack_quiet;
 static char s_nack_line[192];
 static bt_ack_link_t s_links[BT_ACK_LINKS_MAX];
+static int s_link_inst[BT_ACK_LINKS_MAX]; /* the instance each host is on */
 static int s_nlinks;
 static bt_ack_links_fn s_listener;
 static bt_ack_key_fn s_key_listener;
@@ -91,11 +101,58 @@ void bt_ack_set_key_listener(bt_ack_key_fn listener, bt_ack_done_fn fn) {
     s_key_done = fn;
 }
 
+/* The slot of instance id (NULL, "": default); create: a free slot for an id not seen yet. -1:
+ * none (or not a valid id). Called with s_lock held. */
+static int inst_index(const char *id, int create) {
+    if (bt_instance_is_default(id)) return 0;
+    if (!bt_adapter_id_valid(id)) return -1;
+    int free_slot = -1;
+    for (int i = 1; i < BT_ADAPTERS_MAX; i++) {
+        if (strcmp(s_inst[i].id, id) == 0) return i;
+        if (!s_inst[i].id[0] && free_slot < 0) free_slot = i;
+    }
+    if (!create || free_slot < 0) return -1;
+    memset(&s_inst[free_slot], 0, sizeof(s_inst[free_slot]));
+    snprintf(s_inst[free_slot].id, sizeof(s_inst[free_slot].id), "%s", id);
+    s_inst[free_slot].sync_wanted = 1; /* its HELLO may have come before anyone asked */
+    return free_slot;
+}
+
+/* The slot's name for the log: "" for the default, " (usb1)" for another */
+static const char *inst_tag(int idx, char *buf, size_t n) {
+    if (idx <= 0 || idx >= BT_ADAPTERS_MAX) return "";
+    snprintf(buf, n, " (%s)", s_inst[idx].id);
+    return buf;
+}
+
 int bt_ack_active(void) {
     pthread_mutex_lock(&s_lock);
-    int on = s_pid != 0;
+    int on = 0;
+    for (int i = 0; i < BT_ADAPTERS_MAX; i++) on |= s_inst[i].pid != 0;
     pthread_mutex_unlock(&s_lock);
     return on;
+}
+
+int bt_ack_active_inst(const char *inst) {
+    pthread_mutex_lock(&s_lock);
+    int idx = inst_index(inst, 0);
+    int on = idx >= 0 && s_inst[idx].pid != 0;
+    pthread_mutex_unlock(&s_lock);
+    return on;
+}
+
+void bt_ack_set_instances(const char *const *ids, int n) {
+    pthread_mutex_lock(&s_lock);
+    for (int i = 1; i < BT_ADAPTERS_MAX; i++) s_inst[i].configured = 0;
+    for (int k = 0; k < n; k++) {
+        int idx = ids ? inst_index(ids[k], 1) : -1;
+        if (idx > 0) s_inst[idx].configured = 1;
+    }
+    /* an instance no longer configured and not running frees its slot */
+    for (int i = 1; i < BT_ADAPTERS_MAX; i++) {
+        if (s_inst[i].id[0] && !s_inst[i].configured && !s_inst[i].pid) memset(&s_inst[i], 0, sizeof(s_inst[i]));
+    }
+    pthread_mutex_unlock(&s_lock);
 }
 
 /* ---- requests ---- */
@@ -161,10 +218,15 @@ const char *bt_ack_reason_text(const char *r) {
 }
 
 uint32_t bt_ack_begin(const char *label, int log_nack) {
+    return bt_ack_begin_to(NULL, label, log_nack);
+}
+
+uint32_t bt_ack_begin_to(const char *inst, const char *label, int log_nack) {
     int keep = t_keep_next;
     t_keep_next = 0;
     pthread_mutex_lock(&s_lock);
-    if (!s_pid) {
+    int idx = inst_index(inst, 0);
+    if (idx < 0 || !s_inst[idx].pid) {
         pthread_mutex_unlock(&s_lock);
         return 0;
     }
@@ -183,6 +245,7 @@ uint32_t bt_ack_begin(const char *label, int log_nack) {
     slot->log_nack = log_nack;
     slot->state = BT_ACK_PENDING;
     slot->start_ms = now;
+    slot->inst = idx;
     snprintf(slot->label, sizeof(slot->label), "%s", label ? label : "");
     uint32_t id = slot->id;
     pthread_mutex_unlock(&s_lock);
@@ -287,12 +350,13 @@ static void resolve(uint32_t id, bt_ack_state_t st, const char *reason, const ch
     pthread_cond_broadcast(&s_cond);
 }
 
-/* hub_btstack stopped or restarted: its requests get no reply. Called with s_lock held. */
-static void requests_gone(void) {
+/* Instance idx's hub_btstack stopped or restarted: its requests get no reply. Called with s_lock
+ * held. */
+static void requests_gone(int idx) {
     pthread_once(&s_cond_once, cond_init);
     for (int i = 0; i < REQ_MAX; i++) {
         req_t *r = &s_req[i];
-        if (!r->used || r->state != BT_ACK_PENDING) continue;
+        if (!r->used || r->state != BT_ACK_PENDING || r->inst != idx) continue;
         r->state = BT_ACK_GONE;
         req_done(r);
         if (!r->kept) memset(r, 0, sizeof(*r));
@@ -372,20 +436,22 @@ static const char *btstack_sock_path(void) {
     return HUB_BTSTACK_SOCK;
 }
 
-/* link_sync to hub_btstack: HELLO with every host's link comes back. Reader thread only, never
- * under s_lock. A send that fails (its socket full or not there) keeps the wish: it is tried again
- * a second later. */
-static void send_sync(long long now) {
-    s_sync_ms = now;
+/* link_sync to the hub_btstack of instance id: HELLO with every host's link comes back. Reader
+ * thread only, never under s_lock. 1 when the socket took it; a send that fails (its socket full
+ * or not there) keeps the wish: it is tried again a second later. */
+static int send_sync(const char *id) {
+    char path[108];
+    if (bt_instance_path(path, sizeof(path), id, btstack_sock_path()) != 0) return 0;
     int s = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
-    if (s < 0) return;
+    if (s < 0) return 0;
     struct sockaddr_un sun;
     memset(&sun, 0, sizeof(sun));
     sun.sun_family = AF_UNIX;
-    strncpy(sun.sun_path, btstack_sock_path(), sizeof(sun.sun_path) - 1);
+    strncpy(sun.sun_path, path, sizeof(sun.sun_path) - 1);
     /* an older hub_btstack ignores the word */
-    if (sendto(s, "link_sync", 9, MSG_DONTWAIT | MSG_NOSIGNAL, (struct sockaddr *)&sun, sizeof(sun)) == 9) s_sync_wanted = 0;
+    int ok = sendto(s, "link_sync", 9, MSG_DONTWAIT | MSG_NOSIGNAL, (struct sockaddr *)&sun, sizeof(sun)) == 9;
     close(s);
+    return ok;
 }
 
 static int end_code(const char *s) {
@@ -410,27 +476,31 @@ static int valid_addr(const char *a) {
     return 1;
 }
 
-static bt_ack_link_t *find_link(const char *addr) {
+static bt_ack_link_t *find_link(int idx, const char *addr) {
     for (int i = 0; i < s_nlinks; i++) {
-        if (strcasecmp(s_links[i].addr, addr) == 0) return &s_links[i];
+        if (s_link_inst[i] == idx && strcasecmp(s_links[i].addr, addr) == 0) return &s_links[i];
     }
     return NULL;
 }
 
 int bt_ack_host_linked(const char *addr) {
     pthread_mutex_lock(&s_lock);
-    const bt_ack_link_t *l = s_pid && addr ? find_link(addr) : NULL;
-    int up = l && l->connected;
+    int up = 0;
+    /* a host can be paired with two adapters: an open link on either is enough */
+    for (int i = 0; addr && i < s_nlinks && !up; i++) {
+        up = s_inst[s_link_inst[i]].pid && s_links[i].connected && strcasecmp(s_links[i].addr, addr) == 0;
+    }
     pthread_mutex_unlock(&s_lock);
     return up;
 }
 
-/* One host's link from an event or a HELLO. Called with s_lock held. */
-static void set_link(const char *addr, int connected, int end, long long ms) {
+/* One host's link from an event or a HELLO of instance idx. Called with s_lock held. */
+static void set_link(int idx, const char *addr, int connected, int end, long long ms) {
     if (!valid_addr(addr)) return;
-    bt_ack_link_t *l = find_link(addr);
+    bt_ack_link_t *l = find_link(idx, addr);
     if (!l) {
         if (s_nlinks >= BT_ACK_LINKS_MAX) return;
+        s_link_inst[s_nlinks] = idx;
         l = &s_links[s_nlinks++];
         snprintf(l->addr, sizeof(l->addr), "%s", addr);
     }
@@ -439,27 +509,52 @@ static void set_link(const char *addr, int connected, int end, long long ms) {
     l->ms = ms > 0 ? ms : 0;
 }
 
-static void drop_link(const char *addr) {
-    bt_ack_link_t *l = find_link(addr);
-    if (!l) return;
-    *l = s_links[--s_nlinks];
+static void drop_at(int k) {
+    s_nlinks--;
+    s_links[k] = s_links[s_nlinks];
+    s_link_inst[k] = s_link_inst[s_nlinks];
 }
 
-/* A new sequence number: a gap means a lost event, so the whole state is asked for again */
-static void check_seq(unsigned long seq) {
-    if (seq != s_seq + 1) s_sync_wanted = 1;
-    s_seq = seq;
+static void drop_link(int idx, const char *addr) {
+    bt_ack_link_t *l = find_link(idx, addr);
+    if (l) drop_at((int)(l - s_links));
 }
 
-/* Sends the link_sync that is due (reader thread) */
+/* Every host of instance idx. Called with s_lock held. */
+static void drop_inst_links(int idx) {
+    for (int k = s_nlinks - 1; k >= 0; k--) {
+        if (s_link_inst[k] == idx) drop_at(k);
+    }
+}
+
+/* A new sequence number of instance idx: a gap means a lost event, so its whole state is asked
+ * for again */
+static void check_seq(int idx, unsigned long seq) {
+    if (seq != s_inst[idx].seq + 1) s_inst[idx].sync_wanted = 1;
+    s_inst[idx].seq = seq;
+}
+
+/* Sends the link_sync that is due to each instance (reader thread) */
 static void sync_due(void) {
     long long now = mono_ms();
-    pthread_mutex_lock(&s_lock);
-    long pid = s_pid;
-    pthread_mutex_unlock(&s_lock);
-    long long since = now - s_sync_ms;
-    if ((s_sync_wanted && since >= SYNC_MIN_MS) || (!pid && since >= s_sync_no_hello_ms) || since >= s_sync_every_ms) {
-        send_sync(now);
+    for (int i = 0; i < BT_ADAPTERS_MAX; i++) {
+        char id[BT_ADAPTER_ID_MAX + 1];
+        /* decided under the lock, sent after it: bt_ack_set_instances() may clear the slot or
+         * give it to another id meanwhile */
+        pthread_mutex_lock(&s_lock);
+        inst_t *in = &s_inst[i];
+        long pid = in->pid;
+        int used = in->id[0] && (in->configured || pid);
+        long long since = now - in->sync_ms;
+        int due = used && ((in->sync_wanted && since >= SYNC_MIN_MS) || (!pid && since >= s_sync_no_hello_ms) ||
+                           since >= s_sync_every_ms);
+        if (due) in->sync_ms = now;
+        snprintf(id, sizeof(id), "%s", in->id);
+        pthread_mutex_unlock(&s_lock);
+        if (!due || !send_sync(id)) continue;
+        pthread_mutex_lock(&s_lock);
+        if (strcmp(in->id, id) == 0) in->sync_wanted = 0; /* still the same instance */
+        pthread_mutex_unlock(&s_lock);
     }
 }
 
@@ -481,16 +576,33 @@ static void log_nack_due(void) {
     s_nack_line[0] = '\0';
 }
 
-static void notify(int alive) {
+/* The listener gets the hosts of every running instance; alive 0 when none runs */
+static void notify(void) {
     bt_ack_links_fn fn = s_listener;
     if (!fn) return;
     bt_ack_link_t copy[BT_ACK_LINKS_MAX];
-    int n;
+    int n = 0, alive = 0;
     pthread_mutex_lock(&s_lock);
-    n = alive ? s_nlinks : 0;
-    memcpy(copy, s_links, sizeof(copy));
+    for (int i = 0; i < BT_ADAPTERS_MAX; i++) alive |= s_inst[i].pid != 0;
+    for (int k = 0; k < s_nlinks; k++) {
+        if (s_inst[s_link_inst[k]].pid) copy[n++] = s_links[k];
+    }
     pthread_mutex_unlock(&s_lock);
     fn(copy, n, alive);
+}
+
+/* " inst=<id>" at the end of a line (more than one adapter, docs/API.md 6.9): id gets it ("" when
+ * none: the default instance) and the line is cut before it */
+static void take_inst(char *line, char *id, size_t n) {
+    id[0] = '\0';
+    char *p = strstr(line, " inst=");
+    if (!p) return;
+    size_t len = strcspn(p + 6, " \r\n");
+    if (len < n) {
+        memcpy(id, p + 6, len);
+        id[len] = '\0';
+    }
+    *p = '\0';
 }
 
 static void handle_line(char *line) {
@@ -498,6 +610,8 @@ static void handle_line(char *line) {
         own_key(line);
         return;
     }
+    char inst[BT_ADAPTER_ID_MAX + 2];
+    take_inst(line, inst, sizeof(inst));
     char *save = NULL;
     char *w = strtok_r(line, " \r\n", &save);
     if (!w) return;
@@ -520,10 +634,16 @@ static void handle_line(char *line) {
         char *n = strtok_r(NULL, " \r\n", &save);
         if (!pid || !proto || !seq || !n || atol(pid) <= 0 || atoi(proto) < 1) return;
         pthread_mutex_lock(&s_lock);
-        if (s_pid && s_pid != atol(pid)) requests_gone(); /* a new hub_btstack: nobody answers the old requests */
-        s_pid = atol(pid);
-        s_seq = strtoul(seq, NULL, 10);
-        s_nlinks = 0;
+        int idx = inst_index(inst, 1);
+        if (idx < 0) {
+            pthread_mutex_unlock(&s_lock);
+            return;
+        }
+        inst_t *in = &s_inst[idx];
+        if (in->pid && in->pid != atol(pid)) requests_gone(idx); /* a new hub_btstack: nobody answers the old requests */
+        in->pid = atol(pid);
+        in->seq = strtoul(seq, NULL, 10);
+        drop_inst_links(idx);
         int count = atoi(n);
         for (int i = 0; i < count; i++) {
             char *a = strtok_r(NULL, " \r\n", &save);
@@ -531,10 +651,10 @@ static void handle_line(char *line) {
             char *end = strtok_r(NULL, " \r\n", &save);
             char *ms = strtok_r(NULL, " \r\n", &save);
             if (!a || !st || !end || !ms) break;
-            set_link(a, strcmp(st, "up") == 0, end_code(end), atoll(ms));
+            set_link(idx, a, strcmp(st, "up") == 0, end_code(end), atoll(ms));
         }
         pthread_mutex_unlock(&s_lock);
-        notify(1);
+        notify();
         return;
     }
     if (strcmp(w, "LINK_UP") == 0 || strcmp(w, "LINK_DOWN") == 0 || strcmp(w, "LINK_GONE") == 0) {
@@ -544,39 +664,46 @@ static void handle_line(char *line) {
         char *seq = strtok_r(NULL, " \r\n", &save);
         if (!a || !seq || (w[5] != 'G' && !ms) || (w[5] == 'D' && !end)) return;
         pthread_mutex_lock(&s_lock);
-        if (!s_pid) {
+        int idx = inst_index(inst, 1);
+        if (idx < 0 || !s_inst[idx].pid) {
             /* events of a hub_btstack whose HELLO was missed: ask for it */
-            s_sync_wanted = 1;
+            if (idx >= 0) s_inst[idx].sync_wanted = 1;
             pthread_mutex_unlock(&s_lock);
             return;
         }
-        check_seq(strtoul(seq, NULL, 10));
-        if (w[5] == 'U') set_link(a, 1, BT_ACK_END_NONE, atoll(ms));
-        else if (w[5] == 'D') set_link(a, 0, end_code(end), atoll(ms));
-        else drop_link(a);
+        check_seq(idx, strtoul(seq, NULL, 10));
+        if (w[5] == 'U') set_link(idx, a, 1, BT_ACK_END_NONE, atoll(ms));
+        else if (w[5] == 'D') set_link(idx, a, 0, end_code(end), atoll(ms));
+        else drop_link(idx, a);
         pthread_mutex_unlock(&s_lock);
-        notify(1);
+        notify();
     }
 }
 
-/* hub_btstack killed (kill -9 sends no event): its links are unknown, its requests unanswered */
+/* A hub_btstack killed (kill -9 sends no event): its links are unknown, its requests unanswered */
 static void check_alive(void) {
-    pthread_mutex_lock(&s_lock);
-    long pid = s_pid;
-    pthread_mutex_unlock(&s_lock);
-    if (!pid) return;
-    if (kill((pid_t)pid, 0) == 0 || errno == EPERM) return;
-    pthread_mutex_lock(&s_lock);
-    if (s_pid != pid) {
+    for (int i = 0; i < BT_ADAPTERS_MAX; i++) {
+        pthread_mutex_lock(&s_lock);
+        long pid = s_inst[i].pid;
         pthread_mutex_unlock(&s_lock);
-        return;
+        if (!pid) continue;
+        if (kill((pid_t)pid, 0) == 0 || errno == EPERM) continue;
+        char tagbuf[16];
+        const char *tag = "";
+        pthread_mutex_lock(&s_lock);
+        if (s_inst[i].pid != pid) {
+            pthread_mutex_unlock(&s_lock);
+            continue;
+        }
+        s_inst[i].pid = 0;
+        drop_inst_links(i);
+        requests_gone(i);
+        tag = inst_tag(i, tagbuf, sizeof(tagbuf));
+        if (i > 0 && !s_inst[i].configured) memset(&s_inst[i], 0, sizeof(s_inst[i])); /* removed from the configuration */
+        pthread_mutex_unlock(&s_lock);
+        printf("[*] hub_btstack%s (pid %ld) is gone: Bluetooth links unknown until it starts again\n", tag, pid);
+        notify();
     }
-    s_pid = 0;
-    s_nlinks = 0;
-    requests_gone();
-    pthread_mutex_unlock(&s_lock);
-    printf("[*] hub_btstack (pid %ld) is gone: Bluetooth links unknown until it starts again\n", pid);
-    notify(0);
 }
 
 static void *reader_thread(void *arg) {
@@ -625,7 +752,8 @@ int bt_ack_start(const char *path) {
     s_next_id = (uint32_t)mono_ms() ^ ((uint32_t)getpid() << 16);
     /* a hub_btstack already running (hub_daemon restarted) says HELLO when asked: the reader
      * thread asks at once */
-    s_sync_wanted = 1;
+    s_inst[0].sync_wanted = 1;
+    for (int i = 1; i < BT_ADAPTERS_MAX; i++) s_inst[i].sync_wanted = s_inst[i].id[0] != 0;
 #ifdef TEST_HARNESS
     const char *e = getenv("HARMONY_TEST_BT_NACK_LOG_MS");
     if (e && atoi(e) > 0) s_nack_every_ms = atoi(e);

@@ -38,6 +38,27 @@ describe('HaValueField', () => {
     expect(field).toHaveAccessibleDescription(/From 0 to 100/);
   });
 
+  it('takes a thermostat’s target in its degrees', async () => {
+    const onchange = vi.fn();
+    const spec: HaValueSpec = {
+      kind: 'slider',
+      range: { low: 15, high: 32, step: 0.5, unit: '°C' },
+    };
+    render(HaValueField, { spec, value: '22.5', onchange });
+    const field = screen.getByRole('spinbutton', { name: 'Value (°C)' });
+    expect(field).toHaveValue(22.5);
+    expect(field).toHaveAttribute('min', '15');
+    expect(field).toHaveAttribute('max', '32');
+    expect(field).toHaveAttribute('step', '0.5');
+    expect(field).toHaveAccessibleDescription(/From 15 to 32, in steps of 0\.5\./);
+
+    await userEvent.clear(field);
+    await userEvent.type(field, '60');
+    expect(onchange).toHaveBeenLastCalledWith('60');
+    expect(field).toHaveAccessibleDescription(/15.*32/);
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+  });
+
   it('offers a select’s options, and shows a value the catalog does not offer now', async () => {
     const onchange = vi.fn();
     render(HaValueField, { spec: select, value: 'Radio', onchange });
@@ -102,6 +123,31 @@ describe('a step of a sequence', () => {
 
     await userEvent.type(field, '60');
     expect(onchange).toHaveBeenLastCalledWith({ ...step, value: 0.6 });
+  });
+
+  it('stores a thermostat’s target as a part of its range', async () => {
+    // The editor gives the row the step it made, also between two digits.
+    const onchange = vi.fn((next: ActivityStep): void => void rerender(shown(next)));
+    const heating: Device = {
+      ...lounge,
+      commands: [
+        {
+          name: 'Temperature',
+          kind: 'slider',
+          range: [15, 32],
+          step: 0.5,
+          unit: '°C',
+          ha: { key: 'temperature' },
+        },
+      ],
+    };
+    const step = { type: 'Command', deviceId: '21', command: 'Temperature' };
+    const shown = (of: ActivityStep) => ({ ...props(of, onchange), devices: [heating] });
+    const { rerender } = render(StepRow, shown(step));
+    const field = screen.getByRole('spinbutton', { name: 'Value (°C)' });
+    await userEvent.type(field, '22.5');
+    expect(onchange).toHaveBeenLastCalledWith({ ...step, value: 0.441176 });
+    expect(field).toHaveValue(22.5);
   });
 
   it('keeps a stored value it shows, and drops it with the field emptied', async () => {

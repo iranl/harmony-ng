@@ -1,7 +1,13 @@
 # Harmony-NG app design
 
-Design document, version 0.2 (2026-11-30) for roadmap phase 5 (discussion #314), open to revision
-and contributions. Status: the web app (`app/ui`) is built and is the Hub's default page; the
+Design document, version 0.3 (2026-12-22) for roadmap phase 5 (discussion #314), open to revision
+and contributions. Changes in 0.3, from the feedback in discussion #997: wide windows use their
+width (6.1), the activity bar has a place and a form (6.2), row actions and tabs show without an
+extra click when there is room (6.2, 7.4, 7.5), and an existing activity is saved from any step
+(10.2). Windows under 840 px keep their layout, except that the activity bar is on the Remote tab
+only there too.
+
+Status: the web app (`app/ui`) is built and is the Hub's default page; the
 [parity report](PARITY_REPORT.md) lists what is missing. The Android, iOS and desktop apps are open.
 
 One design for every Harmony-NG client: the web app the Hub serves, and the same app as an
@@ -131,7 +137,10 @@ Dutch run 30% longer than English: no fixed-width labels.
   dialogs), full (pills, round buttons, D-pad, OK, power).
 - **Spacing:** 4 px grid, steps 4 8 12 16 24 32 48. Page gutter 16 px on phones, 24 px from
   600 px wide and 480 px high.
-- **Touch targets:** 48 px minimum; remote keys 56 px or more; list rows 64 px or more.
+- **Touch targets:** 48 px minimum; remote keys 56 px or more; list rows 64 px or more. The same on
+  every window size, since many wide screens are touch screens. A wide window gets compact with
+  40 px buttons that keep a 48 px hit area, less spacing and fewer lines above the content, not
+  with smaller targets.
 - **Depth:** surfaces are told apart by tone, not shadow. One shadow level only, for sheets,
   menus and snackbars. No glows, no gradients.
 
@@ -142,10 +151,18 @@ Dutch run 30% longer than English: no fixed-width labels.
 | Class | Window | Navigation | Content |
 |---|---|---|---|
 | Compact | under 600 px, or under 480 px high | bottom bar, 80 px, four items with a pill on the selected one | one column |
-| Medium | 600 to 839 px, and at least 480 px high | bottom bar | one column, max 720 px, centred |
-| Expanded | 840 px and up, and at least 480 px high | rail on the left, 88 px, mark on top | list and detail side by side where it helps; from 1100 px the remote shows "More keys" in a panel beside it |
+| Medium | 600 to 839 px, and at least 480 px high (a tablet held upright) | rail on the left, 88 px, mark on top | one column, max 720 px |
+| Expanded | 840 px and up, and at least 480 px high | rail on the left, 88 px, mark on top | list and detail side by side where it helps; the remote shows its grid of keys beside the block |
 
-Lists and forms are never wider than 720 px. The remote keypad is never wider than 440 px.
+**Widths.** Up to 839 px, lists and forms are never wider than 720 px. On expanded windows the page
+is up to 1200 px wide: the activity bar, lists, grids and list and detail use it. It starts near the
+rail, at most 48 px after the gutter, however wide the window is: the room left over is at the end.
+The remote starts at the page's left edge too, in both control layouts. Forms, wizard steps and
+running text stay at 720 px, since long fields and lines are harder to read; they start at the
+page's left edge, so titles keep their place from page to page. On the remotes' page the drawing of
+the remote has a column of its own, and the scope, the keys and the remote's settings beside it keep
+up to 720 px. The remote keypad is never wider than 440 px on any window.
+
 Safe-area insets are respected on every edge. Landscape phones (under 480 px high) use the compact
 layout with the remote scaled to the height.
 
@@ -161,6 +178,26 @@ layout with the remote scaled to the height.
 - Every screen has its own route (`#/devices/<id>`, `#/devices/<id>/commands`,
   `#/activities/<id>/edit`, `#/settings/remotes/<slot>`), so it can be bookmarked, linked from
   Home Assistant and restored after a reload. Old routes redirect.
+- **Activity bar.** One button per activity, the running one marked, then the sleep timer and Power
+  off. It is on the Remote tab only: a click in Activities, Devices or Settings is meant to open
+  something to edit, not to switch what someone is watching. Those pages still show a start or a
+  stop as it runs, and its failure. The bar takes the page's width, on one row: when the activities
+  are many they scroll sideways, faded at the end where there is more, with a small arrow there for
+  the mouse, and the running one comes in view. The sleep timer and Power off do not scroll: they
+  are icon buttons at the end of the row, each with a tooltip and an accessible name, 24 px or more
+  away from the activities. A running timer shows the time left beside its icon, or on medium windows
+  the minutes alone under it. Power off keeps the power container colour. Compact windows have no
+  bar: the remote's header (7.3) switches, sets the timer and turns off, and "Everything's off"
+  (7.1) has the activities as tiles.
+- **Row actions.** On expanded windows a row with room shows its actions as icon buttons, each with
+  a tooltip and an accessible name. This is for the rows of Activities and Devices, which look and
+  behave the same; the rows of the lists in Settings have their menu at every size.
+- **Rows of Activities and Devices.** A `>` is always last on the right and opens the activity's
+  editor or the device's page, as the row does. On an expanded window that is wider than high the
+  row has its main action, then Move up and Move down, before the `>`. Elsewhere (a phone, a tablet
+  held upright) it has the main action and the `>` only; a "Reorder" button beside the title then
+  shows Move up and Move down, in place of an activity's Start. What is done with the whole activity
+  or device is on its own page, where Delete is last and asks first (10.2).
 - A sub-page has a top bar (back arrow, title, at most two actions and a menu) and hides the
   bottom bar on compact screens. Back returns to where the user came from.
 - The Hub name, connection state and language are not in a permanent header. Under the title of
@@ -169,8 +206,8 @@ layout with the remote scaled to the height.
   and a screen with its own subtitle keeps it. Sub-pages (top bar) and the running remote show
   none. Language lives in Settings, App.
 - An app that knows several Hubs has a menu to switch: the Hubs, the active one checked, and
-  "Manage Hubs". On expanded windows it is in the rail, under the mark, with the Hub's name; on
-  smaller ones it takes the place of the link on the line under the title. It asks before unsaved
+  "Manage Hubs". Where there is a rail it is in it, under the mark, with the Hub's name; on
+  compact windows it takes the place of the link on the line under the title. It asks before unsaved
   changes are lost, and a sub-page gives way to its tab's first page. With a single Hub, and in the
   page a Hub serves, there is no menu.
 
@@ -206,7 +243,7 @@ to the app and independent of theme and control layout.
 ### 7.1 Remote, nothing running
 
 Title "Everything's off", subtitle "What do you want to do?". A grid of tiles, one per activity:
-its icon tile, its name and its devices. Tapping a tile starts the activity. With no activities,
+its icon tile and its name. Tapping a tile starts the activity. With no activities,
 an empty state with one button, "Create an activity" (admins only).
 
 Below it, under the label "Devices", a list of the devices of the Devices tab, so without those
@@ -226,14 +263,26 @@ In All device commands, a pin takes effect immediately and the list reorders on 
 Top to bottom:
 
 1. **Header:** activity name with a chevron (opens Switch activity), the devices in one line
-   with a live dot, and three round buttons: on-screen buttons editor, Fix it, Power.
-2. **State strip** (when any device has a known or reported state): chips such as "TV on",
+   with a live dot, and round buttons: Fix it, the sleep timer with the minutes left under its
+   icon, Power. Under the activity bar (6.2) there is no header: the bar already names the running
+   activity, switches, sets the timer and turns off, so the screen starts with the activity's name
+   as a small title (20 px). At the end of its row are More keys, Edit web remote, Edit remotes,
+   Restart (on a Hub with `activity_restart`) and Fix it, each a 48 px icon button with a tooltip
+   and an accessible name. A name short of room, with large text, has a line of its own over them.
+   On compact windows Restart is a button with its text after More keys.
+2. **State strip** (when any device has a known or reported state): for each device of the
+   activity that has a state source, its name and power with a dot ("TV · On"), then chips such as
    "HDMI 2", "Vol 35", "Playing". See section 9.
+   On compact windows the strip is one row that scrolls sideways, by keyboard too, faded where
+   there is more, and the D-pad gives back its height, so the keypad stays in view.
 3. **Mode tabs:** Buttons, Keyboard (when the activity has a Bluetooth or text-capable device),
    Touchpad (apps with touch input).
-4. **Keypad:** transport row (rewind, play, pause, forward, more), D-pad ring with OK, a VOL
-   rocker on the left, a CH rocker on the right, and Back, Menu or Home, Exit, Mute between
-   them. The D-pad takes the spare height.
+4. **Keypad:** the block, then the grid, beside it on Expanded windows
+   (`BUTTON_EDITING_DESIGN.md` 2.1). The block is the volume keys (down, mute, up), the D-pad ring
+   with OK, and one row of three places as wide as the volume keys, without a title: Home, Back and
+   Exit by default. The D-pad takes the spare height. A key of the block that nothing answers is
+   inactive; a place without a command is empty, and the row is not shown when all three are. The
+   grid has every other key in sections, four slots a row. A device's own remote is the same.
 5. **Status line:** what the last key did, "OK → Shield · Select"; on desktop it previews the
    key under the pointer.
 6. **Devices strip:** below the keypad, shortcuts to each visible device in the running activity,
@@ -242,8 +291,7 @@ Top to bottom:
 **Which device a key sends to.** Each key of the keypad and More keys looks in this order, and
 the first answer wins, key by key:
 
-1. **Saved key:** the command saved for that key in the activity's layout, from the on-screen
-   buttons editor (the pencil). A key the legacy remote gave another command of its own kind
+1. **Saved key:** the command saved for that key in the activity's layout, from "Edit web remote". A key the legacy remote gave another command of its own kind
    (its VOL + given to the TV) counts too.
 2. **Buttons step:** what the paired Harmony remotes send for the key of the same name in this
    activity (section 7.4, editor step Buttons), read from their button maps as the Hub resolves
@@ -252,45 +300,51 @@ the first answer wins, key by key:
 3. **Guess:** a command named like the key, on the device whose type or name suggests it (a
    receiver for the volume, a TV for the channels).
 
-The remotes' maps are read once per remote screen. Until they answer, or when no remote is
-paired or the maps cannot be read, the keys keep the guess, with no error on screen.
+The remotes' maps are read once per remote screen. The keys show once these maps and the saved
+layout were read, so that none moves under a finger. When no remote is paired or the maps cannot be
+read, the keys keep the guess, with no error on screen.
 
-The **on-screen buttons editor** (the pencil, admins) lists the activity's More keys buttons,
-then the keypad's keys, each with what it sends and where that comes from ("changed here",
-"Buttons step", "found by name"). A key can be given another device and command, or its default
-back. A changed key is stored in its legacy slot of the layout, with a `keypadKey` field naming the
-key (the legacy remotes ignore it), so the legacy remotes show it in the same place. A button the
-legacy remote put in a key's slot that the default left empty stays a More keys button.
+**Edit web remote** (admins; on the row of the activity's name, on compact windows next to More
+keys) turns the remote into its own editor, as `BUTTON_EDITING_DESIGN.md` 2.3 to 2.5 describe: a
+press selects a key and sends nothing, and its panel is beside the remote from 1200 px, in a sheet
+below. A key of the grid, or of the three places below the arrows, can be dragged to another slot of
+either, with a finger once held for 300 ms; the panel moves it without dragging. The three places
+always show there, an empty one with its "+", unless the block is hidden, which hides them too. The
+panel says what the key sends and where that comes from ("changed here", "Buttons step", "found by
+name"). Ctrl/Cmd+Z in the label field undoes the whole label, as one change of the remote.
 
-A key says what it sends. It may get a label of its own, as in the legacy slot editor. Without
-one, it keeps its name and icon while it sends one of its own commands (any device's `Menu` on
-Menu); given another command (a set-top box's `TVGuide` on Menu), it shows that command's name.
-The key's caption, its accessible name and the "what it sends" line say the same; the editor's
-row says "shows “…”". Reset to default gives the key its name and icon back. The label is the
-cell's `label`, which the legacy remotes show too: a key saved without one of its own keeps the
-legacy caption of its slot (`MENU`) for one of its own commands, and none for another command, so
-the legacy remote shows the command's name. The legacy caption of the slot is never taken as the
-admin's label.
+A key says what it sends. It may get a label of its own. Without one, it keeps its name and icon
+while it sends one of its own commands (any device's `Menu` on Menu); given another command (a
+set-top box's `TVGuide` on Menu), it shows that command's name. The key's caption, its accessible
+name and the "what it sends" line say the same. Reset to default gives the key its name and icon
+back.
 
 **Control layout** (Settings → App) defaults to Standard, the keypad above. The optional
-Navigation + playback layout has two tabs. Navigation shows the D-pad and Page up/down
-when available. Playback has transport, Replay, Skip and channel controls. Volume, Mute,
-Home (or Menu), Back, Exit and the More keys shortcut stay in place. Tap a tab or swipe
-horizontally to switch pages. Changing pages releases held keys. The app remembers the
-choice locally as `remote-layout` without changing the Hub.
+Navigation + playback layout has two tabs, with the volume keys above both. Navigation shows the
+D-pad with the three places below it, the other tab the grid. More keys stays in place. Tap a
+tab or swipe horizontally to switch pages. Changing pages releases held keys. The app remembers
+the choice locally as `remote-layout` without changing the Hub.
 
-**More keys** (sheet; a side panel from 1100 px): the activity's on-screen buttons, Menu
-when Home is on the keypad and both are bound, available Page up/down keys, Guide,
-Info, DVR, record and stop, colour keys, number pad, then "All device commands" and
-"Send log".
+**More keys** (sheet; its button is on the row of the activity's name, on compact windows after the
+last key): what is not in the remote's grid, the number pad, then "All device commands" and "Send
+log".
+
+**Edit remotes** (admins, with a Harmony remote paired): an icon button on the row of the activity's
+name, or on compact windows a button with its text after the devices strip. It opens the remotes'
+page (7.6) on the remote last edited, in the running activity. It is on "Everything's off" too, at
+the end of the title's row or, on compact windows, after the devices, and opens on Off there.
 
 **Switch activity** (sheet): the other activities, and "Turn everything off" on the power
 container.
 
-**Fix it** (sheet): "Something not right?", one card per device with the fixes that apply
-("It's off", "Switch to HDMI 2"), each with the state hint ("already on", "state unknown"), and
-"Resend everything that's needed" on top. A fix the state says is not needed is dimmed, still
-usable.
+**Fix it** (sheet, on a Hub with the capability `activity_help_fix`): "Something not right?", one
+card per device with the fixes that apply ("It's off", "Switch to HDMI 2"), each with the state hint
+("Already on", "State unknown"), and "Resend everything that's needed" on top, for admins only
+(API.md 11.5). A fix the state says is needed is filled; one it says is not needed is dimmed, still
+usable; an unknown state is no problem to point at. The sheet stays open after a fix, says what the
+Hub answered, and reads the list again when a device's power or input changes or the Hub has sent
+its commands. A power key left out of a resend, because it is a toggle and the state is unknown, is
+sent with that device's "It's off".
 
 **Power** turns the activity off at once, without a confirmation, as the remote's Off key does.
 
@@ -301,17 +355,59 @@ usable.
   buttons "Open remote" (primary) and "Turn off" (power container), small actions for buttons
   and edit.
 - "Start something else": one row per activity with icon tile, name, devices or a warning ("No
-  buttons set up"), a round start button and a menu: Edit, Buttons, Try the buttons, Sequence,
-  Move up, Move down, Duplicate, Delete.
+  buttons set up"), a round start button, or "Turn off" while it runs, and the row's `>` (6.2).
+  For admins a click on the row opens the editor, as a click on a device's row opens its page;
+  only the start button starts the activity. This is the Activities tab: on the Classic home of a
+  phone a tap on the row starts the activity. On large windows the row also has the remote's
+  buttons (the page of the paired remote's keys), Move up and Move down. "Power Off" has the same
+  row, whose `>` opens its steps.
 - **Editor** (six steps, section 10.2): Name and icon, Devices and roles, Inputs, Buttons,
   Steps, Review. Buttons picks the device of each control role (volume, navigation, playback,
   channels, numbers) for the paired Harmony remotes; the web remote's keypad follows the same
-  choice, under a key changed in the on-screen buttons editor (section 7.3). Steps, which can
+  choice, under a key changed in "Edit web remote" (section 7.3). Steps, which can
   be left empty, is the full sequence editor of the turn-on and turn-off steps: steps with
   device, command, completion rule (sent, confirmed, verified, timed) and what to do on
   failure, plus the dry run preview. It says when a step turns a device on or off itself,
   since the Hub then leaves out that device's own power steps and, on a start, its warm-up
-  time. Review is an overview: each of its lines leads to its step.
+  time. Review is an overview: each of its lines leads to its step. On every step of a stored
+  activity the menu of the top bar has Duplicate, Button map (the remote's buttons) and Delete,
+  which asks first.
+- **Rules of a step** (Hubs with the capability `fsm`): the last line of a command step, folded,
+  reads "When it is done, and if it fails", or what was chosen ("Waits for confirmation · Stops
+  if it fails"). Unfolded it has two choices. "The step is done": once the command is sent (the
+  default), once the device confirms it, offered only for a command something confirms, or once
+  the device's state shows it, offered only for a device with a state source (7.5). A line says
+  what is missing for the last two. A step that waits for the state has two more fields: what
+  the state shows (on, off, the Bluetooth link, or an input of the device when its source
+  reports them), which starts with what the command leads to, and for how many seconds at most.
+  "If it fails": go on with the next step (the default), send it once more, offered only for a
+  command the Hub would send again, or stop there. A hint says what the choice does, and that a
+  refusal that comes late is noticed only by a step that waits for the confirmation or the
+  state. A command changed to one that nothing confirms puts the first choice back to its
+  default. A stored value that is not offered (`ask`, until the app can show its question, or a
+  retry that would do nothing) stays and is shown; `timed` shows as the default. A stored wait
+  that nothing ends, or for a state the device cannot show, shows as an error, in the folded
+  line too, and as a warning of the review step. A device's own turn-on and turn-off steps have
+  the same line, and the transition preview shows the rules under each step.
+- **Condition step** (Hubs with the capability `step_conditions`, activity sequences only): "Add a
+  condition" below the list adds one, first with "was this device on when the switch began?" for a
+  device whose state the Hub knows. Its card has, from top to bottom: the state (device, "Is" or "Is
+  not", the state, and "When the switch began" or "Now, at this step", the latter with how long to
+  wait for a known state); "Check one more state", up to eight, with "All of these are true" or "One
+  of these is true" above them; "If the state is not known", which has no default: it reads "Choose
+  what to do" until the user has chosen, and stops the save; and the two lists "Then" and
+  "Otherwise", each indented behind a line and edited like the sequence itself. Their steps are
+  numbered within the step ("Step 3.1"). They have no Switched point, no further condition and no
+  command that turns a device on or off, since the Hub does that itself whichever list runs. The
+  states offered are those the device can show: its inputs only with a source that reports them, the
+  Bluetooth link only with a Bluetooth host. A line under the state says when the Hub never knows it
+  (also a warning in Review), when it goes by the commands it sent (`assumed`), or that the Hub does
+  not know the state after it closed the Bluetooth link itself. A condition with groups in groups
+  shows as one line of text and is kept; its lists can be edited, and so can an `If` step that came
+  in a branch. The Inputs step proposes no input for a device that has one under a condition: there
+  and in Review it reads "Only under a condition". A sequence with a condition cannot be tested
+  live, and the transition preview shows a condition as one line. An older Hub, or one whose
+  capabilities are not read yet, shows the step as a line that can be moved and deleted.
 - **Buttons editor:** three tabs, On-screen (ordered list, add, reorder), Hard keys (list by
   group, each row "key → device · command", with a hold action where supported), Gestures
   (where the remote supports them). Per-remote differences are shown per row ("Elite differs").
@@ -320,19 +416,32 @@ usable.
 
 - Title, round "+", a search field over devices and commands.
 - One list group; each row: icon tile, name, "model · N commands", and a badge for how it is
-  controlled: IR, Bluetooth, Network, Plugin, Home Assistant. A device set to "Hide on the
+  controlled: IR, Bluetooth, Network, Plugin, Home Assistant, then the row's Move up and Move
+  down where they show and its `>` (6.2). A device set to "Hide on the
   remote" has one more pill, an eye-slash icon with "Hidden on remote". When the device has a
-  known state the subtitle starts with it ("On · HDMI 1").
+  known state the subtitle starts with it ("On · HDMI 1"). Devices set to "Hide in Devices" are
+  left out of the list and the search. A last row, "Hidden devices (N)", opens them on a sub-page
+  (`/devices/hidden`) of the same rows; it is there only when at least one is hidden, also under
+  the message that all are, and under the one that a search finds nothing.
 - **Device page:** top bar with name, settings and power; a Device field to open another device
   on the same tab, with a line under it saying how the device is controlled, its maker and its
   model; state strip; tabs "Remote" (default, the same keypad, sending straight to the device,
   outside any activity), "Controls" (`/devices/<id>/controls`, shown for devices with infrared
   commands, grouping IR controls into adaptive sections) and "Commands (N)" (searchable list,
-  tap to send, menu per command: rename, edit code, class, delete). Actions: Learn a command,
-  Import codes, Send all.
+  tap to send, menu per command: rename, edit code, class, delete). On expanded windows the Device
+  field and the tabs are on one row, and the settings are a "Device settings" button at the end of
+  the line under it instead of an icon in the top bar. Actions: Learn a command, Import codes, Send
+  all.
 - **Add device** (sheet with choices): Infrared (search the database, learn, paste or import
   a file), Bluetooth (pair the Hub as keyboard and remote), a plugin type (fields from the
-  plugin's manifest), Home Assistant (when the integration offers devices).
+  plugin's manifest), Home Assistant (when the integration offers devices). A device created
+  without commands (infrared, HTTP, TCP, and a Combined device, a template or a plugin that
+  brings none) has a last step, "Commands" (10.2); the others open on their page.
+- **A device without commands** says so on its Remote and Commands tabs, with "Add command" for
+  administrators; a Bluetooth one keeps its keyboard and touchpad on the Remote tab.
+- **Add commands** (`/devices/<id>/commands/add/<transport>`, and `/<view>` for one of the infrared
+  creators: `learn`, `paste`, `archive`, `community`): it stays open from one command to the next,
+  and a "Done" bar at the bottom leaves it.
 - **Device settings:** power (discrete, toggle, none; always on), warm-up times, inputs, state
   source, key repeat. A list page with a Save bar (section 10.2).
 - **Tools:** IR lab (send and compare codes), Send all (walk a command list with a gap, stop
@@ -344,17 +453,25 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 
 | Row | Status line | Page |
 |---|---|---|
-| Hub | name, version, RAM class, "connected" | name, time zone, update, dry-run switch, restart |
-| Remotes | "Harmony Elite · 87% · in sync" | one card per slot: model, battery and charging, voltage, firmware, last seen, sync state; actions Wake, Sleep, Sync now, Update, Unpair; pairing window; remote settings (brightness, timeout, night window, theme, language, standby); button maps |
+| Hub | name, version, RAM class, "connected" | name, time zone, front light (colour, blink, off at night), the installed version with what the Hub offers (a link to Updates), dry-run switch, restart |
+| Updates | "3 updates available" | every update in order, one line each (current version, available version, state): the Hub, then each remote's RF update, then the plugins; Update all; the Hub's channel and development builds, the GitHub token, the update source and the daily check, the versions; a link to the revert to the stock firmware (System). See 10.2, Updates in order |
+| Remotes | "Harmony Elite · 87% · in sync" | one card per slot: model, battery and charging, voltage, firmware, last seen, sync state, an update offered (a link to Updates) and how the last one ended; actions Wake, Sleep, Sync now, Unpair; pairing window; the remotes' page |
 | Bluetooth | "2 hosts connected" | hosts with state, connect, disconnect, pair, forget; default host |
 | Integrations | "MQTT connected · Home Assistant" | MQTT broker and discovery; Logitech-compatible mode; API tokens for integrations |
 | Network | "Wi-Fi · 192.168.1.20" | Wi-Fi, Ethernet, discovery (mDNS) |
-| Plugins | "3 installed" | Installed, Marketplace, Repositories |
+| Plugins | "3 installed" | Installed, Marketplace (an update is a link to Updates), Repositories |
 | Users and access | "Sign-in required" | users, roles, tokens, sign-in on or off |
 | Backup | "Last backup 3 days ago" | download, restore, rolling backups |
 | System | "Uptime 4 d · 2 MB free" | status, storage, services, logs, reboot |
 | Hubs | "Living room" | known Hubs, discover, switch (wrapped apps and multi-Hub users) |
-| App | theme, language | theme (system, dark, light, Signature), language, phone home screen, control layout, about (version, licences, support, legacy web UI); haptics once the native shell offers them |
+| App | theme, language | theme (system, dark, light, Signature, then the Hub's app theme plugins, docs/PLUGINS.md), language, phone home screen, control layout, about (version, licences, support, legacy web UI); haptics once the native shell offers them |
+
+**The remotes' page** ("Edit remotes", `#/settings/remotes/<slot>/buttons/<activity>`): one tab per
+paired remote, the Bluetooth remote's included, which keeps the activity. Under it, the drawing of
+the remote with its keys, then its settings (brightness, timeout, night window, theme, language,
+standby), with one Save bar for both. Below 840 px keys and settings are two tabs.
+`#/settings/remotes/<slot>` opens the page on the settings. Another remote or another page asks
+about unsaved changes; Back leaves the remotes, whatever tabs were opened.
 
 ### 7.7 First run and sign-in
 
@@ -401,13 +518,17 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 - **Device:** on, off, unknown; input; and, where reported, volume, mute, playing, app. Shown
   as the state strip on the remote and device page, and as the first words of the subtitle in
   lists. A device with no state source shows no state at all; a device whose source went silent
-  shows "State unknown" in amber. "Off" appears only when a source says off.
+  shows "State unknown" in amber. "Off" appears only when a source says off. A Home
+  Assistant device of the group `cover` has no power: with a position it shows "Closed", or
+  "Open" and how far ("Open · 37%").
 - **Hub connection:** a dot by the title: connected (green), connecting (amber, after 2 s),
   unreachable (a banner with Retry; controls stay visible but disabled).
 - **Remote control (hardware):** battery percent and charging, in sync or "update pending",
   last seen; asleep is normal, not an error.
 - **Bluetooth host:** connected, connecting, not connected, pairing.
-- **MQTT, plugins, update:** one status word each in their Settings row.
+- **MQTT, plugins:** one status word each in their Settings row.
+- **Updates:** how many wait, in the Updates row; the plugins count once the Updates screen has
+  read their catalog, which the Hub downloads from the internet (16).
 - Everything above updates from the event stream while the screen is open.
 
 ## 10. Behaviour
@@ -439,8 +560,21 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
   step, what it does ("Save activity");
 - sensible defaults are filled in and shown as such ("We filled these in from the devices you
   picked. 29 of 36 set."), with an undo;
+- a flow that edits something that exists has "Save changes" beside Back and Next on every step,
+  enabled once something changed. When a step has a problem, it opens that step, scrolls to
+  the field to change with the focus on it, and says what is wrong instead of saving. When the
+  changes brought a new warning, it opens Review, which shows it, before saving. Under 840 px, the
+  labels are only "Next" and "Save";
 - closing asks "Discard changes?" only when something changed; the flow closes only after the
-  Hub accepted the save.
+  Hub accepted the save;
+- a new device without commands goes on to step 4, "Commands", once the Hub has created it at the
+  end of Icon (or Setup). The step has its own address (`/devices/new/<type or template>/commands/<id>`),
+  so a reload stays on it, and its own title ("Add to <device>"); the earlier steps cannot be
+  reopened. Opened for a device that has commands, it goes to the Commands tab. Its cards open the
+  add screen of 7.5: learn from the remote, search the databases, paste a code, or each other
+  transport's form.
+  "Later" opens the Commands tab. Either way that tab takes the wizard's place, so Back never
+  returns to it.
 
 **Settings page** (a device's settings, MQTT, remote settings):
 - section labels over list groups; a Save bar fixed at the bottom, disabled until something
@@ -461,6 +595,32 @@ Ordinary sends never confirm.
 
 **Long operations** (update, RF update of a remote, backup restore) show a stepped meter, can
 be left and returned to, and say plainly when the room will be interrupted.
+
+**Updates in order** (Settings, Updates): a remote's RF update is the firmware of the Hub's own
+version, and plugins are built for it, so the Hub comes first.
+- While the Hub has an update or a repair to install, the remotes and the plugins are listed but
+  wait, with one sentence that says why; another major version, which installs with the release
+  bundle, holds nothing back.
+- Every other place shows a status line and links to the screen, with no update button of its
+  own: the Hub page, each remote's card, the plugin cards of the Marketplace, the update banner
+  and the "Update the Hub" of the driver packages.
+- Each line has its own Update while nothing else runs; Update all asks once, then runs the
+  ready lines in order with the progress of each and "Stop after this step", and stops at the
+  first failure, which says what to do ("Carry on" resumes).
+- The Hub's update blocks the app as before; after its restart the app reloads (the Hub serves
+  the new app) and carries on with the rest.
+- When the Hub went back from an update by itself (docs/API.md 2.1, `update_rolled_back`), the
+  screen says so on top, with the reason in plain words and what was lost (nothing for `files`:
+  the new version never ran). That version is not offered as new: Update all leaves it out, nothing
+  waits for it, and its line has Retry. The banner tells it once, until it is hidden.
+- A remote that is asleep or out of range, below 40% battery, or that needs USB first, says so;
+  one known not to be ready before the start is skipped with its reason, not counted as a failure.
+  A plugin built for another platform is offered again as "Rebuild", from the same release.
+- Every line ends on an explicit state: "Up to date in 4.0.1 · 10:42" with the time, or the
+  failure and what to do. A remote's update is done once it reports its new version (it is no
+  longer offered the update), and stopped when the transfer ended with the update still offered;
+  the chunk counters are never read, as the Hub's count can stay under the total of an update
+  that succeeded. After the transfer the line says to wait for the remote's restart.
 
 ### 10.3 Errors
 
@@ -483,10 +643,17 @@ be left and returned to, and say plainly when the room will be interrupted.
 
 ## 12. Accessibility
 
-- Contrast as in 3.1; focus is always visible (a two-layer ring: canvas, then primary).
+- Contrast as in 3.1; focus is always visible (a two-layer ring: canvas, then primary), but
+  for a screen's title, which takes it for screen readers when the screen opens and has no ring.
 - Every control is a real button, link or input with a name; icons alone have labels; state
   chips are read as text.
 - Sheets and dialogs trap focus and return it on close; Escape closes them.
+- When the control that has the focus goes with its screen (an activity starts, the Hub is lost, a
+  wizard moves on), the new heading takes the focus.
+- A label that several buttons of a page share is read with what it acts on: "Forget HomeNet",
+  "Less: Warm-up time (ms)".
+- A change nobody pointed at is announced once, politely: an activity that starts, runs or is off
+  (not each of its steps), the Hub that is back, a stepper's new value, what keeps Save off.
 - Lists and the keypad are fully usable by keyboard and by a screen reader; the keypad is one
   group with named keys.
 - Nothing depends on colour alone, hover alone, or a gesture with no button alternative.
@@ -537,7 +704,7 @@ need USB or SSH and exist only in the desktop app.
 
 - Everything the web app needs is on the Hub: one page, its scripts and stylesheets,
   icons inline. Targets, compressed and checked on every change: under 250 KiB for the first
-  load (the page, what it loads and one language), under 700 KiB for the whole app with
+  load (the page, what it loads and one language), under 850 KiB for the whole app with
   every translation, which the Hub stores gzipped on its flash.
 - A visit loads one language, asked for once the app's script runs: one more round trip before
   the first screen, in English too, for a smaller first load in every language.
@@ -584,6 +751,9 @@ has, then it and `frontend/` are retired.
 ## 19. Open questions
 
 - Whether the light theme is wanted in the first release or after step 6.
+- Editing the on-screen buttons in place, with drag and drop, and choosing which keys an activity
+  shows (#997). It needs a design of its own that also works by touch and by keyboard, together
+  with one place to edit the web remote and the physical remotes (#848).
 - Signing: Windows (SignPath Foundation offers free signing to open-source projects), macOS and
   iOS (Apple developer account). Until then macOS builds are unsigned and documented.
 - Proposed in #314 (2026-11-30): a new app rather than `frontend/` or the legacy UI; Svelte 5;

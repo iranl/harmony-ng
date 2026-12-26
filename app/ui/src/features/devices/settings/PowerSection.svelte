@@ -16,6 +16,7 @@
     type DeviceForm,
     type PowerMode,
   } from './device-form';
+  import { filledInputs } from './device-inputs';
 
   /**
    * How the Hub powers the device when an activity starts or ends (docs/UI_INVENTORY.md 7.2.07,
@@ -30,9 +31,20 @@
      * Assistant command it points at (docs/API.md 12.4).
      */
     inventory?: readonly Device[];
+    /** Offers when a step is done and what its failure does (capability `fsm`). */
+    rules?: boolean;
   }
 
-  let { device, form = $bindable(), inventory = [] }: Props = $props();
+  let { device, form = $bindable(), inventory = [], rules = false }: Props = $props();
+
+  // What a step can wait for and what a retry does depend on the settings as a save sends them.
+  const edited = $derived<Device>({
+    ...device,
+    powerOnSequence: form.powerOnSequence,
+    powerOffSequence: form.powerOffSequence,
+    stateSource: form.stateSource,
+    inputs: filledInputs(form.inputs),
+  });
 
   let steps = $state<'on' | 'off'>('on');
 
@@ -76,8 +88,6 @@
       <Stepper
         label={t('device_settings.power_on_delay')}
         hint={t('device_settings.power_on_delay_hint')}
-        decrementLabel={t('device_settings.less')}
-        incrementLabel={t('device_settings.more')}
         min={POWER_ON_DELAY_MS.min}
         max={POWER_ON_DELAY_MS.max}
         step={100}
@@ -119,17 +129,20 @@
             <SequenceList
               label={t('device_settings.power_on_steps')}
               bind:steps={form.powerOnSequence}
-              devices={[device]}
+              devices={[edited]}
               {inventory}
               switched={false}
+              {rules}
             />
           {:else}
             <SequenceList
               label={t('device_settings.power_off_steps')}
               bind:steps={form.powerOffSequence}
-              devices={[device]}
+              devices={[edited]}
               {inventory}
               switched={false}
+              turnsOff
+              {rules}
             />
           {/if}
         </div>

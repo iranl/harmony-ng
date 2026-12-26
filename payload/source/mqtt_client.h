@@ -46,6 +46,9 @@ int mqtt_publishing_live(void);
 
 /* Subscribe to topic with callback */
 int mqtt_subscribe(const char *topic, mqtt_msg_cb cb, void *user_data);
+/* Whether a message on topic would reach one of the client's subscriptions (the Hub's command
+ * topics among them): the remote plugin gateway refuses such a topic to apps */
+int mqtt_topic_subscribed(const char *topic);
 
 /*
  * Non-blocking tick called from main event loop.
@@ -55,6 +58,10 @@ int mqtt_tick(void);
 
 /* Disconnect from broker */
 void mqtt_disconnect(void);
+
+/* Disconnect for good (MQTT turned off, other settings, daemon stop): publishes the last will
+ * first, as the broker drops it on a clean disconnect */
+void mqtt_end_session(void);
 
 /* Client id of one Hub: "harmony_hub_" and the last 11 letters or digits of hub_id (lower case),
  * or "harmony_hub" alone when hub_id is empty, NULL or "unknown" */

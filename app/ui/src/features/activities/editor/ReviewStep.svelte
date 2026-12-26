@@ -3,19 +3,20 @@
   import ListGroup from '../../../lib/components/ListGroup.svelte';
   import ListRow from '../../../lib/components/ListRow.svelte';
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
-  import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
+  import { t } from '../../../lib/i18n/index.svelte';
   import type { Device } from '../../../lib/services/types';
   import {
     deviceInput,
     draftDevices,
     inputCommands,
+    inputInCondition,
     type ActivityDraft,
     type DraftProblem,
-    type ProblemCode,
   } from '../draft';
   import { activityIconName } from '../icons';
   import type { ActivityButtons } from './activity-buttons.svelte';
-  import { sequenceTexts, type StepId } from './steps';
+  import { problemText } from './problems';
+  import type { StepId } from './steps';
 
   /**
    * What will be saved, each part a way back to its step, and what the checks found before the
@@ -33,25 +34,18 @@
 
   let { draft, devices, problems, powerOff, buttons, onopen }: Props = $props();
 
-  const problemKeys: Record<ProblemCode, MessageKey> = {
-    name_missing: 'activity_editor.problem_name_missing',
-    device_missing: 'activity_editor.problem_device_missing',
-    step_device_missing: 'activity_editor.problem_step_device_missing',
-    step_command_missing: 'activity_editor.problem_step_command_missing',
-    step_command_unknown: 'activity_editor.problem_step_command_unknown',
-    step_device_outside: 'activity_editor.problem_step_device_outside',
-    input_twice: 'activity_editor.problem_input_twice',
-    switched_twice: 'activity_editor.problem_switched_twice',
-  };
-
   const chosen = $derived(draftDevices(draft, devices));
+  const inputOf = (device: Device) =>
+    deviceInput(draft, device) ??
+    t(
+      inputInCondition(draft, device)
+        ? 'activity_editor.input_in_condition'
+        : 'activity_editor.no_input',
+    );
   const inputs = $derived(
     chosen
       .filter((device) => inputCommands(device).length > 0)
-      .map(
-        (device) =>
-          `${device.name}: ${deviceInput(draft, device) ?? t('activity_editor.no_input')}`,
-      ),
+      .map((device) => `${device.name}: ${inputOf(device)}`),
   );
 
   const stepCount = $derived(
@@ -65,20 +59,14 @@
           stop: draft.stopSequence.length,
         }),
   );
-
-  function describe(problem: DraftProblem): string {
-    return t(problemKeys[problem.code], {
-      sequence: t(sequenceTexts(powerOff)[problem.sequence ?? 'start'].label),
-      step: problem.step ?? '',
-      device: problem.device ?? '',
-      command: problem.command ?? '',
-    });
-  }
 </script>
 
 <div class="review-step">
   {#each problems as problem, index (index)}
-    <Banner tone={problem.level === 'error' ? 'error' : 'warning'} message={describe(problem)} />
+    <Banner
+      tone={problem.level === 'error' ? 'error' : 'warning'}
+      message={problemText(problem, powerOff)}
+    />
   {/each}
 
   <SectionLabel id="review-label" label={t('activity_editor.summary')} level={3} />

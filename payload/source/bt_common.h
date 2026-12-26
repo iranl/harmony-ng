@@ -18,6 +18,10 @@
 #include <stdlib.h>
 
 #include "bt_sockets.h"
+#include "bt_adapters.h" /* bt_instance_path: one hub_btstack per adapter, each with its own files */
+#ifndef HUB_BTHID_FIFO
+#define HUB_BTHID_FIFO "/tmp/bthid_input"
+#endif
 #ifndef HUB_BTSTACK_CMD_FILE
 #define HUB_BTSTACK_CMD_FILE "/tmp/hub_btstack_cmd"
 #endif
@@ -51,18 +55,24 @@ static inline int hub_bt_pipe_value_ok(const char *s) {
  * Both lines go out in one write() (shorter than PIPE_BUF, so the kernel writes it whole or not at
  * all): with two writes another writer's line could come between them, and when the pipe was
  * full the command went to the previous host. Returns 1 when the whole command was written. */
-static inline int hub_bt_pipe_send(const char *target, const char *line) {
-    char buf[320];
+/* inst: the hub_btstack instance (bt_route.h; NULL or "": the default one) */
+static inline int hub_bt_pipe_send_to(const char *inst, const char *target, const char *line) {
+    char buf[320], fifo[108];
     int len;
     if (!line) return 0;
+    if (bt_instance_path(fifo, sizeof(fifo), inst, HUB_BTHID_FIFO) != 0) return 0;
     if (target && target[0]) len = snprintf(buf, sizeof(buf), "TARGET %s\n%s", target, line);
     else len = snprintf(buf, sizeof(buf), "%s", line);
     if (len <= 0 || len >= (int)sizeof(buf)) return 0;
-    int fd = open("/tmp/bthid_input", O_WRONLY | O_NONBLOCK);
+    int fd = open(fifo, O_WRONLY | O_NONBLOCK);
     if (fd < 0) return 0;
     ssize_t w = write(fd, buf, (size_t)len);
     close(fd);
     return w == (ssize_t)len;
+}
+
+static inline int hub_bt_pipe_send(const char *target, const char *line) {
+    return hub_bt_pipe_send_to(NULL, target, line);
 }
 
 extern int g_dry_run;
@@ -76,14 +86,15 @@ static inline int hub_btstack_cmd_dry(const char *cmd) {
     return 1;
 }
 
-/* One datagram to hub_btstack's command socket: 0 when it took it, -1 when it is not there */
-static inline int hub_btstack_cmd_socket(const char *cmd) {
-    int s = socket(AF_UNIX, SOCK_DGRAM, 0);
-    if (s < 0) return -1;
+/* One datagram to the command socket of hub_btstack instance inst (NULL or "": the default one):
+ * 0 when it took it, -1 when it is not there */
+static inline int hub_btstack_cmd_socket_to(const char *inst, const char *cmd) {
     struct sockaddr_un sun;
     memset(&sun, 0, sizeof(sun));
+    if (bt_instance_path(sun.sun_path, sizeof(sun.sun_path), inst, HUB_BTSTACK_SOCK) != 0) return -1;
+    int s = socket(AF_UNIX, SOCK_DGRAM, 0);
+    if (s < 0) return -1;
     sun.sun_family = AF_UNIX;
-    strncpy(sun.sun_path, HUB_BTSTACK_SOCK, sizeof(sun.sun_path) - 1);
     struct timeval tv = { .tv_sec = 0, .tv_usec = 150000 };
     setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
     ssize_t sent = sendto(s, cmd, strlen(cmd), 0, (struct sockaddr *)&sun, sizeof(sun));
@@ -91,35 +102,49 @@ static inline int hub_btstack_cmd_socket(const char *cmd) {
     return sent > 0 ? 0 : -1;
 }
 
+static inline int hub_btstack_cmd_socket(const char *cmd) {
+    return hub_btstack_cmd_socket_to(NULL, cmd);
+}
+
 /* Send a command to the running hub_btstack over its socket only, no file fallback: -1 when it
  * did not take it (not running, restarting). For commands that must not wait for a later start. */
-static inline int hub_send_btstack_cmd_live(const char *cmd) {
+static inline int hub_send_btstack_cmd_live_to(const char *inst, const char *cmd) {
     if (!cmd || !cmd[0]) return -1;
 #ifdef TEST_HARNESS
     /* the host test daemon runs in dry run: this plays a hub_btstack that is gone */
     if (getenv("HARMONY_TEST_BTSTACK_GONE")) return -1;
 #endif
     if (hub_btstack_cmd_dry(cmd)) return 0;
-    return hub_btstack_cmd_socket(cmd);
+    return hub_btstack_cmd_socket_to(inst, cmd);
 }
 
-/* Send IPC command to hub_btstack: Unix domain datagram socket first, file fallback */
-static inline int hub_send_btstack_cmd(const char *cmd) {
+static inline int hub_send_btstack_cmd_live(const char *cmd) {
+    return hub_send_btstack_cmd_live_to(NULL, cmd);
+}
+
+/* Send IPC command to hub_btstack instance inst (NULL or "": the default one): Unix domain
+ * datagram socket first, file fallback */
+static inline int hub_send_btstack_cmd_to(const char *inst, const char *cmd) {
     if (!cmd || !cmd[0]) return -1;
     if (hub_btstack_cmd_dry(cmd)) return 0;
-    if (hub_btstack_cmd_socket(cmd) == 0) return 0;
+    if (hub_btstack_cmd_socket_to(inst, cmd) == 0) return 0;
     /* Fallback to atomic file write */
-    char tmp[256];
-    snprintf(tmp, sizeof(tmp), "%s.new", HUB_BTSTACK_CMD_FILE);
+    char file[108], tmp[256];
+    if (bt_instance_path(file, sizeof(file), inst, HUB_BTSTACK_CMD_FILE) != 0) return -1;
+    snprintf(tmp, sizeof(tmp), "%s.new", file);
     FILE *f = fopen(tmp, "wb");
     if (!f) return -1;
     fprintf(f, "%s\n", cmd);
     fclose(f);
-    if (rename(tmp, HUB_BTSTACK_CMD_FILE) != 0) {
+    if (rename(tmp, file) != 0) {
         unlink(tmp);
         return -1;
     }
     return 0;
+}
+
+static inline int hub_send_btstack_cmd(const char *cmd) {
+    return hub_send_btstack_cmd_to(NULL, cmd);
 }
 
 #endif /* BT_COMMON_H */

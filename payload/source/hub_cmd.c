@@ -20,6 +20,7 @@
 #include "ws_server.h"
 #include "hub_info.h"
 #include "bt_common.h"
+#include "bt_route.h"
 #include "remote_slots.h"
 #include "device_state.h"
 #include "ha_bridge.h"
@@ -38,6 +39,16 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+
+/* line to the key pipe of the hub_btstack of host tgt's adapter (bt_route.h): the device with that
+ * address decides; no target: the HID host role's */
+static int bt_pipe_to_host(const char *tgt, const char *line) {
+    bt_inst_id_t inst;
+    cfg_snap_t *snap = NULL;
+    bt_route_addr(config_store_devices_acquire(&snap), tgt, BT_ROLE_HID_HOST, inst);
+    config_store_release(&snap);
+    return hub_bt_pipe_send_to(inst, tgt, line);
+}
 
 #define RF_API_PORT 8092
 
@@ -134,11 +145,44 @@ static cJSON *ack(const cJSON *req, const char *action, int ok, int code, const 
     return r;
 }
 
+static int hub_rf_request_ms(const char *method, const char *path, const char *body, int timeout_ms);
+
 /* Request to hub_rf on the loopback; returns the HTTP status or -1 (hub_rf not running) */
 int hub_rf_request(const char *method, const char *path, const char *body) {
+    return hub_rf_request_ms(method, path, body, 600);
+}
+
+/* A command bound to "RF remote" (IR_PORT_REMOTE), sent from a screen remote: hub_rf finds the
+ * code in the IR config it pushed and asks the remote (POST /api/rf/ir-play, rf_ir_push.h). Up to
+ * about 1.5 s when the remote has to be woken first. hw_set_remote_ir_handler(). */
+int hub_cmd_remote_ir_send(int slot, const char *device_id, const char *command, const char *command_id, int action,
+                           int toggle) {
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return -1;
+    if (slot > 0) cJSON_AddNumberToObject(o, "slot", slot);
+    cJSON_AddStringToObject(o, "deviceId", device_id ? device_id : "");
+    if (command && command[0]) cJSON_AddStringToObject(o, "command", command);
+    if (command_id && command_id[0]) cJSON_AddStringToObject(o, "commandId", command_id);
+    cJSON_AddStringToObject(o, "action", action == HW_BTN_ACTION_PRESS ? "press"
+                                         : action == HW_BTN_ACTION_RELEASE ? "release" : "tap");
+    if (toggle >= 0) cJSON_AddNumberToObject(o, "toggle", toggle ? 1 : 0);
+    char *body = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    if (!body || strlen(body) > 400) {
+        free(body);
+        return -1;
+    }
+    int st = hub_rf_request_ms("POST", "/api/rf/ir-play", body, 2500);
+    free(body);
+    if (st != 200)
+        printf("[!] IR from a remote: %s/%s not sent (hub_rf HTTP %d)\n", device_id ? device_id : "", command ? command : "", st);
+    return st == 200 ? 0 : -1;
+}
+
+static int hub_rf_request_ms(const char *method, const char *path, const char *body, int timeout_ms) {
     int s = socket(AF_INET, SOCK_STREAM, 0);
     if (s < 0) return -1;
-    struct timeval tv = { .tv_sec = 0, .tv_usec = 600000 };
+    struct timeval tv = { .tv_sec = timeout_ms / 1000, .tv_usec = (timeout_ms % 1000) * 1000 };
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
     struct sockaddr_in sin;
@@ -766,13 +810,13 @@ int hub_cmd_key_list(int slot, int favorites, const char *activity, int detail, 
         *out = res;
         return 200;
     }
-    cJSON_Delete(res);
     cJSON *o = cJSON_CreateObject();
     if (o) {
         cJSON_AddBoolToObject(o, "ok", 0);
         cJSON_AddStringToObject(o, "reason", reason);
         cJSON_AddStringToObject(o, "error", text);
     }
+    cJSON_Delete(res);  /* after the copy: reason can point into it */
     *out = o;
     return code;
 }
@@ -809,6 +853,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         if (strcmp(action, "send_command") == 0 || strcmp(action, "ir_send") == 0 ||
             strcmp(action, "cancel_commands") == 0) rest_path = "/api/ir-send";
         else if (strcmp(action, "start_activity") == 0) rest_path = "/api/activity";
+        else if (strcmp(action, "restart_activity") == 0) rest_path = "/api/activity-restart";
         else if (strcmp(action, "stop_activity") == 0 || strcmp(action, "power_off") == 0) rest_path = "/api/poweroff";
         else if (strcmp(action, "cancel_activity") == 0 || strcmp(action, "reset_interlock") == 0) rest_path = "/api/activity-cancel";
         else if (strcmp(action, "bt_key") == 0) rest_path = "/api/bt-key";
@@ -830,6 +875,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         else if (strcmp(action, "device_power") == 0) rest_path = "/api/device-power";
         else if (strcmp(action, "sleep_timer") == 0) rest_path = "/api/sleep-timer";
         else if (strcmp(action, "activity_help_fix") == 0) rest_path = "/api/activity/help/fix";
+        else if (strcmp(action, "activity_step_answer") == 0) rest_path = "/api/activity/step-answer";
         if (rest_path && !http_auth_is_user_role_permitted("POST", rest_path)) {
             return ack(req, action, 0, 403, "Forbidden: Admin access required");
         }
@@ -869,6 +915,8 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         cJSON_AddBoolToObject(r, "sending", os.sending ? 1 : 0);
         if (os.queued[0]) cJSON_AddStringToObject(r, "queued", os.queued);
         else cJSON_AddNullToObject(r, "queued");
+        if (os.state == ORCH_STATE_STARTING || os.state == ORCH_STATE_STOPPING) cJSON_AddStringToObject(r, "target", os.target);
+        orch_problem_json(&os.problem, r);
         return r;
     }
     if (strcmp(action, "get_snapshot") == 0) {
@@ -1080,13 +1128,19 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         if (!target || !target[0]) return ack(req, action, 0, 400, "activity required");
         int rc = orch_switch_activity(target, 0, NULL, 0);
         if (rc == ORCH_ERR_UNKNOWN_ACTIVITY) return ack(req, action, 0, 404, "Activity not found");
+        if (rc == ORCH_ERR_SEQUENCE) {
+            char why[ORCH_SEQUENCE_WHY];
+            orch_sequence_problem(target, why, sizeof(why));
+            return ack(req, action, 0, 409, why);
+        }
         if (rc < 0) return ack(req, action, 0, 500, "could not build the transition");
         cJSON *r = ack(req, action, 1, 200, NULL);
         if (r) cJSON_AddStringToObject(r, "state", rc == 1 ? "queued" : "starting");
         return r;
     }
     if (strcmp(action, "stop_activity") == 0 || strcmp(action, "power_off") == 0) {
-        int rc = orch_power_off(0, NULL, 0);
+        /* resendOff true: while off, the discrete power offs again (4.4, #534) */
+        int rc = orch_power_off_ex(0, cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "resendOff")), NULL, 0);
         if (rc < 0) return ack(req, action, 0, 500, "could not build the transition");
         cJSON *r = ack(req, action, 1, 200, NULL);
         if (r) cJSON_AddStringToObject(r, "state", rc == 1 ? "queued" : "stopping");
@@ -1124,7 +1178,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         } else {
             snprintf(line, sizeof(line), "KEY %s\n", k);
         }
-        int ok = hub_bt_pipe_send(tgt, line);
+        int ok = bt_pipe_to_host(tgt, line);
         return ok ? ack(req, action, 1, 200, NULL) : ack(req, action, 0, 503, "Bluetooth stack not running");
     }
     if (strcmp(action, "bt_text") == 0) {
@@ -1138,7 +1192,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         sprintf(line, "TEXT %s\n", t);
         /* one pipe line per command: a line break in the text would start another command */
         for (char *c = line + 5; *c && c[1]; c++) if (*c == '\n' || *c == '\r') *c = ' ';
-        int ok = hub_bt_pipe_send(tgt, line);
+        int ok = bt_pipe_to_host(tgt, line);
         free(line);
         return ok ? ack(req, action, 1, 200, NULL) : ack(req, action, 0, 503, "Bluetooth stack not running");
     }
@@ -1164,7 +1218,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         else if (strcasecmp(act, "up") == 0) snprintf(pipe_cmd, sizeof(pipe_cmd), "MOUSE_UP %s\n", bname);
         else if (strcasecmp(act, "wheel") == 0) snprintf(pipe_cmd, sizeof(pipe_cmd), "MOUSE_WHEEL %d\n", wheel);
         else snprintf(pipe_cmd, sizeof(pipe_cmd), "MOUSE %d %d %d %d\n", buttons, dx, dy, wheel);
-        int ok = hub_bt_pipe_send(tgt, pipe_cmd);
+        int ok = bt_pipe_to_host(tgt, pipe_cmd);
         return ok ? ack(req, action, 1, 200, NULL) : ack(req, action, 0, 503, "Bluetooth stack not running");
     }
     if (strcmp(action, "activity_key") == 0 || strcmp(action, "favorite") == 0)
@@ -1294,6 +1348,15 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         cJSON_Delete(rest);
         return r;
     }
+    if (strcmp(action, "restart_activity") == 0) {
+        /* POST /api/activity-restart (4.3b): the running activity's start sequence again, no
+         * switch. Its Home Assistant steps go out as an activity's (origin activity, 12.4). */
+        cJSON *rest = NULL;
+        int code = activity_restart_request(req, &rest);
+        cJSON *r = ack_with(req, action, code, rest);
+        cJSON_Delete(rest);
+        return r;
+    }
     if (strcmp(action, "activity_help") == 0 || strcmp(action, "activity_help_answer") == 0) {
         cJSON *rest = NULL;
         /* Help's answer sends a power toggle with origin repair but on this route: over MQTT it
@@ -1303,6 +1366,14 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int code = strcmp(action, "activity_help") == 0 ? activity_help_start(req, &rest) : activity_help_answer(req, &rest);
         ha_ctx_pop(hprev);
+        cJSON *r = ack_with(req, action, code, rest);
+        cJSON_Delete(rest);
+        return r;
+    }
+    if (strcmp(action, "activity_step_answer") == 0) {
+        /* POST /api/activity/step-answer (4.3a) */
+        cJSON *rest = NULL;
+        int code = activity_step_answer(req, &rest);
         cJSON *r = ack_with(req, action, code, rest);
         cJSON_Delete(rest);
         return r;

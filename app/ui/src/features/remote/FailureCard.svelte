@@ -7,7 +7,7 @@
     ActivityControl,
     TransitionFailure,
   } from '../../lib/services/activity-control.svelte';
-  import { failureMessage, stepFailureLabel } from './transition';
+  import { failureMessage, resentMessage, stepFailureLabel } from './transition';
 
   interface Props {
     control: ActivityControl;
@@ -19,18 +19,16 @@
 
   let { control, failure, canRepair, snackbar = appSnackbar() }: Props = $props();
 
-  // Today's Hub sends every step even when one fails: Retry sends the start sequence again, Fix
-  // opens the activity (an unknown device or command is a configuration error), Stop turns off.
+  // The Hub sends the other steps even when one fails: Retry sends the start sequence again, or
+  // starts again when the step ended the start. Fix opens the activity (an unknown device or
+  // command is a configuration error), Stop turns off.
   async function retry(): Promise<void> {
+    if (failure.ended) {
+      await control.startActivity(failure.target);
+      return;
+    }
     const toggles = await control.resend();
-    if (toggles === null) return;
-    snackbar.show(
-      toggles.length === 0
-        ? t('activity.resent')
-        : t('activity.resent_toggles', {
-            devices: toggles.map((device) => device.name).join(', '),
-          }),
-    );
+    if (toggles !== null) snackbar.show(resentMessage(toggles));
   }
 </script>
 

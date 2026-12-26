@@ -4,6 +4,12 @@
 
 PATH=/cache/bin:/data/harmony/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 CONF=/data/harmony/ethernet.conf
+# A new fixed address is tried before it is kept ("Trial of a fixed address" below)
+CONF_PREV="$CONF.prev"
+CONF_TRIAL="$CONF.trial"
+TRIAL_FILE=/tmp/harmony_eth_trial
+TRIAL_CONTACT=/tmp/harmony_eth_contact
+TRIAL_SECONDS=120
 # /etc/wpa_supplicant.conf is the file every writer updates (web UI, backup restore)
 # and the one rcS.local starts wpa_supplicant with; the ath0 copy is only a fallback
 WPA_CONF=/etc/wpa_supplicant.conf
@@ -55,6 +61,14 @@ start_udhcpc_eth() {
   local iface="$1" h
   h=$(get_hub_hostname)
   udhcpc -i "$iface" -p "/var/run/udhcpc.$iface.pid" -b -t 5 -T 3 -x "hostname:$h" >> "$LOG" 2>&1
+}
+
+# A new DHCP client clears the address of its interface before it asks for a lease: with the router
+# off, the Hub would have no address on a Wi-Fi that still works. This one asks once and leaves
+# the interface $1 as it is (-s /bin/true). It gives up by itself (-n) after 6 to 12 seconds; the
+# timeout is for a server that refuses each address it offers (KILL: on TERM udhcpc returns 0).
+dhcp_server_answers() {
+  timeout -s KILL 15 udhcpc -i "$1" -n -q -t 3 -T 2 -s /bin/true >/dev/null 2>&1
 }
 
 # USB port mode. The Hub's one USB port is either a USB device (a computer can set the Wi-Fi
@@ -214,7 +228,10 @@ load_config() {
   ETH_DNS=""
   USB_WIFI_SETUP=1
   _seen_any=0
-  if [ -s "$CONF" ]; then
+  # an address saved but not tried yet waits for the next start or apply
+  _conf="$CONF"
+  [ -f "$CONF_PREV" ] && _conf="$CONF_PREV"
+  if [ -s "$_conf" ]; then
     # Parse KEY=VALUE safely
     while IFS='=' read -r key val || [ -n "$key" ]; do
       key=$(echo "$key" | tr -d ' \t\r\n')
@@ -230,7 +247,14 @@ load_config() {
         ETH_GATEWAY) ETH_GATEWAY="$val"; _seen_any=1 ;;
         ETH_DNS) ETH_DNS="$val"; _seen_any=1 ;;
       esac
-    done < "$CONF"
+    done < "$_conf"
+  fi
+  # "Automatic" keeps the fixed address of before in the file, for the form of the web app. It is not
+  # in use: the monitor would put it on an interface in place of the lease.
+  if [ "$ETH_MODE" != "static" ]; then
+    ETH_IP=""
+    ETH_NETMASK=""
+    ETH_GATEWAY=""
   fi
   if [ ! -s "$CONF" ] || [ "$_seen_any" = 0 ]; then
     log "ethernet.conf missing, empty, or invalid; writing default (ETH_ENABLED=1, dhcp)."
@@ -588,13 +612,19 @@ monitor_wifi() {
   wpa_st=$(echo "$wpa_status" | grep '^wpa_state=' | cut -d= -f2)
   if [ "$wpa_st" != "COMPLETED" ]; then
     wifi_disc_count=$(( ${wifi_disc_count:-0} + 1 ))
-    if [ "$wifi_disc_count" -eq 3 ]; then
+    # Counted in cycles of 3 s (network_monitor.sh). A connection in progress is left alone:
+    # reassociate starts it again from the beginning.
+    case "$wpa_st" in
+      AUTHENTICATING|ASSOCIATING|ASSOCIATED|4WAY_HANDSHAKE|GROUP_HANDSHAKE) _connecting=1 ;;
+      *) _connecting=0 ;;
+    esac
+    if [ "$wifi_disc_count" -eq 10 ] && [ "$_connecting" = 0 ]; then
       log "Wi-Fi state is '$wpa_st' for 30s, requesting reconnect..."
       wpa_cli -i ath0 reconnect >/dev/null 2>&1 || true
-    elif [ "$wifi_disc_count" -eq 6 ]; then
+    elif [ "$wifi_disc_count" -eq 20 ] && [ "$_connecting" = 0 ]; then
       log "Wi-Fi state is '$wpa_st' for 60s, requesting reassociate..."
       wpa_cli -i ath0 reassociate >/dev/null 2>&1 || true
-    elif [ "$wifi_disc_count" -ge 10 ]; then
+    elif [ "$wifi_disc_count" -ge 34 ]; then
       log "Wi-Fi link stuck for >100s, restarting wpa_supplicant..."
       killall wpa_supplicant 2>/dev/null || true
       sleep 1
@@ -667,7 +697,7 @@ monitor_wifi() {
     *) echo "ath0:wifi:$wifi_ip" > "$STATE_FILE" ;;
   esac
 
-  # 5. Check Default Gateway connectivity every ~30 seconds (every 3rd cycle)
+  # 5. Check Default Gateway connectivity every ~10 seconds (every 3rd cycle)
   ping_check_cycle=$(( ${ping_check_cycle:-0} + 1 ))
   if [ "$ping_check_cycle" -ge 3 ]; then
     ping_check_cycle=0
@@ -689,11 +719,13 @@ monitor_wifi() {
                 if [ "$ETH_MODE" = "static" ]; then
                   log "Gateway unreachable. Static IP mode: preserving IP on ath0..."
                   [ -n "$ETH_GATEWAY" ] && route add default gw "$ETH_GATEWAY" dev ath0 2>/dev/null || true
-                else
+                elif dhcp_server_answers ath0; then
                   log "Gateway unreachable for 3 checks. Restarting DHCP on ath0..."
                   kill -9 $(cat /var/run/udhcpc.ath0.pid 2>/dev/null) 2>/dev/null || killall -9 udhcpc 2>/dev/null || true
                   rm -f /var/run/udhcpc.ath0.pid
                   start_udhcpc_wifi
+                else
+                  log "Gateway unreachable for 3 checks and no DHCP server answers: ath0 keeps $wifi_ip"
                 fi
               elif [ "$gw_fail_count" -ge 5 ]; then
                 log "Gateway unreachable for 5 checks. Reassociating Wi-Fi..."
@@ -717,7 +749,8 @@ monitor_wifi() {
             if [ "$ETH_MODE" = "static" ] && [ -n "$ETH_GATEWAY" ]; then
               log "Restoring default gateway $ETH_GATEWAY on ath0..."
               route add default gw "$ETH_GATEWAY" dev ath0 2>/dev/null || true
-            else
+            # a fixed address may have no gateway: a DHCP client would take it off ath0
+            elif [ "$ETH_MODE" != "static" ] || [ -z "$ETH_IP" ]; then
               log "ath0 has IP $wifi_ip but no default gateway. Restarting DHCP..."
               kill -9 $(cat /var/run/udhcpc.ath0.pid 2>/dev/null) 2>/dev/null || killall -9 udhcpc 2>/dev/null || true
               rm -f /var/run/udhcpc.ath0.pid
@@ -758,14 +791,19 @@ flush_iface_routes() {
   done
 }
 
-send_garp() {
-  local iface="$1"
-  local ip="$2"
-  [ -z "$iface" ] || [ -z "$ip" ] && return 0
+# The BusyBox with arping (the stock one has none), in ARP_BB; empty without one
+find_arping() {
   ARP_BB=""
   for b in /data/harmony/bin/busybox /cache/bin/busybox; do
     if [ -x "$b" ]; then ARP_BB="$b"; break; fi
   done
+}
+
+send_garp() {
+  local iface="$1"
+  local ip="$2"
+  [ -z "$iface" ] || [ -z "$ip" ] && return 0
+  find_arping
   if [ -n "$ARP_BB" ]; then
     "$ARP_BB" arping -U -c 3 -I "$iface" "$ip" >/dev/null 2>&1 &
     "$ARP_BB" arping -A -c 3 -I "$iface" "$ip" >/dev/null 2>&1 &
@@ -870,6 +908,112 @@ migrate_to_wifi() {
   log "Migration complete: Wi-Fi (ath0) active with IP $target_ip, GW $target_gw"
 }
 
+# ---- Trial of a fixed address ----
+# A fixed address that is well formed but wrong would leave the Hub out of reach, on Ethernet and
+# on Wi-Fi. POST /api/ethernet-save keeps the previous settings in ethernet.conf.prev; the next
+# apply or boot renames them ethernet.conf.trial and uses the new ones. The address is kept once
+# the gateway answers from it, or a device of the network opens a connection to the Hub there
+# (hub_daemon writes TRIAL_CONTACT). After TRIAL_SECONDS without either, or when another device
+# already uses the address, ethernet.conf.trial is renamed back over ethernet.conf. Each step on
+# flash is one rename or one delete, so a power cut always leaves a whole ethernet.conf, and an
+# ethernet.conf.trial found at boot is a trial cut short: the previous settings are back.
+# TRIAL_FILE: "trying <ip> [<start>]", "reverting <ip> <reason>" or "reverted <ip> <reason>".
+
+iface_ip() {
+  ifconfig "$1" 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p'
+}
+
+# The previous settings back in ethernet.conf ($1: the address given up, $2: why), not applied yet
+trial_restore_conf() {
+  log "Fixed address $1 not kept ($2): back to the previous settings"
+  echo "reverting $1 $2" > "$TRIAL_FILE"
+  if [ -f "$CONF_TRIAL" ]; then
+    mv -f "$CONF_TRIAL" "$CONF" || return 1
+    sync
+  fi
+  load_config
+}
+
+trial_revert() {
+  trial_restore_conf "$1" "$2" || return 1
+  apply_config
+  echo "reverted $1 $2" > "$TRIAL_FILE"
+}
+
+# At boot and before an apply: undo a trial a power cut ended, start the one a save asked for
+trial_prepare() {
+  if [ -f "$CONF_TRIAL" ] && [ ! -f "$TRIAL_FILE" ]; then
+    load_config
+    _ip="$ETH_IP"
+    trial_restore_conf "$_ip" interrupted && echo "reverted $_ip interrupted" > "$TRIAL_FILE"
+  fi
+  [ -f "$CONF_PREV" ] || return 0
+  if ! grep -q '^ETH_MODE="static"' "$CONF" || [ "$(cat "$CONF_PREV")" = "$(cat "$CONF")" ]; then
+    rm -f "$CONF_PREV"
+    return 0
+  fi
+  rm -f "$TRIAL_CONTACT"
+  mv -f "$CONF_PREV" "$CONF_TRIAL" || return 0
+  sync
+  load_config
+  echo "trying $ETH_IP" > "$TRIAL_FILE"
+  log "Trying the fixed address $ETH_IP for $TRIAL_SECONDS s"
+}
+
+trial_running() {
+  grep -q '^trying ' "$TRIAL_FILE" 2>/dev/null
+}
+
+# Another device answers for address $2 on $1 (arping -D ignores the Hub's own answers)
+address_in_use() {
+  find_arping
+  [ -n "$ARP_BB" ] || return 1
+  "$ARP_BB" arping -D -q -c 2 -w 2 -I "$1" "$2" >/dev/null 2>&1
+  [ $? -eq 1 ]
+}
+
+# By ARP, which a router that ignores pings still answers; by ping without arping
+gateway_answers() {
+  [ -n "$ETH_GATEWAY" ] || return 1
+  find_arping
+  if [ -n "$ARP_BB" ]; then
+    "$ARP_BB" arping -f -q -c 2 -w 2 -I "$1" "$ETH_GATEWAY" >/dev/null 2>&1
+  else
+    ping -c 1 "$ETH_GATEWAY" >/dev/null 2>&1
+  fi
+}
+
+# Each cycle of the monitor: keep the address on trial, give it up, or wait
+trial_check() {
+  [ -f "$TRIAL_FILE" ] || return 0
+  read -r _state _ip _arg < "$TRIAL_FILE"
+  case "$_state" in
+    # the monitor was stopped before the previous settings were applied
+    reverting) trial_revert "$_ip" "$_arg"; return ;;
+    trying) ;;
+    *) return 0 ;;
+  esac
+  read -r _now _rest < "$PROC_DIR/uptime"
+  _now=${_now%%.*}
+  if [ -z "$_arg" ]; then
+    _arg=$_now
+    echo "trying $_ip $_arg" > "$TRIAL_FILE"
+  fi
+  _if=$(get_state | cut -d: -f1)
+  if [ -n "$_if" ] && [ "$(iface_ip "$_if")" = "$_ip" ] && { [ -f "$TRIAL_CONTACT" ] || gateway_answers "$_if"; }; then
+    if address_in_use "$_if" "$_ip"; then
+      trial_revert "$_ip" in_use
+      return
+    fi
+    rm -f "$CONF_TRIAL"
+    sync
+    rm -f "$TRIAL_FILE" "$TRIAL_CONTACT"
+    log "Fixed address $_ip kept: the network reaches the Hub there"
+  elif [ $((_now - _arg)) -ge "$TRIAL_SECONDS" ]; then
+    trial_revert "$_ip" no_answer
+  fi
+}
+
 # Source network monitor functions
 NET_MON_SCRIPT=""
 for s in /data/harmony/scripts/network_monitor.sh /data/harmony/network_monitor.sh "$(dirname "$0")/network_monitor.sh" /payload/scripts/network_monitor.sh; do
@@ -879,6 +1023,7 @@ done
 
 do_boot() {
   log "Boot initialization started..."
+  trial_prepare
   load_config
   hostname "$(get_hub_hostname)" 2>/dev/null || true
 
@@ -971,29 +1116,62 @@ do_renew_dhcp() {
   done
 }
 
-do_apply() {
-  log "Applying network configuration live..."
-  load_config
-  stop_monitor
+# Takes an address the settings no longer give off interface $1, with its routes: a fixed one that
+# was left, or (fixed mode) any other. Without this the Hub kept its old fixed address on Wi-Fi
+# after a change to DHCP, and never asked for a lease.
+release_old_address() {
+  _old=$(iface_ip "$1")
+  [ -n "$_old" ] || return 0
+  if [ "$ETH_MODE" = "static" ] && [ -n "$ETH_IP" ]; then
+    [ "$_old" = "$ETH_IP" ] && return 0
+  else
+    _pid=$(cat "/var/run/udhcpc.$1.pid" 2>/dev/null)
+    [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null && return 0
+  fi
+  log "Releasing $_old from $1"
+  flush_iface_routes "$1"
+  route del default dev "$1" 2>/dev/null || true
+  ifconfig "$1" 0.0.0.0 2>/dev/null || true
+  case "$(get_state)" in "$1:"*) rm -f "$STATE_FILE" ;; esac
+}
+
+# The loaded settings on the interfaces; do_apply stops the monitor around it, and the monitor
+# itself calls it when it goes back to the previous settings
+apply_config() {
+  cur_eth=""
+  [ "$ETH_ENABLED" = "1" ] && cur_eth=$(find_eth_interface)
+  _link=ath0
+  if [ -n "$cur_eth" ] && [ "$(cat "/sys/class/net/$cur_eth/carrier" 2>/dev/null)" = "1" ]; then
+    _link="$cur_eth"
+  fi
+
+  # asked before the Hub takes the address; one it holds already is its own
+  if trial_running && [ "$(iface_ip ath0)" != "$ETH_IP" ] && [ "$(iface_ip "$_link")" != "$ETH_IP" ] &&
+    address_in_use "$_link" "$ETH_IP"; then
+    trial_revert "$ETH_IP" in_use
+    return
+  fi
 
   if [ "$ETH_MODE" = "static" ]; then
     killall -9 udhcpc 2>/dev/null || true
     rm -f /var/run/udhcpc.*.pid
   fi
+  release_old_address ath0
+  [ -n "$cur_eth" ] && release_old_address "$cur_eth"
 
-  cur_eth=""
-  [ "$ETH_ENABLED" = "1" ] && cur_eth=$(find_eth_interface)
-  if [ -n "$cur_eth" ]; then
-    cfile="/sys/class/net/$cur_eth/carrier"
-    if [ -f "$cfile" ] && [ "$(cat "$cfile" 2>/dev/null)" = "1" ]; then
-      start_eth || true
-    else
-      ensure_wifi
-    fi
-  else
+  if [ "$_link" = ath0 ]; then
     ensure_wifi
+  else
+    start_eth || true
   fi
+}
 
+do_apply() {
+  log "Applying network configuration live..."
+  stop_monitor
+  trial_prepare
+  load_config
+  apply_config
   start_monitor
 }
 

@@ -1,0 +1,64 @@
+From 0e3c9f95f2612136ffa89fb7b363bd1d8b0335b3 Mon Sep 17 00:00:00 2001
+From: Harmony-NG <harmony-ng@invalid>
+Date: Wed, 23 Dec 2026 11:49:44 +0000
+Subject: [PATCH] i2c: davinci: register reads with a repeated start
+
+dm_i2c_read() sends the register offset as one message and the read as
+a second; the driver ended the first with a stop. The MSP430 of the
+Harmony remotes (keys, RTC, power) forgets the register at a stop and
+answers zeros, with no error, so U-Boot-NG never saw a key held.
+
+Send an offset write (1 or 2 bytes) followed by a read of the same chip
+as one transfer: the driver's address-phase read, with a repeated start
+between them, as Linux and the stock U-Boot 2010.12 do.
+---
+ board/logitech/harmony-remote/harmony_remote.c |  4 ++--
+ drivers/i2c/davinci_i2c.c                      | 17 +++++++++++++++++
+ 2 files changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/board/logitech/harmony-remote/harmony_remote.c b/board/logitech/harmony-remote/harmony_remote.c
+index 8d2ee13a..f809b6d5 100644
+--- a/board/logitech/harmony-remote/harmony_remote.c
++++ b/board/logitech/harmony-remote/harmony_remote.c
+@@ -11,8 +11,8 @@
+  *   - the keys of MSP_FASTBOOT_KEYS are held (OK + Mute; Off is no use: held, it shuts the remote
+  *     down);
+  *   - Linux asked for it: "fastboot" in the UBI volume "ngboot" (env ngboot, layout.sh fastboot). The
+- *     MSP430 boot command cannot carry it: the stock U-Boot clears it ("resetting msp430") before
+- *     it starts U-Boot-NG. Its value stays in mspbootcmd, for the record;
++ *     MSP430 boot command is not used for it: the stock U-Boot resets the MSP430 ("resetting
++ *     msp430") before it starts U-Boot-NG. Its value stays in mspbootcmd, for the record;
+  * Linux gets the command line the stock U-Boot gave U-Boot-NG (its bootargs, with " factoryreset"
+  * after Menu + Off or "reboot factoryreset"), as if the stock U-Boot had started it.
+  */
+diff --git a/drivers/i2c/davinci_i2c.c b/drivers/i2c/davinci_i2c.c
+index 9bba0600..11edb63f 100644
+--- a/drivers/i2c/davinci_i2c.c
++++ b/drivers/i2c/davinci_i2c.c
+@@ -348,6 +348,23 @@ static int davinci_i2c_xfer(struct udevice *bus, struct i2c_msg *msg,
+ 	debug("i2c_xfer: %d messages\n", nmsgs);
+ 	for (; nmsgs > 0; nmsgs--, msg++) {
+ 		debug("i2c_xfer: chip=0x%x, len=0x%x\n", msg->addr, msg->len);
++		/* a register read (dm_i2c_read): the offset write and the read with a repeated start,
++		 * no stop between them, as Linux does. Some chips (the Harmony remotes' MSP430) lose the
++		 * register at a stop and read zeros. */
++		if (nmsgs >= 2 && !(msg->flags & I2C_M_RD) && msg->len >= 1 && msg->len <= 2 &&
++		    (msg[1].flags & I2C_M_RD) && msg[1].addr == msg->addr) {
++			u32 reg = msg->len == 2 ? (msg->buf[0] << 8 | msg->buf[1]) : msg->buf[0];
++
++			ret = _davinci_i2c_read(i2c_bus->regs, msg->addr, reg, msg->len,
++						msg[1].buf, msg[1].len);
++			if (ret) {
++				debug("i2c_xfer: error reading\n");
++				return -EREMOTEIO;
++			}
++			nmsgs--;
++			msg++;
++			continue;
++		}
+ 		if (msg->flags & I2C_M_RD) {
+ 			ret = _davinci_i2c_read(i2c_bus->regs, msg->addr,
+ 				0, 0, msg->buf, msg->len);
+-- 
+2.43.0
+

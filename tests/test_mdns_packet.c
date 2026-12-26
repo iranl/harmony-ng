@@ -194,6 +194,28 @@ int main(void) {
           mdns_name_eq(parsed.q[0].name, "_harmony-ng._tcp.local"), "question fields");
     CHECK(parsed.nan == 1 && parsed.an[0].ttl == 3000 && mdns_name_eq(parsed.an[0].rdname, "Test Hub._harmony-ng._tcp.local"),
           "known answer with compressed rdata");
+    /* Home Assistant's search: our service among many others, and our known answer after others */
+    uint8_t many[2048];
+    m = ref_u16(many, 0); m += ref_u16(many + m, 0); m += ref_u16(many + m, 30); m += ref_u16(many + m, 10);
+    m += ref_u16(many + m, 0); m += ref_u16(many + m, 0);
+    for (int i = 1; i <= 30; i++) {
+        char type[40];
+        snprintf(type, sizeof(type), "_other-%d._tcp.local", i);
+        m += ref_name(many + m, i == 20 ? "_harmony-ng._tcp.local" : i == 30 ? "_services._dns-sd._udp.local" : type);
+        m += ref_u16(many + m, 12); m += ref_u16(many + m, 1);
+    }
+    for (int i = 1; i <= 10; i++) {
+        const char *type = i == 10 ? "_harmony-ng._tcp.local" : "_other-1._tcp.local";
+        uint8_t inst[64];
+        size_t il = ref_name(inst, i == 10 ? "Test Hub._harmony-ng._tcp.local" : "x._other-1._tcp.local");
+        m += ref_name(many + m, type);
+        m += ref_u16(many + m, 12); m += ref_u16(many + m, 1); m += ref_u32(many + m, 4500);
+        m += ref_u16(many + m, (unsigned)il);
+        memcpy(many + m, inst, il); m += il;
+    }
+    CHECK(mdns_parse_query(many, m, &parsed) == 0 && parsed.nq == 2 && mdns_name_eq(parsed.q[0].name, "_harmony-ng._tcp.local") &&
+          mdns_name_eq(parsed.q[1].name, "_services._dns-sd._udp.local"), "our questions found among 30");
+    CHECK(parsed.nan == 1 && mdns_name_eq(parsed.an[0].rdname, "Test Hub._harmony-ng._tcp.local"), "our known answer found among 10");
     /* truncated and looping packets are refused */
     CHECK(mdns_parse_query(q, 20, &parsed) == -1, "truncated query refused");
     uint8_t loop[16] = { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0xC0, 12, 0, 12 };

@@ -17,6 +17,7 @@ import {
   checkForUpdate,
   getUpdateStatus,
   isDismissible,
+  isRolledBack,
   plainVersion,
   setUpdateChannel,
   updateOffer,
@@ -27,6 +28,8 @@ import { isRecord } from '../../lib/util/guards';
 
 /** The update offer the user hid, per version: a newer one shows again. */
 const DISMISSED_KEY = 'update.dismissed';
+/** The version of the going back the user hid. */
+const ROLLED_BACK_KEY = 'update.rolled_back_hidden';
 /** The Hub's own limit for a running update (docs/API.md 2.1). */
 const INSTALL_LIMIT_MS = 30 * 60_000;
 /** A restart that has not ended by then will not end by itself. */
@@ -61,6 +64,10 @@ function installError(error: unknown): string {
   return t('update.install_failed', { error: errorMessage(error) });
 }
 
+/** How the last followed update ended; `at` is when the app saw the new version. */
+export type HubUpdateResult =
+  { kind: 'done'; version: string; at: number } | { kind: 'failed'; message: string };
+
 function isBusy(error: unknown): boolean {
   return (
     error instanceof HubError &&
@@ -80,6 +87,7 @@ function isBusy(error: unknown): boolean {
 export class HubUpdate {
   status = $state.raw<HubUpdateStatus | null>(null);
   dismissed = $state('');
+  private rolledBackHidden = $state('');
   /** Set while the app follows an update to its end. */
   following = $state(false);
   /** The services restart: `restarting` was seen, or the Hub went out of reach. */
@@ -88,16 +96,29 @@ export class HubUpdate {
   step = $state('');
   /** The install waiting for the user's confirmation, with its token. */
   pendingInstall = $state<{ token: string } | null>(null);
+  /** How the last update the app followed ended, until the next one starts. */
+  result = $state.raw<HubUpdateResult | null>(null);
 
   readonly offer = $derived(updateOffer(this.status));
-  /** The offer the banner shows: none for a version the user hid. */
+  /** The offer the banner shows: none for a version the user hid or the Hub went back from. */
   readonly bannerOffer = $derived(
-    this.offer && !(isDismissible(this.offer) && this.offer.version === this.dismissed)
+    this.offer &&
+      !isRolledBack(this.offer) &&
+      !(isDismissible(this.offer) && this.offer.version === this.dismissed)
       ? this.offer
       : null,
   );
+  /** The update the Hub went back from by itself. */
+  readonly rolledBack = $derived(this.status?.update_rolled_back ?? null);
+  /** The same for the banner: until the user hides it. */
+  readonly bannerRolledBack = $derived(
+    this.rolledBack?.version === this.rolledBackHidden ? null : this.rolledBack,
+  );
 
   private follow: Follow | null = null;
+  /** The end of the follow under way, which {@link install} waits for. */
+  private ending: Promise<HubUpdateResult> | null = null;
+  private settle: ((result: HubUpdateResult) => void) | null = null;
   private reads = 0;
   private staleChecked = false;
   /** A `GET /api/update-status` answered: a pushed state alone has no `last_check` to judge. */
@@ -110,6 +131,7 @@ export class HubUpdate {
     private readonly now: () => number = Date.now,
   ) {
     this.dismissed = storage.get(DISMISSED_KEY) ?? '';
+    this.rolledBackHidden = storage.get(ROLLED_BACK_KEY) ?? '';
   }
 
   /** Reads `GET /api/update-status`. Out of reach: nothing changes, the follow waits. */
@@ -125,6 +147,8 @@ export class HubUpdate {
     if (read !== this.reads) return;
     this.statusRead = true;
     this.status = status;
+    // An update succeeded since: the same version may fail again on a later try.
+    if (!status.update_rolled_back) this.hideRolledBack('');
     this.advance(status);
   }
 
@@ -172,20 +196,35 @@ export class HubUpdate {
   async confirmInstall(): Promise<void> {
     const pending = this.pendingInstall;
     this.pendingInstall = null;
-    if (!pending) return;
+    if (pending) await this.start(pending.token);
+  }
+
+  /**
+   * Starts the install and follows it; resolves once the follow ends, or at once when the Hub
+   * refuses it. The Updates screen's "Update all" asks its own question before.
+   */
+  async install(token = ''): Promise<HubUpdateResult> {
+    return (await this.start(token)) ?? this.ending!;
+  }
+
+  /** Starts the install and its follow; the refusal, else null once the follow runs. */
+  private async start(token: string): Promise<HubUpdateResult | null> {
     const from = plainVersion(this.status?.current_version);
     const repair = this.offer?.kind === 'repair';
     let run: string | null = null;
     try {
-      run = (await applyUpdate(this.http, pending.token)).update_run ?? null;
+      run = (await applyUpdate(this.http, token)).update_run ?? null;
     } catch (error) {
       // Started elsewhere meanwhile (another tab): follow that one.
       if (!isBusy(error)) {
-        this.snackbar.show(installError(error), { duration: SNACKBAR_ACTION_DURATION });
-        return;
+        const message = installError(error);
+        this.snackbar.show(message, { duration: SNACKBAR_ACTION_DURATION });
+        return { kind: 'failed', message };
       }
     }
+    this.hideRolledBack('');
     this.startFollow(from, run, repair);
+    return null;
   }
 
   /** Hides the offer the banner shows until a newer version comes. */
@@ -194,6 +233,13 @@ export class HubUpdate {
     if (!offer || !isDismissible(offer)) return;
     this.dismissed = offer.version;
     this.storage.set(DISMISSED_KEY, offer.version);
+  }
+
+  /** Hides the going back from `version` in the banner; `''`: shows the next one again. */
+  hideRolledBack(version: string): void {
+    if (version === this.rolledBackHidden) return;
+    this.rolledBackHidden = version;
+    this.storage.set(ROLLED_BACK_KEY, version);
   }
 
   /**
@@ -244,7 +290,8 @@ export class HubUpdate {
         ? now - follow.startedAt > INSTALL_LIMIT_MS
         : now - follow.restartedAt > RESTART_LIMIT_MS
     ) {
-      this.finish(t('update.timed_out'));
+      // Only a Hub that restarted may still go back to the previous version by itself.
+      this.finish(t(follow.restartedAt === null ? 'update.timed_out' : 'update.restart_timed_out'));
     } else if (follow.idleSince !== null && now - follow.idleSince > IDLE_LIMIT_MS) {
       this.finish(t('update.no_restart'));
     }
@@ -264,6 +311,8 @@ export class HubUpdate {
     this.following = true;
     this.restarted = false;
     this.step = '';
+    this.result = null;
+    this.ending = new Promise((resolve) => (this.settle = resolve));
     return this.follow;
   }
 
@@ -320,17 +369,25 @@ export class HubUpdate {
   }
 
   private finishDone(version: string): void {
-    this.finish(t('update.done', { version }), {
-      label: t('update.reload'),
-      onclick: () => window.location.reload(),
-    });
+    this.finish(
+      t('update.done', { version }),
+      { kind: 'done', version, at: this.now() },
+      { label: t('update.reload'), onclick: () => window.location.reload() },
+    );
   }
 
-  private finish(message: string, action?: { label: string; onclick: () => void }): void {
+  private finish(
+    message: string,
+    result: HubUpdateResult = { kind: 'failed', message },
+    action?: { label: string; onclick: () => void },
+  ): void {
     this.follow = null;
     this.following = false;
     this.restarted = false;
     this.step = '';
+    this.result = result;
+    this.settle?.(result);
+    this.settle = null;
     this.snackbar.show(message, { action, duration: SNACKBAR_ACTION_DURATION });
   }
 }

@@ -296,6 +296,47 @@ describe('ActivityControl', () => {
       expect(control.steps.map((step) => step.step)).toEqual([1]);
     });
 
+    it('leaves the steps after the Switched marker out, also after the last frame', () => {
+      const { control, push } = setup({ state: activityState('-1', 1) });
+      push({ activityProgress: stepFrame('1001', 1, 2, 'TV PowerOn', -1) });
+      push({ activityProgress: { ...stepFrame('1001', 3, 4, 'TV PowerOff'), tail: true } });
+      push({ activityState: activityState('1001', 2), activityProgress: null });
+      push({ activityProgress: completedFrame('1001', 1) });
+      push({ activityProgress: { ...stepFrame('1001', 4, 4, 'Amp Input'), tail: true } });
+
+      expect(control.steps.map((step) => step.step)).toEqual([1]);
+      expect(control.failure).toMatchObject({ target: '1001', count: 1 });
+      expect(control.failure).not.toHaveProperty('ended');
+    });
+
+    it('names the target of a start that a step ended', () => {
+      const { control, push } = setup({ state: activityState('1002', 1) });
+      push({ activityProgress: { ...stepFrame('1001', 1, 3, 'TV PowerOn'), result: 'waiting' } });
+      push({ activityProgress: stepFrame('1001', 1, 3, 'TV PowerOn', -1) });
+      push({ activityState: activityState('1002', 2), activityProgress: null });
+      push({ activityProgress: { ...completedFrame('1002', 1), desc: 'Transition failed' } });
+
+      expect(control.failure).toEqual({
+        target: '1001',
+        activity: '1001',
+        count: 1,
+        steps: [{ step: 1, total: 3, desc: 'TV PowerOn', failure: 'send' }],
+        ended: true,
+      });
+      expect(control.currentId).toBe('1002');
+      expect(control.transitioning).toBe(false);
+    });
+
+    it('takes a Help that a step ended as one to send again', () => {
+      const { control, push } = setup({ state: activityState('1001', 1) });
+      push({ activityProgress: stepFrame('1001', 1, 3, 'TV PowerOn', -1) });
+      push({ activityState: activityState('1001', 2), activityProgress: null });
+      push({ activityProgress: { ...completedFrame('1001', 1), desc: 'Transition failed' } });
+
+      expect(control.failure).toMatchObject({ target: '1001', count: 1 });
+      expect(control.failure).not.toHaveProperty('ended');
+    });
+
     it('points a failed power off at the activity that was turned off', () => {
       const { control, push } = setup({ state: activityState('1002', 3) });
       push({ activityProgress: stepFrame('-1', 1, 1, 'Amp PowerOff', -5) });

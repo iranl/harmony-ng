@@ -53,6 +53,16 @@ bool rq_pop(uint8_t out[6], bool (*skip)(const uint8_t addr[6])) {
     return false;
 }
 
+bool rq_take(uint8_t out[6], bool (*want)(const uint8_t addr[6])) {
+    for (int i = 0; i < s_n; i++) {
+        if (!want(s_q[i])) continue;
+        memcpy(out, s_q[i], 6);
+        drop_at(i);
+        return true;
+    }
+    return false;
+}
+
 int bt_hosts_file_write(const char *path, const uint8_t (*addrs)[6], int n) {
     char tmp[256];
     snprintf(tmp, sizeof(tmp), "%s.new", path);

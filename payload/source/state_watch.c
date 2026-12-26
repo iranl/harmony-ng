@@ -11,7 +11,8 @@
  *   - RF remotes: pushed by hub_rf to POST /api/rf/status-changed (state_watch_offer_rf_status),
  *     fetched once from GET /api/rf/status on 127.0.0.1:8092 at start as the baseline
  *       -> HUB_EV_RF_STATUS, payload = the /api/rf/status object
- *   - Configuration files (devices, activities, settings, remote button maps), by inotify
+ *   - Configuration files (devices, activities, settings, remote button maps, remote layouts),
+ *     by inotify; the remote layouts only when their content differs
  *       -> HUB_EV_CONFIG_CHANGED, payload = {"files":["devices", ...]}
  *   - Firmware update state (the files update.sh writes in /tmp: inotify on a write, and once a
  *     second for the flag's removal and the time limits), baseline taken silently at start
@@ -30,6 +31,9 @@
 #include "config_store.h"
 #include "http_api_ota.h"
 #include "device_state.h"
+#include "bt_route.h"
+#include "http_util.h"
+#include "remote_slots.h"
 #include "cJSON.h"
 
 #include <errno.h>
@@ -48,9 +52,9 @@
 #include <time.h>
 #include <sys/time.h>
 
+#define LAYOUTS_NAME "web_remote_layouts.json"
 #define BT_STATUS_DIR "/tmp"
 #define BT_STATUS_NAME "hub_btstack_status.json"
-#define BT_STATUS_FILE BT_STATUS_DIR "/" BT_STATUS_NAME
 #define RF_API_PORT 8092
 #define WATCH_INTERVAL_US 1000000   /* without inotify: everything once a second */
 #define BT_RECHECK_MS 5000          /* with inotify: the status file again at least this often */
@@ -200,6 +204,7 @@ static const watched_file_t k_watched_files[] = {
     { "remote_map", HARMONY_DIR "/remote_slot4_map.json", 0, 0, 0 },
     { "remote_map", HARMONY_DIR "/remote_slot5_map.json", 0, 0, 0 },
     { "remote_map", HARMONY_DIR "/remote_slot6_map.json", 0, 0, 0 },
+    { "remote_layouts", HARMONY_DIR "/" LAYOUTS_NAME, 0, 0, 0 },
 };
 #define N_WATCHED_FILES (sizeof(k_watched_files) / sizeof(k_watched_files[0]))
 
@@ -304,6 +309,23 @@ static void check_update_state(void) {
     else hub_events_emit(HUB_EV_UPDATE_STATE, o);
 }
 
+/* Whether the remote layouts differ from the last call (the first one takes the baseline): their
+ * editors send the whole file back, often as it was. Only the watcher's thread calls it. */
+static int remote_layouts_changed(void) {
+    static uint32_t last_crc = 0;
+    static size_t last_len = 0;
+    int missing = 0;
+    char *text = read_small_file(HARMONY_DIR "/" LAYOUTS_NAME, REMOTE_MAP_FILE_MAX, &missing);
+    if (!text && !missing) return 1; /* unreadable for now: the clients read it themselves */
+    size_t len = text ? strlen(text) : 0;
+    uint32_t crc = crc32_simple((const unsigned char *)(text ? text : ""), len);
+    free(text);
+    int changed = len != last_len || crc != last_crc;
+    last_len = len;
+    last_crc = crc;
+    return changed;
+}
+
 static void *state_watch_thread(void *arg) {
     (void)arg;
     static const char *const bt_drop[] = { "last_button", "last_seen", "updated", NULL };
@@ -318,6 +340,7 @@ static void *state_watch_thread(void *arg) {
     }
 
     check_update_state(); /* the baseline, before the first wait */
+    remote_layouts_changed();
     int bt_due = 1;
     long long bt_last = 0;
     for (;;) {
@@ -344,12 +367,16 @@ static void *state_watch_thread(void *arg) {
                     const struct inotify_event *ev = (const struct inotify_event *)ptr;
                     if (ev->len > 0) {
                         const char *name = NULL;
-                        if (strcmp(ev->name, BT_STATUS_NAME) == 0) bt_due = 1;
+                        /* hub_btstack_status.json, or hub_btstack_status-<id>.json of another
+                         * adapter's instance (bt_route.h) */
+                        if (strcmp(ev->name, BT_STATUS_NAME) == 0 ||
+                            (strncmp(ev->name, "hub_btstack_status-", 19) == 0 && strstr(ev->name, ".json"))) bt_due = 1;
                         else if (strcmp(ev->name, "devices.json") == 0) name = "devices";
                         else if (strcmp(ev->name, "activities.json") == 0) name = "activities";
                         else if (strcmp(ev->name, "settings.json") == 0) name = "settings";
                         else if (strncmp(ev->name, "remote_slot", 11) == 0 && ev->name[11] >= '1' &&
                                  ev->name[11] <= '6' && strcmp(ev->name + 12, "_map.json") == 0) name = "remote_map";
+                        else if (strcmp(ev->name, LAYOUTS_NAME) == 0 && remote_layouts_changed()) name = "remote_layouts";
                         if (name) {
                             if (!changed) changed = cJSON_CreateArray();
                             int dup = 0;
@@ -369,16 +396,15 @@ static void *state_watch_thread(void *arg) {
             bt_due = 0;
             bt_last = now_ms();
             int missing = 0;
-            char *raw = read_small_file(BT_STATUS_FILE, 16384, &missing);
+            /* every adapter's hub_btstack in one object (bt_route_status_merged) */
+            cJSON *bt = bt_route_status_merged(&missing);
             /* no file at all: hub_btstack has not written one, or it is gone; the bt_link
              * devices are then not seen (13.2). A file that is there but could not be read
              * (open error, no memory) feeds nothing, as a file that does not parse */
             /* while hub_btstack pushes its link events (bt_ack.c) they drive the bt_link
              * state and device_state ignores this feed; it counts for a hub_btstack that
              * sends none (an older one) */
-            if (!raw && missing) device_state_feed_bt_status(NULL);
-            cJSON *bt = raw ? cJSON_Parse(raw) : NULL;
-            free(raw);
+            if (!bt && missing) device_state_feed_bt_status(NULL);
             if (bt) {
                 /* the bt_link device state, also without a WebSocket or MQTT client (13.2) */
                 device_state_feed_bt_status(bt);

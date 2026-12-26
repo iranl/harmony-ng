@@ -18,19 +18,22 @@ async function setup({
   state = activityState('-1', 0),
   canRepair = true,
   details = true,
-  wrap = false,
 }: {
   state?: ReturnType<typeof activityState>;
   canRepair?: boolean;
   details?: boolean;
-  wrap?: boolean;
 } = {}) {
   const harness = activityHarness({ state });
   stops.push(harness.stop);
   const snackbar = { show: vi.fn() };
-  render(ActivityBanner, { control: harness.control, canRepair, details, wrap, snackbar });
+  const { rerender } = render(ActivityBanner, {
+    control: harness.control,
+    canRepair,
+    details,
+    snackbar,
+  });
   await screen.findByRole('region', { name: 'Activities' });
-  return { ...harness, snackbar, user: userEvent.setup() };
+  return { ...harness, snackbar, rerender, user: userEvent.setup() };
 }
 
 function failStart(push: ReturnType<typeof activityHarness>['push']): void {
@@ -59,16 +62,11 @@ describe('ActivityBanner', () => {
     expect(http.post).toHaveBeenCalledWith('/api/activity-start', { activity: '1001' });
   });
 
-  it('keeps the activities on one scrolling line by default', async () => {
+  it('has Power Off as an icon, with a tooltip and a name', async () => {
     await setup();
-
-    expect(screen.getByRole('list')).not.toHaveClass('wrap');
-  });
-
-  it('wraps the activities on as many lines as they take when asked to', async () => {
-    await setup({ wrap: true });
-
-    expect(screen.getByRole('list')).toHaveClass('wrap');
+    const icon = screen.getByRole('button', { name: 'Power Off' });
+    expect(icon).toHaveTextContent('');
+    expect(icon).toHaveAttribute('title', 'Power Off');
   });
 
   it('marks the running activity and turns it off at once, without asking', async () => {
@@ -142,6 +140,18 @@ describe('ActivityBanner', () => {
     expect(http.post).toHaveBeenCalledWith('/api/activity/help', { activity: '1001' });
     expect(snackbar.show).toHaveBeenCalledWith('Sent again.');
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('starts again on Retry when a step ended the start', async () => {
+    const { http, push, user } = await setup();
+    push({ activityState: activityState('-1', 1) });
+    push({ activityProgress: stepFrame('1001', 1, 2, 'TV PowerOn', -1) });
+    push({ activityState: activityState('-1', 0), activityProgress: null });
+    push({ activityProgress: { ...completedFrame('-1', 1), desc: 'Transition failed' } });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('1 step of Watch TV was not sent.');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(http.post).toHaveBeenCalledWith('/api/activity-start', { activity: '1001' });
   });
 
   it('stops the activity whose start failed: the power off replaces the failure', async () => {
@@ -239,6 +249,22 @@ describe('ActivityBanner', () => {
       expect(screen.queryByRole('button', { name: 'Sleep timer' })).toBeNull();
     });
 
+    it('is an icon until it runs, then says the time left', async () => {
+      const { push } = await running();
+      const trigger = screen.getByRole('button', { name: 'Sleep timer' });
+      expect(trigger).toHaveTextContent('');
+      expect(trigger).toHaveAttribute('title', 'Sleep timer');
+
+      push({ sleepTimer: { ...sleepTimerStartedFixture, activity: '1001', remainingS: 1800 } });
+      await waitFor(() => expect(trigger).toHaveAccessibleName('Off in 30 minutes'));
+      expect(trigger).toHaveTextContent('Off in 30 minutes');
+      expect(trigger).not.toHaveAttribute('title');
+
+      push({ sleepTimer: null });
+      await waitFor(() => expect(trigger).toHaveAccessibleName('Sleep timer'));
+      expect(trigger).toHaveTextContent('');
+    });
+
     it('starts the timer for a picked delay', async () => {
       const { http, user } = await running();
 
@@ -280,6 +306,19 @@ describe('ActivityBanner', () => {
       await user.click(trigger);
       await user.click(screen.getByRole('menuitem', { name: 'Cancel the timer' }));
       expect(http.post).toHaveBeenCalledWith('/api/sleep-timer', { minutes: 0, activity: '1001' });
+    });
+
+    it('goes on counting while another tab hides it', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'Date'] });
+      const { push, rerender } = await running();
+      push({ sleepTimer: { ...sleepTimerStartedFixture, activity: '1001', remainingS: 1800 } });
+      expect(screen.getByRole('button', { name: 'Off in 30 minutes' })).toBeInTheDocument();
+
+      await rerender({ hideSwitcher: true });
+      expect(screen.queryByRole('button', { name: /^Off in/ })).toBeNull();
+      vi.advanceTimersByTime(20 * 60_000);
+      await rerender({ hideSwitcher: false });
+      expect(screen.getByRole('button', { name: 'Off in 10 minutes' })).toBeInTheDocument();
     });
   });
 });

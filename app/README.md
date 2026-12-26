@@ -13,11 +13,14 @@ other device modules are empty stubs until their port from the Python tools.
 |---|---|---|
 | `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information, secrets, the SSH client (`ssh`) and the step engine (`steps`: journal, resume, rollback, dry run, events, redaction; contract in [`docs/APP_TOOLS_CONTRACTS.md`](../docs/APP_TOOLS_CONTRACTS.md)), release download and verification (`release`). The USB HID protocol (`usb`: frames, the client that reads and writes a Hub's files, and the device per operating system), Hub discovery (`hub::discover`) and status (`hub::status`, over USB or the network), and a small HTTP client for the Hub on the LAN (`net`). Stub modules for the rest of `hub`, and for `remote` and `stock_fw`. |
 | `cli/` | `hng` | Command-line front end. |
+| `hub-account/` | `hng-hub-account` | Sign-in to a Hub's account for the native apps ([harmony-ng-apps](https://github.com/Harmony-NG/harmony-ng-apps)): the first admin account, the Hub's identity over mDNS, and saved access as a token that can be revoked (Windows Credential Manager, or the app's own vault elsewhere). The app supplies the HTTP client. |
+| `plugins/` | `hng-plugins` | The plugin library of the native apps ([harmony-ng-apps](https://github.com/Harmony-NG/harmony-ng-apps)): the catalog, the Hub's plugin API, the checks before an install, pairing, Matter and the wording. No network code: each app sends the requests it describes. `plugins.json` pins the downloads the apps offer besides the Hub's own catalog; it is updated by hand. |
+| `remotes/` | `hng-remotes` | The remotes screen of the native apps ([harmony-ng-apps](https://github.com/Harmony-NG/harmony-ng-apps)): the remotes a Hub knows, their drawings, the keys pressed, pairing and the wording. No network code: each app sends the requests it describes. |
 | `installer/src-tauri/` | `hng-installer` | The graphical Hub installer's Tauri shell ([`installer/README.md`](installer/README.md)). Not a default member: it needs the system WebView libraries, so `cargo build`, `test` and `clippy` here leave it out; build it with `-p hng-installer`. |
 
 The web UI (`app/ui`) is built separately, and the desktop and mobile shell
-will come later; apart from the installer, this workspace contains the library
-and the CLI.
+will come later; apart from the installer, this workspace contains the library,
+the CLI and the crates shared with the native apps.
 
 ## Requirements
 
@@ -75,7 +78,22 @@ hng --json hub discover --wait 5
 hng release verify ota-staging-v4.0.0.tar.gz
 hng release verify --release 4.0.0
 hng release verify --channel beta [--platform v4-time64] [--source <mirror>]
+hng fastboot devices
+hng fastboot getvar version-bootloader
+hng fastboot --udp 192.168.1.50 oem-run printenv hubskin
+hng fastboot flash kernel harmony-hub-flash.uImage
+hng fastboot continue
 ```
+
+`hng fastboot` talks to U-Boot-NG, the Hub's recovery boot loader, in fastboot
+(`app/core/src/fastboot.rs`): over USB on the Hub (18d1:4ee0; on Linux the
+second line of `tools/udev/60-harmony.rules`, on Windows the WinUSB driver that
+U-Boot-NG asks for, on macOS nothing), and with `--udp <address>` over UDP port
+5554 on a Hub Pro 2400's Ethernet. `devices` lists the devices on USB and those
+that answer a broadcast query on the local network. `getvar`, `oem-run` (a
+U-Boot command line, whose output shows on the serial console only), `stage`,
+`flash kernel|root`, `reboot [--bootloader]` and `continue` are the commands of
+Google's `fastboot` tool that U-Boot-NG uses.
 
 `hng hub discover` lists the Harmony-NG Hubs that answer on the local network
 over mDNS (`_harmony-ng._tcp`, `docs/API.md` 1.11): name, unit id, addresses,
@@ -206,10 +224,10 @@ contract.
 ## CI
 
 `../.github/workflows/app-rust.yml` runs formatting, clippy, tests and the release
-build of `hng` on Linux, macOS and Windows when the workspace changes, checks
-the workspace against the declared MSRV (1.89) with `cargo check --locked`, and
-uploads the binary as an artifact. An `hng-core-v*` tag runs the same checks,
-then publishes a release of the library:
+build of `hng` on Linux, macOS (not for a draft pull request) and Windows when
+the workspace changes, checks the workspace against the declared MSRV (1.89)
+with `cargo check --locked`, and uploads the binary as an artifact. An
+`hng-core-v*` tag runs the same checks, then publishes a release of the library:
 [`docs/APP_RELEASES.md`](../docs/APP_RELEASES.md).
 
 See [`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md) for the

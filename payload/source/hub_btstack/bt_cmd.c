@@ -6,14 +6,21 @@
 #include "bt_listen.h"
 #include "bt_wake_key.h"
 #include "bt_ps3.h"
+#include "bt_classic_input.h"
 #include "bt_reply.h"
+#include "bt_paths.h"
 
+/* bt_state.h gives this instance's paths; a test that leaves it out gets the default ones */
 #ifndef TLV_DB_PATH
-#define TLV_DB_PATH "/data/harmony/btstack_keys.tlv"
+#define TLV_DB_PATH BT_LEGACY_TLV_DB
 #endif
 #ifndef BT_BD_ADDR_FILE
-#define BT_BD_ADDR_FILE "/data/harmony/bt_bd_addr.conf"
+#define BT_BD_ADDR_FILE BT_LEGACY_BD_ADDR_FILE
 #endif
+#ifndef BT_PENDING_PAIR_FILE
+#define BT_PENDING_PAIR_FILE BT_LEGACY_PENDING_PAIR
+#endif
+
 /* A command left in CMD_FILE longer than this is not run: it was written while hub_btstack was
  * not running (hub_send_btstack_cmd falls back to the file), maybe long ago */
 #define CMD_FILE_MAX_AGE_S 10
@@ -104,7 +111,7 @@ void pairing_mode_off(const char *reason) {
     g_pairing_pages = BT_PAGES_ALL;
     bt_set_pairing_profile(BT_PROFILE_KEYBOARD);
     /* A pairing that never happened must not link its device to the next host that connects */
-    unlink("/tmp/bt_pending_pair_device");
+    unlink(BT_PENDING_PAIR_FILE);
     char msg[128];
     snprintf(msg, sizeof(msg), "Classic HID Host pairing disabled (%s)", reason);
     log_msg(msg);
@@ -453,6 +460,7 @@ void poll_bthid_fifo(void) {
                             if (rq) start_host_reconnect_forced(t_addr, MAX_HOST_RECONNECT_ATTEMPTS);
                             else start_host_reconnect(t_addr, MAX_HOST_RECONNECT_ATTEMPTS);
                         } else {
+                            host_try_renew(t_addr);
                             try_connect_host_addr(t_addr);
                         }
                     }
@@ -696,6 +704,8 @@ void poll_bthid_fifo(void) {
     }
 }
 
+int (*bt_cmd_forward)(const char *cmd, const char *verb);
+
 void execute_btstack_cmd(const char *cmd_in) {
     if (!cmd_in) return;
     char cmd[128] = "";
@@ -703,6 +713,12 @@ void execute_btstack_cmd(const char *cmd_in) {
     char *p = cmd + strlen(cmd) - 1;
     while (p >= cmd && (*p == '\r' || *p == '\n' || *p == ' ')) *p-- = 0;
     if (!cmd[0]) return;
+    if (bt_cmd_forward) {
+        const char *verb = strncasecmp(cmd, "adv_listen ", 11) == 0 ? "adv_listen"
+                         : strncasecmp(cmd, "adv ", 4) == 0       ? "adv"
+                         : strncasecmp(cmd, "bt_page", 7) == 0    ? "bt_page" : NULL;
+        if (verb && bt_cmd_forward(cmd, verb)) return;
+    }
 
     if (strcasecmp(cmd, "link_sync") == 0) {
         /* hub_daemon (re)started, or lost a link event: every host's link again (bt_reply.h) */
@@ -798,13 +814,19 @@ void execute_btstack_cmd(const char *cmd_in) {
         log_msg(msg);
         update_status(app_state == APP_READY ? "ready" : "standby");
         update_bthid_status();
+    } else if (strncasecmp(cmd, "classic_input_pair", 18) == 0) {
+        /* a Classic HID remote as an input (bt_classic_input.c): register one in pairing mode */
+        bt_classic_input_pair_start();
+    } else if (strncasecmp(cmd, "classic_input_forget", 20) == 0) {
+        bt_classic_input_forget();
     } else if (strncasecmp(cmd, "pair_host_off", 13) == 0) {
         pairing_mode_off("requested");
     } else if (strncasecmp(cmd, "pin_reply", 9) == 0 || strncasecmp(cmd, "pin_cancel", 10) == 0) {
         bt_pin_command(cmd);
     } else if (strncasecmp(cmd, "connect_host", 12) == 0) {
         /* "connect_host [<addr>] [pages=kbd+media] [<seconds>]": pages= sets what a keyboard
-         * host gets from now on (taken out before the address and duration are read) */
+         * host gets from now on (taken out before the address and duration are read); the Hub stops
+         * trying after the seconds, 0 or none: no limit */
         char args[128];
         snprintf(args, sizeof(args), "%s", cmd + 12);
         int new_pages = 0;
@@ -828,6 +850,7 @@ void execute_btstack_cmd(const char *cmd_in) {
             log_msg("connect_host: not a Bluetooth address, ignored");
             return;
         }
+        unsigned long secs = strtoul(has_addr ? addr_str + 17 : addr_str, NULL, 10);
         if (new_pages > 0) {
             /* a host in the table, or one the Hub has a link key for: an unknown address gets
              * no line in the profile file */
@@ -870,14 +893,14 @@ void execute_btstack_cmd(const char *cmd_in) {
             /* Another connection attempt is running: this host waits for its turn instead of
              * the command being dropped */
             if (has_addr && !is_host_connected(tgt)) {
-                register_host_target(tgt, NULL);
+                host_try_limit(tgt, secs);
                 try_connect_host_addr(tgt); /* inside the window it queues the host */
             }
             return;
         }
         if (has_addr) {
             if (is_host_connected(tgt)) return;
-            register_host_target(tgt, NULL);
+            host_try_limit(tgt, secs);
             start_host_reconnect_forced(tgt, MAX_HOST_RECONNECT_ATTEMPTS);
         } else {
             /* No address: the host keys go to (the activity's target, else the pinned host).
@@ -886,9 +909,11 @@ void execute_btstack_cmd(const char *cmd_in) {
             bd_addr_t def_tgt;
             if (get_reconnect_target(def_tgt)) {
                 if (is_host_connected(def_tgt)) return;
+                host_try_limit(def_tgt, secs);
                 start_host_reconnect_forced(def_tgt, MAX_HOST_RECONNECT_ATTEMPTS);
             } else if (!is_null_bd_addr(g_host_addr)) {
                 if (is_host_connected(g_host_addr)) return;
+                host_try_limit(g_host_addr, secs);
                 start_host_reconnect_forced(g_host_addr, MAX_HOST_RECONNECT_ATTEMPTS);
             } else {
                 try_connect_host();
@@ -1015,7 +1040,11 @@ void init_cmd_socket(void) {
     btstack_run_loop_set_data_source_handler(&g_cmd_sock_ds, &cmd_sock_process);
     btstack_run_loop_add_data_source(&g_cmd_sock_ds);
     btstack_run_loop_enable_data_source_callbacks(&g_cmd_sock_ds, DATA_SOURCE_CALLBACK_READ);
-    log_msg("IPC command socket initialized: " CMD_SOCK);
+    {
+        char imsg[160];
+        snprintf(imsg, sizeof(imsg), "IPC command socket initialized: %s", CMD_SOCK);
+        log_msg(imsg);
+    }
 }
 
 void cleanup_cmd_socket(void) {
@@ -1067,6 +1096,7 @@ void cmd_poll_timeout(btstack_timer_source_t *ts) {
         btstack_run_loop_trigger_exit();
         return;
     }
+    bt_classic_input_poll();
     check_command_file();
     bt_req_tick(); /* the time limits of the requests (bt_reply.h) */
     btstack_run_loop_remove_timer(ts);

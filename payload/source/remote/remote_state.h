@@ -117,7 +117,8 @@ typedef enum {
     SETTINGS_VIEW_REBOOT,
     SETTINGS_VIEW_SUSPEND,
     SETTINGS_VIEW_THEME_SCHEDULE,
-    SETTINGS_VIEW_THEME_PICKER
+    SETTINGS_VIEW_THEME_PICKER,
+    SETTINGS_VIEW_IR_LEARN       /* System > Learn infrared (remote_ui_ir_learn.c) */
 } settings_subview_t;
 
 
@@ -146,6 +147,7 @@ typedef struct {
     uint8_t dev_count;            /* devices the activity uses, from RF_MSG_ACT_DEVICES_CHUNK */
     uint8_t devs[MAX_RF_DEVICES]; /* indexes into g_rf_devices */
     uint8_t ui_flags;             /* RF_ACT_FLAG_* | RF_ACT_START_* */
+    uint16_t nav_keys[RF_NAV_ROLE_COUNT]; /* its physical navigation keys (RF_ACT_FLAG_NAV_KEYS), 0 none */
 } rf_activity_t;
 
 typedef struct {
@@ -163,7 +165,11 @@ typedef struct {
 typedef struct {
     uint8_t dev_idx;  /* index into g_rf_devices */
     uint8_t cmd_idx;  /* index into the device's commands on the Hub */
+    uint16_t icon_id; /* stock id or custom id (0x8000 set) from RF_MSG_DEVICE_CMD_ICONS; 0 = none */
+    uint8_t flags;    /* RF_BTN_FLAG_ICON_ONLY | RF_BTN_FLAG_CONFIRM */
     char name[23];
+    uint8_t ui_state; /* RF_MSG_UI_STATE: RF_UI_STATE_*; RF_UI_STATE_UNKNOWN (0) draws nothing */
+    uint8_t ui_level; /* 0..100, or RF_UI_LEVEL_NONE */
 } rf_dev_cmd_t;
 
 typedef struct {
@@ -179,6 +185,8 @@ typedef struct {
     uint8_t has_double;   /* 1 = button has a doublePress binding */
     char icon_key[24];    /* optional icon key / function id / semantic name */
     uint16_t icon_id;     /* RF_MSG_BUTTON_ICON: a stock icon id, or a custom one (0x8000 set); 0 = none */
+    uint8_t ui_state;     /* RF_MSG_UI_STATE: RF_UI_STATE_*; RF_UI_STATE_UNKNOWN (0) draws nothing */
+    uint8_t ui_level;     /* 0..100, or RF_UI_LEVEL_NONE */
 } rf_button_t;
 
 typedef struct {
@@ -250,6 +258,9 @@ extern rf_dev_cmd_t g_rf_dev_cmds[MAX_RF_DEV_CMDS];
 extern int g_rf_dev_cmd_count;
 extern int g_browse_dev;
 extern int g_browse_sel;
+extern int g_browse_ha;
+extern int g_browse_ha_group;
+extern bool g_ha_group_by_area;
 void store_rf_dev_cmd(uint8_t dev_idx, uint8_t cmd_idx, const char *name);
 extern rf_button_t g_rf_buttons[MAX_RF_BUTTONS];
 extern int g_rf_button_count;
@@ -312,7 +323,19 @@ extern int g_factory_reset_stage;
 extern uint64_t g_suspend_countdown_start_ms;
 extern int g_selected_pair_opt;
 extern bool g_touch_enabled;
+/* The old Physical Button Nav switch (RF_NAV_KEYS_LEGACY): the rocker and home control keys
+ * (rf_nav_legacy_key()) drive the screen in every context. Set by an older Hub, or by a config.ini
+ * written before the keys were per activity. */
 extern bool g_physical_nav_enabled;
+/* RF_NAV_KEYS_PER_ACTIVITY: each activity's own navigation keys (rf_activity_t.nav_keys), and
+ * g_off_nav_keys with no activity running */
+extern bool g_nav_keys_per_activity;
+/* true while handle_navigation_key() acts: a confirmation armed then was armed by a key */
+extern bool g_nav_key_input;
+/* the pending activity switch or power off was armed by a key, not a tap: its prompt names the
+ * key that selects (activity_confirm_prompt()) */
+extern bool g_confirm_by_key;
+extern uint16_t g_off_nav_keys[RF_NAV_ROLE_COUNT];
 extern bool g_cap_buttons_enabled;
 /* Local interface preference; never changes RF command mappings. */
 extern bool g_home_key_activities;
@@ -359,6 +382,7 @@ extern int g_fav_sel;                /* selected cell in VIEW_FAVORITES */
 extern rf_confirm_key_t g_confirm_keys[MAX_CONFIRM_KEYS];
 extern int g_confirm_key_count;
 extern int g_confirm_pending_idx;
+extern bool g_confirm_restart; /* the pending activity confirm came from a long press: a restart (#534) */
 extern uint64_t g_confirm_pending_deadline_ms;
 /* Outside the RF code space so OK cannot resolve this as a physical key. */
 enum { CONFIRM_TILE_OFF = -1 };
@@ -473,12 +497,32 @@ bool rf_key_requires_confirm(uint16_t rf_code);
 /* the same in the activity (or its "-1" fallback) only: for keys that act on activities */
 bool rf_activity_key_requires_confirm(uint16_t rf_code);
 bool activity_numpad_enabled(void);
+/* The key (RF code) that does a navigation role (RF_NAV_ROLE_*) now: the running activity's, or
+ * the no-activity keys. With the touch screen off, and in Settings and Pairing, a role without a key
+ * falls back to its old Physical Button Nav key (rf_nav_legacy_key()) when no other role has it. */
+uint16_t nav_role_key(int role);
+/* The role the key (RF code) does now, -1 for none: then it goes to the Hub. With the touch screen off,
+ * and in Settings and Pairing, the Back key goes back when no role has it. */
+int nav_role_of_key(uint16_t rf_code);
+/* whether the context has navigation keys of its own (the old switch counts): the screen then
+ * shows a selection the keys move */
+bool nav_keys_active(void);
+/* whether any context has navigation keys: the home layout is then the list */
+bool nav_keys_lock_list(void);
+/* The name of a physical key (RF code) as the remote shows it in "Press ... to confirm" */
+const char *nav_key_label(uint16_t rf_code);
 /* the page the running activity opens on, RF_ACT_START_* (startPage in the remote map); the
    caller falls back to the commands when that page is off */
 uint8_t activity_start_page(void);
 bool activity_favorites_enabled(void);
 bool activity_favorites_icon_only(void);
 int get_active_btn_count(uint8_t ctype);
+/* The reported state of the running activity's button (RF_MSG_UI_STATE): RF_UI_STATE_* and its
+ * level (0..100 or RF_UI_LEVEL_NONE); RF_UI_STATE_UNKNOWN when there is none */
+uint8_t get_active_btn_ui_state(uint8_t ctype, int filtered_idx, uint8_t *out_level);
+/* RF_MSG_UI_STATE payload: applied when it belongs to the config held (payload[0]); 0, or -1
+ * for a frame of another config version or one that does not hold together. Any thread. */
+int apply_ui_state(const uint8_t *payload, uint8_t len);
 int get_active_btn_item(uint8_t ctype, int filtered_idx, char *out_label, size_t label_len, uint8_t *out_btn_index, uint8_t *out_atype, char *out_icon, size_t icon_len, uint16_t *out_icon_id, uint8_t *out_width, uint8_t *out_icon_only, uint8_t *out_confirm);
 int get_active_dev_cmd_count(void);
 int get_active_dev_cmd_item(int filtered_idx, char *out_label, size_t label_len, uint8_t *out_btn_index, uint8_t *out_atype, char *out_icon, size_t icon_len, uint16_t *out_icon_id);

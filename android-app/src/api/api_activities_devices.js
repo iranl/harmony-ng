@@ -1,6 +1,7 @@
 import { HarmonyClientCore } from './api_core.js';
 import { t, tf } from '../i18n.js';
 import { deviceInputs } from '../app/device_inputs.js';
+import { isIfStep, stepContract } from '../app/step_contract.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -161,22 +162,24 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
     if (!data) return { activities: [], currentId: '-1', currentName: 'PowerOff' };
     const rawActs = data.activities || (Array.isArray(data) ? data : []);
     const normalized = rawActs.map(a => {
-      const normStart = (a.startSequence || []).map((s, idx) => ({
+      const normStart = (a.startSequence || []).map((s, idx) => (isIfStep(s) ? s : {
         id: s.id !== undefined ? s.id : idx,
         type: s.type || 'Command',
         deviceId: String(s.deviceId || '0'),
         command: s.command || '',
         delay: Number(s.delay !== undefined ? s.delay : 0),
         ...(Number(s.hold) > 0 ? { hold: Number(s.hold) } : {}),
+        ...stepContract(s),
         order: s.order !== undefined ? s.order : idx
       }));
-      const normStop = (a.stopSequence || []).map((s, idx) => ({
+      const normStop = (a.stopSequence || []).map((s, idx) => (isIfStep(s) ? s : {
         id: s.id !== undefined ? s.id : idx,
         type: s.type || 'Command',
         deviceId: String(s.deviceId || '0'),
         command: s.command || '',
         delay: Number(s.delay !== undefined ? s.delay : 0),
         ...(Number(s.hold) > 0 ? { hold: Number(s.hold) } : {}),
+        ...stepContract(s),
         order: s.order !== undefined ? s.order : idx
       }));
       const devIds = Array.isArray(a.deviceIds) ? a.deviceIds.map(String).filter(Boolean) : [];

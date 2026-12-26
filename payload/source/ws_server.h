@@ -123,8 +123,9 @@ int ws_server_tick(void);
 /* Send a ping frame (the client answers with a pong, which ws_read_frame counts as traffic) */
 int ws_send_ping(int client_fd);
 
-/* Send a pong frame responding to ping */
-int ws_send_pong(int client_fd);
+/* Answer a ping with a pong that holds the ping's data (RFC 6455 5.5.3): a client that looks for its
+ * own data in the pong takes any other one for no answer */
+int ws_send_pong(int client_fd, const char *data, size_t len);
 
 /* Remove client upon disconnect */
 void ws_remove_client(int client_fd);

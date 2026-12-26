@@ -61,6 +61,7 @@ const POWER_STEP_LISTS = new Set(['powerOnStepsList', 'powerOffStepsList']);
 // dialog shows that device, locked; it used to show the first device in the list, whose commands
 // a new step then offered. Activity steps keep their own device, else the first one.
 import { keptValue } from './binding_value.js';
+import { isIfStep, keptContract, stepContract } from './step_contract.js';
 
 export function stepDeviceChoice(containerId, initialData, devices, powerSeqOwnerId) {
   if (POWER_STEP_LISTS.has(containerId) && powerSeqOwnerId) {
@@ -69,6 +70,13 @@ export function stepDeviceChoice(containerId, initialData, devices, powerSeqOwne
   const devId = initialData?.deviceId ? String(initialData.deviceId) : String(devices[0]?.id ?? '');
   return { devId, locked: false };
 }
+
+const stepButtonsHtml = () => `
+      <div style="display: flex; gap: 3px; align-items: center;">
+        <button type="button" class="btn btn-xs btn-ghost btn-step-up" title="${t('move_up')}">↑</button>
+        <button type="button" class="btn btn-xs btn-ghost btn-step-down" title="${t('move_down')}">↓</button>
+        <button type="button" class="btn btn-xs btn-danger btn-step-del" title="${t('delete')}">✕</button>
+      </div>`;
 
 export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
   openActivityEditor(act) {
@@ -290,16 +298,27 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
 
     const row = document.createElement('div');
     row.className = 'queue-row';
+    if (isIfStep(initialData)) {
+      this.addIfStepRow(cont, row, initialData);
+      return;
+    }
     // A fixed value (12.4) the editor does not show: kept while the step names the same command.
     // A device's own power step goes to that device whatever deviceId it stored ("0", or none):
     // its value is compared with the owner the row shows (stepDeviceChoice), taken now, as the
     // dialog clears powerSeqOwnerId when it closes
+    const storedDev = POWER_STEP_LISTS.has(containerId) && this.powerSeqOwnerId
+      ? String(this.powerSeqOwnerId)
+      : String(initialData?.deviceId ?? '');
     if (initialData && initialData.value !== undefined && initialData.value !== null) {
       row.dataset.stepValue = JSON.stringify(initialData.value);
-      row.dataset.valueDev = POWER_STEP_LISTS.has(containerId) && this.powerSeqOwnerId
-        ? String(this.powerSeqOwnerId)
-        : String(initialData.deviceId ?? '');
+      row.dataset.valueDev = storedDev;
       row.dataset.valueCmd = String(initialData.command ?? '');
+    }
+    // What completes the step and what its failure does (4.6): kept in the same way
+    const contract = stepContract(initialData);
+    if (Object.keys(contract).length) {
+      row.dataset.stepContract = JSON.stringify({ ...contract, type: initialData.type || type,
+        deviceId: storedDev, command: String(initialData.command ?? '') });
     }
     const initCmd = initialData?.command || '';
     const initCmdId = initialData?.commandId || '';
@@ -344,11 +363,7 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
           <span class="badge subtle mini" style="font-size: 11px; color: var(--accent);">${t('step_switched_badge')}</span>
         </div>
       </div>
-      <div style="display: flex; gap: 3px; align-items: center;">
-        <button type="button" class="btn btn-xs btn-ghost btn-step-up" title="${t('move_up')}">↑</button>
-        <button type="button" class="btn btn-xs btn-ghost btn-step-down" title="${t('move_down')}">↓</button>
-        <button type="button" class="btn btn-xs btn-danger btn-step-del" title="${t('delete')}">✕</button>
-      </div>
+      ${stepButtonsHtml()}
     `;
 
     const typeSel = row.querySelector('.step-type-select');
@@ -429,6 +444,25 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
 
     updateCmdsForDev();
 
+    this.bindStepButtons(cont, row);
+    cont.appendChild(row);
+  }
+
+  // An If step (4.6c): a line to move or delete; the save sends it back as it came
+  addIfStepRow(cont, row, step) {
+    row.dataset.ifStep = JSON.stringify(step);
+    row.innerHTML = `
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1;">
+        <span class="badge subtle mini" style="font-size: 11px; color: var(--accent);">${t('step_type_if')}</span>
+        <span class="muted mini" style="font-size: 11px;">${t('step_if_note')} ${t('step_if_locked')}</span>
+      </div>
+      ${stepButtonsHtml()}
+    `;
+    this.bindStepButtons(cont, row);
+    cont.appendChild(row);
+  }
+
+  bindStepButtons(cont, row) {
     row.querySelector('.btn-step-up').addEventListener('click', () => {
       if (row.previousElementSibling) cont.insertBefore(row, row.previousElementSibling);
     });
@@ -439,8 +473,6 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
       row.remove();
       if (!cont.children.length) cont.innerHTML = `<div class="muted mini" style="padding: 8px;">${t('no_steps_configured')}</div>`;
     });
-
-    cont.appendChild(row);
   }
 
   serializeSequence(containerId) {
@@ -448,6 +480,10 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
     if (!cont) return [];
     const steps = [];
     cont.querySelectorAll('.queue-row').forEach(row => {
+      if (row.dataset?.ifStep !== undefined) {
+        steps.push(JSON.parse(row.dataset.ifStep));
+        return;
+      }
       const typeSel = row.querySelector('.step-type-select');
       const devSel = row.querySelector('.step-dev-select');
       const cmdSel = row.querySelector('.step-cmd-select');
@@ -456,6 +492,7 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
       const holdInp = row.querySelector('.step-hold-input');
 
       const val = typeSel ? typeSel.value : 'Command';
+      const contract = row.dataset?.stepContract !== undefined ? JSON.parse(row.dataset.stepContract) : null;
       if (val === 'Switched') {
         steps.push({
           type: 'Switched',
@@ -469,7 +506,8 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
           type: 'Delay',
           deviceId: '0',
           command: '',
-          delay: delay > 0 ? delay : 1000
+          delay: delay > 0 ? delay : 1000,
+          ...keptContract(contract, 'Delay')
         });
       } else {
         const did = devSel?.value || '';
@@ -490,6 +528,7 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
               ? keptValue({ deviceId: row.dataset.valueDev, command: row.dataset.valueCmd,
                 value: JSON.parse(row.dataset.stepValue) }, did, cmd)
               : {}),
+            ...keptContract(contract, 'Command', did, cmd),
             delay: 0
           };
           if (pressSel?.value === 'hold') {

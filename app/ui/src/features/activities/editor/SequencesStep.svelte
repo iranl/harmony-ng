@@ -6,7 +6,7 @@
   import { t } from '../../../lib/i18n/index.svelte';
   import type { ActivityStep, Device } from '../../../lib/services/types';
   import { replacedPower, type ActivityDraft } from '../draft';
-  import { commandMissing } from '../sequence';
+  import { commandMissing, stepKind } from '../sequence';
   import type { LiveTest } from './live-test.svelte';
   import SequenceList from './SequenceList.svelte';
   import { sequenceTexts, type SequenceId } from './steps';
@@ -24,13 +24,26 @@
     /** Power Off's sequences run when everything turns off, and when an activity starts. */
     powerOff: boolean;
     liveTest: Pick<LiveTest, 'running' | 'waiting' | 'run'>;
+    /** The sequence shown. */
+    selected: SequenceId;
+    /** Offers when a step is done and what its failure does (capability `fsm`). */
+    rules?: boolean;
+    /** Offers If steps (capability `step_conditions`). */
+    conditions?: boolean;
   }
 
-  let { draft = $bindable(), devices, powerOff, liveTest }: Props = $props();
+  let {
+    draft = $bindable(),
+    devices,
+    powerOff,
+    liveTest,
+    selected = $bindable(),
+    rules = false,
+    conditions = false,
+  }: Props = $props();
 
   const tabsId = 'sequences';
   const panelId = `${tabsId}-panel`;
-  let selected = $state<SequenceId>('start');
   const texts = $derived(sequenceTexts(powerOff));
 
   const replaced = $derived(replacedPower(draft, selected, devices));
@@ -64,21 +77,37 @@
     />
   {/each}
   {#if selected === 'start'}
-    <SequenceList label={t(texts.start.label)} bind:steps={draft.startSequence} devices={choices} />
+    <SequenceList
+      label={t(texts.start.label)}
+      bind:steps={draft.startSequence}
+      devices={choices}
+      turnsOff={powerOff}
+      {rules}
+      {conditions}
+    />
     {@render test(draft.startSequence)}
   {:else}
-    <SequenceList label={t(texts.stop.label)} bind:steps={draft.stopSequence} devices={choices} />
+    <SequenceList
+      label={t(texts.stop.label)}
+      bind:steps={draft.stopSequence}
+      devices={choices}
+      turnsOff={!powerOff}
+      {rules}
+      {conditions}
+    />
     {@render test(draft.stopSequence)}
   {/if}
 </div>
 
 {#snippet test(steps: ActivityStep[])}
   {@const incomplete = steps.some(commandMissing)}
+  <!-- A test is no switch between activities, so the Hub takes no If step in it (docs/API.md 4.8). -->
+  {@const condition = steps.some((step) => stepKind(step) === 'if')}
   <div class="test">
     <Button
       variant="outlined"
       size="small"
-      disabled={steps.length === 0 || incomplete || liveTest.running}
+      disabled={steps.length === 0 || incomplete || condition || liveTest.running}
       onclick={() => void liveTest.run(steps)}
     >
       {t(
@@ -90,7 +119,13 @@
       )}
     </Button>
     <p class="help">
-      {t(incomplete ? 'activity_editor.test_incomplete' : 'activity_editor.test_help')}
+      {t(
+        condition
+          ? 'activity_editor.test_condition'
+          : incomplete
+            ? 'activity_editor.test_incomplete'
+            : 'activity_editor.test_help',
+      )}
     </p>
   </div>
 {/snippet}

@@ -17,7 +17,9 @@
  *
  * Also checked: no second re-sync behind the key frame, a release that is already waiting goes
  * out before the unblank and one that comes during the unblank before the first frame, a touch
- * with the screen off only wakes, and a key with the screen on is sent as before. And on the
+ * with the screen off only wakes, and a key with the screen on is sent as before. OK on Help's list
+ * of single fixes sends one fix however long it is held, and none once the screen was off: the key
+ * that lights it is for the activity. And on the
  * gesture screen, through the touch device: a swipe's key goes out while the finger moves, is held
  * while it stays, and is released when it lifts.
  *
@@ -146,6 +148,10 @@ int __wrap_open(const char *path, int flags, ...) {
     return fd;
 }
 
+/* The number of the newest request about Help's single fixes; the key presses sent */
+static volatile uint8_t s_fix_nr;
+static volatile int s_presses;
+
 /* Every write to the radio: the re-sync packet (0x12 ...) or a frame (0x20, mode|slot, 0x12, ...) */
 ssize_t __real_write(int fd, const void *buf, size_t n);
 ssize_t __wrap_write(int fd, const void *buf, size_t n) {
@@ -167,11 +173,21 @@ ssize_t __wrap_write(int fd, const void *buf, size_t n) {
         else if (n == 32 && b[0] == 0x20 && b[2] == 0x12) {
             if (b[5] == RF_MSG_BUTTON_PRESS) {
                 uint16_t key = (uint16_t)((b[7] << 8) | b[8]);
+                if (b[9] == 0x01) s_presses++;
                 if (key == RF_KEY_SWIPE_UP) note(b[9] == 0x01 ? "swipe-press" : (b[9] == 0x02 ? "swipe-hold" : "swipe-rel"));
                 else if (key != RF_VOLUMEUP) note("other-key");
                 else note(b[9] == 0x01 ? "press" : (b[9] == 0x02 ? "hold" : "release"));
             } else if (b[5] == RF_MSG_ACTIVITY_REQUEST) note("activity");
             else if (b[5] == RF_MSG_SYNC_REQUEST) note("sync");
+            else if (b[5] == RF_MSG_FIX_REQUEST) {
+                s_fix_nr = b[7 + 21];
+                note(b[7] == RF_FIX_LIST ? "fix-list" : "fix");
+            }
+            else if (b[5] == RF_MSG_DEVICE_CMD_REQUEST) {
+                uint8_t flags = b[7 + 23];
+                note((flags & RF_CMD_FLAG_PRESS) ? "btn-press" : (flags & RF_CMD_FLAG_HOLD) ? "btn-hold" :
+                     (flags & RF_CMD_FLAG_RELEASE) ? "btn-rel" : "btn-tap");
+            }
             else note("frame");
         }
     }
@@ -179,11 +195,21 @@ ssize_t __wrap_write(int fd, const void *buf, size_t n) {
 }
 
 int __real_ioctl(int fd, unsigned long request, void *arg);
+/* The key the test holds down for the kernel's key state (EVIOCGKEY on the buttons), 0 none:
+ * then the ioctl fails on the pipe as before */
+static volatile int s_held_key = 0;
+
 int __wrap_ioctl(int fd, unsigned long request, ...) {
     va_list ap;
     va_start(ap, request);
     void *arg = va_arg(ap, void *);
     va_end(ap);
+    if (fd >= 0 && fd == g_btn_fd && _IOC_TYPE(request) == 'E' && _IOC_NR(request) == 0x18 && s_held_key > 0) {
+        size_t len = _IOC_SIZE(request);
+        memset(arg, 0, len);
+        if ((size_t)s_held_key / 8 < len) ((unsigned char *)arg)[s_held_key / 8] |= (unsigned char)(1 << (s_held_key % 8));
+        return 0;
+    }
     if (request == FBIOBLANK) {
         bool on = (long)arg == FB_BLANK_UNBLANK;
         note(on ? "panel-on" : "panel-off");
@@ -199,6 +225,53 @@ int __wrap_ioctl(int fd, unsigned long request, ...) {
         }
     }
     return __real_ioctl(fd, request, arg);
+}
+
+/* The screen steps the navigation keys take (handle_navigation_key() codes) */
+void __real_handle_navigation_key(int code, int value);
+static int s_last_nav_step = -1; /* the code of the last navigation press */
+void __wrap_handle_navigation_key(int code, int value) {
+    if (value == 1) s_last_nav_step = code;
+    if (value == 0) note("nav-release");
+    else if (code == 78) note(value == 2 ? "nav-up-rep" : "nav-up");
+    else if (code == 148) note("nav-select");
+    else if (code == 158) note("nav-back");
+    else note("nav-other");
+    __real_handle_navigation_key(code, value);
+}
+
+/* What the overlays get from the main loop: the code each handler is given. Help is made active
+ * by s_force_help (its question needs the Hub's answers) and takes the keys its handler takes */
+static int s_ov_code = -1;
+static bool s_force_help;
+bool __real_ui_menu_handle_key(int code);
+bool __wrap_ui_menu_handle_key(int code) { s_ov_code = code; return __real_ui_menu_handle_key(code); }
+bool __real_ui_sleep_handle_key(int code);
+bool __wrap_ui_sleep_handle_key(int code) { s_ov_code = code; return __real_ui_sleep_handle_key(code); }
+bool __real_ui_help_active(void);
+bool __wrap_ui_help_active(void) { return s_force_help || __real_ui_help_active(); }
+bool __real_ui_help_handle_key(int code);
+bool __wrap_ui_help_handle_key(int code) {
+    s_ov_code = code;
+    if (!s_force_help) return __real_ui_help_handle_key(code);
+    switch (code) { /* a question on screen: ui_help_handle_key()'s keys */
+        case 105: case 106: case 103: case 108: case 78: case 74:
+        case 28: case 352: case 148: case 158: case 202: case 174: return true;
+        default: return false;
+    }
+}
+
+bool __real_ui_apps_handle_key(int code);
+bool __wrap_ui_apps_handle_key(int code) { s_ov_code = code; return __real_ui_apps_handle_key(code); }
+/* An app in front: the keys it takes are the ones the test sets, and it gets the key's own code */
+static int s_app_takes = -1, s_app_code = -1;
+static bool s_app_front;
+bool __real_remote_plugin_app_foreground(void);
+bool __wrap_remote_plugin_app_foreground(void) { return s_app_front || __real_remote_plugin_app_foreground(); }
+bool __real_remote_plugin_app_key(int code, int value);
+bool __wrap_remote_plugin_app_key(int code, int value) {
+    if (value == 1) s_app_code = code;
+    return code == s_app_takes || __real_remote_plugin_app_key(code, value);
 }
 
 void __real_render_screen(void);
@@ -248,6 +321,48 @@ static void touch_event(uint16_t type, uint16_t code, int32_t value) {
     if (__real_write(s_touch_w, &ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write touch event");
 }
 
+/* A finger down and up as the kernel's touch driver reports them: the whole packet in one write */
+static void finger(bool down, int x, int y) {
+    struct input_event ev[5];
+    int n = 0;
+    fill_event(&ev[n++], EV_KEY, 330, down);
+    if (down) {
+        fill_event(&ev[n++], EV_ABS, ABS_X, x);
+        fill_event(&ev[n++], EV_ABS, ABS_Y, y);
+    }
+    fill_event(&ev[n++], EV_ABS, ABS_PRESSURE, down ? 40 : 0);
+    fill_event(&ev[n++], EV_SYN, 0, 0);
+    if (__real_write(s_touch_w, ev, n * sizeof(ev[0])) != (ssize_t)(n * sizeof(ev[0]))) perror("write finger");
+}
+
+/* The commands of a running activity with one full-width button under (BTN_X, BTN_Y) */
+#define BTN_X 60
+#define BTN_Y 60
+static void open_button_page(void) {
+    memset(&g_rf_buttons[0], 0, sizeof(g_rf_buttons[0]));
+    snprintf(g_rf_buttons[0].context_id, sizeof(g_rf_buttons[0].context_id), "%s", "40001");
+    snprintf(g_rf_buttons[0].label, sizeof(g_rf_buttons[0].label), "%s", "Mute");
+    g_rf_buttons[0].context_type = RF_CTYPE_SCREEN_BTN;
+    g_rf_buttons[0].action_type = 1;
+    g_rf_button_count = 1;
+    g_has_hub_config = true;
+    g_charging_page_until_ms = 0;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    g_current_view = VIEW_DEVICES;
+    g_screen_dirty = true;
+    usleep(250000);
+}
+
+/* As it was at the start, for the cases that follow */
+static void close_button_page(void) {
+    g_rf_button_count = 0;
+    g_has_hub_config = false;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "-1");
+    g_current_view = VIEW_ACTIVITIES;
+    g_screen_dirty = true;
+    usleep(100000);
+}
+
 static bool wait_for(const char *what, int from, int ms) {
     for (int i = 0; i < ms / 2 && first(what, from) < 0; i++) usleep(2000);
     return first(what, from) >= 0;
@@ -278,6 +393,14 @@ static void *touch_soon(void *arg) {
     usleep(300000);
     touch_event(EV_KEY, 330, 0);
     touch_event(EV_SYN, 0, 0);
+    return NULL;
+}
+
+/* The power thread's wake after a suspend: it comes 100 ms after the key that ended it */
+static void *wake_later(void *arg) {
+    (void)arg;
+    usleep(100000);
+    reset_idle_timer();
     return NULL;
 }
 
@@ -420,6 +543,37 @@ int main(void) {
         CHECK(u < 480, "full level %.0f ms after the start of the unblank, first light after %.0f ms", u, l);
     }
     CHECK(s_bl_writes - writes_dark >= 5, "in steps (%d)", s_bl_writes - writes_dark);
+    CHECK(count("resync", m) == 1, "the radio is re-synced once (%d)", count("resync", m));
+
+    /* 1c. After a suspend two threads wake the screen, the main loop for the key and the power
+     *     thread, the second one while the first is still in the unblank. One wake, either way round. */
+    printf("[-] a second thread wakes the screen during the unblank\n");
+    for (int key_first = 1; key_first >= 0; key_first--) {
+        m = screen_off();
+        pthread_t waker;
+        if (key_first) key_event(1);
+        pthread_create(&waker, NULL, wake_later, NULL);
+        if (!key_first) {
+            wait_for("unblank", m, 1500);
+            key_event(1);
+        }
+        pthread_join(waker, NULL);
+        wait_for("full", m, 1500);
+        key_event(0);
+        usleep(150000);
+        order(m, seq, sizeof(seq));
+        printf("      order: %s\n", seq);
+        press = first("press", m);
+        render = first("render", m);
+        light = first("light", m);
+        CHECK(count("unblank", m) == 1 && count("press", m) == 1 && count("release", m) == 1,
+              "one unblank, one press, one release");
+        CHECK(render >= 0 && light > render, "the light comes after the first frame (%s first)",
+              key_first ? "the key" : "the other thread");
+        CHECK(!key_first || count("resync", press) <= 1, "and the radio is re-synced once at most behind the key (%d)",
+              count("resync", press));
+        CHECK(g_screen_on, "the screen is on");
+    }
     s_unblank_ms = UNBLANK_MS;
     g_brightness_val = brightness_was;
 
@@ -565,6 +719,64 @@ int main(void) {
           g_current_view == view_fade, "and the touch does nothing else, also at its lift (no Tap or other frame, same view)");
     g_timeout_seconds = timeout_was;
 
+    /* 7c. A touch on the dark screen, on a button of the running activity: the rest of the driver's
+     *     packet, a finger that stays and the lift send nothing, and the next touch acts again */
+    printf("[-] a touch on a button with the screen off\n");
+#define BTN_FRAMES(from) (count("btn-tap", from) + count("btn-press", from) + count("btn-hold", from) + count("btn-rel", from))
+    ui_view_t view_was = g_current_view;
+    char act_was[sizeof(g_active_activity_id)];
+    snprintf(act_was, sizeof(act_was), "%s", g_active_activity_id);
+    open_button_page();
+    m = mark();
+    finger(true, BTN_X, BTN_Y);
+    usleep(50000);
+    finger(false, 0, 0);
+    usleep(200000);
+    CHECK(count("btn-tap", m) == 1, "with the screen on a tap sends the button (%d)", count("btn-tap", m));
+    for (int stay = 0; stay < 2; stay++) {
+        m = screen_off();
+        finger(true, BTN_X, BTN_Y);
+        wait_screen(true, 1500);
+        usleep(stay ? 600000 : 20000); /* past the 150 ms that make a press a hold */
+        finger(false, 0, 0);
+        usleep(300000);
+        order(m, seq, sizeof(seq));
+        printf("      order: %s\n", seq);
+        CHECK(g_screen_on && BTN_FRAMES(m) == 0, "the touch that wakes the screen sends no button%s (%d)",
+              stay ? ", also when the finger stays" : "", BTN_FRAMES(m));
+        m = mark();
+        finger(true, BTN_X, BTN_Y);
+        usleep(50000);
+        finger(false, 0, 0);
+        usleep(200000);
+        CHECK(count("btn-tap", m) == 1, "and the next tap sends it (%d)", count("btn-tap", m));
+    }
+    /* a button held when the screen goes off, then the finger moves: the wake releases it */
+    m = mark();
+    finger(true, BTN_X, BTN_Y);
+    wait_for("btn-press", m, 1000);
+    screen_off();
+    int moved = mark();
+    finger(true, BTN_X + 3, BTN_Y);
+    wait_screen(true, 1500);
+    usleep(100000);
+    CHECK(count("btn-rel", moved) == 1, "a button held when the screen went off is released by the wake (%d)",
+          count("btn-rel", moved));
+    int released = mark();
+    usleep(400000);
+    finger(false, 0, 0);
+    usleep(200000);
+    CHECK(BTN_FRAMES(released) == 0 && !screen_btn_held(), "and the rest of that touch sends nothing (%d)", BTN_FRAMES(released));
+    m = mark();
+    finger(true, BTN_X, BTN_Y);
+    usleep(50000);
+    finger(false, 0, 0);
+    usleep(200000);
+    CHECK(count("btn-tap", m) == 1, "the next tap sends the button again (%d)", count("btn-tap", m));
+    close_button_page();
+    g_current_view = view_was;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", act_was);
+
     /* 8. The gesture screen, through the touch device and the real main loop: a swipe up goes out
      *    while the finger is still on the screen, hold frames follow while it stays, and the
      *    release when it lifts */
@@ -598,6 +810,96 @@ int main(void) {
     CHECK(first("swipe-rel", lift) >= 0 && count("swipe-press", m) == 1 && count("swipe-rel", m) == 1,
           "one press, and the release when the finger lifts");
     CHECK(g_current_view == VIEW_GESTURES && count("other-key", m) == 0, "the screen stays up, no other key");
+
+    /* 8b. A finger resting on a screen that covers the running activity's buttons: no button under it
+     *      is sent. A tap there never was. */
+    printf("[-] a finger on a screen that covers the buttons\n");
+    usleep(250000);
+    ui_view_t view_covered = g_current_view;
+    char act_covered[sizeof(g_active_activity_id)];
+    snprintf(act_covered, sizeof(act_covered), "%s", g_active_activity_id);
+    open_button_page();
+    for (int cover = 0; cover < 5; cover++) {
+        static const char *const names[] = { "no", "the switch", "the sync", "the update", "a plugin app's" };
+        uint64_t since = get_monotonic_ms();
+        if (cover == 1) {
+            g_switching_total_ms = 20000;
+            g_switching_start_ms = since;
+        }
+        g_sync_last_packet_ms = g_ota_last_packet_ms = since;
+        g_is_switching_activity = cover == 1;
+        g_is_syncing_config = cover == 2;
+        g_is_ota_updating = cover == 3;
+        s_app_front = cover == 4;
+        usleep(100000);
+        m = mark();
+        finger(true, BTN_X, BTN_Y);
+        usleep(400000); /* 150 ms make a press a hold */
+        bool still = cover == 1 ? g_is_switching_activity : cover == 2 ? g_is_syncing_config :
+                     cover == 3 ? g_is_ota_updating : true;
+        s_app_front = false;
+        g_is_switching_activity = g_is_syncing_config = g_is_ota_updating = false;
+        int presses = count("btn-press", m);
+        CHECK(still && presses == (cover == 0), "under %s screen: %d press(es) of the button", names[cover], presses);
+        finger(false, 0, 0);
+        usleep(200000);
+    }
+
+    /* The screen comes up while the finger is already down: before the press goes out, or later.
+     * Nothing goes out under it, and the lift is no tap on the button when it has gone again. */
+    for (int held = 0; held < 2; held++) {
+        m = mark();
+        finger(true, BTN_X, BTN_Y);
+        if (held) wait_for("btn-press", m, 1000);
+        else usleep(50000);
+        g_switching_total_ms = 20000;
+        g_switching_start_ms = get_monotonic_ms();
+        g_is_switching_activity = true;
+        if (held) wait_for("btn-rel", m, 1000);
+        int up = mark();
+        usleep(KEY_HOLD_INTERVAL_MS * 1000 + 300000);
+        CHECK(g_is_switching_activity && count("btn-press", m) == held && count("btn-rel", m) == held &&
+              count("btn-hold", up) == 0, "the switch screen %s: %d press(es), %d release(s), %d hold(s) under it",
+              held ? "over a held button" : "before the press", count("btn-press", m), count("btn-rel", m),
+              count("btn-hold", up));
+        g_is_switching_activity = false;
+        usleep(100000);
+        up = mark();
+        finger(false, 0, 0);
+        usleep(200000);
+        CHECK(count("btn-tap", up) + count("btn-press", up) + count("btn-rel", up) == 0, "and its lift sends nothing");
+    }
+
+    /* 8c. A screen button still held: as a held swipe (9), it keeps the screen on and the remote
+     *      awake, for a minute at most, and a lift with the screen off releases it */
+    printf("[-] a screen button held when the screen goes off\n");
+    m = mark();
+    finger(true, BTN_X, BTN_Y);
+    wait_for("btn-press", m, 1000);
+    CHECK(remote_suspend_blocked(), "the held button blocks the idle blank and the suspend");
+    screen_off(); /* blanked anyway (past the limit, or by another path) */
+    lift = mark();
+    finger(false, 0, 0);
+    wait_for("btn-rel", lift, 1000);
+    CHECK(!g_screen_on && count("btn-rel", lift) == 1, "the lift with the screen off releases the button (%d)",
+          count("btn-rel", lift));
+    int btn_holds = count("btn-hold", lift);
+    usleep(KEY_HOLD_INTERVAL_MS * 1000 * 2);
+    CHECK(count("btn-hold", lift) == btn_holds && !remote_suspend_blocked(),
+          "after it no hold frame, and the remote may sleep");
+    reset_idle_timer();
+    wait_screen(true, 1500);
+    uint64_t long_ago = get_monotonic_ms();
+    long_ago = long_ago > 61000 ? long_ago - 61000 : 0;
+    screen_btn_touch_down(BTN_X, BTN_Y, long_ago);
+    screen_btn_touch_tick(long_ago + 200);
+    CHECK(screen_btn_held() && (long_ago == 0 || !remote_suspend_blocked()),
+          "a button held for more than a minute no longer keeps the remote awake");
+    screen_btn_touch_up();
+    usleep(200000);
+    close_button_page();
+    g_current_view = view_covered;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", act_covered);
 
     /* 9. A swipe still held: it keeps the screen on and the remote awake as a held hard key does,
      *    and if the screen goes off under the finger anyway, the lift still releases the key
@@ -686,6 +988,316 @@ int main(void) {
     touch_event(EV_SYN, 0, 0);
     usleep(200000);
     CHECK(count("other-key", m) == 2, "the next tap is a Tap (press and release: %d frames)", count("other-key", m));
+
+    /* 10b. The same with a swipe still held: the wake releases its key */
+    printf("[-] a swipe held when the screen goes off, then moved\n");
+    m = mark();
+    finger(true, 120, 240);
+    usleep(20000);
+    for (int y = 230; y >= 140; y -= 10) {
+        touch_event(EV_ABS, ABS_Y, y);
+        touch_event(EV_SYN, 0, 0);
+        usleep(10000);
+    }
+    wait_for("swipe-press", m, 1000);
+    screen_off();
+    int woken = mark();
+    touch_event(EV_ABS, ABS_Y, 130);
+    touch_event(EV_SYN, 0, 0);
+    wait_screen(true, 1500);
+    wait_for("swipe-rel", woken, 1000);
+    CHECK(count("swipe-rel", woken) == 1 && !gestures_key_held() && g_held_rf_code == 0, "the wake releases the key");
+    usleep(100000);
+    finger(false, 0, 0);
+    usleep(200000);
+    CHECK(count("swipe-rel", woken) == 1 && count("swipe-press", woken) == 0 && count("other-key", woken) == 0,
+          "and the lift sends nothing more");
+    m = mark();
+    finger(true, 120, 240);
+    usleep(50000);
+    finger(false, 0, 0);
+    usleep(200000);
+    CHECK(count("other-key", m) == 2, "the next tap is a Tap (press and release: %d frames)", count("other-key", m));
+
+    /* 7. Navigation keys, per activity: the D-pad Up as the Up key of every context (the running
+     *    activity's, or the no-activity keys) steps the screen at once, again after
+     *    KEY_HOLD_INTERVAL_MS while the kernel says it is down, then every NAV_HOLD_REPEAT_MS, and
+     *    stops at its release; nothing goes to the Hub. OK as Select steps once, with no repeat. */
+    printf("[-] a held navigation key\n");
+    usleep(300000);
+    uint16_t up_rf = linux_to_harmony_rf_key(103), ok_rf = linux_to_harmony_rf_key(28);
+    g_nav_keys_per_activity = true;
+    g_off_nav_keys[RF_NAV_ROLE_UP] = up_rf;
+    g_off_nav_keys[RF_NAV_ROLE_SELECT] = ok_rf;
+    /* the running activity (the gesture screen's) as the Hub config has it, with its keys */
+    memset(&g_rf_activities[0], 0, sizeof(g_rf_activities[0]));
+    memcpy(g_rf_activities[0].id, g_active_activity_id, sizeof(g_rf_activities[0].id) - 1);
+    g_rf_activities[0].nav_keys[RF_NAV_ROLE_UP] = up_rf;
+    g_rf_activities[0].nav_keys[RF_NAV_ROLE_SELECT] = ok_rf;
+    g_rf_activity_count = 1;
+    CHECK(nav_role_of_key(up_rf) == RF_NAV_ROLE_UP, "the D-pad Up is the running activity's Up key");
+    m = mark();
+    s_held_key = 103;
+    {
+        struct input_event ev[2];
+        fill_event(&ev[0], EV_KEY, 103, 1);
+        fill_event(&ev[1], EV_SYN, 0, 0);
+        if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+    }
+    usleep(150000);
+    CHECK(count("nav-up", m) == 1 && count("nav-up-rep", m) == 0, "the press steps up once (%d, %d repeats)",
+          count("nav-up", m), count("nav-up-rep", m));
+    usleep(150000 + 3 * NAV_HOLD_REPEAT_MS * 1000 + 60000); /* past 300 ms, then three repeats */
+    int reps = count("nav-up-rep", m);
+    CHECK(reps >= 2 && reps <= 6, "held, it repeats every %d ms after %d ms (%d repeats)", NAV_HOLD_REPEAT_MS,
+          KEY_HOLD_INTERVAL_MS, reps);
+    s_held_key = 0;
+    {
+        struct input_event ev[2];
+        fill_event(&ev[0], EV_KEY, 103, 0);
+        fill_event(&ev[1], EV_SYN, 0, 0);
+        if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+    }
+    usleep(100000);
+    reps = count("nav-up-rep", m);
+    usleep(4 * NAV_HOLD_REPEAT_MS * 1000);
+    CHECK(count("nav-up-rep", m) == reps, "the release stops the repeats");
+    CHECK(count("other-key", m) == 0 && count("press", m) == 0, "the navigation key never goes to the Hub");
+    m = mark();
+    {
+        struct input_event ev[4];
+        fill_event(&ev[0], EV_KEY, 28, 1);
+        fill_event(&ev[1], EV_SYN, 0, 0);
+        fill_event(&ev[2], EV_KEY, 28, 0);
+        fill_event(&ev[3], EV_SYN, 0, 0);
+        if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+    }
+    usleep(200000);
+    CHECK(count("nav-select", m) == 1 && count("other-key", m) == 0, "OK as Select selects once and is not sent");
+
+    /* 8. Each role takes its own step (nav_role_step()): the old Physical Button Nav codes */
+    {
+        static const struct { int linux_code; int role; int step; const char *name; } roles[] = {
+            { 103, RF_NAV_ROLE_UP, 78, "Up" },       { 108, RF_NAV_ROLE_DOWN, 74, "Down" },
+            { 105, RF_NAV_ROLE_LEFT, 149, "Left" },  { 106, RF_NAV_ROLE_RIGHT, 203, "Right" },
+            { 28, RF_NAV_ROLE_SELECT, 148, "Select" }, { 158, RF_NAV_ROLE_BACK, 158, "Back" },
+        };
+        for (size_t i = 0; i < sizeof(roles) / sizeof(roles[0]); i++) {
+            g_rf_activities[0].nav_keys[roles[i].role] = linux_to_harmony_rf_key(roles[i].linux_code);
+        }
+        for (size_t i = 0; i < sizeof(roles) / sizeof(roles[0]); i++) {
+            s_last_nav_step = -1;
+            struct input_event ev[4];
+            fill_event(&ev[0], EV_KEY, roles[i].linux_code, 1);
+            fill_event(&ev[1], EV_SYN, 0, 0);
+            fill_event(&ev[2], EV_KEY, roles[i].linux_code, 0);
+            fill_event(&ev[3], EV_SYN, 0, 0);
+            if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+            usleep(150000);
+            CHECK(s_last_nav_step == roles[i].step, "the %s key takes the %s step (code %d, got %d)", roles[i].name,
+                  roles[i].name, roles[i].step, s_last_nav_step);
+        }
+        memset(g_rf_activities[0].nav_keys, 0, sizeof(g_rf_activities[0].nav_keys));
+        g_rf_activities[0].nav_keys[RF_NAV_ROLE_UP] = up_rf;
+        g_rf_activities[0].nav_keys[RF_NAV_ROLE_SELECT] = ok_rf;
+    }
+
+    /* 9. With the menu open, a key with a role is that role's step for the menu: Play as Select
+     *    is OK there, and does not run the Select step on the page behind */
+    {
+        g_rf_activities[0].nav_keys[RF_NAV_ROLE_SELECT] = linux_to_harmony_rf_key(207);
+        ui_menu_open();
+        m = mark();
+        s_last_nav_step = -1;
+        struct input_event ev[4];
+        fill_event(&ev[0], EV_KEY, 207, 1);
+        fill_event(&ev[1], EV_SYN, 0, 0);
+        fill_event(&ev[2], EV_KEY, 207, 0);
+        fill_event(&ev[3], EV_SYN, 0, 0);
+        if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+        usleep(200000);
+        CHECK(count("nav-select", m) == 0 && count("other-key", m) == 0,
+              "with the menu open, Play as Select goes to the menu, not to the page behind or the Hub");
+        if (g_menu_open) ui_menu_close();
+        g_rf_activities[0].nav_keys[RF_NAV_ROLE_SELECT] = ok_rf;
+    }
+    /* 10. Each role with each overlay open (menu, Help, Sleep Timer), the D-pad, OK and Back as
+     *     the six keys: the overlay gets the role's code (Left and Right as the D-pad's, which
+     *     move between columns), nothing steps the page behind, nothing goes to the Hub */
+    {
+        static const struct { int linux_code; int role; int ov; const char *name; } roles[] = {
+            { 103, RF_NAV_ROLE_UP, 78, "Up" },        { 108, RF_NAV_ROLE_DOWN, 74, "Down" },
+            { 105, RF_NAV_ROLE_LEFT, 105, "Left" },   { 106, RF_NAV_ROLE_RIGHT, 106, "Right" },
+            { 28, RF_NAV_ROLE_SELECT, 148, "Select" }, { 158, RF_NAV_ROLE_BACK, 158, "Back" },
+        };
+        static const char *const ovs[] = { "menu", "Help", "Sleep Timer", "Apps picker" };
+        for (size_t i = 0; i < sizeof(roles) / sizeof(roles[0]); i++)
+            g_rf_activities[0].nav_keys[roles[i].role] = linux_to_harmony_rf_key(roles[i].linux_code);
+        ui_view_t view = g_current_view;
+        for (int o = 0; o < 4; o++) {
+            for (size_t i = 0; i < sizeof(roles) / sizeof(roles[0]); i++) {
+                if (o == 0) ui_menu_open();
+                else if (o == 1) s_force_help = true;
+                else if (o == 2) ui_sleep_open();
+                else ui_apps_open();
+                bool open = o == 0 ? g_menu_open : o == 1 ? true : o == 2 ? ui_sleep_active() : ui_apps_active();
+                m = mark();
+                s_last_nav_step = -1;
+                s_ov_code = -1;
+                struct input_event ev[4];
+                fill_event(&ev[0], EV_KEY, roles[i].linux_code, 1);
+                fill_event(&ev[1], EV_SYN, 0, 0);
+                fill_event(&ev[2], EV_KEY, roles[i].linux_code, 0);
+                fill_event(&ev[3], EV_SYN, 0, 0);
+                if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+                usleep(150000);
+                CHECK(open && s_ov_code == roles[i].ov && s_last_nav_step == -1 && count("other-key", m) == 0 &&
+                          count("press", m) == 0,
+                      "%s open: the %s key gives it code %d (got %d), no page step (got %d), nothing to the Hub",
+                      ovs[o], roles[i].name, roles[i].ov, s_ov_code, s_last_nav_step);
+                s_force_help = false;
+                if (g_menu_open) ui_menu_close();
+                ui_sleep_close();
+                ui_apps_close();
+                g_current_view = view;
+            }
+        }
+        /* an app in front: a key it takes is its own, with the key's own code, role or not */
+        for (size_t i = 0; i < sizeof(roles) / sizeof(roles[0]); i++) {
+            s_app_takes = roles[i].linux_code;
+            s_app_code = -1;
+            s_last_nav_step = -1;
+            m = mark();
+            struct input_event ev[4];
+            fill_event(&ev[0], EV_KEY, roles[i].linux_code, 1);
+            fill_event(&ev[1], EV_SYN, 0, 0);
+            fill_event(&ev[2], EV_KEY, roles[i].linux_code, 0);
+            fill_event(&ev[3], EV_SYN, 0, 0);
+            if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+            usleep(150000);
+            CHECK(s_app_code == roles[i].linux_code && s_last_nav_step == -1 && count("press", m) == 0,
+                  "app in front: the %s key is the app's, code %d (got %d), no page step (got %d)", roles[i].name,
+                  roles[i].linux_code, s_app_code, s_last_nav_step);
+        }
+        s_app_takes = -1;
+        /* an app in front that does not take the key: a navigation role goes to the Hub as the
+         * key it is (docs/REMOTE_PLUGINS.md), no page step, the app stays; the Back role leaves */
+        s_app_front = true;
+        for (size_t i = 0; i < sizeof(roles) / sizeof(roles[0]); i++) {
+            s_last_nav_step = -1;
+            m = mark();
+            struct input_event ev[4];
+            fill_event(&ev[0], EV_KEY, roles[i].linux_code, 1);
+            fill_event(&ev[1], EV_SYN, 0, 0);
+            fill_event(&ev[2], EV_KEY, roles[i].linux_code, 0);
+            fill_event(&ev[3], EV_SYN, 0, 0);
+            if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+            usleep(150000);
+            if (roles[i].role == RF_NAV_ROLE_BACK)
+                CHECK(s_last_nav_step == 158 && count("other-key", m) == 0,
+                      "app in front, Back key not taken: the Back role leaves (step %d)", s_last_nav_step);
+            else
+                CHECK(s_last_nav_step == -1 && count("other-key", m) >= 1,
+                      "app in front, %s key not taken: goes to the Hub (%d frames), no page step (got %d)", roles[i].name,
+                      count("other-key", m), s_last_nav_step);
+        }
+        s_app_front = false;
+        /* a key without a role still acts with the menu open: Volume Up goes to the Hub */
+        ui_menu_open();
+        m = mark();
+        {
+            struct input_event ev[4];
+            fill_event(&ev[0], EV_KEY, KEY_VOLUMEUP_CODE, 1);
+            fill_event(&ev[1], EV_SYN, 0, 0);
+            fill_event(&ev[2], EV_KEY, KEY_VOLUMEUP_CODE, 0);
+            fill_event(&ev[3], EV_SYN, 0, 0);
+            if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+        }
+        usleep(200000);
+        CHECK(count("press", m) == 1, "with the menu open, Volume Up (no role) still goes to the Hub");
+        if (g_menu_open) ui_menu_close();
+        g_current_view = view;
+        memset(g_rf_activities[0].nav_keys, 0, sizeof(g_rf_activities[0].nav_keys));
+        g_rf_activities[0].nav_keys[RF_NAV_ROLE_UP] = up_rf;
+        g_rf_activities[0].nav_keys[RF_NAV_ROLE_SELECT] = ok_rf;
+    }
+    /* 9. A device-page entry waiting for its confirm: the activity's Select key (here the D-pad
+     *    Left) confirms it, as OK does, and does not also select; OK given another role does that role */
+    {
+        int view = g_current_view, dev = g_browse_dev, ndev = g_rf_device_count;
+        if (g_rf_device_count < 1) g_rf_device_count = 1; /* a device page to be on */
+        memset(g_rf_activities[0].nav_keys, 0, sizeof(g_rf_activities[0].nav_keys));
+        g_rf_activities[0].nav_keys[RF_NAV_ROLE_SELECT] = linux_to_harmony_rf_key(105);
+        g_rf_activities[0].nav_keys[RF_NAV_ROLE_UP] = ok_rf;
+        g_current_view = VIEW_DEVICE_BROWSER;
+        g_browse_dev = 0;
+        for (int k = 0; k < 2; k++) {
+            int code = k == 0 ? 105 : 28;
+            g_confirm_pending_btn_ctype = 0xFE;
+            g_confirm_pending_btn_idx = 0;
+            g_confirm_pending_btn_deadline_ms = get_monotonic_ms() + 4000;
+            m = mark();
+            struct input_event ev[4];
+            fill_event(&ev[0], EV_KEY, code, 1);
+            fill_event(&ev[1], EV_SYN, 0, 0);
+            fill_event(&ev[2], EV_KEY, code, 0);
+            fill_event(&ev[3], EV_SYN, 0, 0);
+            if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+            usleep(200000);
+            if (k == 0)
+                CHECK(count("nav-select", m) == 0 && count("nav-other", m) == 0 && count("other-key", m) == 0,
+                      "device page: the Select key (Left) confirms the waiting entry, no select, nothing sent (%d, %d)",
+                      count("nav-select", m), count("nav-other", m));
+            else
+                CHECK(count("nav-up", m) == 1, "device page: OK with the Up role steps up instead (%d)", count("nav-up", m));
+        }
+        g_confirm_pending_btn_ctype = 0;
+        g_confirm_pending_btn_idx = -1;
+        g_current_view = view;
+        g_browse_dev = dev;
+        g_rf_device_count = ndev;
+    }
+    g_nav_keys_per_activity = false;
+
+    /* 11. Help's list of single fixes: OK held, and OK after the screen was off */
+    printf("[-] OK on the list of single fixes\n");
+    {
+        memset(g_rf_activities[0].nav_keys, 0, sizeof(g_rf_activities[0].nav_keys));
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", g_rf_activities[0].id);
+        m = mark();
+        ui_help_start();
+        CHECK(first("fix-list", m) >= 0 && ui_help_active(), "Help asks for the list");
+        rf_frame_t f;
+        memset(&f, 0, sizeof(f));
+        f.msg_type = RF_MSG_FIX_STATUS;
+        const uint8_t entry[] = { RF_FIXST_ENTRY, s_fix_nr, 0, 1, 0, '7' };
+        memcpy(f.payload, entry, sizeof(entry));
+        ui_help_on_fix_status(&f);
+        struct input_event ev[2];
+        fill_event(&ev[1], EV_SYN, 0, 0);
+        int presses = s_presses;
+        static const struct { int code, value; } keys[] = { { 108, 1 }, { 108, 0 }, { 28, 1 }, { 28, 2 }, { 28, 2 }, { 28, 0 } };
+        for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+            fill_event(&ev[0], EV_KEY, (uint16_t)keys[i].code, keys[i].value);
+            if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+            usleep(120000);
+            memset(f.payload, 0, sizeof(f.payload));
+            f.payload[0] = RF_FIXST_SENT; /* its result: the row can be picked again */
+            f.payload[1] = s_fix_nr;
+            ui_help_on_fix_status(&f);
+        }
+        CHECK(count("fix", m) == 1 && s_presses == presses, "OK held through the result: one fix (%d), no key to the Hub (%d)",
+              count("fix", m), s_presses - presses);
+        CHECK(ui_help_active(), "the list stays, its row selected");
+        m = screen_off();
+        for (int v = 1; v >= 0; v--) {
+            fill_event(&ev[0], EV_KEY, 28, v);
+            if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+            usleep(200000);
+        }
+        CHECK(count("fix", m) == 0 && s_presses == presses + 1 && !ui_help_active(),
+              "the screen was off: OK goes to the activity, no fix (%d fixes, %d presses)", count("fix", m), s_presses - presses);
+    }
 
     g_running = false;
     {

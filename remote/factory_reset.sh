@@ -5,14 +5,16 @@
 # and setup_remote.py --factory-reset copy it to the remote and run it there.
 #
 # Removed: the harmony-ng programs and boot script, the settings and the Hub's activity and
-# device names (/data/remote_*), themes and icons, the logs, and SSH (links, binary,
+# device names (/data/remote_*), themes, plugins and icons, the logs, and SSH (links, binary,
 # authorized keys and host keys). Kept: the stock firmware's own data (/data/resources) and the
 # RF pairing with the Hub (in the radio chip). The hardware reset (Menu + Off) wipes everything.
 #
 # On the Linux 6.18 system (tools/install_remote_kernel6.py) the stock files are not there to
-# restore: the stock kernel goes back to the "kernel" volume first (/mnt/data/kernel6/stock.uImage,
-# checked by reading it back), /data/factory_reset_pending is left, and the remote restarts on
-# the stock system, where /data/init.sh runs this script again. Without that copy nothing changes.
+# restore: the stock kernel goes back first (/mnt/data/kernel6/stock.uImage, checked by reading it
+# back), /data/factory_reset_pending is left, and the remote restarts on the stock system, where
+# /data/init.sh runs this script again. Without that copy nothing changes. The stock kernel goes
+# to the "kernel" volume, or under U-Boot-NG to "linux": U-Boot-NG stays in "kernel" and starts
+# the stock kernel from there, so USB recovery stays (kernel6/layout.sh stockdev and back).
 #
 # Usage: factory_reset.sh [--confirm] [--no-reboot]
 #   --confirm    no prompt
@@ -55,14 +57,32 @@ case "$(uname -r)" in
         exit 1
     fi
     dev=
-    for v in /sys/class/ubi/ubi0_*; do
-        if [ "$(cat $v/name 2>/dev/null)" = kernel ]; then dev=/dev/${v##*/}; fi
-    done
+    if [ -f $K/layout.sh ]; then
+        dev=$(sh $K/layout.sh stockdev 2>/dev/null || true)
+    fi
+    if [ -z "$dev" ]; then
+        for v in /sys/class/ubi/ubi0_*; do
+            if [ "$(cat $v/name 2>/dev/null)" = kernel ]; then dev=/dev/${v##*/}; fi
+        done
+    fi
     echo "[*] Linux 6.18 system: the stock kernel back to $dev, the reset follows on the stock system..."
     [ -n "$dev" ] && ubiupdatevol "$dev" $K/stock.uImage &&
         [ "$(dd if="$dev" bs="$(wc -c < $K/stock.uImage)" count=1 2>/dev/null | md5sum | cut -d' ' -f1)" = "$sum" ] || {
-        echo "[!] The stock kernel write failed: run this again. (If \"kernel\" was cut, a restart boots the stock"
-        echo "    kernel the installer wrote to \"kernel2\"; the reset then needs a second run there.)"; exit 1; }
+        echo "[!] The stock kernel write failed: run this again. (If it was cut, a restart boots the stock kernel"
+        echo "    the installer wrote to \"kernel2\", or under U-Boot-NG starts USB recovery; the reset then needs a"
+        echo "    second run there, or a repair with the installer app.)"; exit 1; }
+    # the volumes that go with it (kernel6/layout.sh back): under U-Boot-NG the stock system's cache
+    # back, U-Boot-NG and "linux" stay; after an older U-Boot-NG install the stock volumes
+    if [ -f $K/layout.sh ] && [ "$(sh $K/layout.sh show)" = ubootng ]; then
+        # "root" back to its stock size (layout.sh growroot, in back): only while nothing has it open, so
+        # remote_ui (the stock assets from it) stops first, when the remote restarts right after
+        # (REBOOT); else root stays small, which the stock system runs on all the same
+        if [ -n "$REBOOT" ]; then
+            killall -9 remote_watchdog.sh elite_watchdog.sh codex_watchdog.sh remote_ui 2>/dev/null || true
+            umount /opt/luadraws/appscommon/asset /mnt/stock_root 2>/dev/null || true
+        fi
+        sh $K/layout.sh back || echo "[!] The stock volumes were not restored: the stock system starts with less cache."
+    fi
     touch /data/factory_reset_pending
     sync
     if [ -z "$REBOOT" ]; then
@@ -118,6 +138,8 @@ sleep 1
 echo "[*] Removing custom binaries and supervisor scripts..."
 rm -f /data/remote_ui /data/remote_ui.new /data/remote_ui.static /data/elite_ui /data/elite_ui.new /data/elite_watchdog.sh /data/init.sh /data/safe_reboot.sh /data/remote_watchdog.sh /data/factory_reset.sh /data/dropbear* /data/mknod /data/scp /data/busybox 2>/dev/null || true
 rm -rf /data/stock_backup /data/assets /data/themes 2>/dev/null || true
+# remote plugins: apps, their data, and a package left in RAM (docs/REMOTE_PLUGINS.md)
+rm -rf /data/plugins /data/plugin-data /tmp/.rplugin /tmp/rplugin.canvas /tmp/rplugin-*.log 2>/dev/null || true
 # the Linux 6.18 system's files (tools/install_remote_kernel6.py), at the top of the data volume
 rm -rf /kernel6 /data/factory_reset_pending 2>/dev/null || true
 # remote_ui and the installers write it; a stock remote has none

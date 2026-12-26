@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Harmony-NG <harmony-ng@invalid>
+Date: Tue, 22 Dec 2026 12:05:34 +0000
+Subject: [PATCH] fastboot: spi flash: partition size in bytes, refuse
+ oversized images
+
+The raw SPI partitions (fastboot_raw_partition_<name>) hold their size
+in bytes: getvar partition-size multiplied it by an unset block size.
+flash and erase now refuse an image larger than the partition.
+---
+ drivers/fastboot/fb_getvar.c    | 3 ++-
+ drivers/fastboot/fb_spi_flash.c | 5 +++++
+ 2 files changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/fastboot/fb_getvar.c b/drivers/fastboot/fb_getvar.c
+index e8aa0e09..89af7e0a 100644
+--- a/drivers/fastboot/fb_getvar.c
++++ b/drivers/fastboot/fb_getvar.c
+@@ -133,8 +133,9 @@ static int getvar_get_part_info(const char *part_name, char *response,
+ 	} else if (IS_ENABLED(CONFIG_FASTBOOT_FLASH_SPI)) {
+ 		r = fastboot_spi_flash_get_part_info(part_name, &disk_part,
+ 						     response);
++		/* raw SPI partitions are in bytes (fastboot_raw_partition_*) */
+ 		if (r >= 0 && size)
+-			*size = disk_part.size * disk_part.blksz;
++			*size = disk_part.size;
+ 	} else {
+ 		fastboot_fail("this storage is not supported in bootloader", response);
+ 		r = -ENODEV;
+diff --git a/drivers/fastboot/fb_spi_flash.c b/drivers/fastboot/fb_spi_flash.c
+index 691be7c7..40592d04 100644
+--- a/drivers/fastboot/fb_spi_flash.c
++++ b/drivers/fastboot/fb_spi_flash.c
+@@ -168,6 +168,11 @@ void fastboot_spi_flash_write(const char *cmd, void *download_buffer,
+ 	if (fastboot_spi_flash_get_part_info(cmd, &part_info, response))
+ 		return;
+ 
++	if (download_bytes > part_info.size) {
++		fastboot_fail("image larger than the partition", response);
++		return;
++	}
++
+ 	if (fastboot_spi_flash_probe())
+ 		return;
+ 

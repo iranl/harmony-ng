@@ -40,18 +40,20 @@ static cJSON *snapshot_activity_state(void) {
     if (last) return cJSON_Duplicate(last, 1);
     cJSON *st = cJSON_CreateObject();
     if (!st) return NULL;
-    orch_state_t s = orch_get_state();
+    orch_status_t os; /* one reading (orchestrator.h) */
+    orch_get_status(&os);
+    orch_state_t s = os.state;
     cJSON_AddStringToObject(st, "type", "activity_state");
-    cJSON_AddStringToObject(st, "activity", orch_get_current_activity());
+    cJSON_AddStringToObject(st, "activity", os.activity);
     cJSON_AddNumberToObject(st, "state", (int)s);
     cJSON_AddStringToObject(st, "stateName", s == ORCH_STATE_STARTING ? "starting" :
                                              s == ORCH_STATE_RUNNING ? "running" :
                                              s == ORCH_STATE_STOPPING ? "stopping" : "idle");
-    cJSON_AddBoolToObject(st, "busy", orch_is_busy() ? 1 : 0);
-    cJSON_AddBoolToObject(st, "sending", orch_is_sending() ? 1 : 0);
-    char queued[32];
-    if (orch_get_queued_activity(queued, sizeof(queued))) cJSON_AddStringToObject(st, "queued", queued);
+    cJSON_AddBoolToObject(st, "busy", os.busy ? 1 : 0);
+    cJSON_AddBoolToObject(st, "sending", os.sending ? 1 : 0);
+    if (os.queued[0]) cJSON_AddStringToObject(st, "queued", os.queued);
     else cJSON_AddNullToObject(st, "queued");
+    if (s == ORCH_STATE_STARTING || s == ORCH_STATE_STOPPING) cJSON_AddStringToObject(st, "target", os.target);
     return st;
 }
 
@@ -201,6 +203,21 @@ void on_orch_progress(const char *activity_id, orch_state_t state,
     cJSON_AddNumberToObject(root, "totalSteps", total_steps);
     cJSON_AddStringToObject(root, "desc", desc);
     cJSON_AddStringToObject(root, "stepDesc", desc);
+    /* what came of the step (orchestrator.h; none for a frame about no step) */
+    const orch_frame_t *f = orch_progress_frame();
+    if (f) {
+        if (f->result) cJSON_AddStringToObject(root, "result", f->result);
+        if (f->complete[0]) cJSON_AddStringToObject(root, "complete", f->complete);
+        if (f->reason[0]) cJSON_AddStringToObject(root, "reason", f->reason);
+        cJSON_AddNumberToObject(root, "elapsedMs", f->elapsed_ms);
+        if (f->ask_ms) cJSON_AddNumberToObject(root, "askMs", f->ask_ms);
+        if (f->tail) cJSON_AddTrueToObject(root, "tail");
+        /* an If step (4.6c) */
+        if (f->condition) cJSON_AddStringToObject(root, "condition", f->condition);
+        if (f->branch) cJSON_AddStringToObject(root, "branch", f->branch);
+        if (f->read) cJSON_AddItemToObject(root, "read", cJSON_Duplicate(f->read, 1));
+        if (f->last_step) cJSON_AddNumberToObject(root, "lastStep", f->last_step);
+    }
     /* a step whose command could not be sent, and the count at the end of a transition */
     if (step_error != 0) cJSON_AddNumberToObject(root, "error", step_error);
     if (failed_steps >= 0) cJSON_AddNumberToObject(root, "failedSteps", failed_steps);
@@ -235,7 +252,7 @@ void handle_ws_client_message(int cfd) {
     }
 
     if (opcode == WS_OP_PING) {
-        ws_send_pong(cfd);
+        ws_send_pong(cfd, buf, (size_t)len);
         return;
     }
 

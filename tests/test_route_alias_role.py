@@ -62,6 +62,10 @@ def main():
         check(st_b == st_a, "user gets the same answer on /api/mqtt-publish",
               "button-press %s, mqtt-publish %s %s" % (st_a, st_b, r_b))
 
+        print("[-] 1b /api/bt-classic-input requires admin")
+        st_ci, r_ci = hub.http_post("/api/bt-classic-input", {"action": "pair"}, headers=auth)
+        check(st_ci == 403, "user gets 403 on /api/bt-classic-input", "%s %s" % (st_ci, r_ci))
+
         print("[-] 2  snapshot hub object has no duplicate key")
         ws = hub.ws(headers=auth)
         snap = None

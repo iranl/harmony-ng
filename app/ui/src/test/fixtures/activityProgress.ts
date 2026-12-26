@@ -15,4 +15,6 @@ export const activityProgressFixture = {
   totalSteps: 6,
   desc: 'TV PowerOn',
   stepDesc: 'TV PowerOn',
+  result: 'sent',
+  elapsedMs: 41,
 } satisfies ActivityProgressEvent;

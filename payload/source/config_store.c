@@ -1,6 +1,8 @@
 #define _GNU_SOURCE
 #include "config_store.h"
 #include "step_value.h"
+#include "step_contract.h"
+#include "step_condition.h"
 #include "ota_source.h"
 #include "atomic_file.h"
 #include "bt_migrate.h"
@@ -9,11 +11,14 @@
 #include "utf8_cut.h"
 #include "hub_led.h"
 #include "bt_common.h"
+#include "bt_route.h"
 #include "state_watch.h"
 #include "cJSON.h"
 #include "json_number.h"
 #include "net_device.h"
 #include "ha_command.h"
+#include "remote_slots.h"
+#include "rf_proto.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,13 +36,17 @@ extern int g_dry_run;
 static struct cfg_snap_slot g_devices_snap;
 static struct cfg_snap_slot g_activities_snap;
 static pthread_mutex_t g_cfg_lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
+/* The slots' current pointers and reference counts, nothing else: never held over a file, so a key
+ * press does not wait for a save. Taken inside g_cfg_lock, or alone. A slot's current version only
+ * changes with both locks held, so either one is enough to read it. */
+static pthread_mutex_t g_snap_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_cfg_depth = 0;        /* nesting of config_store_lock() by the thread holding it */
 static unsigned g_cfg_changed = 0; /* change notices to send at the outermost unlock */
 static size_t g_devices_bytes = 0; /* devices.json as last read or written (config_store_devices_bytes) */
 static void (*g_devices_listener)(void); /* config_store_set_devices_listener */
 #define CFG_CHANGED_DEVICES 1u
 #define CFG_CHANGED_ACTIVITIES 2u
-#define CFG_CHANGED_DEVICES_HA 4u /* only Home Assistant devices: config_changed, no remote sync */
+#define CFG_CHANGED_DEVICES_HA 4u /* only Home Assistant devices: config_changed, a sync only for remotes that take them */
 
 /* The id is local to this Hub. Device ids can be reused after deletion, so forget a
  * position when the device disappears, its menu changes, or a backup is restored.
@@ -48,6 +57,27 @@ static struct input_position {
     unsigned revision;
 } positions[MAX_IR_DEVICES];
 static unsigned input_revision;
+
+/* The two changes of a slot's current version, for a caller that holds g_cfg_lock */
+static int snap_publish(struct cfg_snap_slot *slot, cJSON *tree) {
+    pthread_mutex_lock(&g_snap_lock);
+    int rc = cfg_snap_publish(slot, tree);
+    pthread_mutex_unlock(&g_snap_lock);
+    return rc;
+}
+
+static void snap_unpublish(struct cfg_snap_slot *slot) {
+    pthread_mutex_lock(&g_snap_lock);
+    cfg_snap_unpublish(slot);
+    pthread_mutex_unlock(&g_snap_lock);
+}
+
+static cfg_snap_t *snap_acquire(struct cfg_snap_slot *slot) {
+    pthread_mutex_lock(&g_snap_lock);
+    cfg_snap_t *snap = cfg_snap_acquire(slot);
+    pthread_mutex_unlock(&g_snap_lock);
+    return snap;
+}
 
 static const cJSON *find_device_node(const cJSON *tree, const char *id) {
     const cJSON *dev;
@@ -110,6 +140,57 @@ int config_input_position(const char *id, unsigned revision, int position) {
     }
     config_store_unlock();
     return found;
+}
+
+/* The device has an input of exactly that name (of a Home Assistant device: an option of its input select) */
+int config_input_exists(const char *id, const char *name) {
+    cfg_snap_t *snap = NULL;
+    const cJSON *root = config_store_devices_acquire(&snap);
+    const char *n = root ? device_inputs_find(find_device_node(root, id), name) : NULL;
+    int has = n && strcmp(n, name) == 0;
+    config_store_release(&snap);
+    return has;
+}
+
+/* The Hub's estimate of the device's input moves to the entry of its "inputs" with this key (sr_input_key()),
+ * 0: to unknown. Nothing for a device without inputs. */
+void config_input_note(const char *id, uint32_t key) {
+    unsigned revision;
+    int index, to = -1, i = 0;
+    const cJSON *inputs = NULL, *e;
+    config_store_lock();
+    (void)config_input_profile(id, &revision, &index, &inputs);
+    cJSON_ArrayForEach(e, inputs) {
+        if (key && sr_input_key(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "name"))) == key) to = i;
+        i++;
+    }
+    if (inputs) config_input_position(id, revision, to);
+    config_store_unlock();
+}
+
+/* The estimate goes to unknown when it is at the entry with this key. Returns 1 when it did. */
+int config_input_lost(const char *id, uint32_t key) {
+    char name[64];
+    config_store_lock();
+    config_input_estimate(id, name);
+    int lost = key && name[0] && sr_input_key(name) == key;
+    if (lost) config_input_note(id, 0);
+    config_store_unlock();
+    return lost;
+}
+
+/* The name of the input the Hub's estimate has the device on, "" unknown */
+void config_input_estimate(const char *id, char name[64]) {
+    unsigned revision;
+    int index = -1;
+    const cJSON *inputs = NULL;
+    name[0] = '\0';
+    config_store_lock();
+    (void)config_input_profile(id, &revision, &index, &inputs);
+    const cJSON *e = inputs && index >= 0 ? cJSON_GetArrayItem(inputs, index) : NULL;
+    const char *n = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "name"));
+    if (n) snprintf(name, 64, "%s", n);
+    config_store_unlock();
 }
 
 int config_sync_input(const char *id, const char *set, char current[64]) {
@@ -195,8 +276,8 @@ int config_store_init(void) {
     pthread_mutex_lock(&g_cfg_lock);
     /* a reader still holding the old trees keeps them until its release */
     memset(positions, 0, sizeof(positions));
-    cfg_snap_unpublish(&g_devices_snap);
-    cfg_snap_unpublish(&g_activities_snap);
+    snap_unpublish(&g_devices_snap);
+    snap_unpublish(&g_activities_snap);
 
     const char *dev_path = HARMONY_DEVICES_FILE;
     cJSON *devices = NULL;
@@ -226,7 +307,7 @@ int config_store_init(void) {
         devices = cJSON_CreateObject();
         cJSON_AddArrayToObject(devices, "devices");
     }
-    if (cfg_snap_publish(&g_devices_snap, devices) != 0) cJSON_Delete(devices);
+    if (snap_publish(&g_devices_snap, devices) != 0) cJSON_Delete(devices);
 
     const char *act_path = HARMONY_ACTIVITIES_FILE;
     cJSON *activities = NULL;
@@ -251,7 +332,7 @@ int config_store_init(void) {
         activities = cJSON_CreateObject();
         cJSON_AddArrayToObject(activities, "activities");
     }
-    if (cfg_snap_publish(&g_activities_snap, activities) != 0) cJSON_Delete(activities);
+    if (snap_publish(&g_activities_snap, activities) != 0) cJSON_Delete(activities);
     pthread_mutex_unlock(&g_cfg_lock);
     /* the remotes still have the old order: offer the push once */
     if (reordered) notify_rf_push_config();
@@ -309,6 +390,7 @@ void config_store_unlock(void) {
     pthread_mutex_unlock(&g_cfg_lock);
     /* sent with the lock released: the event sinks may read the configuration themselves */
     if (changed & (CFG_CHANGED_DEVICES | CFG_CHANGED_ACTIVITIES)) notify_rf_push_config();
+    else if (changed & CFG_CHANGED_DEVICES_HA) notify_rf_push_config_ha();
     if (changed & (CFG_CHANGED_DEVICES | CFG_CHANGED_DEVICES_HA)) {
         state_watch_notify_config_changed("devices");
         void (*listener)(void) = __atomic_load_n(&g_devices_listener, __ATOMIC_ACQUIRE);
@@ -340,7 +422,7 @@ cJSON *config_store_activities_copy(void) {
 static const cJSON *config_store_acquire(struct cfg_snap_slot *slot, cfg_snap_t **snap) {
     config_store_lock();
     if (!slot->current) config_store_init();
-    *snap = cfg_snap_acquire(slot);
+    *snap = snap_acquire(slot);
     config_store_unlock();
     return *snap ? (*snap)->tree : NULL;
 }
@@ -349,21 +431,27 @@ const cJSON *config_store_devices_acquire(cfg_snap_t **snap) {
     return config_store_acquire(&g_devices_snap, snap);
 }
 
+const cJSON *config_store_devices_acquire_now(cfg_snap_t **snap) {
+    *snap = snap_acquire(&g_devices_snap);
+    /* none before the first load and after an invalidation: the file is read, which takes the lock */
+    return *snap ? (*snap)->tree : config_store_devices_acquire(snap);
+}
+
 const cJSON *config_store_activities_acquire(cfg_snap_t **snap) {
     return config_store_acquire(&g_activities_snap, snap);
 }
 
 void config_store_release(cfg_snap_t **snap) {
     if (!snap || !*snap) return;
-    pthread_mutex_lock(&g_cfg_lock);
+    pthread_mutex_lock(&g_snap_lock);
     cfg_snap_release(snap);
-    pthread_mutex_unlock(&g_cfg_lock);
+    pthread_mutex_unlock(&g_snap_lock);
 }
 
 int config_store_snapshots_held(void) {
-    pthread_mutex_lock(&g_cfg_lock);
+    pthread_mutex_lock(&g_snap_lock);
     int held = g_devices_snap.held + g_activities_snap.held;
-    pthread_mutex_unlock(&g_cfg_lock);
+    pthread_mutex_unlock(&g_snap_lock);
     return held;
 }
 
@@ -407,9 +495,9 @@ static int config_store_save(struct cfg_snap_slot *slot, cJSON *tree, void (*san
         forget_changed_inputs(tree);
         g_devices_bytes = len;
     }
-    if (cfg_snap_publish(slot, tree) != 0) {
+    if (snap_publish(slot, tree) != 0) {
         /* out of memory: the file is saved, the next reader loads it again */
-        cfg_snap_unpublish(slot);
+        snap_unpublish(slot);
         cJSON_Delete(tree);
     }
     g_cfg_changed |= changed;
@@ -459,8 +547,8 @@ int config_store_save_devices_ha_gated(cJSON *tree) {
     }
     config_store_lock();
     g_devices_bytes = len;
-    if (cfg_snap_publish(&g_devices_snap, tree) != 0) {
-        cfg_snap_unpublish(&g_devices_snap);
+    if (snap_publish(&g_devices_snap, tree) != 0) {
+        snap_unpublish(&g_devices_snap);
         cJSON_Delete(tree);
     }
     g_cfg_changed |= CFG_CHANGED_DEVICES_HA;
@@ -535,9 +623,72 @@ const char *config_store_save_error(int rc, const char *what) {
     return act ? "Could not save the activities (flash full?)" : "Could not save the devices (flash full?)";
 }
 
+/* The remote the pending notice is for, 0 for all of them, -1 when it cannot be read; *ha_only: only
+ * for those that take HomeAssistant devices */
+static int pending_sync_slot(int *ha_only) {
+    char buf[512];
+    *ha_only = 0;
+    FILE *f = fopen("/data/harmony/rf_sync_pending_details.json", "r");
+    if (!f) return -1;
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    cJSON *j = cJSON_Parse(buf);
+    const cJSON *js = cJSON_GetObjectItemCaseSensitive(j, "slot");
+    int slot = cJSON_IsNumber(js) ? js->valueint : -1;
+    *ha_only = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "ha_only"));
+    cJSON_Delete(j);
+    return slot;
+}
+
+/* A notice for every remote that is pending already is kept: each save would write the same two
+ * files to the flash again. A push that ends compares the configuration before it removes one. */
 void notify_rf_push_config(void) {
+    int ha_only;
+    if (access("/data/harmony/rf_sync_pending.flag", F_OK) == 0 && pending_sync_slot(&ha_only) == 0 && !ha_only) return;
     write_file_atomic("/data/harmony/rf_sync_pending_details.json",
                       "{\"slot\":0,\"diff\":\"Devices and activities updated. Push settings to sync remotes.\"}\n");
+    char ts[32];
+    snprintf(ts, sizeof(ts), "%ld\n", (long)time(NULL));
+    write_file_atomic("/data/harmony/rf_sync_pending.flag", ts);
+}
+
+/* Whether a paired remote takes HomeAssistant devices, from the capabilities hub_rf keeps in
+ * remote_slot<N>_version.json (an unpair sets them to 0) */
+static int a_remote_takes_ha_devices(void) {
+    for (int slot = 1; slot <= REMOTE_SLOT_MAX; slot++) {
+        char name[40], buf[2048];
+        snprintf(name, sizeof(name), "remote_slot%d_version.json", slot);
+        FILE *f = fopen(config_store_path(name), "r");
+        if (!f) continue;
+        size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+        fclose(f);
+        buf[n] = '\0';
+        cJSON *j = cJSON_Parse(buf);
+        const cJSON *caps = cJSON_GetObjectItemCaseSensitive(j, "caps");
+        int takes = cJSON_IsNumber(caps) && caps->valuedouble >= 0 && caps->valuedouble <= 0xFFFFFFFFu &&
+                    ((uint32_t)caps->valuedouble & RF_CAP_HA_DEVICES);
+        cJSON_Delete(j);
+        if (takes) return 1;
+    }
+    return 0;
+}
+
+/* Only HomeAssistant devices changed: a sync pending only for the remotes that take them
+ * (RF_CAP_HA_DEVICES); hub_rf reads "ha_only" (rf_sync_pending_ha_only()). A notice for every
+ * remote that is pending already covers this change and is kept. One for a single remote does not:
+ * it goes once that remote has its settings. There is one notice only, and that remote may take no
+ * Home Assistant devices, so both changes together become a notice for every remote; with no
+ * remote that takes them, there is nothing to add to it. */
+void notify_rf_push_config_ha(void) {
+    if (access("/data/harmony/rf_sync_pending.flag", F_OK) == 0) {
+        int ha_only;
+        if (pending_sync_slot(&ha_only) > 0 && a_remote_takes_ha_devices()) notify_rf_push_config();
+        return;
+    }
+    write_file_atomic("/data/harmony/rf_sync_pending_details.json",
+                      "{\"slot\":0,\"ha_only\":true,"
+                      "\"diff\":\"Home Assistant devices updated. Push settings to sync remotes.\"}\n");
     char ts[32];
     snprintf(ts, sizeof(ts), "%ld\n", (long)time(NULL));
     write_file_atomic("/data/harmony/rf_sync_pending.flag", ts);
@@ -546,8 +697,8 @@ void notify_rf_push_config(void) {
 void config_store_invalidate_cache(void) {
     pthread_mutex_lock(&g_cfg_lock);
     memset(positions, 0, sizeof(positions));
-    cfg_snap_unpublish(&g_devices_snap);
-    cfg_snap_unpublish(&g_activities_snap);
+    snap_unpublish(&g_devices_snap);
+    snap_unpublish(&g_activities_snap);
     pthread_mutex_unlock(&g_cfg_lock);
     /* an import wrote the files: the next reader loads them */
     void (*listener)(void) = __atomic_load_n(&g_devices_listener, __ATOMIC_ACQUIRE);
@@ -585,6 +736,9 @@ static void parse_steps(const cJSON *arr, const char *dev_id, struct activity_st
         const char *plug = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "plugin"));
         if (plug && plug[0]) strncpy(steps[cnt].plugin, plug, sizeof(steps[cnt].plugin) - 1);
         step_value_store(cJSON_GetObjectItemCaseSensitive(item, "value"), steps[cnt].value, sizeof(steps[cnt].value));
+        steps[cnt].complete = step_complete_load(item);
+        steps[cnt].on_fail = step_on_fail_load(item);
+        steps[cnt].verify = step_verify_load(item, &steps[cnt].verify_input, &steps[cnt].verify_ms);
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(item, "type");
         if (type && cJSON_IsString(type) && type->valuestring) {
             strncpy(steps[cnt].type, type->valuestring, sizeof(steps[cnt].type) - 1);
@@ -742,6 +896,7 @@ int load_ir_inventory(struct ir_inventory *inv) {
                             const cJSON *ccls = cJSON_GetObjectItemCaseSensitive(c, "class");
                             ha_command_class(cJSON_IsString(ccls) ? ccls->valuestring : NULL, cmd->name, cmd->cls,
                                              sizeof(cmd->cls));
+                            cmd->cls_set = cJSON_IsString(ccls) && ha_command_class_id(ccls->valuestring) != NULL;
                             cmd->unexported = cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(
                                 cJSON_GetObjectItemCaseSensitive(c, "ha"), "exported"));
                             dev->command_count++;
@@ -770,6 +925,58 @@ void free_ir_inventory(struct ir_inventory *inv) {
     memset(inv, 0, sizeof(*inv));
 }
 
+static void parse_activity_step(const cJSON *item, struct activity_step *st) {
+    memset(st, 0, sizeof(*st));
+
+    const cJSON *jid = cJSON_GetObjectItemCaseSensitive(item, "deviceId");
+    if (jid) {
+        if (cJSON_IsNumber(jid)) json_number_text(jid, st->device_id, sizeof(st->device_id));
+        else if (cJSON_IsString(jid) && jid->valuestring) strncpy(st->device_id, jid->valuestring, sizeof(st->device_id) - 1);
+    }
+
+    const cJSON *cmd = cJSON_GetObjectItemCaseSensitive(item, "command");
+    if (cmd && cJSON_IsString(cmd) && cmd->valuestring) {
+        utf8_copy(st->command, sizeof(st->command), cmd->valuestring);
+    }
+    const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "commandId"));
+    if (cid && cid[0]) strncpy(st->command_id, cid, sizeof(st->command_id) - 1);
+    const char *tr = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "transport"));
+    if (tr && tr[0]) strncpy(st->transport, tr, sizeof(st->transport) - 1);
+    const char *plug = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "plugin"));
+    if (plug && plug[0]) strncpy(st->plugin, plug, sizeof(st->plugin) - 1);
+    step_value_store(cJSON_GetObjectItemCaseSensitive(item, "value"), st->value, sizeof(st->value));
+    st->complete = step_complete_load(item);
+    st->on_fail = step_on_fail_load(item);
+    st->verify = step_verify_load(item, &st->verify_input, &st->verify_ms);
+
+    const cJSON *type = cJSON_GetObjectItemCaseSensitive(item, "type");
+    if (type && cJSON_IsString(type) && type->valuestring) {
+        strncpy(st->type, type->valuestring, sizeof(st->type) - 1);
+    } else {
+        strncpy(st->type, "IRCommand", sizeof(st->type) - 1);
+    }
+    if (strcasecmp(st->type, "Switched") == 0 || strcasecmp(st->command, "Switched") == 0) {
+        strncpy(st->type, "Switched", sizeof(st->type) - 1);
+        if (!st->command[0]) strncpy(st->command, "Switched", sizeof(st->command) - 1);
+    }
+
+    const cJSON *del = cJSON_GetObjectItemCaseSensitive(item, "delay");
+    if (del) {
+        if (cJSON_IsNumber(del)) st->delay_ms = json_number_int(del, INT_MIN, INT_MAX, 0);
+        else if (cJSON_IsString(del) && del->valuestring) st->delay_ms = atoi(del->valuestring);
+    }
+
+    const cJSON *hold = cJSON_GetObjectItemCaseSensitive(item, "hold");
+    if (hold) {
+        if (cJSON_IsNumber(hold)) st->hold_ms = json_number_int(hold, 0, INT_MAX, 0);
+        else if (cJSON_IsString(hold) && hold->valuestring) st->hold_ms = atoi(hold->valuestring);
+        if (st->hold_ms < 0) st->hold_ms = 0;
+    }
+
+    const cJSON *order = cJSON_GetObjectItemCaseSensitive(item, "order");
+    if (order && cJSON_IsNumber(order)) st->order = json_number_int(order, INT_MIN, INT_MAX, 0);
+}
+
 static void parse_activity_steps_array(const cJSON *arr, struct activity_step *steps, int max_steps, int *count_out) {
     *count_out = 0;
     if (!arr || !cJSON_IsArray(arr) || !steps || max_steps <= 0) return;
@@ -780,57 +987,83 @@ static void parse_activity_steps_array(const cJSON *arr, struct activity_step *s
             fprintf(stderr, "[!] Config: a sequence has more than %d steps, the rest are not sent\n", max_steps);
             break;
         }
-        struct activity_step *st = &steps[cnt];
-        memset(st, 0, sizeof(*st));
-
-        const cJSON *jid = cJSON_GetObjectItemCaseSensitive(item, "deviceId");
-        if (jid) {
-            if (cJSON_IsNumber(jid)) json_number_text(jid, st->device_id, sizeof(st->device_id));
-            else if (cJSON_IsString(jid) && jid->valuestring) strncpy(st->device_id, jid->valuestring, sizeof(st->device_id) - 1);
-        }
-
-        const cJSON *cmd = cJSON_GetObjectItemCaseSensitive(item, "command");
-        if (cmd && cJSON_IsString(cmd) && cmd->valuestring) {
-            utf8_copy(st->command, sizeof(st->command), cmd->valuestring);
-        }
-        const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "commandId"));
-        if (cid && cid[0]) strncpy(st->command_id, cid, sizeof(st->command_id) - 1);
-        const char *tr = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "transport"));
-        if (tr && tr[0]) strncpy(st->transport, tr, sizeof(st->transport) - 1);
-        const char *plug = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "plugin"));
-        if (plug && plug[0]) strncpy(st->plugin, plug, sizeof(st->plugin) - 1);
-        step_value_store(cJSON_GetObjectItemCaseSensitive(item, "value"), st->value, sizeof(st->value));
-
-        const cJSON *type = cJSON_GetObjectItemCaseSensitive(item, "type");
-        if (type && cJSON_IsString(type) && type->valuestring) {
-            strncpy(st->type, type->valuestring, sizeof(st->type) - 1);
-        } else {
-            strncpy(st->type, "IRCommand", sizeof(st->type) - 1);
-        }
-        if (strcasecmp(st->type, "Switched") == 0 || strcasecmp(st->command, "Switched") == 0) {
-            strncpy(st->type, "Switched", sizeof(st->type) - 1);
-            if (!st->command[0]) strncpy(st->command, "Switched", sizeof(st->command) - 1);
-        }
-
-        const cJSON *del = cJSON_GetObjectItemCaseSensitive(item, "delay");
-        if (del) {
-            if (cJSON_IsNumber(del)) st->delay_ms = json_number_int(del, INT_MIN, INT_MAX, 0);
-            else if (cJSON_IsString(del) && del->valuestring) st->delay_ms = atoi(del->valuestring);
-        }
-
-        const cJSON *hold = cJSON_GetObjectItemCaseSensitive(item, "hold");
-        if (hold) {
-            if (cJSON_IsNumber(hold)) st->hold_ms = json_number_int(hold, 0, INT_MAX, 0);
-            else if (cJSON_IsString(hold) && hold->valuestring) st->hold_ms = atoi(hold->valuestring);
-            if (st->hold_ms < 0) st->hold_ms = 0;
-        }
-
-        const cJSON *order = cJSON_GetObjectItemCaseSensitive(item, "order");
-        if (order && cJSON_IsNumber(order)) st->order = json_number_int(order, INT_MIN, INT_MAX, 0);
-
-        cnt++;
+        parse_activity_step(item, &steps[cnt++]);
     }
     *count_out = cnt;
+}
+
+/* An activity's sequence: its If steps with their branches, in one list (struct activity_step) */
+typedef struct {
+    struct activity_inventory *inv; /* takes the conditions */
+    struct activity_step *steps;
+    int max, count;
+} seq_load_t;
+
+/* The If step's condition, its place in inv->conds from 1; 0 without memory */
+static unsigned short cond_store(struct activity_inventory *inv, const cJSON *step) {
+    step_cond_t *grown = (step_cond_t *)realloc(inv->conds, (size_t)(inv->cond_count + 1) * sizeof(*grown));
+    if (!grown) return 0;
+    inv->conds = grown;
+    if (step_cond_load(step, &grown[inv->cond_count]) != 0) return 0;
+    return (unsigned short)++inv->cond_count;
+}
+
+static void load_branch(seq_load_t *l, const cJSON *arr, int level, int branch, int parent) {
+    const cJSON *item;
+    cJSON_ArrayForEach(item, arr) {
+        if (l->count == l->max) return;
+        struct activity_step *st = &l->steps[l->count];
+        unsigned short cond = 0;
+        if (step_is_if(item)) {
+            if (!(cond = cond_store(l->inv, item))) continue;
+            memset(st, 0, sizeof(*st));
+            snprintf(st->type, sizeof(st->type), "If");
+        } else {
+            parse_activity_step(item, st);
+        }
+        st->cond = cond;
+        st->level = (unsigned char)level;
+        st->branch = (unsigned char)branch;
+        st->parent = (unsigned char)parent;
+        int nr = ++l->count;
+        for (int b = STEP_BRANCH_THEN; cond && b <= STEP_BRANCH_ELSE; b++)
+            load_branch(l, cJSON_GetObjectItemCaseSensitive(item, step_branch_name(b)), level + 1, b, nr);
+    }
+}
+
+/* A sequence without If steps is loaded as it always was. In one that the Hub cannot run as stored
+ * (config_sequence_problem(): the activity's start is refused) the steps it knows are left, without the If
+ * steps: leaving the activity and Power Off still send them. */
+static void load_sequence(struct activity_inventory *inv, const char *activity, const cJSON *arr, const char *seq,
+                          struct activity_step *steps, int *count) {
+    char why[160];
+    const cJSON *item;
+    int ifs = 0, bad = config_sequence_problem(arr, seq, why, sizeof(why)) != 0;
+    cJSON_ArrayForEach(item, arr) ifs += step_is_if(item);
+    *count = 0;
+    if (!ifs && !bad) {
+        parse_activity_steps_array(arr, steps, MAX_ACTIVITY_STEPS, count);
+        return;
+    }
+    if (!bad) {
+        seq_load_t l = {.inv = inv, .steps = steps, .max = MAX_ACTIVITY_STEPS};
+        load_branch(&l, arr, 0, STEP_BRANCH_NONE, 0);
+        *count = l.count;
+        return;
+    }
+    fprintf(stderr, "[!] Config: activity %s: %s\n", activity, why);
+    cJSON *known = cJSON_CreateArray();
+    cJSON_ArrayForEach(item, arr)
+        if (step_type_known(item) && !step_is_if(item)) cJSON_AddItemReferenceToArray(known, (cJSON *)item);
+    parse_activity_steps_array(known, steps, MAX_ACTIVITY_STEPS, count);
+    cJSON_Delete(known);
+}
+
+void free_activity_inventory(struct activity_inventory *inv) {
+    if (!inv) return;
+    free(inv->conds);
+    inv->conds = NULL;
+    inv->cond_count = 0;
 }
 
 int load_activity_inventory(struct activity_inventory *inv) {
@@ -908,10 +1141,10 @@ int load_activity_inventory(struct activity_inventory *inv) {
             }
 
             const cJSON *start_arr = cJSON_GetObjectItemCaseSensitive(a, "startSequence");
-            parse_activity_steps_array(start_arr, act->start_steps, MAX_ACTIVITY_STEPS, &act->start_count);
+            load_sequence(inv, id_str, start_arr, "startSequence", act->start_steps, &act->start_count);
 
             const cJSON *stop_arr = cJSON_GetObjectItemCaseSensitive(a, "stopSequence");
-            parse_activity_steps_array(stop_arr, act->stop_steps, MAX_ACTIVITY_STEPS, &act->stop_count);
+            load_sequence(inv, id_str, stop_arr, "stopSequence", act->stop_steps, &act->stop_count);
 
             /* Extract any devices present in actions if not yet recorded */
             for (int s = 0; s < act->start_count && act->device_count < MAX_IR_DEVICES; s++) {
@@ -947,14 +1180,20 @@ int run_bt_saved_script(const char *type, const char *bdaddr, const char *script
         return 0;
     }
 
-    int fd = open(BT_TEXT_FIFO, O_WRONLY | O_NONBLOCK);
+    /* the hub_btstack of the host's adapter: the device with that address decides (bt_route.h) */
+    bt_inst_id_t inst;
+    cfg_snap_t *snap = NULL;
+    bt_route_addr(config_store_devices_acquire(&snap), bdaddr, BT_ROLE_HID_HOST, inst);
+    config_store_release(&snap);
+    char fifo[108];
+    int fd = bt_instance_path(fifo, sizeof(fifo), inst, BT_TEXT_FIFO) == 0 ? open(fifo, O_WRONLY | O_NONBLOCK) : -1;
     if (fd < 0) {
         if (bdaddr && bdaddr[0]) {
             char cmd[128];
             snprintf(cmd, sizeof(cmd), "connect_host %s\n", bdaddr);
-            hub_send_btstack_cmd(cmd);
+            hub_send_btstack_cmd_to(inst, cmd);
         } else {
-            hub_send_btstack_cmd("connect_host\n");
+            hub_send_btstack_cmd_to(inst, "connect_host\n");
         }
         if (out && outlen) snprintf(out, outlen, "Bluetooth host not connected; initiating connection");
         return -1;
@@ -983,6 +1222,9 @@ int config_store_get_settings(struct hub_settings *settings) {
     strncpy(settings->timezone, "UTC", sizeof(settings->timezone) - 1);
     strncpy(settings->led_mode, HUB_LED_DEFAULT_MODE, sizeof(settings->led_mode) - 1);
     settings->led_ack = 0;
+    settings->led_night_enabled = 0;
+    snprintf(settings->led_night_start, sizeof(settings->led_night_start), "22:00");
+    snprintf(settings->led_night_end, sizeof(settings->led_night_end), "07:00");
     settings->mdns_enabled = 1;
     settings->legacy_enabled = 0;
     settings->update_repo[0] = '\0';
@@ -1028,6 +1270,15 @@ int config_store_get_settings(struct hub_settings *settings) {
         if (cJSON_IsBool(item)) settings->led_ack = cJSON_IsTrue(item) ? 1 : 0;
         else if (cJSON_IsNumber(item)) settings->led_ack = item->valueint ? 1 : 0;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "led_night_enabled");
+    if (cJSON_IsBool(item)) settings->led_night_enabled = cJSON_IsTrue(item) ? 1 : 0;
+    /* a time that is not HH:MM keeps the default */
+    item = cJSON_GetObjectItemCaseSensitive(root, "led_night_start");
+    if (cJSON_IsString(item) && hub_led_hhmm(item->valuestring) >= 0)
+        snprintf(settings->led_night_start, sizeof(settings->led_night_start), "%s", item->valuestring);
+    item = cJSON_GetObjectItemCaseSensitive(root, "led_night_end");
+    if (cJSON_IsString(item) && hub_led_hhmm(item->valuestring) >= 0)
+        snprintf(settings->led_night_end, sizeof(settings->led_night_end), "%s", item->valuestring);
     item = cJSON_GetObjectItemCaseSensitive(root, "mdns_enabled");
     if (item) {
         if (cJSON_IsBool(item)) settings->mdns_enabled = cJSON_IsTrue(item) ? 1 : 0;
@@ -1067,6 +1318,11 @@ int config_store_get_settings(struct hub_settings *settings) {
     return 0;
 }
 
+static pthread_mutex_t g_settings_lock = PTHREAD_MUTEX_INITIALIZER;
+
+void config_store_settings_lock(void) { pthread_mutex_lock(&g_settings_lock); }
+void config_store_settings_unlock(void) { pthread_mutex_unlock(&g_settings_lock); }
+
 int config_store_save_settings(const struct hub_settings *settings) {
     if (!settings) return -1;
     cJSON *root = cJSON_CreateObject();
@@ -1079,6 +1335,9 @@ int config_store_save_settings(const struct hub_settings *settings) {
     cJSON_AddStringToObject(root, "timezone", settings->timezone[0] ? settings->timezone : "UTC");
     cJSON_AddStringToObject(root, "led_mode", settings->led_mode[0] ? settings->led_mode : HUB_LED_DEFAULT_MODE);
     cJSON_AddBoolToObject(root, "led_ack", settings->led_ack ? 1 : 0);
+    cJSON_AddBoolToObject(root, "led_night_enabled", settings->led_night_enabled ? 1 : 0);
+    cJSON_AddStringToObject(root, "led_night_start", settings->led_night_start[0] ? settings->led_night_start : "22:00");
+    cJSON_AddStringToObject(root, "led_night_end", settings->led_night_end[0] ? settings->led_night_end : "07:00");
     cJSON_AddBoolToObject(root, "mdns_enabled", settings->mdns_enabled ? 1 : 0);
     cJSON_AddBoolToObject(root, "legacy_enabled", settings->legacy_enabled ? 1 : 0);
     cJSON_AddStringToObject(root, "update_repo", settings->update_repo);
@@ -1120,3 +1379,74 @@ int config_store_save_mqtt_json(cJSON *mqtt_json) {
     return rc;
 }
 
+/* ---- "verify" of a sequence about to be saved --------------------------------------------- */
+
+static const char *step_text(const cJSON *o, const char *k) {
+    const char *s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, k));
+    return s ? s : "";
+}
+
+/* The device as a save leaves it, for its state source and its inputs: each field from own (the
+ * save's), else from dev (the stored one). References: valid as long as both */
+static cJSON *device_after_save(const cJSON *dev, const cJSON *own) {
+    static const char *const fields[] = {"type", "stateSource", "stateProbe", "bdaddr", "btHost", "plugin",
+                                         "netHost", "netPort", "inputs", "ha", "commands"};
+    cJSON *out = cJSON_CreateObject();
+    for (size_t i = 0; out && i < sizeof(fields) / sizeof(fields[0]); i++) {
+        cJSON *f = cJSON_GetObjectItemCaseSensitive(own, fields[i]);
+        if (!f) f = cJSON_GetObjectItemCaseSensitive(dev, fields[i]);
+        if (f) cJSON_AddItemReferenceToObject(out, fields[i], f);
+    }
+    return out;
+}
+
+/* Why the device's state can never show the condition of a verified step, NULL when it can */
+static const char *verify_problem(const cJSON *dev, const cJSON *step) {
+    const char *input = "";
+    int cond = step_verify_of(cJSON_GetObjectItemCaseSensitive(step, "verify"), &input);
+    int src = device_state_source(dev, NULL, NULL, 0);
+    if (src == STATE_SRC_ASSUMED) return "complete cannot be verified: the device has no state source";
+    if (cond == STEP_VERIFY_LINK && src != STATE_SRC_BT_LINK)
+        return "verify.condition link_up needs a device whose state source is bt_link";
+    if (cond != STEP_VERIFY_INPUT) return NULL;
+    if (src != STATE_SRC_PLUGIN && src != STATE_SRC_HA)
+        return "verify.condition input needs a state source that reports the input (plugin, ha)";
+    const char *name = device_inputs_find(dev, input);
+    if (!name || strcmp(name, input) != 0) return "verify.condition names an input the device does not have";
+    /* an input the step's own command does not select would never show */
+    const cJSON *e;
+    int other = 0;
+    cJSON_ArrayForEach(e, cJSON_GetObjectItemCaseSensitive(dev, "inputs")) {
+        if (strcasecmp(step_text(e, "command"), step_text(step, "command")) != 0) continue;
+        if (strcmp(step_text(e, "name"), input) == 0) return NULL;
+        other = 1;
+    }
+    return other ? "verify.condition names another input than the command selects" : NULL;
+}
+
+int config_steps_verify_check(const cJSON *steps, const char *own_device, const cJSON *own, const char *seq, char *why,
+                              size_t why_len) {
+    cfg_snap_t *snap = NULL;
+    const cJSON *root = config_store_devices_acquire(&snap);
+    const cJSON *st;
+    int i = -1, rc = 0;
+    cJSON_ArrayForEach(st, steps) {
+        i++;
+        if (!cJSON_IsObject(st) || step_complete_of(st) != STEP_COMPLETE_VERIFIED) continue;
+        const cJSON *j = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
+        char id[32] = "";
+        if (own_device) snprintf(id, sizeof(id), "%s", own_device);
+        else if (cJSON_IsNumber(j)) json_number_text(j, id, sizeof(id));
+        else snprintf(id, sizeof(id), "%s", step_text(st, "deviceId"));
+        const cJSON *dev = root && id[0] ? find_device_node(root, id) : NULL;
+        cJSON *after = dev || own ? device_after_save(dev, own) : NULL;
+        const char *problem = after ? verify_problem(after, st) : NULL;
+        cJSON_Delete(after);
+        if (!problem) continue;
+        snprintf(why, why_len, "%s[%d]: %s", seq, i, problem);
+        rc = -1;
+        break;
+    }
+    config_store_release(&snap);
+    return rc;
+}

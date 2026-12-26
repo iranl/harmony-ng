@@ -35,6 +35,7 @@ extern "C" {
 #define HDR_BADGE_Y       18  /* warnings and the hit region below the signal */
 #define HDR_STATUS_Y      19  /* lower row of USB / timer / update icons */
 #define ACT_KEY_LONG_MS   800 /* Activities key held this long opens the menu */
+#define TILE_LONG_PRESS_MS ACT_KEY_LONG_MS /* a touch held this long on the running tile asks to restart it */
 #define NAV_HOLD_REPEAT_MS 150 /* a held rocker moves the selection again this often */
 
 /* Status bar elements that can be tapped; x < 0 when not shown */
@@ -56,8 +57,17 @@ void ui_local_key_used(void);
 bool ui_local_focus(void);
 void ui_clear_panel(void);
 void ui_empty(const char *title, const char *hint, const char *detail);
+/* The press highlight waits this long with the finger still before it shows */
+#define UI_PRESS_DELAY_MS 100
 void ui_press_begin(void);
 void ui_press_cancel(void);
+/* ms until an armed press should show (0: now), -1 when none is waiting */
+int ui_press_wait_ms(uint64_t now_ms);
+/* Shows an armed press once its delay has passed (asks for a frame) */
+void ui_press_tick(uint64_t now_ms);
+/* A tap lifting before the delay: show its press now so the release ink can fade it.
+ * Returns whether a frame is needed. */
+bool ui_press_show_for_tap(void);
 bool ui_press_was_drawn(void);
 bool ui_pressed(int x, int y, int w, int h);
 /* Overlay renderers already hold their own locks, so skip modal checks. */
@@ -139,6 +149,11 @@ void ui_page_marks(int x, int y, int pages, int pitch, int position, bool more_l
  * Overlays such as Help and the Sleep Timer suppress the track. */
 int activity_pages(int *current);
 int ui_top_nav_pages(ui_view_t *out, int max, int *cur_idx);
+int ui_row_size_extra(void);
+int ui_row_icon_size(int size, int row_h, int room);
+int ui_row_icon_size_beside(int size, int row_h, const char *text, const font_aa_t *font, int w);
+int ui_tile_h(int w, int h);
+bool ui_draw_tile(int x, int y, int w, int h, const char *icon, const char *caption, uint16_t colour);
 int ui_screen_btn_row_h(void);
 int ui_list_row_h(void);
 int ui_list_row_pitch(void);
@@ -158,6 +173,7 @@ bool ui_link_panel_dismiss(void);
 void render_page_indicator(int page, int pages);
 /* The first page of the browser can be drawn without opening it. */
 void render_device_list(bool preview);
+void render_device_parent(void);
 /* The home layout: the Settings choice, or the theme's when it is "theme". Drawing
    and touch handling place activities with these. */
 bool home_layout_is_grid(void);
@@ -189,15 +205,41 @@ enum { SWITCH_ICON_Y = 46, SWITCH_ICON_SIZE = 70, SWITCH_LABEL_Y = 114, SWITCH_L
 void render_switching_view(void);
 
 void render_activities_screen(void);
+/* The reported state of the command a button or row sends (RF_MSG_UI_STATE), drawn over the
+ * card at x, y, w, h: on, an amber strip along the left edge, an amber dot in the top right
+ * corner, and the level ("45%") left of the dot when show_level and one is known; off, a hollow
+ * dot; unknown, nothing. Returns the width the mark takes at the right edge (0 for none). */
+int ui_draw_state_mark(int x, int y, int w, int h, uint8_t state, uint8_t level, bool show_level);
 void render_devices_screen(void);
 int screen_btns_hit(int x, int y, int scroll);
 void screen_btns_item_y(int idx, int *top_rel, int *bot_rel, int *total_h);
+int screen_btns_nearest_row(int px);
 bool execute_confirmable_btn(uint8_t ctype, int filtered_idx);
 void screen_btn_touch_down(int x, int y, uint64_t now_ms);
 void screen_btn_touch_move(int x, int y);
 bool screen_btn_held(void);
+/* A screen button is held (for at most a minute): as gestures_key_held() */
+bool screen_btn_keeps_awake(void);
 void screen_btn_touch_tick(uint64_t now_ms);
 bool screen_btn_touch_up(void);
+/* A Home Assistant slider's track inside a command row (remote_ui_devices.c). It starts far enough
+ * from the left edge that the knob at 0 % can be taken there too, not the page's Back. */
+#define HA_BACK_EDGE 40       /* a touch that starts this near the left edge is the page's: Back */
+#define HA_TRACK_H 18
+#define HA_KNOB 28
+#define HA_TRACK_X (HA_BACK_EDGE + HA_KNOB / 2)
+#define HA_TRACK_W (FB_WIDTH - 8 - 12 - HA_TRACK_X)
+/* A thermostat's target has a "-" and a "+" button instead of a track: a touch left or right of its
+ * middle, HA_TEMP_SIDE wide */
+#define HA_TEMP_SIDE 76
+#define HA_TEMP_BTN_W 56
+#define HA_TEMP_BTN_H 46
+/* A drag along a Home Assistant slider (remote_ui_devices.c): down arms it, move returns true once the
+ * touch is the slider's (no page swipe or list scroll then), up sends the value and returns true */
+void ha_slider_touch_down(int x, int y);
+bool ha_slider_touch_move(int x, int y);
+bool ha_slider_touch_up(int x);
+void ha_slider_touch_cancel(void); /* the touch ended with the screen off: nothing goes out */
 /* Returns true if the given button/row is currently held down, writing the repeat pulse count. */
 bool screen_btn_is_held(uint8_t ctype, int idx, bool is_browser, unsigned *pulse_out);
 /* Draws a crisp held-state border and pulsing repeat dots inside a button/row rectangle. */
@@ -206,6 +248,7 @@ void ui_draw_hold_dots(int right_x, int cy, unsigned pulse);
 void render_favorites_screen(void);
 bool favorites_open(void);
 bool favorites_is_for(const char *act_id);
+int favorites_row_pitch(void);
 int favorites_item_at(int x, int y, int scroll);
 void favorites_item_y(int idx, int *top_rel, int *bot_rel, int *total_h);
 void favorites_press(int n);
@@ -271,9 +314,8 @@ bool gestures_touch_active(void);
 /* A swipe's key is held (for at most a minute): the screen stays on and the remote does not
  * suspend, as for a held hard key (remote_power.c remote_suspend_blocked()) */
 bool gestures_key_held(void);
-/* The main loop saw a touch wake the screen: on the gesture screen's pad that touch sends nothing */
-void gestures_touch_woke(void);
-/* The finger lifted while the screen was off: a held swipe key is released, the touch ends */
+/* The finger lifted while the screen was off, or its touch woke the screen: a held swipe key is
+ * released, the touch ends */
 void gestures_screen_off_lift(void);
 
 void render_settings_screen(void);
@@ -285,8 +327,20 @@ void render_pairing_screen(void);
 void render_not_paired_screen(void);
 
 int activity_list_count(void);
+/* The pending switch's or power off's prompt: "Press <the Select key> to confirm" when a key armed
+ * it, else "Tap again to confirm" */
+const char *activity_confirm_prompt(void);
 int browser_item_count(void);
+int device_list_count(void);
+bool device_browser_in_sub(void);
+/* The command index of the Home Assistant select whose options the device page shows, or -1 */
+int browser_options_cmd(void);
+int browser_geom_key(void);
+int device_list_parent_row(void);
+int device_list_parent_scroll(void);
 const rf_dev_cmd_t *browser_cmd(int n);
+/* How many rows the row n takes: a Home Assistant slider two, one tall card */
+int browser_row_span(int n);
 /* Device browser rows per page, and where they start: inside a device, below its heading */
 int browser_row_height(void);
 int browser_page_size(void);
@@ -296,10 +350,13 @@ void open_device_browser(void);
 void open_device_from_card(int dev);
 ui_view_t device_browser_parent(void);
 void device_browser_back(void);
+void device_browser_settle(void);
 /* One screen back, for the Back key and a left-to-right swipe; false when there is nowhere to go */
 bool ui_go_back(void);
 void device_browser_move(int delta);
 void device_browser_activate(int n);
+bool device_browser_ok_confirm(void);
+void device_browser_activate_at(int n, int x);
 
 void trigger_activity_switch(const char *target_id, const char *target_name);
 void trigger_activity_switch_external(const char *id, const char *name);
@@ -315,6 +372,16 @@ void remote_show_switch_target(void);
  * reply), when the remote is on a view that follows the Hub */
 void remote_follow_hub_activity(const char *act_id);
 void request_activity_switch_with_confirm(int act_idx);
+/* A tap on an activity's tile: the switch above (the running activity opens). A long press on the
+ * running activity's tile asks to restart it (#534); a tap on the same tile, or OK, within 4 s
+ * confirms (the row shows the prompt) */
+void request_activity_tap(int act_idx, bool long_press);
+/* The pending tile confirmation is the running activity's restart */
+bool activity_confirm_is_restart(void);
+/* Restart the running activity id (RF_ACT_REQ_RESTART): its start sequence again, no switch */
+void trigger_activity_restart(const char *id, const char *name);
+/* Off while no activity runs (#534): the Hub sends the discrete power offs again */
+void trigger_power_off_resend(void);
 /* Clears any pending activity-switch confirmation prompt and notice */
 void ui_clear_activity_confirm(void);
 /* Opens the running activity's command screen (VIEW_DEVICES); false when powered off */
@@ -327,6 +394,11 @@ int pair_opt_y(int idx);
 int pair_opt_count(void);
 void execute_pairing_menu_opt(int idx);
 int get_settings_sub_count(void);
+/* The Settings categories: six, and Apps (SETTINGS_CATEGORY_APPS) while apps are installed, so
+ * a remote driven by its hard keys only (touch and the capacitive keys off) reaches them */
+#define SETTINGS_CATEGORY_APPS 6
+#define SETTINGS_CATEGORY_MAX  7
+int settings_category_count(void);
 /* The item of the current Settings page at (x,y), -1 = none. The drawing and the
  * touch handling share the row geometry, so a tap selects the row it lands on. */
 int settings_item_at(int x, int y);
@@ -351,9 +423,37 @@ enum {
     SETTINGS_POWER_COUNT
 };
 enum {
-    SETTINGS_SYSTEM_HUB, SETTINGS_SYSTEM_DEBUG, SETTINGS_SYSTEM_CLOCK,
+    SETTINGS_SYSTEM_HUB, SETTINGS_SYSTEM_DEBUG, SETTINGS_SYSTEM_CLOCK, SETTINGS_SYSTEM_IR_LEARN,
     SETTINGS_SYSTEM_REBOOT, SETTINGS_SYSTEM_RESET, SETTINGS_SYSTEM_COUNT
 };
+
+/* Settings > System > Learn infrared (remote_ui_ir_learn.c) */
+typedef enum {
+    IR_LEARN_IDLE = 0,
+    IR_LEARN_LISTEN,      /* waiting for the first press */
+    IR_LEARN_AGAIN,       /* heard one (or more that differ): press the same key again */
+    IR_LEARN_RESULT,      /* two presses matched */
+    IR_LEARN_SAVING,
+    IR_LEARN_SAVED,       /* in the Hub's inbox */
+    IR_LEARN_SAVED_LATER, /* kept on the remote: goes to the Hub when it is back */
+    IR_LEARN_TIMEOUT,     /* no press in 30 s */
+    IR_LEARN_FAILED       /* the receiver or the save failed */
+} ir_learn_stage_t;
+
+typedef struct {
+    ir_learn_stage_t stage;
+    int presses, weak, no_receiver, seconds_left;
+    uint32_t carrier_hz;
+    unsigned frames, length_ms;
+} ir_learn_info_t;
+
+void ui_ir_learn_open(void);
+void ui_ir_learn_close(void);
+ir_learn_stage_t ui_ir_learn_stage(void);
+void ui_ir_learn_info(ir_learn_info_t *info);
+int ui_ir_learn_button_count(void);
+void ui_ir_learn_action(int idx);
+void ui_ir_learn_tick(uint64_t now_ms);
 
 /* Status bar menu (remote_ui_menu.c): opened from the gear or a long press of the Activities key */
 int ui_menu_item_count(void);
@@ -371,10 +471,24 @@ void ui_help_start(void);
 void ui_help_close(void);
 bool ui_help_active(void);
 void ui_help_on_status(const rf_frame_t *f);
+void ui_help_on_fix_status(const rf_frame_t *f); /* the list of single fixes and their results */
 void ui_help_tick(uint64_t now);
+void ui_help_screen_off(void); /* closes the list of single fixes */
 void render_help(void);
 bool ui_help_handle_key(int code);
 void ui_help_handle_tap(int x, int y);
+
+/* The step a running switch is at (remote_ui_steps.c, RF_MSG_STEP_STATE), on the switch screen.
+ * reset: another switch begins. render draws from the progress bar down and returns false while the
+ * Hub has sent no step of this switch: the screen shows its own estimate then. ended: the switch is
+ * over, a step that failed is named in a notice. */
+void ui_steps_reset(void);
+void ui_steps_on_frame(const rf_frame_t *f);
+bool ui_steps_render(void);
+void ui_steps_ended(void);
+/* The name of the device a step or a single fix is about, from the pushed device list; "" when it
+ * is not there. The id is the one of its frame, 8 bytes at most. */
+const char *remote_step_device_name(const char *id);
 
 /* Sleep Timer (remote_ui_sleep.c, issue #338): opened by a screen button or a key bound to the
  * Hub's sleep timer; the durations and Cancel, the pick goes to the Hub */

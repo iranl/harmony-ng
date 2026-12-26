@@ -6,7 +6,7 @@
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import { t, type MessageKey } from '../../lib/i18n/index.svelte';
   import { appHubHttp } from '../../lib/services/app-hub';
-  import type { HubHttpClient } from '../../lib/services/http';
+  import { HubError, type HubHttpClient } from '../../lib/services/http';
   import {
     getKernelPackages,
     kernelPackageAction,
@@ -21,8 +21,8 @@
     /** The packages this page shows, in this order. */
     names: string[];
     http?: HubHttpClient;
-    /** The app's update: the one action for packages that come with a newer system. */
-    update?: Pick<HubUpdate, 'askInstall' | 'following'>;
+    /** The app's update: packages that come with a newer system wait for it. */
+    update?: Pick<HubUpdate, 'following'>;
     /** Polling interval while an install runs. */
     pollMs?: number;
   }
@@ -33,6 +33,7 @@
   let acting = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let destroyed = false;
+  let asked = false; // the Hub took an install or remove, and no status has answered since
 
   const shown = $derived(
     status && status.build
@@ -46,17 +47,22 @@
     clearTimeout(timer);
     try {
       status = await getKernelPackages(http);
-    } catch {
-      status = null; // an older Hub: no packages
-      return;
+      asked = false;
+    } catch (error) {
+      // one failed request ends neither the polling of an install nor the rows
+      if (!status || (error instanceof HubError && error.status === 404)) {
+        status = null; // an older Hub: no packages
+        return;
+      }
     }
-    if (status.busy && !destroyed) timer = setTimeout(() => void load(), pollMs);
+    if ((status.busy || asked) && !destroyed) timer = setTimeout(() => void load(), pollMs);
   }
 
   async function act(run: () => Promise<unknown>): Promise<void> {
     acting = true;
     try {
       await run();
+      asked = true;
     } catch {
       // the next state shows what happened
     }
@@ -114,18 +120,15 @@
     {#each shown as pkg (pkg.name)}
       {@const state = kernelPackageState(status!, pkg)}
       <ListRow title={t(titleKey(pkg.name))} subtitle={subtitle(pkg)}>
-        {#snippet trailing()}
+        {#snippet trailing(titleId)}
           {#if state === 'update'}
-            <Button
-              size="small"
-              variant="tonal"
-              disabled={acting || update.following}
-              onclick={() => update.askInstall()}
-            >
+            <!-- The Hub updates from the Updates screen, before anything else. -->
+            <Button context={titleId} size="small" variant="tonal" href="#/settings/updates">
               {t('kpkg.update')}
             </Button>
           {:else if state === 'needed' || state === 'missing'}
             <Button
+              context={titleId}
               size="small"
               variant="tonal"
               disabled={acting}
@@ -135,6 +138,7 @@
             </Button>
           {:else if state === 'installed' && pkg.used === false}
             <Button
+              context={titleId}
               size="small"
               variant="tonal"
               disabled={acting}

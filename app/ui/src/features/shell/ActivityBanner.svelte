@@ -3,6 +3,7 @@
   import { untrack } from 'svelte';
   import Button from '../../lib/components/Button.svelte';
   import Icon from '../../lib/components/Icon.svelte';
+  import ScrollStrip from '../../lib/components/ScrollStrip.svelte';
   import { appSnackbar, type SnackbarService } from '../../lib/components/snackbar.svelte.js';
   import { t } from '../../lib/i18n/index.svelte';
   import { activityIconPaths } from '../../lib/icons/item-icons';
@@ -22,8 +23,11 @@
     canRepair: boolean;
     /** The transition and its failure; the Remote tab shows them itself, with every step. */
     details?: boolean;
-    /** Every activity in view, on as many lines as it takes: the expanded window has the room. */
-    wrap?: boolean;
+    /** As wide as a wide page (docs/UI_DESIGN.md 6.1). */
+    wide?: boolean;
+    /** A running timer as an icon with its minutes, which leaves the activities their room. */
+    shortTimer?: boolean;
+    /** Leaves out the activities, the sleep timer and Power Off: only a transition shows. */
     hideSwitcher?: boolean;
     snackbar?: Pick<SnackbarService, 'show'>;
   }
@@ -32,7 +36,8 @@
     control,
     canRepair,
     details = true,
-    wrap = false,
+    wide = false,
+    shortTimer = false,
     hideSwitcher = false,
     snackbar = appSnackbar(),
   }: Props = $props();
@@ -40,6 +45,7 @@
   const powerPaths = phosphorPaths(powerIcon);
   const connected = $derived(control.phase !== 'unknown');
   const off = $derived(control.phase === 'off');
+  const timerRuns = $derived(control.hub.sleepTimer?.active === true);
   // Nothing to switch to and nothing to turn off: the bar would only hold a disabled button.
   const shown = $derived(
     control.activities !== null &&
@@ -59,6 +65,8 @@
         return t('activity.cancel_failed', { error: error.message });
       case 'resend':
         return t('activity.resend_failed', { error: error.message });
+      case 'restart':
+        return t('activity.restart_failed', { error: error.message });
       case 'sleep_timer':
         return t('activity.sleep_failed', { error: error.message });
     }
@@ -91,40 +99,43 @@
 </script>
 
 {#if shown && (!hideSwitcher || (details && (control.transitioning || control.failure)))}
-  <section class="activity-banner" aria-label={t('activity.banner')}>
+  <section class="activity-banner" class:wide aria-label={t('activity.banner')}>
     {#if !hideSwitcher}
       <div class="bar">
-        <ul class="switcher" class:wrap>
-          {#each control.activities ?? [] as activity (activity.id)}
-            {@const current = control.phase === 'running' && activity.id === control.currentId}
-            <li>
-              <Button
-                size="small"
-                variant={current ? 'tonal' : 'outlined'}
-                aria-pressed={current}
-                disabled={!connected}
-                onclick={() => {
-                  if (!current) void control.startActivity(activity.id);
-                }}
-              >
-                <Icon paths={activityIconPaths(activity)} size={20} />
-                <span>{activity.name}</span>
-              </Button>
-            </li>
-          {/each}
-        </ul>
+        <ScrollStrip current={control.phase === 'running' ? control.currentId : null}>
+          <ul class="switcher">
+            {#each control.activities ?? [] as activity (activity.id)}
+              {@const current = control.phase === 'running' && activity.id === control.currentId}
+              <li>
+                <Button
+                  size="small"
+                  variant={current ? 'tonal' : 'outlined'}
+                  aria-pressed={current}
+                  disabled={!connected}
+                  onclick={() => {
+                    if (!current) void control.startActivity(activity.id);
+                  }}
+                >
+                  <Icon paths={activityIconPaths(activity)} size={20} />
+                  <span>{activity.name}</span>
+                </Button>
+              </li>
+            {/each}
+          </ul>
+        </ScrollStrip>
         <div class="actions">
           {#if control.phase === 'running' && control.sleepTimerSupported}
-            <SleepTimerMenu {control} />
+            <SleepTimerMenu {control} look={shortTimer && timerRuns ? 'round' : 'small'} />
           {/if}
           <Button
             size="small"
             variant="power"
             disabled={!connected || (off && !control.transitioning)}
+            aria-label={t('activity.power_off')}
+            title={t('activity.power_off')}
             onclick={() => void control.powerOff()}
           >
             <Icon paths={powerPaths} size={20} />
-            <span>{t('activity.power_off')}</span>
           </Button>
         </div>
       </div>
@@ -143,54 +154,48 @@
     flex-direction: column;
     gap: var(--space-3);
     width: 100%;
-    max-width: 720px;
+    max-width: var(--page);
     margin-inline: auto;
     font-family: var(--font-sans);
   }
 
-  /* The actions go to a line of their own when they would leave the activities too little room. */
-  .bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-3);
+  .activity-banner.wide {
+    max-width: var(--page-wide);
   }
 
-  /* One row that scrolls sideways, whatever the number of activities, unless it wraps. */
+  /* The actions stay clear of the activities: a missed click must not turn everything off. */
+  .bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-6);
+    /* The strip's own padding, so the first button starts at the page's edge. */
+    margin-inline-start: calc(-1 * var(--space-1));
+  }
+
+  /* The padding is for the focus ring and the 48 px hit areas, which the strip would cut off. */
   .switcher {
     display: flex;
-    flex: 1 1 14rem;
     gap: var(--space-2);
-    min-width: 0;
     margin: 0;
-    padding: var(--space-1) 0;
-    overflow-x: auto;
+    padding: var(--space-1);
     list-style: none;
-    scrollbar-width: none;
   }
 
   .switcher li {
-    flex: 0 0 auto;
+    flex: none;
   }
 
-  /*
-   * Every activity in view: beside the actions when they all fit there, else on full-width lines
-   * above them. The small buttons' 48 px hit areas reach 4 px past them, within the 8 px row gap.
-   */
-  .switcher.wrap {
-    flex-basis: auto;
-    flex-wrap: wrap;
-    overflow-x: visible;
-  }
-
-  /* Sleep timer and Power Off: one under the other when a long language leaves no room. */
   .actions {
     display: flex;
-    flex: 0 1 auto;
-    flex-wrap: wrap;
-    justify-content: flex-end;
+    flex: none;
     align-items: center;
-    gap: var(--space-2);
-    margin-inline-start: auto;
+    gap: var(--space-4);
+  }
+
+  /* The buttons that are an icon alone have a tooltip: round, 40 px, with a 48 px hit area. */
+  .actions :global(.button[title]) {
+    width: 40px;
+    padding: 0;
   }
 </style>

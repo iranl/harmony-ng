@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, untrack, type Snippet } from 'svelte';
   import Button from '../../../lib/components/Button.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import type { HubHttpClient } from '../../../lib/services/http';
@@ -15,6 +15,7 @@
   } from '../../../lib/services/types';
   import BindingEditor from './BindingEditor.svelte';
   import {
+    HOME_KEYS,
     holdsOnly,
     inheritedBinding,
     isBound,
@@ -66,14 +67,9 @@
   import ScreenButtonList from './ScreenButtonList.svelte';
   import { shownPictures } from './shown-pictures';
   import { newButtonDevice, type ScreenButtonsAt } from './screen-buttons';
-  import {
-    isHeadless,
-    KEYBOARD,
-    keyName,
-    PHYSICAL_NAV_KEYS,
-    physicalNavOn,
-    remoteModel,
-  } from './remote-drawings';
+  import { isHeadless, KEYBOARD, keyName, remoteModel } from './remote-drawings';
+  import { navKeysOf, navRoleOf, withDefaultNavKeys, withNavKey } from './nav-keys';
+  import NavKeysPanel from './NavKeysPanel.svelte';
 
   /**
    * The keys of one slot's map in a context (an activity, Off, a device or a key layer): the
@@ -93,6 +89,8 @@
     activityId?: string;
     /** The Hub's last button event (docs/API.md 10.13). */
     button?: ButtonEvent | null;
+    /** What the page adds after the keys' own sections. */
+    children?: Snippet;
   }
 
   let {
@@ -105,6 +103,7 @@
     loadRenderer,
     activityId = $bindable(OFF_ID),
     button = null,
+    children,
   }: Props = $props();
 
   let scope = $state<MappingScope>('activity');
@@ -127,7 +126,10 @@
   const at = $derived<MapContext>({ scope, activityId, deviceId, layer });
   const names = $derived<Names>({ activities, devices });
   const layerNames = $derived(Object.keys(map.layers ?? {}));
-  const reserving = $derived(physicalNavOn(config));
+  /** The touchscreen is off: the remote moves through the screen with its keys only. */
+  const touchOff = $derived(config['touchEnabled'] === false || config['touch'] === 0);
+  /** An activity (or Off) of a remote with a screen: its navigation keys can be set. */
+  const navEditable = $derived(!screenless && scope === 'activity');
   const noLayer = $derived(scope === 'layer' && !layer);
   /** Whose on-screen buttons the page edits: an activity's (Off has none) or a device page's. */
   const screenAt = $derived.by((): ScreenButtonsAt | null => {
@@ -140,6 +142,8 @@
   onDestroy(() => live.dispose());
   /** The slot's remote reported it has no gesture screen (an older software). */
   const gesturesMissing = $derived(remote?.active === true && remote.gestures !== true);
+  /** The slot's remote reports device_icons support (active remotes without it need an update). */
+  const remoteDeviceIcons = $derived(!(remote?.active === true && remote.device_icons !== true));
   /** The keys the page shows now, to match the Hub's key names to. */
   const shownKeys = $derived(
     shownPictures(model, headless, at, gesturesMissing).drawings.flatMap((pad) =>
@@ -175,7 +179,8 @@
     if (!layerNames.includes(layer)) layer = layerNames[0] ?? '';
   });
 
-  const reserved = (id: string) => reserving && PHYSICAL_NAV_KEYS.has(id);
+  /** A navigation key of the activity shown: it drives the screen there and is never sent. */
+  const reserved = (id: string) => navEditable && navRoleOf(map, activityId, id) !== null;
   const resolve = (id: string) => resolveBinding(map, at, id, devices, { offIsKey });
   /** Off's press ends the activity: with none bound, or bound to a long or double press only. */
   function fixedTap(id: string): string | null {
@@ -191,7 +196,7 @@
       ? t('remote_map.source_reserved')
       : `${summary} (${t(SOURCE_LABELS[resolved.source])})`;
     return {
-      label: `${keyName(id)}: ${now}`,
+      label: `${keyName(id, model)}: ${now}`,
       source: resolved.source,
       bound: resolved.source === 'fixed' || isBound(resolved.binding),
       multi: Boolean(resolved.binding?.longPress || resolved.binding?.doublePress),
@@ -368,20 +373,33 @@
   <div class="side">
     <KeyPanel
       keyId={selected}
+      {model}
       resolved={resolve(selected)}
       {scope}
       reserved={reserved(selected)}
       editable={editable(selected)}
       tap={fixedTap(selected)}
       {names}
+      activity={activities.find(({ id }) => String(id) === activityId)?.name ??
+        t('remotes.off_idle')}
       onedit={() => (editing = { key: selected })}
     />
+    {#if navEditable}
+      <NavKeysPanel
+        keys={navKeysOf(map, activityId)}
+        required={touchOff}
+        off={activityId === OFF_ID}
+        onchange={(role, key) => (map = withNavKey(map, activityId, role, key))}
+        ondefaults={() => (map = withDefaultNavKeys(map, activityId))}
+      />
+    {/if}
     {#if screenAt}
       <ScreenButtonList
         bind:map
         at={screenAt}
         {devices}
         {names}
+        {remoteDeviceIcons}
         deviceId={newButtonDevice(activityId, activities, devices)}
         onmultipress={screenAt.scope === 'activity'
           ? (index) =>
@@ -398,6 +416,7 @@
         at={{ scope: 'favorites', activityId: screenAt.activityId }}
         {devices}
         {names}
+        {remoteDeviceIcons}
         deviceId={newButtonDevice(activityId, activities, devices)}
         onmultipress={(index) =>
           (editing = {
@@ -426,6 +445,7 @@
         onchange={(ids) => (map = withSlotDeviceOrder(map, ids))}
       />
     {/if}
+    {@render children?.()}
   </div>
 </div>
 
@@ -435,10 +455,14 @@
     ? null
     : inheritedBinding(map, at, editing.key, devices, { offIsKey })}
   {@const none = own
-    ? noneAction(editing.key, own, inherited, { offIsKey, inLayer: scope === 'layer' })
+    ? noneAction(editing.key, own, inherited, {
+        offIsKey,
+        inLayer: scope === 'layer',
+        onPage: scope === 'device',
+      })
     : null}
   <BindingEditor
-    title={editing.item ? editing.key : keyName(editing.key)}
+    title={editing.item ? editing.key : keyName(editing.key, model)}
     binding={editedBinding}
     screenItem={editing.item !== undefined}
     pressDefault={editing.key === OFF_KEY && offIsKey && scope !== 'device' && none !== 'nothing'
@@ -450,6 +474,7 @@
     {activities}
     {layerNames}
     fixedDevice={scope === 'device' ? deviceId : null}
+    anyDevice={HOME_KEYS.has(editing.key)}
     inherited={inherited?.binding ?? null}
     {none}
     clearLabel={own?.source === 'here' ? t('remote_map.clear') : null}
@@ -506,7 +531,7 @@
    */
   @media (min-width: 900px) {
     .columns {
-      grid-template-columns: minmax(240px, 280px) minmax(0, 1fr);
+      grid-template-columns: minmax(240px, 280px) minmax(0, var(--page));
       grid-template-areas:
         'picture context'
         'picture side';
@@ -549,5 +574,10 @@
     margin: 0;
     color: var(--error);
     font-size: var(--size-caption);
+  }
+
+  /* A sheet opened in this column lies over the page's bars. */
+  .side:has(:global([aria-modal='true'])) {
+    z-index: 3;
   }
 </style>

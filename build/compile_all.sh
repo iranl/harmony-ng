@@ -228,7 +228,7 @@ build_fetch() {
     echo "[-] Building hub_fetch..."
     "$CC" -Wall -Os -s -DNDEBUG -DHUB_BUILD_DATE_UTC=$(date -u +%Y%m%d) -ffunction-sections -fdata-sections \
         -Wl,--gc-sections $NOPIE -Ipayload/source -I"$BEARSSL_DIR/inc" -o "$BIN/hub_fetch" \
-        payload/source/hub_fetch.c payload/source/tls_client.c payload/source/http_client.c \
+        payload/source/hub_fetch.c payload/source/backup_seal.c payload/source/tls_client.c payload/source/http_client.c \
         -L"$LIB" -l:"$BEARSSL_SONAME"
     check_needed "$BIN/hub_fetch" "$BEARSSL_SONAME $LIBC_SO "
 }
@@ -238,7 +238,7 @@ build_util() {
     # unused functions are left out (the Wi-Fi code shares http_util.c with hub_daemon).
     # Static so hub_util in hub_ota.tar.gz also runs on an older rootfs (uClibc-ng 1.0.24)
     # during pre-reboot OTA (update.sh apply_kernel6) before rebooting into 1.0.59.
-    "$CC" $CFLAGS -static $OTA_KEY_CFLAGS -Ipayload/source -o "$BIN/hub_util" payload/source/hub_util.c payload/source/flash_image.c payload/source/mfg_id.c payload/source/usb_hid_relay.c payload/source/hub_ntp.c payload/source/ota_verify.c payload/source/tweetnacl.c payload/source/sha256.c payload/source/cJSON.c payload/source/usb_wifi.c payload/source/wifi_config.c payload/source/http_util.c $COMPAT_SRC -lm -lcrypt
+    "$CC" $CFLAGS -static $OTA_KEY_CFLAGS -Ipayload/source -o "$BIN/hub_util" payload/source/hub_util.c payload/source/flash_image.c payload/source/ubootng.c payload/source/mfg_id.c payload/source/usb_hid_relay.c payload/source/hub_ntp.c payload/source/ota_verify.c payload/source/tweetnacl.c payload/source/sha256.c payload/source/cJSON.c payload/source/usb_wifi.c payload/source/wifi_config.c payload/source/http_util.c $COMPAT_SRC -lm -lcrypt
     rm -f "$BIN/hub_sync" "$BIN/sync" "$BIN/mknod" "$BIN/register_ehci" "$BIN/eth_fix" \
           "$OUT/hub_sync" "$OUT/sync" "$OUT/mknod" "$OUT/register_ehci" "$OUT/eth_fix" 2>/dev/null || true
     for app in hub_sntp hub_usbwifi; do
@@ -263,6 +263,8 @@ build_daemon() {
         payload/source/oidc_claims.c \
         payload/source/http_api_activities.c \
         payload/source/http_api_devices.c \
+        payload/source/http_api_device_combine.c \
+        payload/source/device_combine.c \
         payload/source/http_api_commands.c \
         payload/source/http_api_custom_icons.c \
         payload/source/icon_pack.c \
@@ -274,8 +276,15 @@ build_daemon() {
         payload/source/http_api_backup.c \
         payload/source/backup_secrets.c \
         payload/source/http_api_system.c \
+        payload/source/http_api_ssh_keys.c \
+        payload/source/ssh_keys.c \
         payload/source/http_api_plugins.c \
+        payload/source/http_api_remote_plugins.c \
+        payload/source/remote_plugin_pkg.c \
+        payload/source/remote_plugin_catalog.c \
+        payload/source/remote_plugin_gateway.c \
         payload/source/plugin_mgr.c \
+        payload/source/plugin_events.c \
         payload/source/plugin_ipc.c \
         payload/source/config_store.c \
         payload/source/bt_migrate.c \
@@ -284,7 +293,9 @@ build_daemon() {
         payload/source/orchestrator.c \
         payload/source/orchestrator_queue.c \
         payload/source/sleep_timer.c \
+        payload/source/activity_step_file.c \
         payload/source/hub_mqtt.c \
+        payload/source/hub_mqtt_topics.c \
         payload/source/hub_mqtt_ha.c \
         payload/source/hub_ws.c \
         payload/source/hub_ntp.c \
@@ -295,6 +306,7 @@ build_daemon() {
         payload/source/hw_action.c \
         payload/source/device_command.c \
         payload/source/hub_led_ack.c \
+        payload/source/hub_led_night.c \
         payload/source/hw_hold.c \
         payload/source/hw_macro.c \
         payload/source/bt_script.c \
@@ -302,6 +314,8 @@ build_daemon() {
         payload/source/state_watch.c \
         payload/source/device_state.c \
         payload/source/bt_ack.c \
+        payload/source/bt_route.c \
+        payload/source/bt_adapters.c \
         payload/source/hub_events.c \
         payload/source/hub_info.c \
         payload/source/hub_mdns.c \
@@ -327,6 +341,9 @@ build_daemon() {
         payload/source/ha_command_daemon.c \
         payload/source/ota_autocheck.c \
         payload/source/ota_autocheck_daemon.c \
+        payload/source/backup_gist.c \
+        payload/source/backup_gist_daemon.c \
+        payload/source/http_api_backup_gist.c \
         $COMPAT_SRC -lpthread -lm
 }
 
@@ -348,7 +365,7 @@ build_sync() {
 
 build_rf() {
     echo "[-] Building hub_rf..."
-    RF_SRCS="payload/source/rf_state.c payload/source/rf_spi.c payload/source/rf_keymap.c payload/source/rf_ota.c payload/source/rf_sync.c payload/source/rf_pairing.c payload/source/rf_config_push.c payload/source/rf_button_list.c payload/source/rf_push_queue.c payload/source/rf_help.c payload/source/rf_sleep.c payload/source/rf_api.c payload/source/rf_main.c payload/source/remote_stock_icons.c payload/source/custom_icon_registry.c payload/source/icon_pack.c payload/source/timezone_db.c payload/source/sha256.c payload/source/ota_verify.c payload/source/tweetnacl.c"
+    RF_SRCS="payload/source/rf_state.c payload/source/rf_spi.c payload/source/rf_keymap.c payload/source/rf_ota.c payload/source/rf_sync.c payload/source/rf_pairing.c payload/source/rf_config_push.c payload/source/rf_button_list.c payload/source/rf_push_queue.c payload/source/rf_pending.c payload/source/rf_help.c payload/source/rf_sleep.c payload/source/rf_cmdstate.c payload/source/rf_step_state.c payload/source/rf_fix.c payload/source/rf_ha.c payload/source/rf_ha_page.c payload/source/rf_ir_push.c payload/source/rf_blob.c payload/source/rf_plugin.c payload/source/ir_tables.c payload/source/ir_tables_builtin.c payload/source/rf_api.c payload/source/rf_main.c payload/source/remote_stock_icons.c payload/source/custom_icon_registry.c payload/source/icon_pack.c payload/source/timezone_db.c payload/source/sha256.c payload/source/ota_verify.c payload/source/tweetnacl.c"
     "$CC" $CFLAGS $OTA_KEY_CFLAGS -Ipayload/source -o "$BIN/hub_rf" $RF_SRCS payload/source/cJSON.c payload/source/uclibc_static_locks.c $COMPAT_SRC -lpthread -lm
 }
 
@@ -395,7 +412,7 @@ build_remote() {
     "$OUT/remote/export_font" "$REPO_ROOT/remote/bin/remote_fonts_v1.bin"
     cp -f "$REPO_ROOT/remote/bin/remote_bidi_v1" "$REPO_ROOT/remote/bin/remote_fonts_v1.bin" "$REPO_ROOT/build/output/remote/"
     echo "[-] Building remote_ui (ARM)..."
-    "$ARM_CC" -static $NOPIE -Os -s -Wall -DHARMONY_EXTERNAL_TEXT -ffunction-sections -fdata-sections -Wl,--gc-sections -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/sha256.c payload/source/uclibc_static_locks.c -o "$REPO_ROOT/remote/bin/remote_ui" -lpthread -lm
+    "$ARM_CC" -static $NOPIE -Os -s -Wall -DHARMONY_EXTERNAL_TEXT -ffunction-sections -fdata-sections -Wl,--gc-sections -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/remote_plugin_pkg.c payload/source/sha256.c payload/source/uclibc_static_locks.c -o "$REPO_ROOT/remote/bin/remote_ui" -lpthread -lm
     echo "[-] Building remote_sync (ARM)..."
     "$ARM_CC" -static $NOPIE -Os -s -Wall payload/source/remote_sync.c -o "$REPO_ROOT/remote/bin/remote_sync"
     # The shared-library builds (remote/bin/shared): they link the uClibc-ng that the remote's
@@ -419,7 +436,7 @@ build_remote() {
         uclibc_version_of "$ARM_CC" > "$REPO_ROOT/remote/bin/shared/libc"
         echo "[-] Shared C library of the remote image: uClibc-ng $(cat "$REPO_ROOT/remote/bin/shared/libc")"
         ARM_SHARED_FLAGS="$NOPIE -Os -s -Wall -DHARMONY_EXTERNAL_TEXT -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,--hash-style=sysv -Wl,-z,now"
-        "$ARM_CC" $ARM_SHARED_FLAGS -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/sha256.c -o "$REPO_ROOT/remote/bin/shared/remote_ui" -lpthread -lm
+        "$ARM_CC" $ARM_SHARED_FLAGS -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/remote_plugin_pkg.c payload/source/sha256.c -o "$REPO_ROOT/remote/bin/shared/remote_ui" -lpthread -lm
         "$ARM_CC" $ARM_SHARED_FLAGS payload/source/remote_sync.c -o "$REPO_ROOT/remote/bin/shared/remote_sync"
         # nothing beyond what the root file system has (its NEEDED check covers the same list)
         for b in remote_ui remote_sync; do
@@ -450,10 +467,23 @@ build_remote() {
         fi
         echo "[!] Theme build failed; packaging themes from an earlier build, if any (they may not match this build)." >&2
     fi
+    # Only the firmware's themes go into the update: a theme without manifest.json (Colourful,
+    # Original) or with "bundled": true (their colour variants). A theme whose manifest.json has
+    # no "bundled" (Dark, Light) is a plugin only, installed from the remote plugin catalog; it
+    # is still built for the screen preview and the simulator. A remote keeps the copy an older
+    # update installed (RPLUGIN_OTA_THEME_SYNC_SH only touches the themes of the package).
     rm -rf "$REPO_ROOT/remote/bin/themes"
     if [ -d "$REPO_ROOT/build/tmp/remote-themes" ]; then
-        cp -R "$REPO_ROOT/build/tmp/remote-themes" "$REPO_ROOT/remote/bin/themes"
-        cp -R "$REPO_ROOT/build/tmp/remote-themes" "$REPO_ROOT/build/tmp/remote_ota_pkg/themes"
+        mkdir -p "$REPO_ROOT/remote/bin/themes"
+        for theme in "$REPO_ROOT/build/tmp/remote-themes"/*/; do
+            [ -d "$theme" ] || continue
+            if [ -f "$theme/manifest.json" ] && ! grep -q '"bundled": *true' "$theme/manifest.json"; then
+                echo "[-] Theme $(basename "$theme") is a plugin only: not in the remote update"
+                continue
+            fi
+            cp -R "${theme%/}" "$REPO_ROOT/remote/bin/themes/"
+        done
+        cp -R "$REPO_ROOT/remote/bin/themes" "$REPO_ROOT/build/tmp/remote_ota_pkg/themes"
     fi
     tar -czf "$REPO_ROOT/remote/bin/remote_ui.ota.gz" -C "$REPO_ROOT/build/tmp/remote_ota_pkg" .
     check_remote_ota_size "$REPO_ROOT/remote/bin/remote_ui.ota.gz"

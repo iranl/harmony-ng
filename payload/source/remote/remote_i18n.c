@@ -10,7 +10,7 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_ACTIVITIES */
     { "Activities", "Aktivitaeten", "Activites", "Activiteiten", "Actividades", "Attivita", "פעילויות" },
     /* STR_DEVICES */
-    { "Devices", "Geraete", "Dispositifs", "Apparaten", "Dispositivos", "Dispositivi", "מכשירים" },
+    { "Devices", "Geraete", "Appareils", "Apparaten", "Dispositivos", "Dispositivi", "מכשירים" },
     /* STR_COMMANDS */
     { "Commands", "Befehle", "Commandes", "Opdrachten", "Comandos", "Comandi", "פקודות" },
     /* STR_SETTINGS */
@@ -32,12 +32,12 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "No activities", "Keine Aktivitaeten", "Aucune activite", "Geen activiteiten", "Sin actividades", "Nessuna attivita", "אין פעילויות" },
     /* STR_SYNCING_WITH_HUB */
     { "Syncing with Hub...", "Synchronisiere...", "Sync avec le Hub...", "Synchroniseren...", "Sincronizando...", "Sincronizzazione...", "מסנכרן עם הרכזת..." },
-    /* STR_CONFIRM_PRESS_OK */
-    { "Press OK to confirm", "Bestaetigen? OK", "Confirmer? appuyez OK", "Bevestigen? druk OK", "Confirmar? pulse OK", "Conferma? premi OK", "לאשר? לחץ OK" },
+    /* STR_TAP_AGAIN_TO_CONFIRM: a switch or power off armed by a tap */
+    { "Tap again to confirm", "Erneut tippen", "Touchez encore", "Tik nogmaals", "Toca de nuevo", "Tocca ancora", "הקש שוב לאישור" },
     /* STR_ACTIVE */
     { "Active", "Aktiv", "Actif", "Actief", "Activo", "Attivo", "פעיל" },
-    /* STR_PRESS_OK_TO_CONFIRM */
-    { "Press OK or tap to confirm", "OK oder tippen zum Bestaetigen", "Appuyez OK pour confirmer", "Druk OK om te bevestigen", "Pulse OK para confirmar", "Premi OK per confermare", "לחץ OK או גע לאישור" },
+    /* STR_PRESS_KEY_TO_CONFIRM: armed by a key; %s is the key that selects (nav_key_label()) */
+    { "Press %s to confirm", "%s zum Bestaetigen", "%s pour confirmer", "%s om te bevestigen", "%s para confirmar", "%s per confermare", "לחץ %s לאישור" },
 
     /* STR_SWITCHING_ACTIVITY */
     { "Switching activity", "Aktivitaet wechseln", "Changement d'activite", "Activiteit wisselen", "Cambiando actividad", "Cambio attivita", "מחליף פעילות" },
@@ -197,8 +197,6 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Touch keys", "Sensortasten", "Touches capacitives", "Sensorknoppen", "Botones capacitivos", "Tasti capacitivi", "כפתורי מגע" },
     /* STR_TOUCH_SENSITIVITY */
     { "Sensitivity", "Touch-Empfindlichkeit", "Sensibilite tactile", "Aanraakgevoeligheid", "Sensibilidad tactil", "Sensibilita tocco", "רגישות מגע" },
-    /* STR_PHYSICAL_NAV */
-    { "Key navigation", "Physische Tasten-Nav", "Nav par touches", "Fysieke knoppennav.", "Nav botones fisicos", "Nav tasti fisici", "ניווט בכפתורים" },
     /* STR_HAPTIC_FEEDBACK */
     { "Vibration", "Vibration", "Vibration", "Trillen", "Vibracion", "Vibrazione", "רטט" },
 
@@ -266,8 +264,6 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Restoring stock & rebooting...", "Werkseinstellung & Neustart...", "Restauration Logitech...", "Herstellen en herstarten...", "Restaurando y reiniciando...", "Ripristino e riavvio...", "משחזר למקור ומאתחל..." },
     /* STR_NOTICE_LANG_CHANGED */
     { "Language changed", "Sprache geaendert", "Langue modifiee", "Taal gewijzigd", "Idioma cambiado", "Lingua modificata", "השפה שונתה" },
-    /* STR_NOTICE_PHYSICAL_NAV_KEYS: the keys that drive the screen with Physical Button Nav on */
-    { "+/-: move, top bulb: select", "+/-: bewegen, obere Lampe: waehlen", "+/-: deplacer, ampoule haut: choisir", "+/-: bewegen, bovenste lamp: kiezen", "+/-: mover, bombilla superior: elegir", "+/-: muovi, lampadina in alto: scegli", "+/-: תזוזה, נורה עליונה: בחירה" },
     /* STR_KEY_HINT_TITLE */
     { "Remote shortcuts", "Navigation geaendert", "Navigation deplacee", "Navigatie verplaatst", "Navegacion movida", "Navigazione spostata", "ניווט בשלט" },
     /* STR_KEY_HINT_ACTIVITIES */
@@ -392,6 +388,8 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Your settings will be saved.", "Your settings will be saved.", "Your settings will be saved.", "Your settings will be saved.", "Your settings will be saved.", "Your settings will be saved.", "יישמרו לאחר ההפעלה." },
     /* STR_DETAIL_DEVICE_REBOOTS_IN_A_FEW_SECONDS */
     { "This takes a few seconds.", "This takes a few seconds.", "This takes a few seconds.", "This takes a few seconds.", "This takes a few seconds.", "This takes a few seconds.", "השלט יאתחל בעוד כמה שניות." },
+    /* STR_DETAIL_BATTERY_NO_FULL_RESTART */
+    { "On battery: no full restart.", "Akku: kein voller Neustart.", "Batterie: redemarrage partiel.", "Batterij: geen volle herstart.", "Con bateria: reinicio parcial.", "A batteria: riavvio parziale.", "בסוללה: ללא אתחול מלא." },
     /* STR_DETAIL_SUSPEND_TO_RAM */
     { "Deep sleep", "Deep sleep", "Deep sleep", "Deep sleep", "Deep sleep", "Deep sleep", "כניסה לשינה" },
     /* STR_DETAIL_SUSPENDS_LINUX_KERNEL_TO_RAM */
@@ -480,9 +478,21 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Off", "AUS", "INACTIF", "UIT", "NO", "NO", "כבוי" },
     /* STR_HOME_KEY */
     { "Home key", "Home-Taste", "Touche Accueil", "Home-toets", "Tecla Inicio", "Tasto Home", "כפתור הבית" },
+    /* STR_DEVICES_KEY */
+    { "Devices key", "Geraete-Taste", "Touche Appareils", "Apparaten-toets", "Tecla Dispositivos", "Tasto Dispositivi", "כפתור מכשירים" },
 
     /* STR_KEY_HINT_HOME_ACTIVITIES */
     { "Home key: activity list", "Home-Taste: Liste", "Touche Accueil: liste", "Home-toets: activiteiten", "Tecla Inicio: actividades", "Tasto Home: attivita", "כפתור הבית: רשימת פעילויות" },
+    /* STR_KEY_HINT_DEVICES_ACTIVITIES */
+    { "Devices key: activity list", "Geraete-Taste: Liste", "Touche Appareils: liste", "Apparaten-toets: activiteiten", "Tecla Dispositivos: actividades", "Tasto Dispositivi: attivita", "כפתור מכשירים: רשימת פעילויות" },
+    /* STR_KEY_HINT_HOME_DEVICES */
+    { "Home key: all devices", "Home-Taste: alle Geraete", "Touche Accueil: appareils", "Home-toets: apparaten", "Tecla Inicio: todos", "Tasto Home: tutti", "כפתור הבית: כל המכשירים" },
+    /* STR_KEY_HINT_STAR */
+    { "Star key: activity list", "Stern-Taste: Liste", "Touche Etoile: liste", "Ster-toets: lijst", "Tecla Estrella: lista", "Tasto Stella: elenco", "כפתור כוכב: רשימת פעילויות" },
+    /* STR_KEY_HINT_MENU_STAR */
+    { "Gear or hold Star: menu", "Zahnrad/Halten: Menue", "Engrenage/maintien: menu", "Tandwiel/vasthouden: menu", "Engranaje/mantener: menu", "Ingranaggio/tieni: menu", "גלגל שיניים או החזק כוכב" },
+    /* STR_ORIGINAL_MENU_HINT_STAR */
+    { "Footer or hold Star: menu", "Fussleiste/Halten: Menue", "Pied/maintien: menu", "Voetbalk/vasthouden: menu", "Pie/mantener: menu", "Barra/tieni: menu", "תפריט: למטה או לחיצה ארוכה על כוכב" },
     /* STR_ACTIVITY_OVERVIEW */
     { "Activity", "Aktivitaet", "Activite", "Activiteit", "Actividad", "Attivita", "פעילות" },
     /* STR_WAIT_FOR_HUB */
@@ -521,7 +531,127 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_ORIGINAL_GESTURE_PAGE */
     { "Gestures", "Gesten", "Gestes", "Gebaren", "Gestos", "Gesti", "מחוות" },
     /* STR_SNAP_ROWS */
-    { "Snap to rows", "Zeilen einrasten", "Aligner sur lignes", "Uitlijnen op rijen", "Ajustar a filas", "Allinea alle righe", "הצמדה לשורות" },
+    { "Snap to rows", "Zeilen einrasten", "Aligner sur lignes", "Uitlijnen op rijen", "Ajustar a filas", "Allinea alle righe", "הצמדה לשורות" },    /* STR_IR_LEARN */
+    { "Learn infrared", "Infrarot lernen", "Apprendre infrarouge", "Infrarood leren", "Aprender infrarrojo", "Apprendi infrarossi", "לימוד אינפרא-אדום" },
+    /* STR_IR_LEARN_UNAVAILABLE */
+    { "This remote cannot learn infrared", "Diese Fernbedienung kann kein Infrarot lernen", "Cette telecommande ne peut pas apprendre", "Deze afstandsbediening kan niet leren", "Este mando no puede aprender", "Questo telecomando non puo apprendere", "השלט הזה לא יכול ללמוד אינפרא-אדום" },
+    /* STR_IR_LEARN_POINT */
+    { "Point another remote at this one", "Andere Fernbedienung hierauf richten", "Pointez une autre telecommande ici", "Richt een andere afstandsbediening hierop", "Apunte otro mando hacia este", "Punta un altro telecomando verso questo", "כוונו שלט אחר אל השלט הזה" },
+    /* STR_IR_LEARN_PRESS_ONCE */
+    { "and press a key once", "und eine Taste einmal druecken", "et appuyez une fois sur une touche", "en druk een keer op een toets", "y pulse una tecla una vez", "e premi un tasto una volta", "ולחצו פעם אחת על מקש" },
+    /* STR_IR_LEARN_PRESS_AGAIN */
+    { "Received: press the same key again", "Empfangen: dieselbe Taste noch einmal", "Recu: appuyez encore sur la meme touche", "Ontvangen: druk nog eens op dezelfde toets", "Recibido: pulse la misma tecla otra vez", "Ricevuto: premi di nuovo lo stesso tasto", "התקבל: לחצו שוב על אותו מקש" },
+    /* STR_IR_LEARN_WEAK */
+    { "Too weak or too short: come closer", "Zu schwach oder zu kurz: naeher heran", "Trop faible ou trop court: rapprochez", "Te zwak of te kort: kom dichterbij", "Muy debil o corto: acerquese", "Troppo debole o breve: avvicinati", "חלש או קצר מדי: התקרבו" },
+    /* STR_IR_LEARN_SECONDS */
+    { "%d s left", "Noch %d s", "Encore %d s", "Nog %d s", "Quedan %d s", "Ancora %d s", "נותרו %d שניות" },
+    /* STR_IR_LEARN_LEARNED */
+    { "Code learned", "Code gelernt", "Code appris", "Code geleerd", "Codigo aprendido", "Codice appreso", "הקוד נלמד" },
+    /* STR_IR_LEARN_DETAILS */
+    { "%u kHz, %u frames, %u ms", "%u kHz, %u Rahmen, %u ms", "%u kHz, %u trames, %u ms", "%u kHz, %u frames, %u ms", "%u kHz, %u tramas, %u ms", "%u kHz, %u frame, %u ms", "%u קה\"ץ, %u מסגרות, %u מ\"ש" },
+    /* STR_IR_LEARN_SEND */
+    { "Send from this remote", "Von hier senden", "Envoyer depuis ici", "Vanaf hier zenden", "Enviar desde aqui", "Invia da qui", "שליחה מהשלט הזה" },
+    /* STR_IR_LEARN_AGAIN */
+    { "Learn again", "Neu lernen", "Apprendre a nouveau", "Opnieuw leren", "Aprender de nuevo", "Apprendi di nuovo", "ללמוד שוב" },
+    /* STR_IR_LEARN_SAVE */
+    { "Save to Hub", "Im Hub speichern", "Enregistrer sur le Hub", "Opslaan op Hub", "Guardar en el Hub", "Salva sull'Hub", "שמירה ברכזת" },
+    /* STR_IR_LEARN_SAVING */
+    { "Sending to the Hub...", "Wird an den Hub gesendet...", "Envoi au Hub...", "Wordt naar Hub gestuurd...", "Enviando al Hub...", "Invio all'Hub...", "שולח לרכזת..." },
+    /* STR_IR_LEARN_SAVED */
+    { "Sent: add it to a device in the web UI", "Gesendet: in der Web-UI einem Geraet zuweisen", "Envoye: ajoutez-le a un appareil (WebUI)", "Verzonden: voeg toe aan apparaat (WebUI)", "Enviado: anadalo a un equipo (WebUI)", "Inviato: aggiungilo a un dispositivo (WebUI)", "נשלח: הוסיפו אותו למכשיר בממשק האינטרנט" },
+    /* STR_IR_LEARN_SAVED_LATER */
+    { "Kept here: sent when the Hub is back", "Hier gespeichert: folgt, wenn der Hub da ist", "Garde ici: envoye au retour du Hub", "Hier bewaard: volgt als Hub terug is", "Guardado aqui: se envia al volver el Hub", "Salvato qui: inviato al ritorno dell'Hub", "נשמר כאן: יישלח כשהרכזת תחזור" },
+    /* STR_IR_LEARN_TIMEOUT */
+    { "No signal received", "Kein Signal empfangen", "Aucun signal recu", "Geen signaal ontvangen", "No se recibio senal", "Nessun segnale ricevuto", "לא התקבל אות" },
+    /* STR_IR_LEARN_FAILED */
+    { "Learning failed", "Lernen fehlgeschlagen", "Echec de l'apprentissage", "Leren mislukt", "Fallo al aprender", "Apprendimento non riuscito", "הלימוד נכשל" },
+    /* STR_IR_LEARN_NO_RECEIVER */
+    { "The infrared receiver gives no signal", "Der Infrarot-Empfaenger liefert kein Signal", "Le recepteur infrarouge ne donne rien", "De infraroodontvanger geeft geen signaal", "El receptor infrarrojo no da senal", "Il ricevitore infrarossi non da segnale", "מקלט האינפרא-אדום לא נותן אות" },
+    /* STR_IR_LEARN_SEND_FAILED */
+    { "Could not send", "Senden nicht moeglich", "Envoi impossible", "Kan niet zenden", "No se pudo enviar", "Invio non riuscito", "לא ניתן לשלוח" },
+    /* STR_IR_LEARN_DONE */
+    { "Done", "Fertig", "Termine", "Klaar", "Listo", "Fatto", "סיום" },
+    /* STR_APPS: the Apps picker of remote plugins (docs/REMOTE_PLUGINS.md) */
+    { "Apps", "Apps", "Apps", "Apps", "Apps", "App", "אפליקציות" },
+    /* STR_APPS_NONE */
+    { "No apps installed", "Keine Apps installiert", "Aucune app installee", "Geen apps geinstalleerd", "No hay apps instaladas", "Nessuna app installata", "אין אפליקציות מותקנות" },
+    /* STR_APP_FAILED */
+    { "The app stopped", "Die App wurde beendet", "L'app s'est arretee", "De app is gestopt", "La app se detuvo", "L'app si e fermata", "האפליקציה נעצרה" },
+    /* STR_CAT_APPS_DESC: the Apps row of Settings, shown while apps are installed */
+    { "Games and tools", "Spiele und Werkzeuge", "Jeux et outils", "Spellen en hulpmiddelen", "Juegos y herramientas", "Giochi e strumenti", "משחקים וכלים" },
+    /* STR_PRESS_AGAIN_TO_RESEND_OFF: Off while no activity runs (#534): a second press sends the power offs again */
+    { "Press again to resend Off", "Erneut druecken: Aus senden", "Appuyer encore: renvoyer Off", "Druk nogmaals: Uit opnieuw", "Pulsa de nuevo: reenviar Off", "Premi ancora: reinvia Off", "לחץ שוב לשליחת כיבוי חוזרת" },
+    /* STR_SENDING_POWER_OFF_AGAIN */
+    { "Sending power off again", "Sende Ausschalten erneut", "Renvoi de l'extinction", "Uitschakelen opnieuw", "Reenviando apagado", "Reinvio spegnimento", "שולח כיבוי שוב" },
+    /* STR_TAP_AGAIN_TO_RESTART: the running activity's tile, long pressed: a tap then restarts it (#534) */
+    { "Tap again to restart", "Erneut tippen: Neustart", "Touchez encore: redemarrer", "Tik nogmaals: herstarten", "Toca de nuevo: reiniciar", "Tocca ancora: riavvia", "הקש שוב להפעלה מחדש" },
+    /* STR_PRESS_AGAIN_TO_RESTART */
+    { "Press again to restart", "Erneut druecken: Neustart", "Appuyer encore: redemarrer", "Druk nogmaals: herstarten", "Pulsa de nuevo: reiniciar", "Premi ancora: riavvia", "לחץ שוב להפעלה מחדש" },
+    /* STR_RESTARTING_ACTIVITY */
+    { "Restarting activity", "Aktivitaet neu starten", "Redemarrage activite", "Activiteit herstarten", "Reiniciando actividad", "Riavvio attivita", "מפעיל את הפעילות מחדש" },
+    /* STR_STEP_WAITING: the step of a running switch: sent, its result is waited for */
+    { "Waiting for an answer", "Warte auf Antwort", "Attend une reponse", "Wacht op antwoord", "Espera respuesta", "Attende risposta", "ממתין לתשובה" },
+    /* STR_STEP_SENT */
+    { "Sent", "Gesendet", "Envoye", "Verzonden", "Enviado", "Inviato", "נשלח" },
+    /* STR_STEP_ACKED: the device, or its transport, said it took the command */
+    { "Received", "Empfangen", "Recu", "Ontvangen", "Recibido", "Ricevuto", "התקבל" },
+    /* STR_STEP_VERIFIED: the device's state shows the result */
+    { "Confirmed", "Bestaetigt", "Confirme", "Bevestigd", "Confirmado", "Confermato", "אושר" },
+    /* STR_STEP_SKIPPED */
+    { "Skipped", "Uebersprungen", "Ignore", "Overgeslagen", "Omitido", "Saltato", "דולג" },
+    /* STR_STEP_FAILED */
+    { "Failed", "Fehlgeschlagen", "Echec", "Mislukt", "Fallo", "Non riuscito", "נכשל" },
+    /* STR_STEP_ASK: the step failed and the Hub asks what to do; the question is answered in an app */
+    { "Failed: answer in the app", "Fehler: Antwort in der App", "Echec : repondez dans l'app", "Mislukt: antwoord in de app", "Fallo: responda en la app", "Errore: rispondi nell'app", "נכשל: ענה באפליקציה" },
+    /* STR_WHY_ALREADY_ON */
+    { "already on", "schon an", "deja allume", "al aan", "ya encendido", "gia acceso", "כבר פועל" },
+    /* STR_WHY_ALREADY_OFF */
+    { "already off", "schon aus", "deja eteint", "al uit", "ya apagado", "gia spento", "כבר כבוי" },
+    /* STR_WHY_ALREADY_SET */
+    { "already set", "schon gewaehlt", "deja choisie", "al gekozen", "ya elegida", "gia scelto", "כבר נבחר" },
+    /* STR_WHY_NO_ANSWER */
+    { "no answer", "keine Antwort", "pas de reponse", "geen antwoord", "sin respuesta", "nessuna risposta", "אין תשובה" },
+    /* STR_WHY_NOT_CONNECTED */
+    { "not connected", "nicht verbunden", "non connecte", "niet verbonden", "sin conexion", "non connesso", "לא מחובר" },
+    /* STR_WHY_REFUSED */
+    { "refused", "abgelehnt", "refuse", "geweigerd", "rechazado", "rifiutato", "נדחה" },
+    /* STR_WHY_NOT_CONFIRMED: the device's state says otherwise */
+    { "not confirmed", "nicht bestaetigt", "non confirme", "niet bevestigd", "no confirmado", "non confermato", "לא אושר" },
+    /* STR_FIX_LOADING: the list of single fixes of Help */
+    { "Checking the devices...", "Pruefe die Geraete...", "Controle des appareils...", "Apparaten controleren...", "Comprobando dispositivos...", "Controllo i dispositivi...", "בודק את המכשירים..." },
+    /* STR_FIX_ALL: the first row: the whole Help */
+    { "Everything", "Alles", "Tout", "Alles", "Todo", "Tutto", "הכול" },
+    /* STR_FIX_ALL_HINT */
+    { "Send all commands again", "Alle Befehle erneut senden", "Renvoyer les commandes", "Alle opdrachten opnieuw", "Reenviar los comandos", "Reinvia tutti i comandi", "שליחת כל הפקודות שוב" },
+    /* STR_FIX_POWER: a fix that switches the device on, before its hint */
+    { "Switch on", "Einschalten", "Allumer", "Aanzetten", "Encender", "Accendi", "הפעלה" },
+    /* STR_FIX_IS_OFF */
+    { "it is off", "ist aus", "il est eteint", "staat uit", "esta apagado", "e spento", "כבוי" },
+    /* STR_FIX_ON_INPUT: %s is the input the device is on */
+    { "on %s", "auf %s", "sur %s", "op %s", "en %s", "su %s", "על %s" },
+    /* STR_FIX_UNKNOWN */
+    { "state unknown", "Zustand unbekannt", "etat inconnu", "status onbekend", "estado desconocido", "stato sconosciuto", "מצב לא ידוע" },
+    /* STR_FIX_SENDING */
+    { "Sending...", "Sende...", "Envoi...", "Verzenden...", "Enviando...", "Invio...", "שולח..." },
+    /* STR_FIX_NO_LIST: the Hub answered, but its list of single fixes did not come */
+    { "The list of fixes could not be loaded", "Die Liste konnte nicht geladen werden", "La liste n'a pas pu etre chargee", "De lijst kon niet worden geladen", "No se pudo cargar la lista", "Impossibile caricare l'elenco", "לא ניתן היה לטעון את הרשימה" },
+    /* STR_HA_AWAY: the Hub's Home Assistant bridge is not connected */
+    { "Home Assistant not connected", "Home Assistant nicht verbunden", "Home Assistant non connecte",
+      "Home Assistant niet verbonden", "Home Assistant no conectado", "Home Assistant non connesso",
+      "Home Assistant לא מחובר" },
+    /* STR_HA_NOT_SENT: the Hub refused a value */
+    { "Not sent", "Nicht gesendet", "Non envoye", "Niet verzonden", "No enviado", "Non inviato", "לא נשלח" },
+    /* STR_HOME_ASSISTANT: the device list's row for the Home Assistant devices */
+    { "Home Assistant", "Home Assistant", "Home Assistant", "Home Assistant", "Home Assistant",
+      "Home Assistant", "Home Assistant" },
+    /* STR_HA_BY_AREA: shows the Home Assistant groups by area */
+    { "Group by area", "Nach Bereich", "Par piece", "Per ruimte", "Por zona", "Per area", "קיבוץ לפי אזור" },
+    /* STR_HA_BY_DOMAIN: shows the Home Assistant groups by domain (the default) */
+    { "Group by type", "Nach Typ", "Par type", "Per type", "Por tipo", "Per tipo", "קיבוץ לפי סוג" },
+    /* STR_HA_NO_AREA: the group of the devices without an area */
+    { "No area", "Kein Bereich", "Sans piece", "Geen ruimte", "Sin zona", "Nessuna area", "ללא אזור" },
+    /* STR_HA_ROOM: before the temperature of a thermostat's room, "Room 21.5°"; short */
+    { "Room", "Raum", "Piece", "Kamer", "Ambiente", "Ambiente", "חדר" },
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */

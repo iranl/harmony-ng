@@ -362,6 +362,34 @@ class RemoteScript(unittest.TestCase):
             self.assertTrue((self.s.root / rel).exists(), f"{rel} was removed")
         self.assertEqual(self.s.call_log(), [])
 
+    def test_kernel6_under_ubootng_writes_the_stock_kernel_to_linux(self):
+        """under U-Boot-NG "kernel" holds U-Boot-NG: the stock kernel goes to the volume layout.sh
+        stockdev names ("linux"), then layout.sh back; U-Boot-NG stays"""
+        import hashlib
+        self.s.env["FAKE_UNAME_R"] = "6.18.65-harmony"
+        stock = b"stock kernel " * 100
+        k6 = self.s.root / "mnt" / "data" / "kernel6"
+        k6.mkdir(parents=True)
+        (k6 / "stock.uImage").write_bytes(stock)
+        (k6 / "stock.uImage.md5").write_text(hashlib.md5(stock).hexdigest() + "\n")
+        dev = self.s.base / "dev"
+        dev.mkdir()
+        (dev / "kernel").write_bytes(b"U-Boot-NG")
+        (dev / "linux").write_bytes(b"6.18 kernel")
+        calls = self.s.base / "layout_calls"
+        (k6 / "layout.sh").write_text(f"""echo "$1" >> '{calls}'
+case "$1" in stockdev) echo '{dev}/linux' ;; show) echo ubootng ;; esac
+""")
+        ubi = self.s.base / "stub" / "ubiupdatevol"
+        ubi.write_text('#!/bin/sh\ncat "$2" > "$1"\n')
+        ubi.chmod(0o755)
+        res = self.s.run("--confirm", "--no-reboot")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual((dev / "linux").read_bytes(), stock)
+        self.assertEqual((dev / "kernel").read_bytes(), b"U-Boot-NG", "U-Boot-NG stays")
+        self.assertEqual(calls.read_text().split(), ["stockdev", "show", "back"])
+        self.assertTrue((self.s.root / "data" / "factory_reset_pending").exists())
+
 
 TOOL_HELP = subprocess.run([sys.executable, str(REPO_DIR / "tools" / "factory_reset.py"), "--help"],
                            capture_output=True, text=True, timeout=30).stdout
@@ -562,10 +590,12 @@ esac
         kit.mkdir()
         (kit / "deploy_remote.py").write_bytes((REPO_DIR / "remote" / "deploy_remote.py").read_bytes())
         # when deploy_remote.py imports tools/ssh_hostkeys.py, a release bundle ships it in tools/
-        hostkeys = REPO_DIR / "tools" / "ssh_hostkeys.py"
-        if hostkeys.is_file():
-            (kit / "tools").mkdir()
-            (kit / "tools" / "ssh_hostkeys.py").write_bytes(hostkeys.read_bytes())
+        # (and the modules deploy_remote.py imports from there, as the release bundle has them)
+        for name in ("ssh_hostkeys.py", "ssh_session.py"):
+            module = REPO_DIR / "tools" / name
+            if module.is_file():
+                (kit / "tools").mkdir(exist_ok=True)
+                (kit / "tools" / name).write_bytes(module.read_bytes())
         (kit / "factory_reset.sh").write_text("")
         res = subprocess.run([sys.executable, str(kit / "deploy_remote.py"), "--factory-reset"],
                              input="RESET\n", env=dict(self.env, FAKE_MACHINE="armv5tejl"),

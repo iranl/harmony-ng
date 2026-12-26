@@ -4,7 +4,10 @@ builds the 10 MB data + cache image (or refuses a backup without one)."""
 
 from __future__ import annotations
 
+import contextlib
+import io
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -85,6 +88,15 @@ class FakeHub:
 
     def push(self, local, remote):
         self.pushed.append(remote)
+
+    def mtd_if_any(self, name):
+        """as the real Hub: the partition when it has one (the test's mtd), else an empty string"""
+        mtd = getattr(self, "mtd", None)
+        return mtd(name) if mtd else ""
+
+    def led(self, value):
+        """The front light the tool sets (Hub.led), kept in order"""
+        self.__dict__.setdefault("leds", []).append(value)
 
     def close(self):
         self.cmds.append("(session closed)")
@@ -205,6 +217,10 @@ class LocalHub:
         (self.bin / "ls").write_text(LS_WITHOUT_R)
         (self.bin / "ls").chmod(0o755)
 
+    def led(self, value):
+        """The front light the tool sets (Hub.led), kept in order"""
+        self.__dict__.setdefault("leds", []).append(value)
+
     def run(self, remote, check=True, timeout=600):
         import os
         import subprocess
@@ -213,10 +229,11 @@ class LocalHub:
             return self.free() if callable(self.free) else self.free + "\n"
         if remote.startswith("walk()"):
             env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}")
-            cmd = remote
+            cmd = remote.replace("'/data'", f"'{self.root}/data'")
             for prefix in ("/data/", "/mnt/", "/usr/", "/opt/"):
                 cmd = cmd.replace(f"'{prefix}", f"'{self.root}{prefix}")
-            return subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, env=env, check=False).stdout
+            out = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, env=env, check=False).stdout
+            return out.replace(str(self.root), "")   # the paths as on the Hub
         return ""
 
     def push(self, local, remote):
@@ -262,9 +279,19 @@ class RoomCheck(unittest.TestCase):
             (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * (3000 * 1024))
             inst = ik.Installer(LocalHub(root, free="2400"), root, root, None, root / "bk")
             inst.rescue_bb = None
+            plugin = root / "data/harmony/plugins/my plugin"
+            plugin.mkdir(parents=True)
+            (plugin / "tool").write_bytes(b"p" * 300 * 1024)
+            (root / "data/harmony/devices.json").write_text("{}")
             with self.assertRaises(SystemExit) as ctx:   # 2400 + 600 < 3256
                 inst.from_stock_room()
-            self.assertIn("Nothing was changed", str(ctx.exception))
+            # what was counted, what is short of it, and what else is big (without what is counted)
+            said = str(ctx.exception)
+            for words in ("needs 3256 KB", "2400 KB are free", "can remove (1200 KB) free about 600 KB",
+                          "256 KB are missing", "Nothing was changed",
+                          "in /data:\n    300 KB  /data/harmony/plugins/my plugin/tool\n      1 KB  /data/harmony/devices.json\n"):
+                self.assertIn(words, said)
+            self.assertNotIn("USB stick", said)
             inst = ik.Installer(LocalHub(root, free="2700"), root, root, None, root / "bk")
             self.assertEqual(inst.from_stock_room(), 3256)   # 2700 + 600 >= 3256
 
@@ -391,8 +418,10 @@ class RoomCheck(unittest.TestCase):
 
 
 class WriteKernel(unittest.TestCase):
-    def run_flash(self, rc: str, incomplete: bool = False, staged_root: str = ""):
+    def run_flash(self, rc: str, incomplete: bool = False, staged_root: str = "", ng_layout: bool = False,
+                  keep_ubootng: bool = False):
         import subprocess
+        parts = {"kernel": "/dev/mtd3"} if ng_layout else {"kernel": "/dev/mtd1", "kernel2": "/dev/mtd2"}
 
         class Flash(FakeHub):
             def run(self, remote, check=True, timeout=600):
@@ -406,10 +435,14 @@ class WriteKernel(unittest.TestCase):
                 return ""
 
             def mtd(self, name):
-                return {"kernel": "/dev/mtd1", "kernel2": "/dev/mtd2"}[name]
+                return parts[name]
+
+            def mtd_if_any(self, name):
+                return parts.get(name, "")
         hub = Flash()
         with tempfile.TemporaryDirectory() as d:
             inst = ik.Installer(hub, pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
+            inst.keep_ubootng = keep_ubootng
             err = None
             import contextlib
             import io
@@ -428,6 +461,25 @@ class WriteKernel(unittest.TestCase):
         self.assertIsNone(err)
         self.assertTrue(any(c.startswith("rm -f /tmp/harmony_kernel_incomplete /data/harmony/kernel_retry")
                             for c in hub.cmds), hub.cmds)
+
+    def test_both_stock_kernel_partitions(self):
+        hub, _err = self.run_flash("0")
+        self.assertTrue(any(re.search(r"flash-image \S+ /dev/mtd1 /dev/mtd2 2>&1", c) for c in hub.cmds), hub.cmds)
+
+    def test_stock_under_uboot_ng_writes_behind_it(self):
+        # the stock system under U-Boot-NG: both stock partitions, the kernel behind U-Boot-NG
+        hub, err = self.run_flash("0", keep_ubootng=True)
+        self.assertIsNone(err)
+        self.assertTrue(any(re.search(r"flash-image --keep-ubootng \S+ /dev/mtd1 /dev/mtd2 2>&1", c) for c in hub.cmds),
+                        hub.cmds)
+        hub, _err = self.run_flash("0")
+        self.assertFalse(any("--keep-ubootng" in c for c in hub.cmds), hub.cmds)
+
+    def test_uboot_ng_layout_one_kernel_partition(self):
+        # booted by U-Boot-NG: one "kernel" partition, no "kernel2"
+        hub, err = self.run_flash("0", ng_layout=True)
+        self.assertIsNone(err)
+        self.assertTrue(any(re.search(r"flash-image \S+ /dev/mtd3  2>&1", c) for c in hub.cmds), hub.cmds)
 
     def test_nothing_written(self):
         hub, err = self.run_flash("3")
@@ -450,7 +502,8 @@ class WriteKernel(unittest.TestCase):
         # the old 6.18 kernel's init would write a staged root at its next boot
         hub, err = self.run_flash("3", staged_root="/cache/kernel6/rootfs.sqfs")
         self.assertIn("started again", err)
-        self.assertTrue(any(c.startswith("rm -f '/cache/kernel6/rootfs.sqfs'") for c in hub.cmds), hub.cmds)
+        self.assertTrue(any(c.startswith("rm -f '/cache/kernel6/rootfs.sqfs' '/cache/kernel6/rootfs.sqfs.kernel'")
+                            for c in hub.cmds), hub.cmds)
         self.assertTrue(any("init.sh start" in c for c in hub.cmds), "the services run again")
         _hub, err = self.run_flash("127")
         self.assertIn("wrote nothing", err, "hub_util did not run: nothing written")
@@ -464,6 +517,93 @@ class WriteKernel(unittest.TestCase):
         hub, err = self.run_flash("1")
         self.assertIn("Do not restart", err)
         self.assertTrue(any(c.startswith(": > /tmp/harmony_kernel_incomplete") for c in hub.cmds), hub.cmds)
+
+
+class InstallUbootNg(unittest.TestCase):
+    """--uboot-ng: hub_util ubootng-install, and what its exit code means for the run"""
+    def run_install(self, answer: str):
+        class Hub(FakeHub):
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                return answer if "ubootng-install" in remote else ""
+        hub = Hub()
+        inst = ik.Installer(hub, pathlib.Path("files"), pathlib.Path("scripts"), None, pathlib.Path("bk"))
+        import contextlib
+        import io
+        err = restart = None
+        with contextlib.redirect_stdout(io.StringIO()):
+            try:
+                restart = inst.install_uboot_ng(pathlib.Path("u-boot-ng-hub.uImage"))
+            except SystemExit as e:
+                err = str(e)
+        inst.unsafe.close()
+        return hub, restart, err
+
+    def test_migration_restarts_the_hub(self):
+        hub, restart, err = self.run_install("ubootng-install: done, 29 blocks rewritten and verified. Restart the "
+                                             "Hub (/data/harmony/safe_reboot.sh): it boots through U-Boot-NG\nrc=0\n")
+        self.assertIsNone(err)
+        self.assertTrue(restart)
+        self.assertEqual(hub.pushed, ["/tmp/k6_hub_util", "/tmp/u-boot-ng.uImage"])
+        stop = next(i for i, c in enumerate(hub.cmds) if "killall -9 hub_rf hub_btstack" in c)
+        write = next(i for i, c in enumerate(hub.cmds) if "ubootng-install" in c)
+        self.assertLess(stop, write, "hub_rf shares the SPI bus: stopped before the write")
+        self.assertFalse(any("init.sh start" in c for c in hub.cmds), "the services stay off until the restart")
+
+    def test_newer_uboot_ng_in_place_no_restart(self):
+        hub, restart, err = self.run_install("ubootng-install: U-Boot-NG updated, 2 blocks rewritten and verified\nrc=0\n")
+        self.assertIsNone(err)
+        self.assertFalse(restart)
+        self.assertTrue(any("init.sh start" in c for c in hub.cmds), "the services run again")
+
+    def test_nothing_written(self):
+        """U-Boot-NG is optional: a refusal is a warning and the run goes on (no SystemExit), so
+        install_hub.py deploys Harmony-NG all the same"""
+        hub, restart, err = self.run_install("ubootng-install: this is a Hub Pro 2400 (skin 115)\nrc=3\n")
+        self.assertIsNone(err)
+        self.assertFalse(restart)
+        self.assertTrue(any("init.sh start" in c for c in hub.cmds), "the services run again")
+
+    def test_failed_write(self):
+        for answer in ("ubootng-install: erase failed\nrc=1\n", ""):
+            hub, _restart, err = self.run_install(answer)
+            self.assertIn("Keep the Hub running", err)
+            self.assertIn("cannot finish it", err, "never \"run it again\": the moved kernel is gone")
+            self.assertNotIn("nothing was written", err)
+            self.assertFalse(any("init.sh start" in c for c in hub.cmds))
+
+    def test_earlier_install_cut(self):
+        """exit 4: an earlier run was cut, this one wrote nothing; the services run again"""
+        hub, _restart, err = self.run_install("ubootng-install: an earlier install was cut\nrc=4\n")
+        self.assertIn("was cut", err)
+        self.assertIn("Do not run --uboot-ng again", err)
+        self.assertTrue(any("init.sh start" in c for c in hub.cmds), "the services run again")
+
+    def test_update_in_place_cut(self):
+        """exit 5: only U-Boot-NG was rewritten (kernel and root untouched): run it again, never
+        restart first; never the "cannot finish it" of a first install"""
+        hub, restart, err = self.run_install("ubootng-install: erase failed. U-Boot-NG may be incomplete; the "
+                                             "kernel and root are untouched. Do not restart: run it again\nrc=5\n")
+        self.assertIn("run this tool again with --uboot-ng", err)
+        self.assertIn("Do not restart", err)
+        self.assertNotIn("cannot finish it", err)
+        self.assertFalse(restart)
+
+    def test_light_after_the_write(self):
+        """LED_WRITING for the write; on the paths that go on without a restart the light goes back
+        to hub_daemon's (it writes it only on a change); exit 5 keeps the "do not unplug" light"""
+        for answer, back in (("ubootng-install: U-Boot-NG updated, 2 blocks rewritten and verified\nrc=0\n", True),
+                             ("ubootng-install: this is a Hub Pro 2400 (skin 115)\nrc=3\n", True),
+                             ("ubootng-install: an earlier install was cut\nrc=4\n", True),
+                             ("ubootng-install: erase failed. Do not restart: run it again\nrc=5\n", False)):
+            hub, _restart, _err = self.run_install(answer)
+            self.assertEqual(hub.leds, [ik.LED_WRITING], answer)
+            write = next(i for i, c in enumerate(hub.cmds) if "ubootng-install" in c)
+            steady = [i for i, c in enumerate(hub.cmds) if "/tmp/hub_led_steady" in c]
+            self.assertEqual(bool(steady), back, answer)
+            if back:
+                self.assertGreater(steady[0], write)
+                self.assertLess(steady[0], next(i for i, c in enumerate(hub.cmds) if "init.sh start" in c))
 
 
 class RunAgain(unittest.TestCase):
@@ -536,6 +676,34 @@ class RunAgain(unittest.TestCase):
         self.assertEqual(wrote, [""], "reached the kernel write")
         self.assertNotIn("/cache-import/kernel6/rootfs.sqfs.new", hub.pushed, "the staged image is kept")
         self.assertFalse([c for c in hub.cmds if c.startswith("pull ")], "no second backup")
+
+    def test_a_failed_copy_shows_the_failed_light(self):
+        hub = self.hub("", free="5000")
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        inst.rescue_bb = None
+        for s in ik.RESCUE_SCRIPTS:
+            (self.root / s).write_text("#!/bin/sh\n")
+
+        def push(local, remote):
+            # hub_util goes first, before the services stop (ubootng_in_kernel)
+            if not remote.endswith("hub_util"):
+                raise SystemExit("Error: copy failed")
+        hub.push = push
+        with self.assertRaises(SystemExit), inst.failed_light():
+            inst.from_stock()
+        self.assertEqual(hub.leds[-1], ik.LED_FAILED)
+        # with the services started again the light is theirs
+        inst.start_services()
+        hub.leds.clear()
+        with self.assertRaises(SystemExit), inst.failed_light():
+            raise SystemExit("later")
+        self.assertEqual(hub.leds, [])
+        # nor after the restart (an update of the root file system only writes no kernel)
+        inst.services_down = True
+        with self.assertRaises(SystemExit), inst.failed_light():
+            inst.restart()
+            raise SystemExit("the Hub did not come back")
+        self.assertEqual(hub.leds, [])
 
     def test_stock_run_without_a_complete_backup_backs_up(self):
         # a mark whose backup is not on this PC (deleted, another PC) is no reason to skip it
@@ -862,6 +1030,31 @@ class KernelPackages(unittest.TestCase):
                 import shutil
                 shutil.rmtree(self.root / "hub")
 
+    def test_staged_root_is_tagged_with_its_kernel(self):
+        """init writes the staged root only under the kernel whose uImage data CRC (header bytes
+        24-27) is in rootfs.sqfs.kernel"""
+        import struct
+        hub, k6 = self.sandbox_hub()
+        inst = self.installer(hub)
+        hdr = struct.pack(">I", 0x27051956) + b"\0" * 20 + bytes.fromhex("12ab007f") + b"\0" * 36
+        inst.flash.write_bytes(hdr + b"K" * 100)
+        inst.scripts = self.root / "scripts"
+        inst.scripts.mkdir(exist_ok=True)
+        for name in ik.RESCUE_SCRIPTS:
+            (inst.scripts / name).write_text("#")
+        inst.rescue_bb = None
+        box = k6.parent.parent
+        copy = hub.push
+        hub.push = lambda local, remote: (pathlib.Path(f"{box}{remote}").write_bytes(local)
+                                          if isinstance(local, bytes) else copy(local, remote))
+        with contextlib.redirect_stdout(io.StringIO()):
+            inst.stage("/cache/kernel6", "/cache")
+        self.assertEqual((k6 / "rootfs.sqfs.kernel").read_text(), "12ab007f\n")
+        self.assertEqual((k6 / "rootfs.sqfs").read_bytes(), inst.rootfs.read_bytes())
+        self.assertEqual(ik.kernel_tag(inst.flash), "12ab007f")
+        inst.flash.write_bytes(b"K" * 100)
+        self.assertEqual(ik.kernel_tag(inst.flash), "", "no uImage: no tag")
+
     def test_an_image_staged_by_an_earlier_run_is_marked(self):
         # that run may have stopped before the mark: kpkg-sync would look for the release again
         hub, k6 = self.sandbox_hub()
@@ -1097,6 +1290,12 @@ class RollbackWait(unittest.TestCase):
             rk.wait_restore(Hub(), "123", "b", sleep=sleep, now=lambda: t[0])
         self.assertIn("ended during the write", str(ctx.exception))
         self.assertIn("Do not restart", str(ctx.exception))
+        self.assertIn("serial console", str(ctx.exception))
+        # U-Boot-NG stayed: USB recovery, no serial console
+        with self.assertRaises(SystemExit) as ctx:
+            rk.wait_restore(Hub(), "123", "b", sleep=sleep, now=lambda: t[0], ubootng=True)
+        self.assertIn("U-Boot-NG starts fastboot", str(ctx.exception))
+        self.assertNotIn("serial console", str(ctx.exception))
 
     def test_restarting_then_unreachable_is_no_power_cycle_advice(self):
         # one "written, restarting" answer, then the Hub boots the stock firmware without SSH here
@@ -1136,6 +1335,24 @@ class RollbackWait(unittest.TestCase):
             rk.wait_restore(Hub(), "123", "b", sleep=sleep, now=lambda: t[0])
         self.assertLess(t[0], 60 + 600 + 20)
         self.assertIn("did not restart", str(ctx.exception))
+
+    def test_restart_on_a_stick_system_is_no_failed_restore(self):
+        """U-Boot-NG boots a stick's default system first: the stock firmware is in the flash"""
+        class Hub:
+            cmdline = "console=ttyATH0,115200 harmony.usb=main\n"
+
+            def reachable(self):
+                return True
+
+            def run(self, remote, check=True, timeout=600):
+                return self.cmdline if remote == "cat /proc/cmdline" else "state=gone\nrel=6.18.65-harmony\nnolog=1\n"
+        with self.assertRaises(SystemExit) as ctx:
+            rk.wait_restore(Hub(), "123", "b", sleep=lambda _s: None, now=lambda: 0.0, ubootng=True)
+        self.assertIn("firmware is written", str(ctx.exception))
+        self.assertIn("Unplug the stick", str(ctx.exception))
+        Hub.cmdline = "console=ttyATH0,115200\n"
+        with self.assertRaisesRegex(SystemExit, "did not finish"):
+            rk.wait_restore(Hub(), "123", "b", sleep=lambda _s: None, now=lambda: 0.0, ubootng=True)
 
     def test_alt_hub_answers_stock_after_usb_reboot(self):
         import contextlib
@@ -1359,6 +1576,34 @@ class RollbackAbort(unittest.TestCase):
         self.assertIn("rm -rf /tmp/rb /data/rb", cmds[-1])
         self.assertIn("services are stopped", err.getvalue())
 
+    def test_rollback_on_a_stick_system_stops_nothing(self):
+        import contextlib
+        import io
+        from unittest import mock
+        cmds = []
+
+        class StickHub:
+            def __init__(self, host, key):
+                self.host, self.key = host, key
+
+            def run(self, remote, check=True, timeout=600):
+                cmds.append(remote)
+                return {"uname -r": "6.18.0-harmony\n", "cat /proc/cmdline": "harmony.usb=main\n"}.get(remote, "")
+
+        with tempfile.TemporaryDirectory() as d:
+            bk = pathlib.Path(d)
+            for name, data in (("kernel.bin", b"k"), ("kernel2.bin", b"k"), ("root.bin", b"hsqs" + b"r" * 16), ("hub_util", b"u")):
+                (bk / name).write_bytes(data)
+            with mock.patch.object(rk, "Hub", StickHub), \
+                 mock.patch.object(rk, "find_key", return_value=None), \
+                 mock.patch.object(rk.backup_location, "find", return_value=bk), \
+                 mock.patch.object(sys, "argv", ["rollback_kernel6.py", "10.0.0.1", str(bk), "--hub-util",
+                                                 str(bk / "hub_util"), "--factory-fresh", "--yes"]), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(SystemExit, "Unplug the stick"):
+                    rk.main()
+        self.assertEqual(cmds, ["uname -r", "cat /proc/cmdline"])
+
 
 class UncutPart(unittest.TestCase):
     """From the stop of the Hub's services to its return on the new system, nothing stops the tool
@@ -1378,6 +1623,9 @@ class UncutPart(unittest.TestCase):
 
             def run(self, remote, check=True, timeout=600):
                 return {"uname -r": "6.18.65-harmony", "cat /proc/mtd": NEW_MTD}.get(remote, "")
+
+            def led(self, value):
+                pass
 
         with tempfile.TemporaryDirectory() as d:
             files = pathlib.Path(d)
@@ -1409,7 +1657,7 @@ class UncutPart(unittest.TestCase):
 
 
 class ConfirmPrompt(unittest.TestCase):
-    def _run_main(self, mode_mtd, uname, answer, extra_args=()):
+    def _run_main(self, mode_mtd, uname, answer, extra_args=(), cmdline=""):
         import contextlib
         import io
         from unittest import mock
@@ -1429,6 +1677,8 @@ class ConfirmPrompt(unittest.TestCase):
                     return uname
                 if remote == "cat /proc/mtd":
                     return mode_mtd
+                if remote == "cat /proc/cmdline":
+                    return cmdline
                 return ""
 
         with tempfile.TemporaryDirectory() as d:
@@ -1471,6 +1721,18 @@ class ConfirmPrompt(unittest.TestCase):
         out, asked, proceeded = self._run_main(NEW_MTD, "6.18.65-harmony", "n", extra_args=("--yes",))
         self.assertFalse(asked)
         self.assertTrue(proceeded)
+
+    def test_stick_boot_stops_before_anything(self):
+        """booted from a USB stick: stopped before the question and before the services stop
+        (the update), not at the kernel write with Harmony-NG left stopped"""
+        stick = ('dev:    size   erasesize  name\nmtd0: 01000000 00010000 "flash"\n'
+                 'mtd1: 00010000 00010000 "mfg"\n')
+        with self.assertRaises(SystemExit) as ctx:
+            self._run_main(stick, "6.18.65-harmony", "y", cmdline="console=ttyS0,115200 harmony.usb=main rootwait\n")
+        self.assertIn("USB stick", str(ctx.exception))
+        self.assertIn("Nothing was changed", str(ctx.exception))
+        self.assertTrue(ik.stick_boot("harmony.usb=a"))
+        self.assertFalse(ik.stick_boot("xharmony.usb=a console=ttyS0"))
 
     def test_eoferror_exits_cleanly(self):
         from unittest import mock
@@ -1657,6 +1919,33 @@ class KernelSha256Check(unittest.TestCase):
             self.assertIn('[ "$p" = /cache/bin ] ||', wipe[0], "BusyBox (sync) stays until the restart")
             self.assertEqual(called, ["/cache/k6_flash.uImage"])
 
+    def ubootng_probe(self, name: str, flash_size: int = 1024):
+        """Installer.ubootng_in_kernel on a stock Hub whose "kernel" starts with a uImage of this name"""
+        class Hub(FakeHub):
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                return name if remote == ik.UBOOTNG_PROBE else ""
+
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "harmony-hub-flash.uImage").write_bytes(b"K" * flash_size)
+            return ik.Installer(Hub(), root, root, None, root / "bk").ubootng_in_kernel()
+
+    def test_stock_under_uboot_ng_is_seen(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(self.ubootng_probe("U-Boot-NG"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(self.ubootng_probe("U-Boot-NG v2026.10 hub\n"))   # as hub_util prints it
+        self.assertFalse(self.ubootng_probe("Pimento Kernel Image\n"))   # the stock kernel at 0x10000
+        self.assertFalse(self.ubootng_probe(""))
+
+    def test_a_kernel_too_large_for_behind_uboot_ng_is_refused(self):
+        with self.assertRaises(SystemExit) as e:
+            self.ubootng_probe("U-Boot-NG", flash_size=ik.UBOOTNG_KERNEL_MAX + 1)
+        self.assertIn("Nothing was changed", str(e.exception))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(self.ubootng_probe("U-Boot-NG", flash_size=ik.UBOOTNG_KERNEL_MAX))
+
     def test_from_stock_stops_services_before_backup_and_after_room_check(self):
         events = []
 
@@ -1807,6 +2096,34 @@ class RelocatedHubWait(unittest.TestCase):
                 self.assertEqual(hub.run("echo after"), "after\n")
                 self.assertEqual(log.read_text().splitlines()[-1], "root@192.168.1.127")
 
+    def test_wait_back_stops_when_the_hub_came_back_on_its_stick(self):
+        """U-Boot-NG boots a stick's default system first: the deploy must not go there (.97,
+        2026-12-24: the restart of an install came back on the stick system "main")"""
+        import contextlib
+        import io
+        from unittest import mock
+
+        class StickHub(FakeHub):
+            host = "192.168.1.128"
+            key = None
+
+            def reachable(self):
+                return True
+
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                if remote == "cat /proc/cmdline":
+                    return "console=ttyATH0,115200 mtdparts=spi0.0:16320k(flash)ro,64k(mfg)ro harmony.usb=main\n"
+                return "6.18.65-harmony\n" if remote == "uname -r" else ""
+
+        hub = StickHub()
+        with tempfile.TemporaryDirectory() as d:
+            inst = ik.Installer(hub, pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
+            with mock.patch.object(ik.ssh_hostkeys, "pinned_keys_for_host", return_value=[]), \
+                 mock.patch.object(ik.time, "sleep"), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(SystemExit, "USB stick system"):
+                    inst.wait_back()
+
     def test_wait_back_fails_fast_when_relocated_hub_not_expected_system(self):
         import contextlib
         import io
@@ -1854,6 +2171,36 @@ class RelocatedHubWait(unittest.TestCase):
                 cmd = run_mock.call_args[0][0]
                 self.assertIn("StrictHostKeyChecking=yes", cmd)
                 self.assertNotIn("StrictHostKeyChecking=no", cmd)
+            # a stick system made with --copy-data has the same host key
+            stick_out = good_out + "---CMD---\nconsole=ttyATH0,115200 harmony.usb=main\n"
+            with mock.patch.object(ik.subprocess, "run", return_value=subprocess.CompletedProcess(["ssh"], 0, stick_out, "")):
+                self.assertEqual(
+                    inst._probe_relocated_candidate("192.168.1.127", ["ssh-ed25519 AAAA1"]),
+                    ("stick", "6.18.65-harmony", "192.168.1.127"),
+                )
+
+    def test_wait_back_stops_for_a_stick_system_at_a_new_address(self):
+        import contextlib
+        import io
+        from unittest import mock
+
+        class MovedHub(FakeHub):
+            host = "192.168.1.128"
+            key = None
+
+            def reachable(self):
+                return False
+
+        with tempfile.TemporaryDirectory() as d:
+            inst = ik.Installer(MovedHub(), pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
+            with mock.patch.object(ik.ssh_hostkeys, "pinned_keys_for_host", return_value=["ssh-ed25519 AAAA1"]), \
+                 mock.patch.object(ik.ssh_hostkeys, "record_pinned_keys"), \
+                 mock.patch.object(inst, "_find_relocated_hub", return_value=("stick", "6.18.65-harmony", "192.168.1.127")), \
+                 mock.patch.object(ik.time, "sleep"), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(SystemExit, "USB stick system"):
+                    inst.wait_back()
+
 
 if __name__ == "__main__":
     unittest.main()

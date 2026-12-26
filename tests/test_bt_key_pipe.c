@@ -155,6 +155,8 @@ void set_host_manual_disconnect(const bd_addr_t addr, bool on) { UNUSED(addr); U
 void start_host_reconnect(const bd_addr_t target, int max_attempts) { UNUSED(target); UNUSED(max_attempts); }
 void start_host_reconnect_forced(const bd_addr_t target, int max_attempts) { UNUSED(target); UNUSED(max_attempts); }
 void stop_host_reconnect(void) {}
+void host_try_limit(const bd_addr_t addr, unsigned long secs) { UNUSED(addr); UNUSED(secs); }
+void host_try_renew(const bd_addr_t addr) { UNUSED(addr); }
 void host_reconnect_next(void) {}
 void try_connect_host_addr(const bd_addr_t addr) { UNUSED(addr); }
 void try_connect_host(void) {}
@@ -243,6 +245,9 @@ bool send_host_ps3_code(unsigned int code) { record("ps3 %02x%s", code, g_host_s
 void bt_set_pairing_profile(uint8_t profile) { record("profile %u", profile); }
 void bt_pin_command(const char *cmd) { record("%s", cmd); }
 void bt_pin_pairing_end(void) {}
+void bt_classic_input_poll(void) {}
+void bt_classic_input_pair_start(void) { record("classic_input_pair"); }
+void bt_classic_input_forget(void) { record("classic_input_forget"); }
 #include "../payload/source/hub_btstack/bt_ps3.c"
 #include "../payload/source/hub_btstack/bt_pages.c"
 #include "../payload/source/hub_btstack/bt_cmd.c"

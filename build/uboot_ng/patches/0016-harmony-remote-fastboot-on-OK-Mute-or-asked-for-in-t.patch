@@ -1,0 +1,110 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Harmony-NG <harmony-ng@invalid>
+Date: Wed, 23 Dec 2026 10:59:55 +0000
+Subject: [PATCH] harmony-remote: fastboot on OK + Mute, or asked for in the
+ UBI volume "ngboot"
+
+Off cannot be held until the fastboot band shows: held, the MSP430
+shuts the remote down (and Linux restarts after 8 s). OK + Mute instead.
+
+The MSP430 boot command cannot carry "reboot fastboot": the stock U-Boot
+clears it ("resetting msp430") before it starts U-Boot-NG (read as 0
+here on an Elite). Linux writes "fastboot" to the start of the small UBI
+volume "ngboot" instead (build/kernel6_remote/layout.sh fastboot); env
+ngboot reads it, clears it (asked once) and sets fbreason=reboot.
+---
+ .../logitech/harmony-remote/harmony_remote.c  | 24 +++++++------------
+ configs/harmony_remote_defconfig              |  2 +-
+ include/configs/harmony-remote.h              |  5 ++++
+ 3 files changed, 15 insertions(+), 16 deletions(-)
+
+diff --git a/board/logitech/harmony-remote/harmony_remote.c b/board/logitech/harmony-remote/harmony_remote.c
+index 48107076..8d2ee13a 100644
+--- a/board/logitech/harmony-remote/harmony_remote.c
++++ b/board/logitech/harmony-remote/harmony_remote.c
+@@ -8,8 +8,11 @@
+  *
+  * It draws the Harmony-NG logo over the stock one (the stock U-Boot has set the ILI9340 up: portrait
+  * 240 x 320, 16 bpp, and the backlight on), and at start it decides whether to offer fastboot (variable fbreason):
+- *   - the MSP430 boot command is MSP_BOOTCMD_FASTBOOT ("reboot fastboot" from Linux), reset to 0;
+- *   - the keys of MSP_FASTBOOT_KEYS are held (Off + OK);
++ *   - the keys of MSP_FASTBOOT_KEYS are held (OK + Mute; Off is no use: held, it shuts the remote
++ *     down);
++ *   - Linux asked for it: "fastboot" in the UBI volume "ngboot" (env ngboot, layout.sh fastboot). The
++ *     MSP430 boot command cannot carry it: the stock U-Boot clears it ("resetting msp430") before
++ *     it starts U-Boot-NG. Its value stays in mspbootcmd, for the record;
+  * Linux gets the command line the stock U-Boot gave U-Boot-NG (its bootargs, with " factoryreset"
+  * after Menu + Off or "reboot factoryreset"), as if the stock U-Boot had started it.
+  */
+@@ -35,11 +38,10 @@ DECLARE_GLOBAL_DATA_PTR;
+ #define MSP_BUS			0
+ #define MSP_ADDR		0x34
+ #define MSP_REG_LEVEL0		20	/* 4 bytes, little endian: keys 0-26 held */
+-#define MSP_REG_BOOTCMD		31	/* 0 normal, 1 upgrade, 2 factory reset, 0xff watchdog */
+-#define MSP_BOOTCMD_FASTBOOT	3	/* new: "reboot fastboot" */
+-#define MSP_KEY_OFF		BIT(0)
++#define MSP_REG_BOOTCMD		31	/* 0 normal, 1 upgrade, 2 factory reset (0 once the stock U-Boot ran) */
+ #define MSP_KEY_OK		BIT(4)
+-#define MSP_FASTBOOT_KEYS	(MSP_KEY_OFF | MSP_KEY_OK)
++#define MSP_KEY_MUTE		BIT(22)
++#define MSP_FASTBOOT_KEYS	(MSP_KEY_OK | MSP_KEY_MUTE)
+ 
+ /* ILI9340, 3-wire 9-bit SPI bit-banged on GPIO bank 6 (as the stock U-Boot and Linux) */
+ #define LCD_GPIO_SET		(DAVINCI_GPIO_BASE + 0x90)	/* banks 6/7 set data */
+@@ -211,16 +213,8 @@ int board_late_init(void)
+ 		printf("MSP430: no answer\n");
+ 		return 0;
+ 	}
+-	if (!dm_i2c_read(msp, MSP_REG_BOOTCMD, &bootcmd, 1)) {
++	if (!dm_i2c_read(msp, MSP_REG_BOOTCMD, &bootcmd, 1))
+ 		env_set_hex("mspbootcmd", bootcmd);
+-		if (bootcmd == MSP_BOOTCMD_FASTBOOT) {
+-			u8 normal = 0;
+-
+-			/* asked once: the next start is a normal one */
+-			dm_i2c_write(msp, MSP_REG_BOOTCMD, &normal, 1);
+-			env_set("fbreason", "reboot");
+-		}
+-	}
+ 	if (!dm_i2c_read(msp, MSP_REG_LEVEL0, level, sizeof(level))) {
+ 		keys = level[0] | level[1] << 8 | level[2] << 16 | (u32)level[3] << 24;
+ 		env_set_hex("mspkeys", keys);
+diff --git a/configs/harmony_remote_defconfig b/configs/harmony_remote_defconfig
+index ae4e2a61..65b5dd54 100644
+--- a/configs/harmony_remote_defconfig
++++ b/configs/harmony_remote_defconfig
+@@ -19,7 +19,7 @@ CONFIG_AUTOBOOT_KEYED=y
+ CONFIG_AUTOBOOT_PROMPT="Type ng to stop autoboot in %d s\n"
+ CONFIG_AUTOBOOT_STOP_STR="ng"
+ CONFIG_USE_BOOTCOMMAND=y
+-CONFIG_BOOTCOMMAND="if printenv fbreason; then run fastboot_mode; fi; run linuxboot; setenv fbreason kernel; run fastboot_mode"
++CONFIG_BOOTCOMMAND="run ngboot; if test -n \"${fbreason}\"; then run fastboot_mode; reset; fi; run linuxboot; setenv fbreason kernel; run fastboot_mode; reset"
+ # CONFIG_DISPLAY_CPUINFO is not set
+ CONFIG_BOARD_EARLY_INIT_F=y
+ CONFIG_HUSH_PARSER=y
+diff --git a/include/configs/harmony-remote.h b/include/configs/harmony-remote.h
+index 61f89546..e87113c5 100644
+--- a/include/configs/harmony-remote.h
++++ b/include/configs/harmony-remote.h
+@@ -40,6 +40,8 @@
+  * The stock U-Boot's bootargs (the 6.18 kernel keeps its DTB's command line and reads these as
+  * /chosen/u-boot,bootargs), its UBI and its load address. The fastboot buffer sits between the
+  * kernel load address and U-Boot-NG's link address (0xc2000000).
++ * ngboot: Linux's request for fastboot, "fast..." at the start of the UBI volume "ngboot" (layout.sh
++ * fastboot); cleared before fastboot starts, so it is asked once.
+  */
+ #define CFG_EXTRA_ENV_SETTINGS \
+ 	"bootargs=mem=64M console=ttyS2,115200n8 ubi.mtd=ubi,2048 " \
+@@ -50,6 +52,9 @@
+ 	"kernelvol=linux\0" \
+ 	"linuxboot=setenv bootargs ${bootargs} ubootng=1; " \
+ 		"ubi part ubi 2048 && ubi read ${loadaddr} ${kernelvol} && bootm ${loadaddr}\0" \
++	"ngboot=if ubi part ubi 2048 && ubi read ${loadaddr} ngboot 0x800 && " \
++		"itest.l *${loadaddr} == 0x74736166; then " \
++		"mw.b ${loadaddr} 0 0x800; ubi write ${loadaddr} ngboot 0x800; setenv fbreason reboot; fi\0" \
+ 	"fastboot_mode=echo Fastboot: ${fbreason}; ngscreen fastboot; fastboot usb 0\0"
+ 
+ #include <asm/arch/hardware.h>
+-- 
+2.43.0
+

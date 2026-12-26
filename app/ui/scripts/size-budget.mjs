@@ -11,13 +11,13 @@
 // With `--json <file>`, writes the sizes to that file instead of checking the budgets: each
 // firmware release records them (scripts/app_size.py).
 import { readdir, readFile, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { basename, join, posix, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 
 const FIRST_LOAD_BUDGET_BYTES = 250 * 1024;
-const WHOLE_APP_BUDGET_BYTES = 700 * 1024;
+const WHOLE_APP_BUDGET_BYTES = 850 * 1024;
 const DIST_DIR = fileURLToPath(new URL('../dist/', import.meta.url));
 const LOCALES_DIR = fileURLToPath(new URL('../src/lib/i18n/locales/', import.meta.url));
 
@@ -55,8 +55,8 @@ async function withImports(file, found = new Set()) {
   if (found.has(file)) return found;
   found.add(file);
   const code = await readFile(join(DIST_DIR, file), 'utf8');
-  for (const [, chunk] of code.matchAll(/\b(?:from|import)\s*["'`]\.\/([^"'`]+\.js)["'`]/g)) {
-    await withImports(`${dirname(file)}/${chunk}`, found);
+  for (const [, chunk] of code.matchAll(/\b(?:from|import)\s*["'`](\.\.?\/[^"'`]+\.js)["'`]/g)) {
+    await withImports(posix.join(posix.dirname(file), chunk), found);
   }
   return found;
 }

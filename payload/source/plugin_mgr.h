@@ -56,6 +56,13 @@ extern "C" {
    hub_daemon, starts enabled plugins */
 int plugin_mgr_init(void);
 
+/* The remote plugin whose decoder the Classic HID input channel uses: 1 and its id, 0 when none */
+int plugin_mgr_classic_input(char *id, size_t cap);
+
+/* Data-only output plugin state: 0 if not an output plugin, 1 if enabled and running, -1 if stopped or disabled.
+   For the key path: no manifest is read. */
+int plugin_mgr_output_plugin_state(const char *plugin_id);
+
 /* Stop every plugin this process started (SIGTERM to its process group, SIGKILL after 1 s) */
 void plugin_mgr_shutdown(void);
 
@@ -68,6 +75,10 @@ void plugin_mgr_tick(void);
 
 /* Returns cJSON array of all installed plugins, their status, manifest, and device_definition */
 cJSON *plugin_mgr_get_installed_json(void);
+
+/* The app themes the web and mobile app can use (GET /api/plugins/app-themes): installed, enabled
+   and valid; each {"id", "name", "version", "base", "tokens"} */
+cJSON *plugin_mgr_app_themes_json(void);
 
 /* Check if a plugin is currently running */
 int plugin_mgr_is_running(const char *plugin_id);
@@ -110,6 +121,27 @@ int plugin_mgr_install_dev_raw(const char *url, char *err_msg, size_t err_msg_sz
 int plugin_mgr_pull(const char *plugin_id, char *err_msg, size_t err_msg_sz);
 
 
+/* Events from the Hub (docs/PLUGINS.md): what a manifest's "events" may name */
+typedef enum {
+    PLUGIN_EV_CONFIG_CHANGED,
+    PLUGIN_EV_ACTIVITY_STATE,
+    PLUGIN_EV_DEVICE_STATE,
+    PLUGIN_EV_COMMAND_SENT,
+    PLUGIN_EV_COUNT
+} plugin_event_t;
+const char *plugin_mgr_event_name(plugin_event_t ev);
+/* A running plugin that takes an event; all: of every device ("<name>:all") */
+typedef struct {
+    char id[64];
+    int all;
+} plugin_taker_t;
+#define PLUGIN_TAKERS_MAX 16
+/* The running plugins whose manifest names ev, at most PLUGIN_TAKERS_MAX. It can wait for a plugin that
+ * starts: not for the key path. */
+int plugin_mgr_event_takers(plugin_event_t ev, plugin_taker_t *out);
+/* 1 when there is one. Never waits. */
+int plugin_mgr_event_wanted(plugin_event_t ev);
+
 /* Retrieve cloned device_definition cJSON from an installed plugin. Caller frees with cJSON_Delete. Returns NULL if none. */
 cJSON *plugin_mgr_get_device_definition(const char *plugin_id);
 /* A copy of one top-level manifest item of an installed plugin (e.g. "pairing"), or NULL;
@@ -140,6 +172,10 @@ int plugin_mgr_version_ok(const cJSON *entry, char *err_msg, size_t err_msg_sz);
 /* 0 when the entry's "platform" (manifest, marketplace entry or release block; none: "v4") is this
  * Hub's or "any", else -1 with the reason in err_msg */
 int plugin_mgr_platform_ok(const cJSON *entry, char *err_msg, size_t err_msg_sz);
+
+/* 1 when the marketplace lists the entry here: a platform this box runs, or another one of the same
+ * kind (v4 and v4-time64; linux-*), shown as not installable. An entry for another kind of box: 0 */
+int plugin_mgr_platform_listed(const cJSON *entry);
 
 /* Verify an official repository.json payload against its Ed25519 signature text (128 hex chars
    or 64 raw bytes). Returns 1 when valid, 0 when invalid. */

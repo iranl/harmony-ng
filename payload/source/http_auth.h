@@ -5,11 +5,15 @@
 #include <stdint.h>
 #include "cJSON.h"
 
+#ifndef MAX_HTTP_USERS
 #define MAX_HTTP_USERS 16
+#endif
 #define MAX_USERNAME_LEN 64
 #define MAX_PASSWORD_LEN 64
 #define MAX_PASSWORD_BYTES 128 /* compute_ha1 hashes "user:realm:password" from a 256-byte buffer */
+#ifndef MAX_AUTH_SESSIONS
 #define MAX_AUTH_SESSIONS 32
+#endif
 #define AUTH_SESSION_TTL 86400  /* 24 hours */
 #define HARMONY_AUTH_REALM "Harmony Hub"
 
@@ -123,6 +127,11 @@ int http_tokens_reset_unreadable(void);
 enum http_role http_auth_check_request(const char *req, const char *client_ip,
                                        const char *method, char *out_user, size_t out_user_len);
 int http_auth_is_user_role_permitted(const char *method, const char *clean_path);
+/* 1 when the request is let in, checked again now, on an account: a session or a Basic password
+ * (or loopback IPC). Not on a personal access token (pat_...), not while authentication is off, and
+ * not when the check now finds no role (authentication turned on since the role was given). The
+ * credential is the one http_auth_check_request() itself takes, wherever it found it. */
+int http_auth_request_is_account(const char *req, const char *client_ip);
 /* Role for a WebSocket upgrade request: like http_auth_check_request, plus a "?token=<pat_ or
  * hht_ token>" in the request line when there is no Authorization header (browsers cannot set
  * headers on a WebSocket). out_cred (HTTP_AUTH_CRED_MAX bytes, may be NULL) gets the credential

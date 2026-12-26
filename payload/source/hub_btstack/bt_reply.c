@@ -25,6 +25,7 @@ uint32_t (*bt_reply_clock)(void) = bt_reply_mono_ms;
 static int s_brq_fd = -1;
 static unsigned s_brq_sent, s_brq_lost;
 void (*bt_reply_log)(const char *msg);
+const char *bt_reply_instance;
 /* replies lost to a full hub_daemon socket: logged at once, then at most every BRQ_FULL_LOG_MS */
 #define BRQ_FULL_LOG_MS 10000
 static unsigned s_brq_full_quiet;
@@ -288,6 +289,13 @@ static const char *brq_end_name(uint8_t end) {
     return end < sizeof(names) / sizeof(names[0]) ? names[end] : "none";
 }
 
+/* " inst=<id>" at the end of a link line, with more than one adapter */
+static void brq_inst_tag(char *line, size_t size) {
+    if (!bt_reply_instance) return;
+    size_t len = strlen(line);
+    if (len < size) snprintf(line + len, size - len, " inst=%.8s", bt_reply_instance);
+}
+
 static void brq_hello_send(void) {
     char line[48 + BRQ_LINK_HOSTS * 56];
     int len = snprintf(line, sizeof(line), "HELLO %ld %d %u %d", (long)getpid(), BT_REPLY_PROTO, (unsigned)++s_brq_seq, s_brq_nlast);
@@ -295,6 +303,8 @@ static void brq_hello_send(void) {
         len += snprintf(line + len, sizeof(line) - (size_t)len, " %.17s %s %s %llu", s_brq_last[i].addr,
                         s_brq_last[i].connected ? "up" : "down", brq_end_name(s_brq_last[i].end), s_brq_last[i].ms);
     }
+    if (bt_reply_instance && len > 0 && len < (int)sizeof(line))
+        snprintf(line + len, sizeof(line) - (size_t)len, " inst=%.8s", bt_reply_instance);
     brq_reply_send(line);
 }
 
@@ -314,6 +324,7 @@ static void brq_link_send(const bt_reply_link_t *l) {
     } else {
         snprintf(line, sizeof(line), "LINK_DOWN %.17s %s %llu %u", l->addr, brq_end_name(l->end), l->ms, (unsigned)++s_brq_seq);
     }
+    brq_inst_tag(line, sizeof(line));
     brq_reply_send(line);
 }
 
@@ -325,6 +336,7 @@ void bt_reply_links(const bt_reply_link_t *links, int n) {
         if (!kept) {
             char line[64];
             snprintf(line, sizeof(line), "LINK_GONE %.17s %u", s_brq_last[i].addr, (unsigned)++s_brq_seq);
+            brq_inst_tag(line, sizeof(line));
             brq_reply_send(line);
         }
     }

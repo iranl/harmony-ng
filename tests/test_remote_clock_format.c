@@ -120,10 +120,10 @@ int main(void) {
     }
     g_language = REMOTE_LANG_EN;
 
-    /* System page: Clock is the third row, in the group above Restart and Reset */
+    /* System page: Clock is the third row, above Learn IR and the Restart and Reset group */
     g_current_view = VIEW_SETTINGS;
     g_settings_subview = SETTINGS_VIEW_SYSTEM;
-    assert(get_settings_sub_count() == SETTINGS_SYSTEM_COUNT && SETTINGS_SYSTEM_COUNT == 5);
+    assert(get_settings_sub_count() == SETTINGS_SYSTEM_COUNT && SETTINGS_SYSTEM_COUNT == 6);
     g_clock_format = CLOCK_FORMAT_24H;
     expect_drawn("Clock");
     expect_drawn("24h");

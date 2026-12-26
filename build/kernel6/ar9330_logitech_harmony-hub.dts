@@ -6,6 +6,13 @@
  * below). u-boot and mfg (calibration) are read-only. kernel/kernel2 and root are writable: the
  * system writes its kernel and its root file system (build/kernel6/init.c, hub_util
  * flash-image), or the stock ones to go back (hub_util restore).
+ *
+ * Booted by U-Boot-NG (the USB recovery bootloader at 0x10000, chained from the stock U-Boot),
+ * the kernel gets the U-Boot-NG layout from its mtdparts= instead (CONFIG_MTD_CMDLINE_PARTS,
+ * tried before these partitions): u-boot, u-boot-ng, u-boot-env, kernel (0x70000, 1.875 MB),
+ * root (0x250000, 3.625 MB), then data, state and mfg where they are here. A partition from
+ * mtdparts= still gets the node below with its label (mtd_check_of_node: node names start with
+ * "partition-"), so the mfg calibration and MAC cells work with either layout.
  * GPIO users (LEDs, buttons, CC2544 IRQ, BT reset) are added once their numbers are read
  * from the stock kernel.
  *
@@ -65,6 +72,22 @@
 			record-size = <0x8000>;
 			console-size = <0x10000>;
 		};
+
+		/*
+		 * Boot state of U-Boot-NG, kept across a warm reset: magic "HBNG", boots since the
+		 * last healthy one, a one-shot command ("FAST": start in fastboot) and a check word
+		 * (build/kernel6/drivers/harmony_bootstate.c). Right after ramoops, so the same
+		 * reasoning holds; U-Boot-NG's fastboot buffer (16 MB + 14 MB) ends at ramoops.
+		 */
+		bootstate_mem: bootstate@1e20000 {
+			reg = <0x1e20000 0x1000>;
+			no-map;
+		};
+	};
+
+	bootstate {
+		compatible = "logitech,harmony-hub-bootstate";
+		memory-region = <&bootstate_mem>;
 	};
 
 	/*
@@ -233,23 +256,23 @@
 			#address-cells = <1>;
 			#size-cells = <1>;
 
-			partition@0 {
+			partition-u-boot@0 {
 				label = "u-boot";
 				reg = <0x000000 0x010000>;
 				read-only;
 			};
 
-			partition@10000 {
+			partition-kernel@10000 {
 				label = "kernel";
 				reg = <0x010000 0x0f0000>;
 			};
 
-			partition@100000 {
+			partition-kernel2@100000 {
 				label = "kernel2";
 				reg = <0x100000 0x0f0000>;
 			};
 
-			partition@1f0000 {
+			partition-root@1f0000 {
 				label = "root";
 				reg = <0x1f0000 0x400000>;
 			};
@@ -259,17 +282,17 @@
 			 * layer and /cache), less the last 64 KB: "state", raw, whose marker says the
 			 * stock cache file system in the second half was erased (build/kernel6/init.c).
 			 */
-			partition@5f0000 {
+			partition-data@5f0000 {
 				label = "data";
 				reg = <0x5f0000 0x9f0000>;
 			};
 
-			partition@fe0000 {
+			partition-state@fe0000 {
 				label = "state";
 				reg = <0xfe0000 0x010000>;
 			};
 
-			partition@ff0000 {
+			partition-mfg@ff0000 {
 				label = "mfg";
 				reg = <0xff0000 0x010000>;
 				read-only;

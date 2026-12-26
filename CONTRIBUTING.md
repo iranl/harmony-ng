@@ -45,6 +45,17 @@ model either. The rules and an example are in
 - **Link the issue.** Write `Closes #123` when you checked that the change fixes what the issue
   reports, on a device or with a test that reproduces it. When the cause is a guess, or the
   reporter still has to confirm it, write `Refs #123`.
+- **Say what people must do or know when they update.** When your change needs it, put one or more of
+  these lines in the description, each on one line and in words a user understands. For example:
+
+  ```text
+  Before the update: save your button map, the new format does not read the old one.
+  After the update: open Settings, Remotes and update each remote.
+  Known problem: the first start after the update takes a few minutes.
+  ```
+
+  The draft of the release notes (`scripts/draft_release_notes.py`) collects them. A line can also be
+  added after the merge, until the release.
 
 ### After a review
 

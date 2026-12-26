@@ -8,7 +8,7 @@ typedef struct {
     const char *language;
     int settings_page;
     const char *root;    /* directory laid out like the remote's filesystem */
-    const char *view;    /* activities|menu|hint|link|commands|devices|device (the device at select)|settings|pairing|unpair|not-paired|switching|power-off|ota|sync|help-wait|help-question|help-done|sleep|sleep-on */
+    const char *view;    /* activities|menu|hint|link|commands|devices|device (the device at select)|ha-groups|ha-areas (the Home Assistant groups, by domain or area)|ha-group (the group at select)|ha-slider (a Home Assistant device, its slider held at 60 %)|ha-options (the options of its first select)|ha-device (one with the sample states)|settings|pairing|unpair|not-paired|switching|switching-step|switching-failed|switching-ask|power-off|ota|sync|help-loading|help-list|help-list-sent|help-list-silent|help-no-list|help-wait|help-question|help-done|sleep|sleep-on */
     const char *theme;   /* theme name (a directory under /data/themes), or "classic" */
     const char *layout;  /* home layout: list, grid or carousel; the theme's when unset or "theme" */
     const char *icons;   /* activity icon directory on the remote's filesystem, or "classic" */
@@ -26,6 +26,10 @@ typedef struct {
     int scroll;          /* home pages or a list dragged this many pixels (carousel: sideways); positive shows the previous page or rows */
     int list_top;        /* with has_list_top: a list scrolled this many pixels down, within its ends */
     bool has_list_top;
+    const char *ui_state; /* reported command states (RF_MSG_UI_STATE), comma separated: "bN=on",
+                             "bN=off" for button entry N, "dD.C=on" for command C of device D;
+                             "on45" is on at 45 % */
+    int skin;            /* the remote's skin id (0x64 the Ultimate, 0x70 the 950); 0 unknown, drawn as the Elite */
 } render_options_t;
 
 /* Loads config and assets from o->root and sets up the state o describes */

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { cleanup, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import type { ResultEvent } from '../lib/backend';
@@ -6,11 +6,16 @@ import { Install } from '../lib/install.svelte';
 import { fakeBackend } from '../test/fake-backend';
 import DoneScreen from './DoneScreen.svelte';
 
-async function done(result: Omit<ResultEvent, 'type' | 'status'>, remote = false) {
+async function done(
+  result: Omit<ResultEvent, 'type' | 'status'>,
+  remote = false,
+  recovery = false,
+) {
   const backend = fakeBackend();
   const install = new Install(backend);
   await install.load();
-  await (remote ? install.startRemote() : install.start());
+  if (recovery) install.showRecovery();
+  await (recovery ? install.startRecovery() : remote ? install.startRemote() : install.start());
   backend.emit({ kind: 'event', event: { type: 'result', status: 'ok', ...result } });
   render(DoneScreen, { install });
   await tick();
@@ -37,6 +42,26 @@ describe('DoneScreen', () => {
     expect(screen.queryByText('Hub address')).not.toBeInTheDocument();
     expect(screen.queryByText('Backup of the original firmware')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open the web UI' })).not.toBeInTheDocument();
+  });
+
+  it('says that there is no way back after a skipped backup, and only then', async () => {
+    await done({ rollback: 'none' });
+    expect(await screen.findByText(/no way back to Logitech’s firmware/)).toBeInTheDocument();
+    cleanup();
+    await done({ rollback: 'none' }, true);
+    expect(await screen.findByText(/no way back to this remote’s original/)).toBeInTheDocument();
+    cleanup();
+    await done({ backup: '/b.tar' });
+    expect(screen.queryByText(/no way back/)).not.toBeInTheDocument();
+  });
+
+  it('after a repair: the Hub, or the remote it found', async () => {
+    await done({}, false, true);
+    expect(screen.getByRole('heading', { name: 'The Hub is repaired' })).toBeInTheDocument();
+    cleanup();
+    await done({ remote: { address: '192.168.2.1', paired: false } }, false, true);
+    expect(screen.getByRole('heading', { name: 'The remote is repaired' })).toBeInTheDocument();
+    expect(screen.getByText(/runs Harmony-NG again, with its settings/)).toBeInTheDocument();
   });
 
   it('offers to install a remote next', async () => {

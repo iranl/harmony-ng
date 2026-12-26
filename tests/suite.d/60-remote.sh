@@ -2,7 +2,7 @@
 
 . "$SCRIPT_DIR/remote_test_srcs.sh"
 
-# Suspend gates, the reboot decision after leaving the cradle, the last look before a suspend,
+# Suspend gates, the reboot decision after leaving the cradle and per power source, the last look before a suspend,
 # SIGUSR2 and a clock step (power thread on the mock; no helper, exec or clock change on the host)
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_power_paths" \
     "$SCRIPT_DIR/test_remote_power_paths.c" "${REMOTE_TEST_SRCS[@]}" \
@@ -11,6 +11,16 @@ POWER_PATHS_DIR="$(mktemp -d /tmp/hng_power_paths.XXXXXX)"
 HARMONY_MOCK_DIR="$POWER_PATHS_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_power_paths"
 rm -rf "$POWER_PATHS_DIR"
 
+# The step of a running switch and the single fixes of Help: hub_rf's senders and the remote's screens
+# in one program, with the frames between them, lost ones and a silent or older Hub
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_steps" \
+    "$SCRIPT_DIR/test_remote_steps.c" "$SCRIPT_DIR/rf_hub_side.c" "${REMOTE_TEST_SRCS[@]}" \
+    -Wl,--wrap=get_monotonic_ms,--wrap=ui_label,--wrap=ui_progress -lpthread -lm
+STEPS_DIR="$(mktemp -d /tmp/hng_remote_steps.XXXXXX)"
+HARMONY_MOCK_DIR="$STEPS_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" timeout 60 "$BUILD_DIR/test_remote_steps" \
+    || { rm -rf "$STEPS_DIR"; exit 1; }
+rm -rf "$STEPS_DIR"
+
 # The crash handler in remote_main.c uses async-signal-safe calls only
 CRASH_SRCS=()
 for f in "$REPO_ROOT"/payload/source/remote/*.c; do
@@ -18,7 +28,7 @@ for f in "$REPO_ROOT"/payload/source/remote/*.c; do
 done
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_crash_handler" \
     "$SCRIPT_DIR/test_remote_crash_handler.c" "${CRASH_SRCS[@]}" \
-    "$REPO_ROOT"/payload/source/{remote_stock_icons,mfg_id,cJSON,sha256,timezone_db}.c \
+    "$REPO_ROOT"/payload/source/{remote_stock_icons,mfg_id,cJSON,sha256,timezone_db,remote_plugin_pkg}.c \
     -Wl,--wrap=fopen,--wrap=localtime,--wrap=system -lpthread -lm
 CRASH_DIR="$(mktemp -d /tmp/hng_crash.XXXXXX)"
 HARMONY_MOCK_DIR="$CRASH_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_crash_handler"
@@ -59,6 +69,11 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/
     "$SCRIPT_DIR/test_remote_textured_grid.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
 "$BUILD_DIR/test_remote_textured_grid"
 
+# A wide logo cropped to its ink scales from its own rows (transparent side margins, fast and slow scaler)
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_logo_crop" \
+    "$SCRIPT_DIR/test_remote_logo_crop.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
+"$BUILD_DIR/test_remote_logo_crop"
+
 # The Vibration setting: a pulse on the capacitive keys and command buttons, none on menus, swipes and hard keys
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_haptic" \
     "$SCRIPT_DIR/test_remote_haptic.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
@@ -67,10 +82,11 @@ HARMONY_MOCK_DIR="$HAPTIC_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUI
 rm -rf "$HAPTIC_DIR"
 
 # Settings pages: texts fit beside values and badges in every language, taps hit the drawn rows,
-# leaving the Suspend page returns to its own Power item, turning Physical Button Nav on names its keys
+# leaving the Suspend page returns to its own Power item, no navigation key switch, the Select key prompt fits,
+# the Restart remote page follows the power source
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_settings_screens" \
     "$SCRIPT_DIR/test_remote_settings_screens.c" "${REMOTE_TEST_SRCS[@]}" \
-    -Wl,--wrap=fb_draw_text_aa,--wrap=ui_row,--wrap=ui_key,--wrap=execute_settings_action -lpthread -lm
+    -Wl,--wrap=fb_draw_text_aa,--wrap=ui_row,--wrap=ui_key,--wrap=execute_settings_action,--wrap=blit_png_file -lpthread -lm
 SETTINGS_SCREENS_DIR="$(mktemp -d /tmp/hng_settings_screens.XXXXXX)"
 HARMONY_MOCK_DIR="$SETTINGS_SCREENS_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_settings_screens"
 rm -rf "$SETTINGS_SCREENS_DIR"
@@ -84,8 +100,11 @@ rm -rf "$SHARED_STATE_DIR"
 
 # RF visual improvements: font scaling, top nav dots, float-left widths, numpad enable, favorites grid, 32 devices, per-key confirm
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_visual_improvements" \
-    "$SCRIPT_DIR/test_remote_visual_improvements.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
+    "$SCRIPT_DIR/test_remote_visual_improvements.c" "${REMOTE_TEST_SRCS[@]}" \
+    -Wl,--wrap=blit_png_file,--wrap=blit_png_file_faded,--wrap=blit_png_logo,--wrap=ui_label -lpthread -lm
 VIS_DIR="$(mktemp -d /tmp/hng_remote_vis.XXXXXX)"
+mkdir -p "$VIS_DIR/data/assets/custom"
+cp "$REPO_ROOT/tests/fixtures/tile_icon.png" "$VIS_DIR/data/assets/custom/32769.png"
 HARMONY_MOCK_DIR="$VIS_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_visual_improvements"
 rm -rf "$VIS_DIR"
 

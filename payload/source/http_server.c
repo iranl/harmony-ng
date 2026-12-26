@@ -6,14 +6,18 @@
 #include "http_oidc.h"
 #include "http_api_activities.h"
 #include "http_api_devices.h"
+#include "http_api_device_combine.h"
 #include "http_api_commands.h"
 #include "http_api_custom_icons.h"
 #include "http_api_network.h"
 #include "http_api_remotes.h"
 #include "http_api_ota.h"
 #include "http_api_backup.h"
+#include "http_api_backup_gist.h"
 #include "http_api_system.h"
+#include "http_api_ssh_keys.h"
 #include "http_api_plugins.h"
+#include "http_api_remote_plugins.h"
 #include "hub_ws.h"
 #include "ws_server.h"
 #include "cJSON.h"
@@ -284,12 +288,18 @@ static int is_http_keep_alive(const char *req) {
 #define HTTP_BODY_MAX (64 * 1024)
 #define HTTP_BODY_MAX_MAP REMOTE_MAP_FILE_MAX
 #define HTTP_BODY_MAX_LARGE (2 * 1024 * 1024 - 1)
+/* an encrypted backup: a 2 MB bundle grows by a third in base64 */
+#define HTTP_BODY_MAX_SEALED (3 * 1024 * 1024 - 1)
 static long http_body_limit(const char *req) {
     static const struct { const char *route; long max; } limits[] = {
         { "POST /import", HTTP_BODY_MAX_LARGE },
+        /* an encrypted backup (docs/API.md 9.3) of a bundle up to the 2 MB an import takes */
+        { "POST /api/backup/decrypt", HTTP_BODY_MAX_SEALED },
         { "POST /api/custom-icons", HTTP_BODY_MAX_LARGE },
         /* a plugin archive sent as base64 JSON: the android-tv archive alone is over 64 KB */
         { "POST /api/plugins/install", HTTP_BODY_MAX_LARGE },
+        /* a remote plugin package (1 MB at most) as base64 JSON */
+        { "POST /api/remote-plugins/install", HTTP_BODY_MAX_LARGE },
         { "POST /api/rf-mapping-save", HTTP_BODY_MAX_MAP },
         { "POST /api/remote-mapping-save", HTTP_BODY_MAX_MAP },
         { "POST /api/ui-remote-layout", HTTP_BODY_MAX_MAP },
@@ -599,14 +609,46 @@ static int http_body_incomplete(const char *req) {
     return strlen(hdr_end + 4) < (size_t)n;
 }
 
+/* Max HTTP request target length (path + query string). Reject longer targets with 414 (#956). */
+#define HTTP_MAX_TARGET 2048
+
+/* Parse "METHOD TARGET" from the request line. Returns 1 on success, 0 if malformed,
+ * or -1 if the request target does not fit in path[psz]. */
+static int http_parse_target(const char *req, char *method, size_t msz, char *path, size_t psz) {
+    const char *p = req;
+    while (*p == ' ' || *p == '\t') p++;
+    size_t ml = 0;
+    while (*p && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') {
+        if (ml + 1 >= msz) return 0;
+        method[ml++] = *p++;
+    }
+    method[ml] = '\0';
+    if (ml == 0) return 0;
+    while (*p == ' ' || *p == '\t') p++;
+    if (!*p || *p == '\r' || *p == '\n') return 0;
+    size_t pl = 0;
+    while (*p && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') {
+        if (pl + 1 >= psz) return -1;
+        path[pl++] = *p++;
+    }
+    path[pl] = '\0';
+    return pl > 0 ? 1 : 0;
+}
+
 static void http_process_request(int client_fd, const char *req) {
-    char method[16] = {0}, path[256] = {0};
-    if (sscanf(req, "%15s %255s", method, path) != 2) {
+    char method[16] = {0}, path[HTTP_MAX_TARGET] = {0};
+    int parsed = http_parse_target(req, method, sizeof(method), path, sizeof(path));
+    if (parsed == -1) {
+        send_json_error(client_fd, 414, "URI Too Long");
+        close(client_fd);
+        return;
+    }
+    if (parsed != 1) {
         close(client_fd);
         return;
     }
 
-    char clean_path[256] = {0};
+    char clean_path[HTTP_MAX_TARGET] = {0};
     strncpy(clean_path, path, sizeof(clean_path) - 1);
     char *qmark = strchr(clean_path, '?');
     const char *query = NULL;
@@ -731,14 +773,19 @@ static void http_process_request(int client_fd, const char *req) {
     if (http_oidc_handle(client_fd, method, clean_path, body, req, client_ip, auth_role)) return;
     if (http_api_auth_handle(client_fd, method, clean_path, query, body, req, client_ip, auth_role)) return;
     if (http_api_activities_handle(client_fd, method, clean_path, query, body, req)) return;
+    if (http_api_device_combine_handle(client_fd, method, clean_path, body)) return;
     if (http_api_devices_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_commands_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_custom_icons_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_network_handle(client_fd, method, clean_path, query, body, req)) return;
+    /* before the remotes: hub_rf's /api/rf/plugin-* routes are not passed on to it */
+    if (http_api_remote_plugins_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_remotes_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_ota_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_backup_handle(client_fd, method, clean_path, query, body, req)) return;
+    if (http_api_backup_gist_handle(client_fd, method, clean_path, body)) return;
     if (http_api_plugins_handle(client_fd, method, clean_path, query, body, req)) return;
+    if (http_api_ssh_keys_handle(client_fd, method, clean_path, query, body, req, client_ip, auth_role, auth_user)) return;
     if (http_api_system_handle(client_fd, method, clean_path, query, body, req, auth_role, auth_user)) return;
 
     /* Unmatched route: 404 */
@@ -878,7 +925,7 @@ void http_handle_client(int client_fd) {
                     free(init_buf);
                     return;
                 }
-                if (cl > 0 && cl < 2 * 1024 * 1024 && (size_t)cl > body_recvd) {
+                if (cl > 0 && (size_t)cl > body_recvd) {   /* cl is within the route's limit */
                     size_t total_needed = hdr_len + (size_t)cl;
                     dyn_buf = (char *)malloc(total_needed + 1);
                     if (dyn_buf) {
@@ -900,8 +947,16 @@ void http_handle_client(int client_fd) {
 
         /* A body cut short used to be handled as if it were whole, and some routes saved it */
         int bad_request = http_body_incomplete(req);
-        char method[16] = {0}, path[256] = {0};
-        int have_target = sscanf(req, "%15s %255s", method, path) == 2;
+        char method[16] = {0}, path[HTTP_MAX_TARGET] = {0};
+        int target_rc = http_parse_target(req, method, sizeof(method), path, sizeof(path));
+        if (target_rc == -1) {
+            send_json_error(client_fd, 414, "URI Too Long");
+            close(client_fd);
+            if (dyn_buf) free(dyn_buf);
+            free(init_buf);
+            return;
+        }
+        int have_target = (target_rc == 1);
         /* Every path is joined to a directory name: one that does not start with '/' named a
          * file next to the web root ("GET .bak/x" read /cache/www.bak/x) */
         if (have_target && path[0] != '/') bad_request = 1;
@@ -917,7 +972,7 @@ void http_handle_client(int client_fd) {
         int handled_static = 0;
 
         if (have_target) {
-            char clean_path[256] = {0};
+            char clean_path[HTTP_MAX_TARGET] = {0};
             strncpy(clean_path, path, sizeof(clean_path) - 1);
             char *qmark = strchr(clean_path, '?');
             if (qmark) *qmark = '\0';

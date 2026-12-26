@@ -26,10 +26,35 @@
 #include "bt_hid.h"
 #include "bt_pin.h"
 #include "bt_ps3.h"
+#include "bt_classic_input.h"
 #include "bt_reply.h"
 #include "bt_wake_send.h"
 
 #include "bt_cmd.h"
+#include "bt_instance.h"
+
+/* bt_cmd_forward of the default instance (bt_cmd.h): bt_page to the instance with the page role,
+ * adv and adv_listen to the one with adv. Only the default one forwards, and only to another:
+ * a command never goes round. */
+static int forward_role_cmd(const char *cmd, const char *verb) {
+    bt_role_t role = strcmp(verb, "bt_page") == 0 ? BT_ROLE_PAGE : BT_ROLE_ADV;
+    if (bt_instance_has_role(role)) return 0;
+    const char *to = bt_adapters_role_id(bt_instance_config(), role);
+    char path[108];
+    if (bt_instance_is_default(to) || bt_instance_path(path, sizeof(path), to, HUB_BTSTACK_SOCK) != 0) return 0;
+    int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+    if (fd < 0) return 0;
+    struct sockaddr_un sun;
+    memset(&sun, 0, sizeof(sun));
+    sun.sun_family = AF_UNIX;
+    snprintf(sun.sun_path, sizeof(sun.sun_path), "%s", path);
+    int sent = sendto(fd, cmd, strlen(cmd), MSG_DONTWAIT, (struct sockaddr *)&sun, sizeof(sun)) == (ssize_t)strlen(cmd);
+    close(fd);
+    char msg[160];
+    snprintf(msg, sizeof(msg), "%s %s instance %s (its role)", verb, sent ? "handed to" : "could not reach", to);
+    log_msg(msg);
+    return 1; /* not run here either way: this adapter has not the role */
+}
 
 /* ---- What the Hub pairs as: the keyboard (with the chosen HID pages, bt_pages.h), or the BD
  * Remote for a PS3 (bt_ps3.h) ----
@@ -191,14 +216,18 @@ void bt_set_pairing_profile(uint8_t profile) {
 
 /* build/patches/btstack.patch: peers whose L2CAP channels need no authentication */
 void l2cap_set_security_exempt_handler(bool (*handler)(const uint8_t *addr, uint16_t psm));
+/* build/patches/btstack.patch: DATA packets as received, before the descriptor check */
+void hid_device_register_raw_data_callback(bool (*callback)(uint16_t hid_cid, const uint8_t *packet, uint16_t size));
 
 /* A PlayStation 3 registers its BD Remote (Settings > Accessory Settings > Register BD Remote
  * Control) by opening the HID channels without authentication, and keeps no link key. So the HID
- * channels of a PS3 host, and of any host while the Hub pairs as the BD Remote, are opened in both
- * directions without it: at the default (authenticated) level the PS3 refuses the interrupt
- * channel (0x66) and never connects again. Every other host keeps the stack's level. */
+ * channels of a PS3 host, of any host while the Hub pairs as the BD Remote, and of a BD Remote
+ * registered as a Hub input (bt_classic_input.c), are opened in both directions without it: at the default
+ * (authenticated) level the PS3 refuses the interrupt channel (0x66) and never connects again.
+ * Every other host keeps the stack's level. */
 static bool ps3_security_exempt(const uint8_t *addr, uint16_t psm) {
     if (psm != PSM_HID_CONTROL && psm != PSM_HID_INTERRUPT) return false;
+    if (bt_classic_input_is_ours(addr)) return true;
     if (g_host_pairing && g_pairing_profile == BT_PROFILE_PS3) return true;
     return host_profile_load(addr) == BT_PROFILE_PS3;
 }
@@ -512,31 +541,30 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     g_host_hid_cid = get_target_host_hid_cid();
                     update_status(app_state == APP_READY ? "ready" : "standby");
                     update_bthid_status();
-
-                    char cur_act[64] = "-1";
-                    read_current_activity(cur_act, sizeof(cur_act));
-                    /* No auto-reconnect in pairing mode: the reconnecting host would end it (any HID open
-                     * clears g_host_pairing) and take the pending device link. pair_host_off reconnects. */
-                    if (!g_host_pairing && cur_act[0] && strcmp(cur_act, "-1") != 0 && strcasecmp(cur_act, "poweroff") != 0) {
-                        bd_addr_t tgt;
-                        if (get_reconnect_target(tgt) && !host_manual_disconnect(tgt)) {
-                            if (!g_host_reconnect_active) {
-                                char bmsg[128];
-                                snprintf(bmsg, sizeof(bmsg), "Host idle disconnect during active activity (%s), auto-reconnecting to %s", cur_act, bd_addr_to_str(tgt));
-                                log_msg(bmsg);
-                                start_host_reconnect(tgt, MAX_HOST_RECONNECT_ATTEMPTS);
-                            }
-                        }
-                    }
+                    host_closed_reconnect();
                 }
+                host_link_lost(disconn_handle, disconn_reason);
             }
             break;
         }
 
+        case GAP_EVENT_INQUIRY_RESULT: {
+            bd_addr_t iq_addr;
+            gap_event_inquiry_result_get_bd_addr(packet, iq_addr);
+            bt_classic_input_inquiry_result(iq_addr, gap_event_inquiry_result_get_class_of_device(packet));
+            break;
+        }
+
+        case GAP_EVENT_INQUIRY_COMPLETE:
+            bt_classic_input_inquiry_complete();
+            break;
+
         case HCI_EVENT_PIN_CODE_REQUEST: {
             bd_addr_t pin_addr;
             hci_event_pin_code_request_get_bd_addr(packet, pin_addr);
-            if (host_profile_load(pin_addr) == BT_PROFILE_PS3) {
+            if (bt_classic_input_pin_request(pin_addr)) {
+                /* the Classic HID input being registered (bt_classic_input.c): PIN from plugin */
+            } else if (host_profile_load(pin_addr) == BT_PROFILE_PS3) {
                 /* a PS3 authenticates its BD Remote with the remote's fixed legacy PIN */
                 log_msg("Classic BT: the PS3 asks for the BD Remote PIN, answering 0000");
                 gap_pin_code_response(pin_addr, "0000");
@@ -578,6 +606,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         case HCI_EVENT_LINK_KEY_NOTIFICATION: {
             bd_addr_t lk_addr;
             reverse_bd_addr(&packet[2], lk_addr);
+            if (bt_classic_input_is_ours(lk_addr)) break; /* the Classic HID input is not a host */
             memcpy(g_host_addr, lk_addr, sizeof(bd_addr_t));
             pin_on_link_key(lk_addr);
             if (g_host_pairing) {
@@ -619,6 +648,8 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     uint16_t cid = hid_subevent_connection_opened_get_hid_cid(packet);
                     bd_addr_t conn_addr;
                     hid_subevent_connection_opened_get_bd_addr(packet, conn_addr);
+                    /* the Classic HID input (bt_classic_input.c) is not a host */
+                    if (bt_classic_input_on_opened(status, cid, conn_addr)) break;
 
                     /* this host's attempt is over: outside pairing mode every host sees the
                      * keyboard with every page again, when this host's own were served for it */
@@ -707,7 +738,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                              bd_addr_to_str(conn_addr), cid);
                     log_msg(msg);
 
-                    FILE *pf = new_pairing ? fopen("/tmp/bt_pending_pair_device", "r") : NULL;
+                    FILE *pf = new_pairing ? fopen(BT_PENDING_PAIR_FILE, "r") : NULL;
                     if (pf) {
                         char link_dev_id[64] = {0};
                         if (fgets(link_dev_id, sizeof(link_dev_id), pf)) {
@@ -718,7 +749,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                             }
                         }
                         fclose(pf);
-                        unlink("/tmp/bt_pending_pair_device");
+                        unlink(BT_PENDING_PAIR_FILE);
                     }
 
                     /* every connection used to append the same address to the key file again */
@@ -727,11 +758,13 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                      * last host paired; every connection used to rewrite it, so whichever host
                      * connected last became the default for all devices. It is the only default
                      * host file: bthid_target, a second copy, is no longer written. */
-                    if (new_pairing || access("/data/harmony/bthid_host_target", F_OK) != 0) {
+                    if (new_pairing || access(HOST_TARGET_FILE, F_OK) != 0) {
                         char hline[40];
                         snprintf(hline, sizeof(hline), "bdaddr=%s\n", bd_addr_to_str(conn_addr));
-                        if (atomic_file_write_str("/data/harmony/bthid_host_target", hline) != 0) {
-                            log_msg("Could not save /data/harmony/bthid_host_target");
+                        if (atomic_file_write_str(HOST_TARGET_FILE, hline) != 0) {
+                            char emsg[128];
+                            snprintf(emsg, sizeof(emsg), "Could not save %s", HOST_TARGET_FILE);
+                            log_msg(emsg);
                         }
                     }
                     update_status(app_state == APP_READY ? "ready" : "standby");
@@ -748,8 +781,9 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     bt_hid_can_send_now(hid_subevent_can_send_now_get_hid_cid(packet));
                     break;
                 case HID_SUBEVENT_CONNECTION_CLOSED: {
-                    g_host_connecting = false;
                     uint16_t cid = hid_subevent_connection_closed_get_hid_cid(packet);
+                    if (bt_classic_input_on_closed(cid)) break;
+                    g_host_connecting = false;
                     bt_hid_link_closed(cid);
                     wake_key_link_closed(cid);
                     char msg[64];
@@ -778,20 +812,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     g_host_hid_cid = get_target_host_hid_cid();
                     update_status(app_state == APP_READY ? "ready" : "standby");
                     update_bthid_status();
-
-                    char cur_act[64] = "-1";
-                    read_current_activity(cur_act, sizeof(cur_act));
-                    if (!g_host_pairing && cur_act[0] && strcmp(cur_act, "-1") != 0 && strcasecmp(cur_act, "poweroff") != 0) {
-                        bd_addr_t tgt;
-                        if (get_reconnect_target(tgt) && !host_manual_disconnect(tgt)) {
-                            if (!g_host_reconnect_active) {
-                                char bmsg[128];
-                                snprintf(bmsg, sizeof(bmsg), "Host HID closed during active activity (%s), auto-reconnecting to %s", cur_act, bd_addr_to_str(tgt));
-                                log_msg(bmsg);
-                                start_host_reconnect(tgt, MAX_HOST_RECONNECT_ATTEMPTS);
-                            }
-                        }
-                    }
+                    host_closed_reconnect();
                     break;
                 }
                 default:
@@ -863,7 +884,11 @@ static void sm_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *pa
                 log_msg("SMP pairing & bonding complete! Connecting HIDS...");
                 char tline[32];
                 snprintf(tline, sizeof(tline), "%s\n", bd_addr_to_str(remote_device.addr));
-                if (atomic_file_write_str(TARGET_FILE, tline) != 0) log_msg("Could not save " TARGET_FILE);
+                if (atomic_file_write_str(TARGET_FILE, tline) != 0) {
+                    char emsg[128];
+                    snprintf(emsg, sizeof(emsg), "Could not save %s", TARGET_FILE);
+                    log_msg(emsg);
+                }
                 gap_request_connection_parameter_update(connection_handle, 6, 12, 0, 200);
                 app_state = APP_W4_HIDS;
                 hids_host_connect(connection_handle, handle_gatt_client_event, protocol_mode, &hids_cid);
@@ -978,9 +1003,38 @@ static void install_crash_handler(void) {
     for (size_t i = 0; i < sizeof(sigs) / sizeof(sigs[0]); i++) sigaction(sigs[i], &sa, NULL);
 }
 
+static void usage(const char *prog) {
+    fprintf(stderr, "usage: %s [--instance <id>] [--list-instances]\n"
+                    "  --instance <id>    run the adapter <id> of %s (also BT_INSTANCE); default: \"default\"\n"
+                    "  --list-instances   print the configured adapter ids, one per line, and exit\n",
+            prog, BT_ADAPTERS_FILE);
+}
+
 int main(int argc, const char *argv[]) {
-    UNUSED(argc);
-    UNUSED(argv);
+    const char *instance = getenv("BT_INSTANCE");
+    bool list_only = false;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--instance") == 0 && i + 1 < argc) {
+            instance = argv[++i];
+        } else if (strncmp(argv[i], "--instance=", 11) == 0) {
+            instance = argv[i] + 11;
+        } else if (strcmp(argv[i], "--list-instances") == 0) {
+            list_only = true;
+        } else {
+            usage(argv[0]);
+            return 2;
+        }
+    }
+    char inst_err[192];
+    int inst_rc = bt_instance_init(instance, inst_err, sizeof(inst_err));
+    if (list_only) {
+        bt_instance_list(stdout);
+        return 0;
+    }
+    if (inst_rc != 0) {
+        fprintf(stderr, "[hub_btstack] %s\n", inst_err);
+        return 2;
+    }
 
     signal(SIGINT, sig_handler);
     signal(SIGTERM, sig_handler);
@@ -990,10 +1044,23 @@ int main(int argc, const char *argv[]) {
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
 
+    if (bt_paths_make_dirs() != 0) {
+        fprintf(stderr, "[hub_btstack] cannot create the data directory of instance %s: %s\n", bt_instance_id(), strerror(errno));
+        return 1;
+    }
     FILE *pf = fopen(PID_FILE, "w");
     if (pf) { fprintf(pf, "%d\n", (int)getpid()); fclose(pf); }
 
     log_msg("=== Starting Hub BTstack Daemon ===");
+    if (inst_err[0]) log_msg(inst_err); /* a bt_adapters.json that is not valid: one adapter */
+    if (bt_instance_multi()) {
+        bt_reply_instance = bt_instance_id(); /* " inst=<id>" on HELLO and link events */
+        if (bt_instance_is_default(bt_instance_id())) bt_cmd_forward = forward_role_cmd;
+        char roles[64], imsg[160];
+        bt_instance_roles(roles, sizeof(roles));
+        snprintf(imsg, sizeof(imsg), "Instance %s, roles: %s", bt_instance_id(), roles[0] ? roles : "none");
+        log_msg(imsg);
+    }
 #ifdef HUB_BT_DEBUG_LOGS
     log_msg("dev build: BTstack info logs on (crash addresses: hub_btstack_dev.debug)");
 #endif
@@ -1006,28 +1073,22 @@ int main(int argc, const char *argv[]) {
     btstack_run_loop_init(btstack_run_loop_posix_get_instance());
 
     // 2. Initialize Linux HCI Transport & Stack FIRST
-    unsigned int hci_dev = 0;
-    const char *hci_env = getenv("BT_HCI_DEV");
-    if (hci_env && hci_env[0]) {
-        const char *p = (strncmp(hci_env, "hci", 3) == 0) ? (hci_env + 3) : hci_env;
-        char *end = NULL;
-        long id = strtol(p, &end, 10);
-        if (end && end != p && *end == '\0' && id >= 0 && id <= 15) {
-            hci_dev = (unsigned int)id;
-            char hmsg[64];
-            snprintf(hmsg, sizeof(hmsg), "HCI device selected: hci%u (BT_HCI_DEV)", hci_dev);
-            log_msg(hmsg);
-        } else {
-            char hmsg[96];
-            snprintf(hmsg, sizeof(hmsg), "Invalid BT_HCI_DEV='%s', defaulting to hci0", hci_env);
-            log_msg(hmsg);
-        }
+    char hci_why[160] = "";
+    int hci_found = bt_instance_resolve_hci(hci_why, sizeof(hci_why));
+    if (hci_why[0]) log_msg(hci_why);
+    if (hci_found < 0) {
+        /* the supervisor starts it again later: the adapter may still be coming (USB) */
+        fprintf(stderr, "[hub_btstack] %s, exiting\n", hci_why);
+        unlink(PID_FILE);
+        return 3;
     }
+    unsigned int hci_dev = (unsigned int)hci_found;
     hci_transport_config_linux_t transport_config = {
         .type = HCI_TRANSPORT_CONFIG_LINUX,
         .device_id = (uint8_t)hci_dev
     };
     hci_init(hci_transport_linux_instance(), &transport_config);
+    g_hci_inited = true;
 
     // 3. Set up TLV database for persistent bonding (LE + Classic Link Keys) AFTER hci_init
     tlv_impl = btstack_tlv_posix_init_instance(&tlv_context, TLV_DB_PATH);
@@ -1084,6 +1145,8 @@ int main(int argc, const char *argv[]) {
     hid_device_init(1, hid_descriptor_composite_len, hid_descriptor_composite);
     hid_device_register_packet_handler(&packet_handler);
     l2cap_set_security_exempt_handler(ps3_security_exempt);
+    bt_classic_input_init(dispatch_bd_button_event);
+    hid_device_register_raw_data_callback(bt_classic_input_report);
     bt_hid_queue_init();
 
     // 9. BLE HID Service Host (for physical remote)

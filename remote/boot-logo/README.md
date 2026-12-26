@@ -19,7 +19,10 @@ Each in three formats:
 
 ## Where the stock logo comes from
 
-From the stock Ultimate firmware (4.15.330; the Elite is the same platform): the stock start-up scripts draw nothing, while the stock U-Boot sets up the LCD itself and the stock kernel has the framebuffer boot logo (`fb_show_logo`). Which of the two draws the Logitech logo is not confirmed yet. A kernel built by us can carry the `_clut224.ppm` logo; replacing a logo drawn by the bootloader would mean rewriting the bootloader partition, the one flash write that can brick a remote. On today's remotes, writing the `.rgb565` image at the start of the boot script replaces the stock logo shortly after power-on without touching either.
+The stock U-Boot 2010.12 draws it: it sets the ILI9340 up over bit-banged 3-wire SPI (GPIOs 97-100) and writes the Logitech logo from a run-length table; the stock kernel and start-up scripts draw nothing over it. Replacing that logo means rewriting the bootloader area of the NAND, the one flash write that can brick a remote. Instead:
+
+- U-Boot-NG (`build/build_uboot_ng.sh`, `BOARDS=remote`), which the stock U-Boot starts from the UBI `kernel` volume, draws the wordmark over the stock logo, from the run-length table that `build/uboot_ng/remote_logo.py` makes of `harmony-ng-boot-wordmark.rgb565` (checked by `tests/test_uboot_ng_remote_logo.py`). While it waits for fastboot it adds an orange band along the bottom.
+- Without U-Boot-NG, writing the `.rgb565` image at the start of the boot script replaces the stock logo shortly after power-on.
 
 ## Source
 

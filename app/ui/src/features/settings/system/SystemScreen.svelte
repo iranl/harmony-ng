@@ -24,6 +24,7 @@
   import { getActivityNames } from './overview';
   import RevertSection from './RevertSection.svelte';
   import ServicesSection from './ServicesSection.svelte';
+  import UsbBootSection from './UsbBootSection.svelte';
   import UsbStorageSection from './UsbStorageSection.svelte';
 
   /**
@@ -76,6 +77,8 @@
   });
 
   const devices = $derived(inventory.devices);
+  const isLinux = $derived(info?.platform === 'linux');
+  const caps = $derived(info?.capabilities);
   const irOutputs = $derived(hub.snapshot?.hub.ir_outputs ?? 3);
   const commands = $derived(
     devices ? devices.reduce((sum, device) => sum + device.commands.length, 0) : null,
@@ -114,12 +117,12 @@
   <ListRow title={t('system.activity')} value={activity ?? '–'} />
   <ListRow title={t('system.devices')} value={devices ? formatNumber(devices.length) : '–'} />
   <ListRow title={t('system.commands')} value={commands === null ? '–' : formatNumber(commands)} />
-  {#if irOutputs >= 7}
+  {#if irOutputs >= 7 && caps?.ir_tx !== false}
     <ListRow title={t('system.ir_outputs')} value={formatNumber(irOutputs)} />
   {/if}
 </ListGroup>
 
-{#if irOutputs >= 7}
+{#if irOutputs >= 7 && caps?.ir_tx !== false}
   <IrOutputsSection
     {http}
     outputs={irOutputs}
@@ -153,12 +156,17 @@
   {/if}
 </ListGroup>
 <div class="actions">
-  <Button variant="text" onclick={() => void loadDisk()}>{t('system.refresh')}</Button>
+  <Button context="storage-label" variant="text" onclick={() => void loadDisk()}>
+    {t('system.refresh')}
+  </Button>
 </div>
 
-<UsbStorageSection {http} />
+{#if !isLinux}
+  <UsbBootSection {http} />
+  <UsbStorageSection {http} />
 
-<KernelPackagesPanel names={['usb-storage', 'usb-wifi']} {http} />
+  <KernelPackagesPanel names={['usb-storage', 'usb-wifi']} {http} />
+{/if}
 
 <SectionLabel label={t('system.system')} id="system-label" />
 {#if infoFailed}<p class="error">{t('system.load_failed')}</p>{/if}
@@ -175,18 +183,24 @@
       })}
       value={t('system.available', { size: formatMegabytes(info.mem_available_kb) })}
     />
-    <ListRow title={t('system.zram')} value={zram} />
+    {#if !isLinux || info.zram_available}
+      <ListRow title={t('system.zram')} value={zram} />
+    {/if}
   </ListGroup>
 {/if}
 <div class="actions">
-  <Button variant="text" onclick={() => void loadInfo()}>{t('system.refresh')}</Button>
+  <Button context="system-label" variant="text" onclick={() => void loadInfo()}>
+    {t('system.refresh')}
+  </Button>
 </div>
 
-<ServicesSection {http} />
+<ServicesSection {http} showRf={caps?.rf !== false} showBt={caps?.bt !== false} />
 
 <LogsSection {http} level={info?.log_level ?? null} connected={hub.connection === 'connected'} />
 
-<RevertSection {http} available={info ? canRevertToStock(info.kernel) : null} />
+{#if !isLinux}
+  <RevertSection {http} available={info ? canRevertToStock(info.kernel) : null} />
+{/if}
 
 <style>
   .actions {

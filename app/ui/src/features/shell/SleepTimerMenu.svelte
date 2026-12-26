@@ -11,17 +11,26 @@
   const TICK_MS = 30_000;
   const CANCEL = 'cancel';
 
-  let { control }: { control: Pick<ActivityControl, 'hub' | 'setSleepTimer'> } = $props();
+  interface Props {
+    control: Pick<ActivityControl, 'hub' | 'setSleepTimer'>;
+    /**
+     * `small`: an icon alone while no timer runs, then the time left beside it. `round`: always
+     * an icon, for a header or a bar short of room, with the minutes left under it.
+     */
+    look?: 'small' | 'round';
+  }
+
+  let { control, look }: Props = $props();
 
   const timerPaths = phosphorPaths(timerIcon);
   const timer = $derived(control.hub.sleepTimer?.active ? control.hub.sleepTimer : null);
 
-  // remainingS is the time left when the Hub sent it: count down from when it arrived.
-  let receivedAt = $state(Date.now());
+  // remainingS is the time left when the Hub sent it: count down from when it arrived, which can
+  // be before this menu was shown.
   let now = $state(Date.now());
   $effect(() => {
     void control.hub.sleepTimer;
-    receivedAt = now = Date.now();
+    now = Date.now();
   });
   $effect(() => {
     if (!timer) return;
@@ -29,12 +38,13 @@
     return () => clearInterval(tick);
   });
 
-  const label = $derived(
+  const left = $derived(
     timer?.remainingS != null
-      ? t('activity.sleep_left', {
-          count: sleepTimerMinutesLeft(timer.remainingS, now - receivedAt),
-        })
-      : t('activity.sleep_timer'),
+      ? sleepTimerMinutesLeft(timer.remainingS, Math.max(0, now - control.hub.sleepTimerAt))
+      : undefined,
+  );
+  const label = $derived(
+    left === undefined ? t('activity.sleep_timer') : t('activity.sleep_left', { count: left }),
   );
 
   const items = $derived<MenuItem[]>([
@@ -49,19 +59,26 @@
   ]);
 </script>
 
-<!-- The time left is the trigger's text, so the button's name says the timer's state. -->
-<div class="sleep-timer" class:active={timer !== null}>
+<!-- The time left is the trigger's text, or its label when round: the name says the state. -->
+<div
+  class="sleep-timer {look}"
+  class:active={timer !== null}
+  style:--minutes-left={left === undefined ? 'none' : `'${left}′'`}
+>
   <Menu
-    label={t('activity.sleep_timer')}
+    label={look === 'round' ? label : t('activity.sleep_timer')}
     {items}
+    size={look === 'small' ? look : undefined}
+    trigger={look === 'round' || (look && timer === null) ? icon : iconAndText}
     onselect={(id) => void control.setSleepTimer(id === CANCEL ? 0 : Number(id))}
-  >
-    {#snippet trigger()}
-      <Icon paths={timerPaths} size={20} />
-      <span>{label}</span>
-    {/snippet}
-  </Menu>
+  />
 </div>
+
+{#snippet icon()}<Icon paths={timerPaths} size={20} />{/snippet}
+{#snippet iconAndText()}
+  {@render icon()}
+  <span>{label}</span>
+{/snippet}
 
 <style>
   .sleep-timer :global(svg) {
@@ -70,5 +87,20 @@
 
   .sleep-timer.active :global(button[aria-haspopup]) {
     color: var(--primary);
+  }
+
+  .round :global(button[aria-haspopup]) {
+    flex-direction: column;
+    gap: 0;
+    width: var(--touch-min);
+    min-width: var(--touch-min);
+    padding: 0;
+    background: var(--key);
+    color: var(--text);
+  }
+
+  .round :global(button[aria-haspopup])::after {
+    content: var(--minutes-left);
+    font-size: var(--size-overline);
   }
 </style>

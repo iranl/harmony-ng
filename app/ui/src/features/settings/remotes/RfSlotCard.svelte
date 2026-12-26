@@ -1,6 +1,6 @@
 <script lang="ts" module>
   /** What a slot's buttons and menu ask the page to do. */
-  export type SlotAction = 'pair' | 'wake' | 'sleep' | 'pull' | 'refresh' | 'unpair' | 'update';
+  export type SlotAction = 'pair' | 'wake' | 'sleep' | 'pull' | 'refresh' | 'unpair';
 </script>
 
 <script lang="ts">
@@ -15,7 +15,7 @@
   import ListRow from '../../../lib/components/ListRow.svelte';
   import Menu, { type MenuItem } from '../../../lib/components/Menu.svelte';
   import Progress from '../../../lib/components/Progress.svelte';
-  import { formatNumber, formatRelativeTime, t } from '../../../lib/i18n/index.svelte';
+  import { formatDate, formatNumber, formatRelativeTime, t } from '../../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../../lib/icons/phosphor';
   import { remoteIcon } from '../../../lib/icons/remote';
   import type { RfSlot } from '../../../lib/services/types';
@@ -23,13 +23,16 @@
     ackPercent,
     batteryReport,
     hasAddress,
+    hubRelease,
     isRemote,
     lastSeenAgo,
     mayRunHubBuild,
     slotKind,
     updateOffer,
+    type OtaOutcome,
     type OtaView,
   } from '../../../lib/services/rf-status';
+  import { otaMessage } from './ota-message';
   import { remoteName, slotSummary } from './slot-summary';
 
   interface Props {
@@ -43,12 +46,10 @@
     hubVersion: string | undefined;
     /** The RF update, whichever slot it is for. */
     ota: OtaView;
-    /** This slot's update stopped while it was sending. */
-    stopped: boolean;
+    /** How this slot's last update ended, while this page knows it. */
+    outcome: OtaOutcome | null;
     /** RF actions are refused while a remote receives its firmware. */
     locked: boolean;
-    /** A second update cannot start yet. */
-    updateLocked: boolean;
     onaction: (action: SlotAction) => void;
   }
 
@@ -60,9 +61,8 @@
     hubConfigVersion,
     hubVersion,
     ota,
-    stopped,
+    outcome,
     locked,
-    updateLocked,
     onaction,
   }: Props = $props();
 
@@ -151,24 +151,7 @@
     return lines.join(' · ');
   });
 
-  const otaText = $derived.by(() => {
-    switch (ota.phase) {
-      case 'preparing':
-        return t('rf.ota_preparing');
-      case 'sending':
-        return t('rf.ota_sending', {
-          percent: ota.percent,
-          sent: formatNumber(ota.sentKb),
-          total: formatNumber(ota.totalKb),
-        });
-      case 'installing':
-        return t('rf.ota_installing');
-      case 'failed':
-        return t('rf.ota_failed', { error: ota.error });
-      default:
-        return '';
-    }
-  });
+  const otaText = $derived(otaMessage(ota));
 
   const menuItems = $derived<MenuItem[]>([
     ...(kind === 'screen'
@@ -245,24 +228,29 @@
         {/if}
         <p class:error={ota.phase === 'failed'}>{otaText}</p>
       </li>
-    {:else if stopped}
+    {:else if outcome?.kind === 'stopped'}
       <li class="ota"><p class="error">{t('rf.ota_stopped')}</p></li>
+    {:else if outcome?.kind === 'done'}
+      <li class="ota">
+        <p>
+          {t('updates.done_at', {
+            version: outcome.version,
+            time: formatDate(outcome.at, { timeStyle: 'short' }),
+          })}
+        </p>
+      </li>
     {/if}
 
-    <!-- A failed or stopped update stays offered: starting it again resumes the transfer. -->
+    <!-- Updates run from the Updates screen, after the Hub's (docs/UI_DESIGN.md 10.2). -->
     {#if offer === 'available'}
       <ListRow
-        title={t('rf.update_available')}
+        title={t('rf.update_available_version', { version: hubRelease(hubVersion) })}
         subtitle={mayRunHubBuild(slot, hubVersion)
           ? t('rf.update_same_build', { version: slot.sw_version ?? '' })
-          : undefined}
-      >
-        {#snippet trailing()}
-          <Button size="small" disabled={updateLocked || locked} onclick={() => onaction('update')}>
-            {t('rf.update')}
-          </Button>
-        {/snippet}
-      </ListRow>
+          : t('updates.from_updates')}
+        href="#/settings/updates"
+        chevron
+      />
     {:else if offer === 'usb'}
       <ListRow title={t('rf.update_usb')} />
     {:else if offer === 'kernel6'}

@@ -6,8 +6,9 @@ reconnects; the test reads the log after each POST /api/ir-send.
 
 A Bluetooth device is reconnected when a command named by its btTriggerCommandName (optionally
 "<deviceId>:<command>") is sent to the trigger device, or when a command is sent to the device
-itself. Never for power-down commands, never for a device with btAutoReconnect 0, never while no
-activity runs.
+itself; a held key does it once, at its press. Never for power-down commands, never for a device
+with btAutoReconnect 0, never while no activity runs. btReconnectDurationSec goes with it: how long
+hub_btstack tries, 0 without a value.
 
 Replaces tests/test_bt_reconnect_trigger.c, which tested a copy of the function kept inside the
 test file (the copy had already lost the "no activity" rule).
@@ -41,7 +42,7 @@ def devices_config():
     cfg["devices"] += [
         {"id": "5", "name": "Stream Box", "type": "BT", "bdaddr": "00:11:22:33:44:55",
          "btTriggerDeviceId": "1", "btTriggerCommandName": "PowerOn", "btReconnectDelaySec": 0,
-         "commands": [{"name": "Home", "keyCode": "HID:0C:0223"}]},
+         "btReconnectDurationSec": 45, "commands": [{"name": "Home", "keyCode": "HID:0C:0223"}]},
         {"id": "6", "name": "Game Pad", "type": "BT", "bdaddr": "00:11:22:33:44:66",
          "btAutoReconnect": 0, "btTriggerDeviceId": "1", "btTriggerCommandName": "PowerOn",
          "commands": [{"name": "Home", "keyCode": "HID:0C:0223"}]},
@@ -98,13 +99,17 @@ def main():
 
             print("[-] activity running")
             hub.http_post("/api/ir-send", {"deviceId": "1", "command": "PowerOn"})
-            got = triggered(log.new_lines())
+            text = log.new_lines()
+            got = triggered(text)
             check(got == ["Stream Box"], "PowerOn on the trigger device reconnects its BT device only",
                   str(got))
+            check("connect_host 00:11:22:33:44:55 45\n" in text, "it is tried for its btReconnectDurationSec", text)
 
             hub.http_post("/api/ir-send", {"deviceId": "1", "command": "InputHdmi1"})
-            got = triggered(log.new_lines())
+            text = log.new_lines()
+            got = triggered(text)
             check(got == ["Audio Link"], "\"<deviceId>:<command>\" trigger form", str(got))
+            check("connect_host 00:11:22:33:44:77 0\n" in text, "without the setting it is tried without a limit", text)
 
             hub.http_post("/api/ir-send", {"deviceId": "1", "command": "PowerOff"})
             check(triggered(log.new_lines()) == [], "a power-down command never reconnects")
@@ -112,6 +117,15 @@ def main():
             hub.http_post("/api/ir-send", {"deviceId": "5", "command": "Home"})
             got = triggered(log.new_lines())
             check(got == ["Stream Box"], "a command for the BT device itself reconnects it", str(got))
+
+            print("[-] held keys")
+            for dev, name, box in (("1", "InputHdmi1", "Audio Link"), ("5", "Home", "Stream Box")):
+                for action in ("press", "hold", "hold", "release"):
+                    st, r = hub.http_post("/api/ir-send", {"deviceId": dev, "command": name, "action": action})
+                    if dev == "1":  # no hub_btstack here: a key of the Bluetooth device itself fails
+                        check(st == 200, "%s of %s" % (action, name), "%s %s" % (st, r))
+                got = triggered(log.new_lines())
+                check(got == [box], "%s held: one reconnect, at the press" % name, str(got))
 
             hub.http_post("/api/ir-send", {"deviceId": "6", "command": "Home"})
             check(triggered(log.new_lines()) == [], "btAutoReconnect 0: never reconnected")

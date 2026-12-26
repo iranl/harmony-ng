@@ -3,7 +3,7 @@
 Touch, Pro 2400 remote: the one "Juniper" board) over SSH (USB network,
 192.168.2.1; Windows, macOS, Linux: Python 3 and the OpenSSH client).
 
-    python tools/install_remote_kernel6.py [remote-ip] [--key KEY] [--files DIR] [--yes]
+    python tools/install_remote_kernel6.py [remote-ip] [--key KEY] [--files DIR] [--yes] [--uboot-ng]
 
 What it does depends on what the remote runs:
 
@@ -33,6 +33,19 @@ never confirmed at the next boot. The confirmation covers the root file system i
 update that reaches init but brings no USB network has no automatic way back, so Menu + Off (the
 stock reset, which writes the kept stock kernel back) is then the only exit.
 
+--uboot-ng (opt-in, on a remote that runs the 6.18 system): U-Boot-NG, the USB fastboot recovery
+bootloader (u-boot-ng-remote.uImage, build/build_uboot_ng.sh BOARDS=remote). The stock U-Boot boots
+it from the "kernel" volume, and it boots the 6.18 kernel from a new volume "linux", made with
+space from the stock cache volume (build/kernel6_remote/layout.sh: cache 4.8 MiB, linux 2.9 MiB,
+the rest free). The boot area of the NAND is never written. The tool lays the volumes out, writes
+the 6.18 kernel to "linux", then U-Boot-NG to "kernel", restarts and checks that U-Boot-NG started
+the system (ubootng=1 in its command line). "kernel2" keeps the stock kernel: a cut U-Boot-NG write
+starts the stock system (USB network and SSH; run the switch from there, then --uboot-ng again).
+Later updates write the 6.18 kernel to "linux". The way back to stock (rollback_remote_kernel6.py,
+Menu + Off, the factory reset) keeps U-Boot-NG: the stock kernel goes to "linux", which U-Boot-NG
+then starts, and the cache grows back (layout.sh back). From that stock system this tool writes the
+6.18 kernel to "linux" again (U-Boot-NG stays, also without --uboot-ng).
+
 The remote needs Harmony-NG (remote/deploy_remote.py): its /data/busybox has the ubiupdatevol,
 dd and md5sum the stock BusyBox lacks. /kernel6/init (build/kernel6_remote/init) mounts a new
 root file system image (rootfs.sqfs.new) at the next boot and keeps the old one as
@@ -40,7 +53,7 @@ rootfs.sqfs.old, which boots when the new one does not mount.
 
 Files, from the build: build/output/kernel6_remote/harmony-remote.uImage
 (build/build_kernel6_remote.sh) and harmony-remote-rootfs.sqfs (build/build_rootfs6_remote.sh),
-build/kernel6_remote/init and usb_gadget.sh (the rescue boot), remote/bin/busybox and
+build/kernel6_remote/init, layout.sh and usb_gadget.sh (the rescue boot), remote/bin/busybox and
 remote/bin/dropbearmulti_musl (static). From a release bundle (harmony-remote-*.zip): all from
 its kernel6/ and bin/.
 """
@@ -87,12 +100,44 @@ UIMAGE_MAGIC = 0x27051956
 # text in the output to skip the step, so never reword it (nor translate it)
 SYSTEM_CURRENT = "the 6.18 system is current"
 # what the rescue boot and /kernel6/init need next to the root file system image
-SUPPORT = {"init": "init", "usb_gadget.sh": "usb_gadget.sh", "busybox": "busybox",
+SUPPORT = {"init": "init", "usb_gadget.sh": "usb_gadget.sh", "layout.sh": "layout.sh", "busybox": "busybox",
            "dropbearmulti_musl": "dropbearmulti"}
+SOURCES = ("init", "usb_gadget.sh", "layout.sh")   # from build/kernel6_remote (the others: the binaries)
+UBOOTNG_IMAGE = "u-boot-ng-remote.uImage"
+UBOOTNG_MARK = "ubootng=1"   # U-Boot-NG adds it to the command line it gives Linux
+LEB = 126976   # the remotes' UBI eraseblock
+# Under U-Boot-NG the data volume takes all the free space (the cache and the stock root are small
+# there: layout.sh), once, formatted anew (/kernel6/init and layout.sh growdata). Its files first
+# come here, then go back: this copy, in the backup folder's remote-data/, is all there is of them
+# meanwhile. growdata names it; restore.pending names it until it is back (a cut run: the next run
+# puts it back first).
+DATA = "/mnt/data"
+DATA_COPIES = "remote-data"
+GROW_MARK, RESTORE_MARK = f"{DATA}/kernel6/growdata", f"{DATA}/kernel6/restore.pending"
+GROW_LOG = f"{DATA}/kernel6/growdata.log"   # what /kernel6/init and layout.sh growdata did
+# the mounts on the data volume: the 6.18 kernel's /dev and the image's lower layer (the dirs stay)
+DATA_TAR = f"cd {DATA} && printf './dev/*\\n./kernel6/rom/*\\n' > /tmp/data.x && tar cf - -X /tmp/data.x ."
+DATA_SUMS = f"cd {DATA} && find . -xdev -type f -exec md5sum {{}} +"
+# /data is the data volume's data/ (rcS binds it at boot, which on a volume formatted anew finds no
+# data/ yet): bound once the files are back, as rcS does, for the checks and copies that follow
+BIND_DATA = f"grep -q ' /data ' /proc/mounts || mount --bind {DATA}/data /data"
+# remote_ui, its supervisor (init.sh stop: it restarts a killed remote_ui) and its watchdogs: nothing
+# writes the data volume while it is copied. Then BusyBox feeds the hardware watchdog (60 s on 6.18),
+# as rcS does when no remote_ui runs; START_UI hands it back to remote_ui (one opener at a time), but
+# not while rcS holds the UI (no-ui, ui-upgrade-pending): the feeder goes on then.
+STOP_UI = ("[ -x /data/init.sh ] && /data/init.sh stop >/dev/null 2>&1; "
+           "killall -9 remote_watchdog.sh elite_watchdog.sh codex_watchdog.sh remote_ui watchdog 2>/dev/null; "
+           "sleep 1; watchdog -T 60 -t 5 /dev/watchdog; true")
+START_UI = (f"if [ ! -f {DATA}/kernel6/no-ui ] && [ ! -f {DATA}/kernel6/ui-upgrade-pending ]; then "
+            "killall -9 watchdog 2>/dev/null; rm -f /tmp/remote_stop /tmp/elite_stop; "
+            "(/data/init.sh start >/dev/null 2>&1 &); fi; true")
 
 
 class Remote(Hub):
     name = "remote"
+    # the remote's USB link can reset for a moment (a USB port that sags, #1114): a login or a copy
+    # that fails on the link is tried again for up to a minute
+    LINK_WAIT = 60
 
 
 # What a switch without a backup loses (backup_skip.confirmed)
@@ -155,10 +200,10 @@ def parse_volumes(out: str) -> dict[str, tuple[str, int]]:
 VOLUMES_CMD = ("for v in /sys/class/ubi/ubi0_*; do echo \"${v##*/} $(cat $v/name) $(cat $v/data_bytes) "
                "$(cat $v/dev)\"; done 2>/dev/null; true")
 # The stock system has no device nodes for the UBI volumes (no mdev), and ubiupdatevol takes only
-# /dev/ubiN_M names. Its /dev is a folder of the union root, written to the data volume: the nodes
+# /dev/ubiN_M names (ubimkvol and ubirmvol of layout.sh: /dev/ubi0). Its /dev is a folder of the union root, written to the data volume: the nodes
 # this run makes are listed in RAM and removed again (UNMKNODS_CMD) before the restart.
 MADE_NODES = "/tmp/k6_made_nodes"
-MKNODS_CMD = ("for v in /sys/class/ubi/ubi0_*; do n=/dev/${v##*/}; [ -c $n ] || "
+MKNODS_CMD = ("for v in /sys/class/ubi/ubi0 /sys/class/ubi/ubi0_*; do n=/dev/${v##*/}; [ -c $n ] || "
               f"{{ /data/busybox mknod $n c $(sed 's/:/ /' $v/dev) && echo $n >> {MADE_NODES}; }}; done")
 UNMKNODS_CMD = f"[ -f {MADE_NODES} ] && rm -f $(cat {MADE_NODES}) {MADE_NODES}; true"
 
@@ -229,7 +274,7 @@ class Installer:
         self.r = remote
         self.kernel = files / "harmony-remote.uImage"
         self.rootfs = files / "harmony-remote-rootfs.sqfs"
-        self.support = {dst: (src if n in ("init", "usb_gadget.sh") else bins) / n for n, dst in SUPPORT.items()}
+        self.support = {dst: (src if n in SOURCES else bins) / n for n, dst in SUPPORT.items()}
         # the reset script Settings runs (/data/factory_reset.sh): it must know the 6.18 system
         self.reset_script = scripts / "factory_reset.sh" if scripts else None
         self.backups = backups
@@ -241,6 +286,9 @@ class Installer:
         self.skip = backup_skip.SkipRequest(None)   # --skip-file: a skip of the running backup
         self.unattended = False   # --no-backup-without-rollback
         self.earlier: pathlib.Path | None = None   # a complete backup of this remote (complete_backup)
+        self.ubootng: pathlib.Path | None = None   # --uboot-ng: the U-Boot-NG image to install
+        self.ng = False      # "kernel" holds U-Boot-NG (and "linux" the 6.18 kernel)
+        self.to_ng = False   # this run moves the 6.18 kernel to "linux" (--uboot-ng)
 
     def check_files(self) -> None:
         need = [self.kernel, self.rootfs, *self.support.values()] + ([self.reset_script] if self.reset_script else [])
@@ -272,6 +320,20 @@ class Installer:
         self.vols = parse_volumes(self.r.run(VOLUMES_CMD))
         if "kernel" not in self.vols:
             raise SystemExit("Error: the remote has no UBI volume \"kernel\". Nothing was changed.")
+        # U-Boot-NG in "kernel": the 6.18 kernel goes to "linux". Also on the stock system, which
+        # U-Boot-NG starts from "linux" after a way back to stock: U-Boot-NG stays (USB recovery)
+        if "linux" in self.vols:
+            if self.mode == STOCK:
+                self.r.run(MKNODS_CMD, check=False)   # the stock system has no UBI device nodes
+            try:
+                self.ng = self.volume_name("kernel").startswith("U-Boot-NG ")
+            finally:
+                if self.mode == STOCK:
+                    self.r.run(UNMKNODS_CMD, check=False)
+        if self.ng:
+            print("  U-Boot-NG starts this remote: " + ("it runs stock from the \"linux\" volume, where the 6.18 "
+                  "kernel goes; U-Boot-NG stays" if self.mode == STOCK else
+                  "the 6.18 kernel is in the \"linux\" volume"))
         if self.kernel.stat().st_size > self.vols["kernel"][1]:
             raise SystemExit(f"Error: the kernel ({self.kernel.stat().st_size} bytes) does not fit the \"kernel\" "
                              f"volume ({self.vols['kernel'][1]} bytes). Nothing was changed.")
@@ -291,6 +353,73 @@ class Installer:
             raise SystemExit(f"Error: this image is the remote's {self.k6}/rootfs.sqfs.failed: it did not mount or gave "
                              "no SSH here. Check the build (to try it again anyway, remove that file on the remote). "
                              "Nothing was changed.")
+
+    @property
+    def kvol(self) -> str:
+        """The volume of the 6.18 kernel: "linux" under U-Boot-NG (or once this run installs it), else
+        "kernel", which the stock U-Boot boots."""
+        return "linux" if (self.ng or self.to_ng) and "linux" in self.vols else "kernel"
+
+    def volume_name(self, vol: str) -> str:
+        """The uImage name at the start of a volume (empty when it holds none)"""
+        return self.r.run(f"{self.bb}dd if={self.vols[vol][0]} bs=64 count=1 2>/dev/null | "
+                          f"{self.bb}dd bs=1 skip=32 count=32 2>/dev/null | {self.bb}tr -d '\\000'; true",
+                          check=False).strip()
+
+    def check_ubootng(self) -> None:
+        """--uboot-ng: the image is U-Boot-NG for the remotes; only on the 6.18 system, which keeps
+        the stock kernel in "kernel2" (ensure_stock_fallback): the way back for a cut U-Boot-NG write"""
+        if self.mode != CURRENT:
+            raise SystemExit("Error: --uboot-ng installs on the 6.18 system: switch first (this tool without "
+                             "--uboot-ng), then run it again with --uboot-ng. Nothing was changed.")
+        name = uimage_name(self.ubootng.read_bytes())
+        if not (name.startswith("U-Boot-NG ") and name.endswith(" remote")):
+            raise SystemExit(f"Error: {self.ubootng} is {name}, not U-Boot-NG for the remotes. Nothing was changed.")
+        if self.ubootng.stat().st_size > self.vols["kernel"][1]:
+            raise SystemExit(f"Error: {self.ubootng} does not fit the \"kernel\" volume. Nothing was changed.")
+
+    def ubootng_current(self) -> bool:
+        """The "kernel" volume starts with this U-Boot-NG image (read back, MD5)"""
+        return self.volume_starts_with("kernel", self.ubootng)
+
+    def volume_starts_with(self, vol: str, image: pathlib.Path) -> bool:
+        if vol not in self.vols:
+            return False
+        dev, size = self.vols[vol][0], image.stat().st_size
+        back = self.r.run(f"{self.bb}dd if={dev} bs={size} count=1 2>/dev/null | {self.bb}md5sum", check=False)
+        return back.split()[:1] == [md5_file(image)]
+
+    def ubootng_layout(self) -> None:
+        """The U-Boot-NG volumes (layout.sh ubootng: cache small, "linux" and "ngboot" made). Nothing in it
+        is needed to start: a cut leaves the 6.18 kernel in "kernel", and a rerun goes on."""
+        print("=== U-Boot-NG volumes: a small cache, \"linux\" for the 6.18 kernel, \"ngboot\" ===")
+        out = self.r.run(f"sh '{self.k6}/layout.sh' ubootng 2>&1; echo \"rc=$?\"", check=False)
+        for ln in out.splitlines():
+            if ln.startswith("layout: "):
+                print(f"  {ln.removeprefix('layout: ')}")
+        self.vols = parse_volumes(self.r.run(VOLUMES_CMD))
+        if "rc=0" not in out or "linux" not in self.vols:
+            raise SystemExit("Error: the U-Boot-NG volumes could not be made" +
+                             (f": {out.strip()}" if "rc=0" not in out else "") +
+                             ". The 6.18 kernel in \"kernel\" was not touched: run this tool again.")
+        if self.kernel.stat().st_size > self.vols["linux"][1]:
+            raise SystemExit("Error: the kernel does not fit the \"linux\" volume. \"kernel\" was not touched.")
+        self.to_ng = True
+
+    def write_ubootng(self) -> None:
+        """U-Boot-NG over "kernel", read back. Cut: the stock U-Boot boots the stock "kernel2"."""
+        print("=== Writing U-Boot-NG to the \"kernel\" volume ===")
+        self.r.push(self.ubootng.read_bytes(), "/tmp/ubootng.uImage")
+        out = self.r.run(f"ubiupdatevol {self.vols['kernel'][0]} /tmp/ubootng.uImage 2>&1; echo \"rc=$?\"",
+                         check=False)
+        written = self.ubootng_current()
+        self.r.run("rm -f /tmp/ubootng.uImage; true", check=False)
+        if "rc=0" not in out or not written:
+            raise SystemExit("Error: the U-Boot-NG write failed" + (f": {out.strip()}" if "rc=0" not in out else
+                             " (read back differs)") + ". Run this tool again now with --uboot-ng. (If the remote "
+                             "restarts first, the stock U-Boot boots the stock kernel in \"kernel2\": the stock "
+                             "system with USB network and SSH. Run this tool from there without --uboot-ng, then "
+                             "again with it.)")
 
     @property
     def host(self) -> str:
@@ -547,8 +676,9 @@ class Installer:
                 self.r.pull(f"{self.k6}/stock.uImage", images["kernel"])
                 print(f"  kernel: {images['kernel'].stat().st_size} bytes (the kept stock kernel, not read from "
                       "the volume)")
-            differ = self.r.pull_volumes([(dev, size, images[name]) for name, (dev, size) in vols
-                                          if not (kept and name == "kernel")], self.skip_now, self.bb)
+            with backup_skip.skippable(self.skip):
+                differ = self.r.pull_volumes([(dev, size, images[name]) for name, (dev, size) in vols
+                                              if not (kept and name == "kernel")], self.skip_now, self.bb)
             if differ is None:
                 shutil.rmtree(partial)
                 return None
@@ -569,6 +699,122 @@ class Installer:
             raise
         partial.rename(bk)
         return bk
+
+    def data_room(self) -> int:
+        """The free eraseblocks the data volume would grow by"""
+        out = self.r.run("cat /sys/class/ubi/ubi0/avail_eraseblocks 2>/dev/null; true").strip()
+        return int(out) if out.isdigit() else 0
+
+    def data_sums(self) -> dict[str, str]:
+        """The data volume's files ("./path"): their MD5"""
+        sums = {}
+        for ln in self.r.run(DATA_SUMS, timeout=900).splitlines():
+            md5, _, name = ln.partition("  ")
+            if name:
+                sums[name] = md5
+        return sums
+
+    def copy_data(self) -> pathlib.Path:
+        """The whole data volume into a tar in the backup folder, checked file by file"""
+        d = backup_folder() / DATA_COPIES
+        d.mkdir(parents=True, exist_ok=True)
+        tar = d / f"{(self.mfg_md5() or 'remote')[:12]}-{time.strftime('%Y%m%d-%H%M%S')}.tar"
+        print(f"=== Copying the data volume to {tar} ===")
+        part = tar.with_suffix(".partial")
+        meter = progress.Meter(None)
+        try:
+            with part.open("wb") as f:
+                r = progress.stream(self.r._cmd(DATA_TAR), f, meter, 1800)
+        except BaseException:   # a timeout, Ctrl-C: no part copy left behind
+            part.unlink(missing_ok=True)
+            raise
+        meter.end()
+        if r.returncode != 0:
+            part.unlink(missing_ok=True)
+            raise SystemExit(f"Error: copying the data volume: {r.stderr.decode(errors='replace').strip()}. "
+                             "Nothing was changed.")
+        have, want = tar_sums(part), self.data_sums()
+        if have != want:
+            part.unlink(missing_ok=True)
+            odd = sorted(set(have.items()) ^ set(want.items()))[:3]
+            raise SystemExit(f"Error: the copy of the data volume differs from it ({odd}). Nothing was changed.")
+        part.rename(tar)
+        print(f"  {len(have)} files, {tar.stat().st_size // 1024} KB")
+        return tar
+
+    def restore_data(self, tar: pathlib.Path) -> None:
+        """The data volume's files back from that copy, checked file by file"""
+        print(f"=== Putting the data volume's files back from {tar} ===")
+        data = tar.read_bytes()
+        meter = progress.Meter(len(data))
+        r = ssh_hostkeys.run_with_input(self.r._cmd(f"tar xf - -C {DATA} && sync"), data, timeout=1800,
+                                        sent=meter.add)
+        meter.end()
+        want, have = tar_sums(tar), self.data_sums()
+        bad = sorted(n for n, md5 in want.items() if have.get(n) != md5)
+        if r.returncode != 0 or bad:
+            raise SystemExit("Error: putting the data volume's files back failed" +
+                             (f" ({bad[:3]})" if bad else f": {r.stderr.decode(errors='replace').strip()}") +
+                             f". Run this tool again: it puts them back from {tar} first.")
+        self.r.run(BIND_DATA)
+        self.r.run(f"rm -f {RESTORE_MARK}; sync")
+        print(f"  {len(want)} files back")
+
+    def pending_data(self) -> pathlib.Path | None:
+        """The copy a reformatted data volume still waits for (restore.pending, a cut run); None when
+        none waits. A copy this computer does not have stops the run."""
+        name = self.r.run(f"cat {RESTORE_MARK} 2>/dev/null; true").strip()
+        if not name:
+            return None
+        tar = backup_folder() / DATA_COPIES / pathlib.Path(name).name
+        if not tar.is_file():
+            raise SystemExit(f"Error: the remote's data volume was formatted anew and waits for its files from "
+                             f"{name}, which is not in {tar.parent} on this computer: run this tool where that "
+                             "copy is (or with --backup-dir to the folder that holds remote-data/).")
+        return tar
+
+    def grow_data(self) -> None:
+        """Under U-Boot-NG: the data volume grown by all the free space and formatted anew, its files
+        copied here first and back after, then the kernel and the root file system image written
+        again (a forced install) and the remote restarted on them."""
+        room = self.data_room()
+        if room <= 0:
+            return
+        print(f"=== The data volume: {room} free eraseblocks ({room * LEB / 1e6:.1f} MB) added to it ===")
+        self.r.run(STOP_UI)
+        try:
+            tar = self.copy_data()
+        except BaseException:
+            self.r.run(START_UI, check=False)   # nothing changed: the remote as it was
+            raise
+        with uncut.section("formatting the data volume anew, then putting its files back"):
+            print("=== Restarting: the remote formats the data volume ===")
+            # the mark in the restart's own command: a link lost in between leaves no mark that
+            # formats the volume at some later start
+            self.restart(first=f"echo {shlex.quote(tar.name)} > {GROW_MARK}; sync; ")
+            self.wait_back()
+            for ln in self.r.run(f"cat {GROW_LOG} 2>/dev/null; true").splitlines():
+                print(f"  remote: {ln}")
+            if not self.r.run(f"cat {RESTORE_MARK} 2>/dev/null; true").strip():
+                self.r.run(f"rm -f {GROW_MARK}; true", check=False)
+                print(f"  [!] the data volume was not formatted anew: its files are as they were. Its copy: {tar}")
+                return
+            self.restore_data(tar)
+            self.reinstall()
+
+    def reinstall(self) -> None:
+        """The system again on the new data volume: the 6.18 files, the image (as .new, so init
+        takes it and it is confirmed) and the kernel written, then a restart"""
+        self.stage()
+        self.r.run(f"rm -f '{self.k6}/rootfs.sqfs.new'; true")
+        self.push_atomic(self.rootfs, f"{self.k6}/rootfs.sqfs.new")
+        self.write_kernel()
+        print("=== Restarting ===")
+        self.restart()
+        self.wait_back()
+        out = self.r.run(f"df -k {DATA} | sed -n 2p; true").split()
+        if len(out) >= 4:
+            print(f"  the data volume: {int(out[1]) // 1024} MB, {int(out[3]) // 1024} MB free")
 
     def push_atomic(self, local: pathlib.Path, remote: str, mode: str = "644") -> None:
         """Copied as <remote>.tmp, checked, then renamed: a cut copy never takes the name."""
@@ -620,13 +866,11 @@ class Installer:
         return have == [md5_file(self.rootfs)]
 
     def kernel_written(self) -> bool:
-        """The "kernel" volume starts with this kernel image (read back, MD5)"""
-        dev, size = self.vols["kernel"][0], self.kernel.stat().st_size
-        back = self.r.run(f"{self.bb}dd if={dev} bs={size} count=1 2>/dev/null | {self.bb}md5sum", check=False)
-        return back.split()[:1] == [md5_file(self.kernel)]
+        """The 6.18 kernel's volume (kvol) starts with this kernel image (read back, MD5)"""
+        return self.volume_starts_with(self.kvol, self.kernel)
 
     def system_current(self) -> bool:
-        """The remote runs this 6.18 system: the "kernel" volume holds this kernel, whose release
+        """The remote runs this 6.18 system: its kernel volume (kvol) holds this kernel, whose release
         runs, and the root file system that booted (rootfs.sqfs, not the fallback .old) is this
         image. An update then writes no kernel and does not restart."""
         if self.mode != CURRENT or self.booted_rootfs() != "rootfs.sqfs" or not self.rootfs_current():
@@ -635,17 +879,25 @@ class Installer:
         return self.r.run("uname -r").strip() == release and self.kernel_written()
 
     def write_kernel(self) -> None:
-        """ubiupdatevol, then the volume read back. A failed write leaves the "kernel" volume
-        unusable: the remote must not restart until a run of this tool wrote it."""
-        print("=== Writing the 6.18 kernel to the \"kernel\" volume ===")
+        """ubiupdatevol, then the volume read back. A failed write leaves the volume (kvol) unusable:
+        the remote must not restart until a run of this tool wrote it."""
+        vol = self.kvol
+        print(f"=== Writing the 6.18 kernel to the \"{vol}\" volume ===")
         self.r.push(self.kernel, "/tmp/k6.uImage")
-        out = self.r.run(f"{self.bb}ubiupdatevol {self.vols['kernel'][0]} /tmp/k6.uImage 2>&1; echo \"rc=$?\"",
+        out = self.r.run(f"{self.bb}ubiupdatevol {self.vols[vol][0]} /tmp/k6.uImage 2>&1; echo \"rc=$?\"",
                          check=False)
         written = self.kernel_written()
         self.r.run("rm -f /tmp/k6.uImage; true", check=False)
         if "rc=0" not in out or not written:
             if self.mode == CURRENT:
                 self.r.run(f"rm -f '{self.k6}/rootfs.sqfs.new'; true", check=False)
+            if vol == "linux":
+                raise SystemExit("Error: the kernel write to \"linux\" failed" +
+                                 (f": {out.strip()}" if "rc=0" not in out else " (read back differs)") +
+                                 ". Run this tool again now" + (" with --uboot-ng" if self.to_ng else "") + "." +
+                                 (" (U-Boot-NG starts fastboot if the remote restarts first: the orange band; "
+                                  "the installer flashes the kernel over USB.)" if self.ng else
+                                  " (\"kernel\" still holds the 6.18 kernel: a restart starts it.)"))
             raise SystemExit("Error: the kernel write failed" + (f": {out.strip()}" if "rc=0" not in out else
                              " (read back differs)") + ". Run this tool again now" +
                              (" (add --no-backup if a complete backup of this remote exists)" if self.mode == STOCK
@@ -699,9 +951,9 @@ class Installer:
         print(f"  [!] {full} {why}. To remove it once the remote is back: "
               f"ssh root@{self.host} {shlex.quote(remote)}")
 
-    def restart(self) -> None:
+    def restart(self, first: str = "") -> None:
         bb = self.bb
-        self.r.run(f"{bb}sync; /bin/sh -c true && ({bb}setsid {bb}sh -c 'sleep 2; {bb}reboot' "
+        self.r.run(f"{first}{bb}sync; /bin/sh -c true && ({bb}setsid {bb}sh -c 'sleep 2; {bb}reboot' "
                    ">/dev/null 2>&1 </dev/null &)", check=False, timeout=30)
 
     def wait_back(self) -> None:
@@ -729,12 +981,33 @@ class Installer:
                     raise SystemExit("Error: the new root file system image did not mount or gave no SSH: the remote "
                                      "runs the previous one. Check the build and run this tool again.")
                 self.r.run("rm -f /mnt/data/kernel6/rootfs.unconfirmed; sync")
-                print(f"  back: {rel}, root file system confirmed")
+                if self.ng or self.to_ng:
+                    args = self.r.run("cat /sys/firmware/devicetree/base/chosen/u-boot,bootargs 2>/dev/null | "
+                                      "tr '\\000' ' '; true")
+                    if UBOOTNG_MARK not in args.split():
+                        raise SystemExit("Error: the remote is back on 6.18, but U-Boot-NG did not start it (no "
+                                         f"{UBOOTNG_MARK} in its command line): check \"kernel\" "
+                                         "(dd if=/dev/ubi0_0 bs=64 count=1).")
+                print(f"  back: {rel}, root file system confirmed" + (", started by U-Boot-NG"
+                                                                       if self.ng or self.to_ng else ""))
                 return
             time.sleep(5)
         raise SystemExit("Error: the remote did not come back within 5 minutes. Unplug and plug the USB cable, "
                          "then run this tool again: it confirms the new system. Unconfirmed, the remote goes back "
                          "to the previous root file system (or the stock kernel) at its next restart.")
+
+
+def tar_sums(tar: pathlib.Path) -> dict[str, str]:
+    """A tar's regular files ("./path", as find names them), hard links too: their MD5"""
+    import tarfile
+    sums = {}
+    with tarfile.open(tar) as t:
+        for m in t:
+            if m.isfile() or m.islnk():
+                f = t.extractfile(m)
+                name = m.name if m.name.startswith("./") else "./" + m.name.lstrip("/")
+                sums[name] = hashlib.md5(f.read() if f else b"").hexdigest()
+    return sums
 
 
 def main() -> None:
@@ -756,6 +1029,13 @@ def main() -> None:
                          help="back the remote up even when a complete backup of it is on this computer (the switch "
                               "skips it by default then)")
     backup_skip.add_options(ap)
+    ap.add_argument("--uboot-ng", action="store_true",
+                    help="6.18 system: install U-Boot-NG, the USB fastboot recovery bootloader, in \"kernel\", the "
+                         "6.18 kernel moving to a new volume \"linux\" (space from the cache volume); "
+                         f"{UBOOTNG_IMAGE} from the bundle's kernel6/, else build/output/uboot_ng")
+    ap.add_argument("--keep-data-size", action="store_true",
+                    help="with --uboot-ng: leave the data volume as it is (by default it takes all the free "
+                         "space: its files are copied to the backup folder, it is formatted anew, they go back)")
     ap.add_argument("--force", "-f", action="store_true",
                     help="6.18 update: write the kernel and restart even when the remote runs these images already")
     ap.add_argument("--keep-upper", action="store_true",
@@ -779,10 +1059,27 @@ def main() -> None:
         scripts = repo / "remote"
     inst = Installer(Remote(a.host, find_key(a.key)), a.files or files, src, bins, backup_folder(), scripts)
     inst.skip, inst.unattended = backup_skip.SkipRequest(a.skip_file), a.no_backup_without_rollback
+    if a.uboot_ng:
+        inst.ubootng = (a.files or files) / UBOOTNG_IMAGE
+        if not inst.ubootng.is_file():
+            inst.ubootng = repo / "build" / "output" / "uboot_ng" / UBOOTNG_IMAGE
+        if not inst.ubootng.is_file():
+            raise SystemExit(f"Error: no {UBOOTNG_IMAGE} (build/build_uboot_ng.sh with BOARDS=remote)")
     inst.check_files()
     if not inst.r.reachable():
         raise SystemExit(f"Error: no SSH login as root on {a.host}")
+    # a grow mark that outlived its run (cut before the restart) would format the data volume at
+    # some later start: only grow_data sets it, in the command that restarts
+    inst.r.run(f"rm -f {GROW_MARK}; true", check=False)
+    # a run cut after the data volume's reformat: its files first (the checks below read some of
+    # them, /data/init.sh), then the system as asked, forced
+    pending = inst.pending_data()
+    if pending:
+        inst.restore_data(pending)
+        a.force = True
     inst.probe()
+    if inst.ubootng:
+        inst.check_ubootng()
     inst.check_user_key()
     print(f"=== {a.host}: " + ("stock kernel: switch to the Linux 6.18 system" if inst.mode == STOCK
                                else "6.18 system: update") + " ===")
@@ -793,14 +1090,19 @@ def main() -> None:
             if input("Continue? [y/N] ").strip().lower() not in ("y", "yes"):
                 raise SystemExit("Nothing changed.")
     inst.check_space()
-    # an update to the system the remote runs already: nothing written to "kernel", no restart
-    current = not a.force and inst.system_current()
+    # an update to the system the remote runs already: no kernel write, no restart
+    current = not a.force and inst.system_current() and (not inst.ubootng or (inst.ng and inst.ubootng_current()))
     # from the kernel write on, nothing stops the run before the remote is back on the new system
     with contextlib.ExitStack() as unsafe:
         try:
             if inst.mode == STOCK:
                 inst.r.run(MKNODS_CMD)
                 kept = inst.stock_kernel_kept()
+                if inst.ng and not kept:
+                    # under U-Boot-NG "kernel" holds U-Boot-NG, not the stock kernel to keep
+                    raise SystemExit("Error: the remote runs stock under U-Boot-NG, but its copy of the stock kernel "
+                                     f"({inst.k6}/stock.uImage) is missing or does not match the running one. "
+                                     "Nothing was changed.")
                 bk = inst.switch_backup(kept, new=a.backup, none=a.no_backup)
                 if kept:
                     # not read from "kernel": a run cut at the kernel write leaves that volume cut
@@ -820,13 +1122,28 @@ def main() -> None:
             elif not inst.has_stock_kernel():
                 print("  [!] No copy of the stock kernel on the remote (installed by an older version of this tool): "
                       "the factory reset and the automatic way back need it. Add --stock-from BACKUP_DIR.")
+            if inst.ubootng and not inst.fallback:
+                raise SystemExit("Error: \"kernel2\" holds no stock kernel this tool checked, so a cut U-Boot-NG "
+                                 "write would leave no system to start. Add --stock-from BACKUP_DIR. Nothing was "
+                                 "changed.")
             inst.keep_static_fallback()
             inst.stage()
             if current:
                 print(f"  {SYSTEM_CURRENT}: no kernel write and no restart (--force writes and restarts)")
+                if inst.ubootng and not a.keep_data_size:
+                    inst.grow_data()
+                say_ui_held(inst)
                 return
+            if inst.ubootng:
+                # also with U-Boot-NG there already: a layout of an older version gets what it lacks
+                # ("ngboot"); a complete one is left as it is
+                inst.ubootng_layout()
             unsafe.enter_context(uncut.section("writing the 6.18 kernel, then restarting the remote on it"))
-            inst.write_kernel()
+            # "linux" may hold this kernel already (a rerun, or only a newer U-Boot-NG): not again
+            if a.force or not (inst.to_ng and inst.kernel_written()):
+                inst.write_kernel()
+            if inst.ubootng and not inst.ubootng_current():
+                inst.write_ubootng()
             inst.clear_stale_upper(a.keep_upper)
         finally:
             if inst.mode == STOCK:
@@ -834,9 +1151,24 @@ def main() -> None:
         print("=== Restarting ===")
         inst.restart()
         inst.wait_back()
+        if inst.ubootng and not a.keep_data_size:
+            inst.grow_data()
         print("Done." + (f" Backup for tools/rollback_remote_kernel6.py: {bk}" if bk else
                          " No backup was made: there is no way back to the original firmware." if inst.mode == STOCK
                          else ""))
+    say_ui_held(inst)
+
+
+UI_HELD = ("Next: run remote/deploy_remote.py. Until it has installed the 6.18 remote runtime the remote "
+           "starts without its screen UI (ui-upgrade-pending: SSH and the USB network only).")
+
+
+def say_ui_held(inst) -> None:
+    """The switch from stock holds the UI (ui-upgrade-pending) until deploy_remote.py installs the
+    6.18 runtime: say so whenever the hold is there, also on a later run that finds it left."""
+    if inst.r.run(f"[ -e '{inst.k6}/ui-upgrade-pending' ] && echo held; true", check=False).strip() == "held":
+        print(UI_HELD)
+
 
 if __name__ == "__main__":
     main()

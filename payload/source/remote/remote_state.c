@@ -38,6 +38,11 @@ rf_dev_cmd_t g_rf_dev_cmds[MAX_RF_DEV_CMDS];
 int g_rf_dev_cmd_count = 0;
 int g_browse_dev = -1;
 int g_browse_sel = 0;
+/* Home Assistant devices in the device browser (remote_ui_devices.c): 0 the device list, 1 the
+   Home Assistant groups, 2 the devices of group g_browse_ha_group */
+int g_browse_ha = 0;
+int g_browse_ha_group = 0;
+bool g_ha_group_by_area = false; /* groups by the device's area, else by its group (the domain) */
 
 /* Store or replace a command; a retried chunk must not add a duplicate */
 void store_rf_dev_cmd(uint8_t dev_idx, uint8_t cmd_idx, const char *name) {
@@ -47,8 +52,12 @@ void store_rf_dev_cmd(uint8_t dev_idx, uint8_t cmd_idx, const char *name) {
     if (i >= MAX_RF_DEV_CMDS) return;
     g_rf_dev_cmds[i].dev_idx = dev_idx;
     g_rf_dev_cmds[i].cmd_idx = cmd_idx;
+    g_rf_dev_cmds[i].icon_id = 0;
+    g_rf_dev_cmds[i].flags = 0;
     strncpy(g_rf_dev_cmds[i].name, name, sizeof(g_rf_dev_cmds[0].name) - 1);
     g_rf_dev_cmds[i].name[sizeof(g_rf_dev_cmds[0].name) - 1] = '\0';
+    g_rf_dev_cmds[i].ui_state = RF_UI_STATE_UNKNOWN; /* a new name: its state comes with RF_MSG_UI_STATE */
+    g_rf_dev_cmds[i].ui_level = RF_UI_LEVEL_NONE;
     if (i == g_rf_dev_cmd_count) g_rf_dev_cmd_count++;
 }
 rf_button_t g_rf_buttons[MAX_RF_BUTTONS];
@@ -104,6 +113,10 @@ uint64_t g_suspend_countdown_start_ms = 0;
 int g_selected_pair_opt = 0;
 bool g_touch_enabled = true;
 bool g_physical_nav_enabled = false;
+bool g_nav_keys_per_activity = false;
+bool g_nav_key_input = false;
+bool g_confirm_by_key = false;
+uint16_t g_off_nav_keys[RF_NAV_ROLE_COUNT];
 bool g_cap_buttons_enabled = true;
 bool g_original_home_activities = true;
 bool g_home_key_activities = false;
@@ -124,7 +137,8 @@ bool g_clean_wake = false;     /* keeps the panel powered while the screen is of
 bool g_theme_auto = false;
 bool g_prefer_theme_icons = false;
 bool g_snap_rows = false;
-char g_theme_day[32] = "light", g_theme_night[32] = "dark", g_theme_manual[32] = "colourful";
+/* load_settings_conf() picks the day and night defaults from the themes installed */
+char g_theme_day[32] = "colourful", g_theme_night[32] = "classic", g_theme_manual[32] = "colourful";
 int g_night_start_hour = 22;   /* 10 PM */
 int g_night_end_hour = 7;      /* 7 AM */
 int g_timeout_seconds = 10;
@@ -139,6 +153,7 @@ bool g_key_ack_enabled = false;
 rf_confirm_key_t g_confirm_keys[MAX_CONFIRM_KEYS];
 int g_confirm_key_count = 0;
 int g_confirm_pending_idx = -1;
+bool g_confirm_restart = false;
 uint64_t g_confirm_pending_deadline_ms = 0;
 int g_confirm_pending_rf_code = 0;
 uint64_t g_confirm_pending_rf_deadline_ms = 0;
@@ -355,6 +370,96 @@ bool activity_numpad_enabled(void) {
     return !(a && (a->ui_flags & RF_ACT_FLAG_NUMPAD_DISABLED));
 }
 
+/* The context's own navigation keys: NULL when the old switch or nothing gives the keys */
+static const uint16_t *context_nav_keys(void) {
+    if (!g_nav_keys_per_activity) return NULL;
+    if (!remote_activity_running()) return g_off_nav_keys;
+    const rf_activity_t *a = active_rf_act();
+    return a ? a->nav_keys : NULL;
+}
+
+static uint16_t context_nav_key(int role) {
+    if (g_physical_nav_enabled) return rf_nav_legacy_key(role);
+    const uint16_t *keys = context_nav_keys();
+    return keys ? keys[role] : 0;
+}
+
+/* The views where the keys always drive the screen: without touch nothing else can */
+static bool nav_keys_fall_back(void) {
+    return !g_touch_enabled || g_current_view == VIEW_SETTINGS || g_current_view == VIEW_PAIRING;
+}
+
+uint16_t nav_role_key(int role) {
+    if (role < 0 || role >= RF_NAV_ROLE_COUNT) return 0;
+    uint16_t code = context_nav_key(role);
+    if (code || !nav_keys_fall_back()) return code;
+    code = rf_nav_legacy_key(role);
+    for (int r = 0; r < RF_NAV_ROLE_COUNT; r++) {
+        if (r != role && context_nav_key(r) == code) return 0;
+    }
+    return code;
+}
+
+int nav_role_of_key(uint16_t rf_code) {
+    if (!rf_code) return -1;
+    for (int r = 0; r < RF_NAV_ROLE_COUNT; r++) {
+        if (nav_role_key(r) == rf_code) return r;
+    }
+    /* no role has the Back key (one that had it returned above) */
+    if (rf_code == 0x0225 && nav_keys_fall_back()) return RF_NAV_ROLE_BACK;
+    return -1;
+}
+
+bool nav_keys_active(void) {
+    for (int r = 0; r < RF_NAV_ROLE_COUNT; r++) {
+        if (context_nav_key(r)) return true;
+    }
+    return false;
+}
+
+bool nav_keys_lock_list(void) {
+    return g_physical_nav_enabled || g_nav_keys_per_activity;
+}
+
+const char *nav_key_label(uint16_t rf_code) {
+    switch (rf_code) {
+        case 0x0052: return "Up";
+        case 0x0051: return "Down";
+        case 0x0050: return "Left";
+        case 0x004F: return "Right";
+        case 0x0058: return "OK";
+        case 0x0225: return "Back";
+        case 0x0224: return "Prev";
+        case 0x0065: return "Menu";
+        case 0x0094: return "Exit";
+        case 0x01FF: return "Info";
+        case 0x008D: return "Guide";
+        case 0x009A: return "DVR";
+        case 0x00E9: return "Vol +";
+        case 0x00EA: return "Vol -";
+        case 0x00E2: return "Mute";
+        case 0x009C: return "Ch +";
+        case 0x009D: return "Ch -";
+        case 0x00B0: return "Play";
+        case 0x00B1: return "Pause";
+        case 0x00B2: return "Rec";
+        case 0x00B3: return "FFwd";
+        case 0x00B4: return "Rew";
+        case 0x00B7: return "Stop";
+        case 0x01F7: return "Red";
+        case 0x01F6: return "Green";
+        case 0x01F5: return "Yellow";
+        case 0x01F4: return "Blue";
+        case 0x0FF2: return "Light On";
+        case 0x0FF3: return "Light Off";
+        case 0x0FF4: return "Plug On";
+        case 0x0FF5: return "Plug Off";
+        case 0x0FF0: return "Dimmer +";
+        case 0x0FF1: return "Dimmer -";
+        default: return rf_short_button_name(rf_code);
+    }
+}
+
 uint8_t activity_start_page(void) {
     const rf_activity_t *a = active_rf_act();
     return a ? (uint8_t)(a->ui_flags & RF_ACT_START_PAGE_MASK) : RF_ACT_START_COMMANDS;
@@ -414,6 +519,47 @@ int get_active_btn_item(uint8_t ctype, int filtered_idx, char *out_label, size_t
         }
     }
     return -1;
+}
+
+uint8_t get_active_btn_ui_state(uint8_t ctype, int filtered_idx, uint8_t *out_level) {
+    if (out_level) *out_level = RF_UI_LEVEL_NONE;
+    if (!g_has_hub_config || g_rf_button_count == 0) return RF_UI_STATE_UNKNOWN;
+    int cur = 0;
+    for (int i = 0; i < g_rf_button_count; i++) {
+        if (g_rf_buttons[i].context_type != ctype) continue;
+        if (strcmp(g_rf_buttons[i].context_id, g_active_activity_id) != 0) continue;
+        if (cur++ != filtered_idx) continue;
+        if (out_level) *out_level = g_rf_buttons[i].ui_level;
+        return g_rf_buttons[i].ui_state;
+    }
+    return RF_UI_STATE_UNKNOWN;
+}
+
+int apply_ui_state(const uint8_t *payload, uint8_t len) {
+    if (!payload || len < 2) return -1;
+    uint8_t n = payload[1];
+    if (n > RF_UI_STATE_ITEMS_MAX || 2 + n * RF_UI_STATE_ITEM_LEN > len) return -1;
+    if (!g_has_hub_config || payload[0] != g_config_version) return -1; /* indexes of another config */
+    for (int k = 0; k < n; k++) {
+        const uint8_t *it = &payload[2 + k * RF_UI_STATE_ITEM_LEN];
+        uint8_t st = it[3] <= RF_UI_STATE_ON ? it[3] : RF_UI_STATE_UNKNOWN;
+        uint8_t lv = it[4] <= 100 ? it[4] : RF_UI_LEVEL_NONE;
+        if (it[0] == RF_UI_KIND_BUTTON) {
+            if (it[1] < g_rf_button_count) {
+                g_rf_buttons[it[1]].ui_state = st;
+                g_rf_buttons[it[1]].ui_level = lv;
+            }
+        } else if (it[0] == RF_UI_KIND_DEV_CMD) {
+            for (int i = 0; i < g_rf_dev_cmd_count; i++) {
+                if (g_rf_dev_cmds[i].dev_idx == it[1] && g_rf_dev_cmds[i].cmd_idx == it[2]) {
+                    g_rf_dev_cmds[i].ui_state = st;
+                    g_rf_dev_cmds[i].ui_level = lv;
+                    break;
+                }
+            }
+        }
+    }
+    return 0;
 }
 
 int get_active_dev_cmd_count(void) {

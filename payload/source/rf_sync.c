@@ -1,9 +1,12 @@
 #define _GNU_SOURCE
 #include "rf_sync.h"
 #include "rf_sleep.h"
+#include "rf_cmdstate.h"
+#include "rf_step_state.h"
 #include "rf_spi.h"
 #include "rf_keymap.h"
 #include "rf_ota.h"
+#include "rf_pending.h"
 #include "timezone_db.h"
 #include "harmony_version.h"
 #include "ota_channel.h"
@@ -75,6 +78,12 @@ void record_config_diff(int slot, const char *old_json_str, cJSON *norm) {
     atomic_file_write_str("/data/harmony/rf_sync_pending.flag", ts);
 }
 
+int rf_nav_migrate_at_start(void) {
+    int changed = rf_migrate_physical_nav();
+    if (changed > 0) rf_config_version_bump();
+    return changed;
+}
+
 void save_remote_config_backup(uint8_t slot, const uint8_t *p) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES) slot = 1;
     char path[64];
@@ -124,9 +133,11 @@ void save_remote_config_backup(uint8_t slot, const uint8_t *p) {
     cJSON_AddStringToObject(root, "language", lang_str);
     if (rf_theme_name(p[20])) cJSON_AddStringToObject(root, "theme", rf_theme_name(p[20]));
     if (rf_layout_name(p[21])) cJSON_AddStringToObject(root, "layout", rf_layout_name(p[21]));
-    int phys_nav = (p[22] == 1) ? 1 : 0;
-    cJSON_AddBoolToObject(root, "physicalNavEnabled", phys_nav != 0);
-    cJSON_AddNumberToObject(root, "physical_nav", phys_nav);
+    /* p[22]: the remote's navigation keys. RF_NAV_KEYS_LEGACY is the old Physical Button Nav switch
+     * on (an older remote's own setting, or a remote that has not had its keys from this Hub yet):
+     * with no navigation keys in the map, every activity gets the switch's keys */
+    int legacy_rc = p[22] == RF_NAV_KEYS_LEGACY ? rf_nav_keys_apply_legacy(slot) : 0;
+    if (legacy_rc > 0) rf_config_version_bump();
 
     int has_ui_opts = (slot >= 1 && slot <= MAX_PAIRED_REMOTES &&
                        (g_remote_versions[slot - 1].caps & RF_CAP_ACT_UI_OPTS));
@@ -173,6 +184,10 @@ void save_remote_config_backup(uint8_t slot, const uint8_t *p) {
     if (!cJSON_GetObjectItem(root, "fontSize")) cJSON_AddStringToObject(root, "fontSize", "normal");
     if (!cJSON_GetObjectItem(root, "numpadEnabled")) cJSON_AddBoolToObject(root, "numpadEnabled", 1);
     if (!cJSON_GetObjectItem(root, "keyAckEnabled")) cJSON_AddBoolToObject(root, "keyAckEnabled", 0);
+    /* the switch stays stored while its keys are not in the map: reported on now with a map that
+     * cannot be read or saved (as the settings route does), or one the start's migration kept */
+    if (legacy_rc < 0) cJSON_AddBoolToObject(root, "physicalNavEnabled", 1);
+    rf_nav_keep_legacy_switch(slot, root);
 
     char *txt = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
@@ -205,6 +220,7 @@ void save_remote_config_backup(uint8_t slot, const uint8_t *p) {
             }
         }
         free(txt);
+        rf_pending_settings_sent(slot);
     }
 }
 
@@ -240,7 +256,7 @@ void rf_build_settings_push_ex(rf_frame_t *f, uint8_t slot, int bright, int time
     payload[20] = (uint8_t)(language >= 0 && language <= 6 ? language : 0);
     payload[21] = (uint8_t)(rf_theme_name((uint8_t)theme) ? theme : 0);
     payload[22] = (uint8_t)(rf_layout_name((uint8_t)layout) ? layout : 0);
-    payload[23] = (uint8_t)(physical_nav ? 1 : 0);
+    payload[23] = (uint8_t)((physical_nav >= RF_NAV_KEYS_NONE && physical_nav <= RF_NAV_KEYS_PER_ACTIVITY) ? physical_nav : RF_NAV_KEYS_NONE); /* RF_NAV_KEYS_* */
     int fsz = (font_size >= RF_FONT_NORMAL && font_size <= RF_FONT_XLARGE) ? font_size : RF_FONT_NORMAL;
     int key_ack = (slot >= 1 && slot <= MAX_PAIRED_REMOTES && g_slot_key_ack[slot - 1]) ? RF_SET_KEY_ACK_ENABLED : 0;
     payload[24] = (uint8_t)((fsz & RF_SET_FONT_MASK) | (numpad_enabled ? 0 : RF_SET_NUMPAD_DISABLED) |
@@ -336,8 +352,10 @@ void rf_send_hub_activity_query_reply(uint8_t seq, uint8_t slot) {
         is_activity_transitioning() && get_activity_target(act, sizeof(act))) {
         /* The remote keeps its switch screen; a plain reply after this tells it the switch is over */
         rf_send_hub_activity_sync_slot(act, seq, slot, RF_ACT_SYNC_QUERY_SWITCHING);
+        rf_step_after_switch_answer(slot);
         return;
     }
+    rf_step_before_plain_answer(slot);
     snprintf(act, sizeof(act), "-1");
     get_current_activity(act, sizeof(act));
     rf_send_hub_activity_sync_slot(act, seq, slot, RF_ACT_SYNC_QUERY);
@@ -524,6 +542,16 @@ static void build_time_sync_payload(uint8_t slot, uint8_t *payload) {
     } else if (g_paired_addr[0] || g_paired_addr[1] || g_paired_addr[2] || g_paired_addr[3]) {
         memcpy(&payload[21], g_paired_addr, 4);
     }
+}
+
+void rf_send_long_press_feedback(uint8_t slot, const char *button) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
+    if (!(g_remote_versions[slot - 1].caps & RF_CAP_KEY_FEEDBACK) || is_ota_busy()) return;
+    uint16_t code = button ? rf_button_name_to_code(button) : 0;
+    uint8_t payload[3] = { RF_KEY_FEEDBACK_LONG, (uint8_t)(code & 0xFF), (uint8_t)(code >> 8) };
+    rf_frame_t f;
+    rf_build_frame(&f, slot, RF_MSG_KEY_FEEDBACK, ++g_tx_seq, 0, payload, sizeof(payload));
+    rf_send_frame(&f);
 }
 
 static void send_time_sync_payload(uint8_t slot, const uint8_t *payload) {
@@ -730,18 +758,21 @@ void *activity_sync_worker(void *arg) {
                     printf("[*] RF activity switch starting: target=%s\n", target);
                     rf_send_hub_activity_sync_state(target, ++g_tx_seq, RF_ACT_SYNC_STARTING);
                 }
+                rf_step_poll(target);
             } else {
                 char cur_act[32] = "-1";
                 get_current_activity(cur_act, sizeof(cur_act));
                 /* Also after a switch that ended on the same activity: it closes the remotes'
                    switch screen */
                 if (started[0] || strcmp(cur_act, last_act) != 0) {
+                    if (started[0]) rf_step_end();
                     started[0] = '\0';
                     snprintf(last_act, sizeof(last_act), "%s", cur_act);
                     rf_send_hub_activity_sync_state(cur_act, ++g_tx_seq, RF_ACT_SYNC_COMPLETE);
                 }
             }
             rf_sleep_poll(); /* the sleep timer icon on the remotes */
+            rf_cmdstate_poll(); /* the reported state of commands on the remotes' buttons */
         }
         usleep(200000);
     }

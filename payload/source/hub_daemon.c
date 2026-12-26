@@ -2,17 +2,21 @@
 #include "config_store.h"
 #include "platform.h"
 #include "orchestrator.h"
+#include "activity_step_file.h"
+#include "device_command.h"
 #include "ir_i2s.h"
 #include "hw_action.h"
 #include "hw_macro.h"
 #include "bt_script.h"
 #include "http_server.h"
+#include "plugin_events.h"
 #include "plugin_mgr.h"
 #include "plugin_ipc.h"
 #include "ws_server.h"
 #include "state_watch.h"
 #include "device_state.h"
 #include "hub_events.h"
+#include "remote_plugin_gateway.h"
 #include "hub_info.h"
 #include "hub_mdns.h"
 #include "hbus_server.h"
@@ -23,17 +27,21 @@
 #include "http_auth.h"
 #include "sleep_timer.h"
 #include "hub_mqtt.h"
+#include "hub_led.h"
 #include "hub_cmd.h"
 #include "hub_ntp.h"
 #include "http_api_system.h"
+#include "http_api_network.h"
 #include "http_api_remotes.h"
 #include "remote_map_compact.h"
 #include "http_api_ota.h"
 #include "ota_autocheck.h"
+#include "backup_gist_daemon.h"
 #include "hub_key_channel.h"
 #include "key_latency.h"
 #include "net_action.h"
 #include "bt_ack.h"
+#include "bt_route.h"
 #include "harmony_version.h"
 #include "wifi_config.h"
 #include "http_util.h"
@@ -107,6 +115,7 @@ static void accept_client(int listen_fd, void *(*worker)(void *)) {
         return;
     }
     fcntl(cfd, F_SETFD, FD_CLOEXEC);
+    eth_trial_contact(cfd);
     struct timeval to;
     to.tv_sec = 2;
     to.tv_usec = 0;
@@ -207,6 +216,13 @@ static int ha_auth_enabled_cached(void) {
     int r = enabled;
     pthread_mutex_unlock(&lock);
     return r;
+}
+
+/* A switch's progress: to hub_rf for the remotes, then to the WebSocket and MQTT clients */
+static void on_switch_progress(const char *activity_id, orch_state_t state, int step, int total,
+                               const char *desc, int step_error, int failed_steps, void *user_data) {
+    activity_step_note(activity_id, state, step, total, step_error, orch_progress_frame());
+    on_orch_progress(activity_id, state, step, total, desc, step_error, failed_steps, user_data);
 }
 
 int main(int argc, char **argv) {
@@ -325,12 +341,19 @@ int main(int argc, char **argv) {
     hub_events_init();
     orch_init();
     hw_set_macro_handler(hw_macro_start);
-    hw_set_bt_script_handler(bt_script_start);
+    hw_set_bt_script_handler(bt_script_start_to);
+    hw_set_remote_ir_handler(hub_cmd_remote_ir_send); /* "RF remote" commands (IR_PORT_REMOTE) */
     hw_macro_set_mqtt_login(hub_mqtt_broker_has_login);
     orch_set_mqtt_login(hub_mqtt_broker_has_login);
     ir_i2s_init();
     ir_i2s_set_capture_state_listener(hub_cmd_ir_capture_state_changed, NULL);
-    orch_set_progress_callback(on_orch_progress, NULL);
+    activity_step_clear(); /* no switch runs yet */
+    orch_set_progress_callback(on_switch_progress, NULL);
+    dcmd_set_step_listener(orch_step_result);
+    /* the commands that switch a device's power or input, for the rule on old states (state_rule.h) */
+    hw_set_state_hooks(&(hw_state_hooks_t){.sent = device_state_command, .undone = device_state_command_failed});
+    dcmd_set_undone_listener(device_state_command_failed);
+    device_state_set_change_listener(orch_state_changed);
     HUB_LOG_NOTICE("Hardware core & Activity Orchestrator initialized (current: %s)",
                orch_get_current_activity());
 
@@ -342,12 +365,17 @@ int main(int argc, char **argv) {
     if (hub_events_subscribe(hbus_event_sink, NULL) != 0) {
         fprintf(stderr, "[-] Could not subscribe the Logitech shim sink to the event bus\n");
     }
+    /* Events for the plugins that ask for them in their manifest */
+    if (plugin_events_init() != 0) {
+        fprintf(stderr, "[-] Could not subscribe the plugin events to the event bus\n");
+    }
     /* A timer does not survive a restart: no state left for hub_rf to show on the remotes */
     unlink(SLEEP_TIMER_STATE_FILE);
     /* The sleep timer ends with its activity (a stop, or another activity started) */
     if (hub_events_subscribe(sleep_timer_event_sink, NULL) != 0) {
         fprintf(stderr, "[-] Could not subscribe the sleep timer to the event bus\n");
     }
+    remote_plugin_gateway_init(); /* events.subscribe of the remote apps */
     /* Device state (docs/API.md 13): its table, and the probe thread; before the state watcher,
      * which feeds it the Bluetooth links */
     if (device_state_init() != 0) {
@@ -356,6 +384,10 @@ int main(int argc, char **argv) {
     /* hub_btstack's replies and link events (bt_ack.h, roadmap 3.3): its links drive the
      * bt_link device state from here on; without it the state watcher reads its status file */
     bt_ack_set_links_listener(device_state_feed_bt_links);
+    /* one hub_btstack per Bluetooth adapter (bt_route.h, docs/API.md 6.10): link_sync to each
+     * configured instance, before the reader starts asking */
+    bt_route_set_instances_listener(bt_ack_set_instances);
+    bt_route_reload();
     hw_bt_events_init();
     if (bt_reply_sock && bt_ack_start(bt_reply_sock) != 0) {
         fprintf(stderr, "[-] Bluetooth reply socket not started: Bluetooth commands go unacknowledged\n");
@@ -395,6 +427,10 @@ int main(int argc, char **argv) {
         fprintf(stderr, "[-] Plugin IPC socket not bound\n");
     }
     plugin_mgr_init();
+
+    /* The activity machine sends its steps on its own thread; without one the main loop runs it */
+    int orch_on_thread = orch_thread_start(hub_events_waiting) == 0;
+    if (!orch_on_thread) HUB_LOG_WARN("Orch: no thread for the activity steps, the main loop sends them");
 
     HUB_LOG_NOTICE("Entering master non-blocking event loop...");
 
@@ -474,14 +510,17 @@ int main(int argc, char **argv) {
             }
         }
 
-        /* Tick Activity Orchestrator state machine & delays */
-        orch_tick();
+        if (!orch_on_thread) orch_tick();
         /* Tick device command macros (hw_macro.c) */
         hw_macro_tick();
         /* Sleep timer: its warning, and the power off when it runs out */
         sleep_timer_tick();
+        /* The front light's night window (hub_led_night.c) */
+        hub_led_tick();
         /* Device state: a rebuild after a config change, Bluetooth holds, its events */
         device_state_tick();
+        /* hub_rf's copy of the Home Assistant states: all of them after the start */
+        ha_bridge_daemon_tick();
         /* WebSocket clients whose credential ended are closed before this pass's events go out */
         hub_ws_auth_check();
         /* Deliver queued events to the sinks (WebSocket, later MQTT) on this thread */
@@ -507,6 +546,7 @@ int main(int argc, char **argv) {
         hub_mqtt_tick();
         hub_cmd_poll();     /* replies of slow command-channel actions (update_check) */
         ota_autocheck_tick(); /* the Hub's own update check: at start, then once a day */
+        backup_gist_tick();   /* the automatic encrypted backup to a gist, when one is due */
 
         static time_t s_last_plug_tick = 0;
         if (time(NULL) != s_last_plug_tick) {
@@ -522,11 +562,13 @@ int main(int argc, char **argv) {
     }
 
     HUB_LOG_NOTICE("Shutting down hub_daemon...");
+    plugin_events_shutdown();
     plugin_mgr_shutdown();
     plugin_ipc_shutdown();
     hw_macro_cancel_all();
     bt_script_cancel(NULL);
     orch_cancel();
+    orch_thread_stop();
     hub_mdns_shutdown();
     hub_ssdp_shutdown();
     hbus_shutdown();

@@ -1,0 +1,130 @@
+# main loop every 40 ms
+      0 file /data/harmony/current_activity: -1
+      0 file /tmp/current_activity: -1
+      0 file /tmp/activity_state: idle
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+      0 > switch movie
+      0 file /tmp/activity_state: starting
+      0 file /tmp/activity_target: movie
+      0 file /tmp/activity_switches: 1
+      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"movie"}
+      0 progress movie state=1 0/8 error=0 failed=-1 "Starting switch..."
+      0   -> 0
+      0   status -1 target=movie state=1 busy=1 sending=1 queued=
+      0 send tv PowerOn tap origin=activity activity=movie step=1 rc=0
+     60 progress movie state=1 1/8 error=0 failed=-1 "Power on TV"
+    580 send amp PowerToggle tap origin=activity activity=movie step=2 rc=0
+    640 progress movie state=1 2/8 error=0 failed=-1 "Power on Amp"
+    960 send box Home tap origin=activity activity=movie step=3 rc=0
+    962 progress movie state=1 3/8 error=0 failed=-1 "Power on Streamer: Home"
+   1002 > switch game
+   1002 file /tmp/activity_target: game
+   1002 file /tmp/activity_switches: 2
+   1002 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"game"}
+   1002 progress game state=1 0/10 error=0 failed=-1 "Starting switch..."
+   1002   -> 0
+   1002   status -1 target=game state=1 busy=1 sending=1 queued=
+   1002 send box Sleep tap origin=activity activity=game step=1 rc=0
+   1004 progress game state=1 1/10 error=0 failed=-1 "Power off Streamer: Sleep"
+   1604 bt disconnect box
+   1604 progress game state=1 2/10 error=0 failed=-1 "Power off Streamer: close the Bluetooth link"
+   1724 send beam PowerToggle tap origin=activity activity=game step=3 rc=0
+   1784 progress game state=1 3/10 error=0 failed=-1 "Power on Projector: PowerToggle"
+   2024 > cancel 
+   2024 ir cancel ports=127
+   2024 file /tmp/activity_target: (none)
+   2024 file /tmp/activity_state: idle
+   2024 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+   2024 progress -1 state=0 0/0 error=0 failed=-1 "Sequence cancelled"
+   2024   status -1 target=-1 state=0 busy=0 sending=0 queued=
+   3024 > switch game
+   3024 file /tmp/activity_state: starting
+   3024 file /tmp/activity_target: game
+   3024 file /tmp/activity_switches: 3
+   3024 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"game"}
+   3024 progress game state=1 0/6 error=0 failed=-1 "Starting switch..."
+   3024   -> 0
+   3024   status -1 target=game state=1 busy=1 sending=1 queued=
+   3024 send amp PowerToggle tap origin=activity activity=game step=1 rc=0
+   3084 progress game state=1 1/6 error=0 failed=-1 "Power off Amp"
+   3404 progress game state=1 2/6 error=0 failed=-1 "Warmup delay 5360ms"
+   8764 send tv InputHdmi2 tap origin=activity activity=game step=3 rc=0
+   8824 progress game state=1 3/6 error=0 failed=-1 "Starting: InputHdmi2"
+   9104 send tv VolumeUp tap origin=activity activity=game step=4 rc=0
+   9164 progress game state=1 4/6 error=0 failed=-1 "Starting: VolumeUp"
+   9324 send tv VolumeUp tap origin=activity activity=game step=5 rc=0
+   9384 progress game state=1 5/6 error=0 failed=-1 "Starting: VolumeUp"
+   9544 file /tmp/current_activity: game
+   9544 file /data/harmony/current_activity: game
+   9544 file /tmp/activity_target: (none)
+   9544 file /tmp/activity_state: running
+   9544 event activity_state {"activity":"game","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+   9544 progress game state=2 6/6 error=0 failed=-1 "Activity switched"
+   9584 event activity_state {"activity":"game","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+   9584 progress game state=2 0/0 error=0 failed=0 "Transition completed"
+   9584 end in game
+# main loop every 1 ms
+      0 file /data/harmony/current_activity: -1
+      0 file /tmp/current_activity: -1
+      0 file /tmp/activity_state: idle
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+      0 > switch movie
+      0 file /tmp/activity_state: starting
+      0 file /tmp/activity_target: movie
+      0 file /tmp/activity_switches: 1
+      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"movie"}
+      0 progress movie state=1 0/8 error=0 failed=-1 "Starting switch..."
+      0   -> 0
+      0   status -1 target=movie state=1 busy=1 sending=1 queued=
+      0 send tv PowerOn tap origin=activity activity=movie step=1 rc=0
+     60 progress movie state=1 1/8 error=0 failed=-1 "Power on TV"
+    560 send amp PowerToggle tap origin=activity activity=movie step=2 rc=0
+    620 progress movie state=1 2/8 error=0 failed=-1 "Power on Amp"
+    920 send box Home tap origin=activity activity=movie step=3 rc=0
+    922 progress movie state=1 3/8 error=0 failed=-1 "Power on Streamer: Home"
+   1000 > switch game
+   1000 file /tmp/activity_target: game
+   1000 file /tmp/activity_switches: 2
+   1000 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"game"}
+   1000 progress game state=1 0/10 error=0 failed=-1 "Starting switch..."
+   1000   -> 0
+   1000   status -1 target=game state=1 busy=1 sending=1 queued=
+   1000 send box Sleep tap origin=activity activity=game step=1 rc=0
+   1002 progress game state=1 1/10 error=0 failed=-1 "Power off Streamer: Sleep"
+   1602 bt disconnect box
+   1602 progress game state=1 2/10 error=0 failed=-1 "Power off Streamer: close the Bluetooth link"
+   1702 send beam PowerToggle tap origin=activity activity=game step=3 rc=0
+   1762 progress game state=1 3/10 error=0 failed=-1 "Power on Projector: PowerToggle"
+   2000 > cancel 
+   2000 ir cancel ports=127
+   2000 file /tmp/activity_target: (none)
+   2000 file /tmp/activity_state: idle
+   2000 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+   2000 progress -1 state=0 0/0 error=0 failed=-1 "Sequence cancelled"
+   2000   status -1 target=-1 state=0 busy=0 sending=0 queued=
+   3000 > switch game
+   3000 file /tmp/activity_state: starting
+   3000 file /tmp/activity_target: game
+   3000 file /tmp/activity_switches: 3
+   3000 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"game"}
+   3000 progress game state=1 0/6 error=0 failed=-1 "Starting switch..."
+   3000   -> 0
+   3000   status -1 target=game state=1 busy=1 sending=1 queued=
+   3000 send amp PowerToggle tap origin=activity activity=game step=1 rc=0
+   3060 progress game state=1 1/6 error=0 failed=-1 "Power off Amp"
+   3360 progress game state=1 2/6 error=0 failed=-1 "Warmup delay 5362ms"
+   8722 send tv InputHdmi2 tap origin=activity activity=game step=3 rc=0
+   8782 progress game state=1 3/6 error=0 failed=-1 "Starting: InputHdmi2"
+   9032 send tv VolumeUp tap origin=activity activity=game step=4 rc=0
+   9092 progress game state=1 4/6 error=0 failed=-1 "Starting: VolumeUp"
+   9242 send tv VolumeUp tap origin=activity activity=game step=5 rc=0
+   9302 progress game state=1 5/6 error=0 failed=-1 "Starting: VolumeUp"
+   9452 file /tmp/current_activity: game
+   9452 file /data/harmony/current_activity: game
+   9452 file /tmp/activity_target: (none)
+   9452 file /tmp/activity_state: running
+   9452 event activity_state {"activity":"game","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+   9452 progress game state=2 6/6 error=0 failed=-1 "Activity switched"
+   9453 event activity_state {"activity":"game","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+   9453 progress game state=2 0/0 error=0 failed=0 "Transition completed"
+   9453 end in game

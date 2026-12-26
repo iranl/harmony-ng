@@ -32,6 +32,7 @@ const it: Catalog = {
     route_error: 'Impossibile caricare questa schermata.',
   },
   screen: {
+    combine_devices: 'Combina dispositivi',
     device_settings: 'Impostazioni del dispositivo',
     activity_editor: 'Modifica attività',
     activity_new: 'Nuova attività',
@@ -43,9 +44,14 @@ const it: Catalog = {
     bt_remote: 'Telecomando Bluetooth',
     gallery: 'Galleria dei componenti',
     placeholder: 'Questa schermata non è ancora disponibile.',
+    hidden_devices: 'Dispositivi nascosti',
     ir_lab: 'Laboratorio IR',
     capture_monitor: 'Monitor di cattura',
     bt_keyboard: 'Tastiera Bluetooth',
+  },
+  stepper: {
+    less: 'Meno: {label}',
+    more: 'Più: {label}',
   },
   actions: {
     save: 'Salva',
@@ -54,8 +60,10 @@ const it: Catalog = {
     retry: 'Riprova',
     delete: 'Elimina',
     back: 'Indietro',
+    done: 'Fine',
     show_password: 'Mostra password',
     hide_password: 'Nascondi password',
+    reorder: 'Riordina',
   },
   counts: {
     activities: {
@@ -85,6 +93,7 @@ const it: Catalog = {
     },
     switched_at: 'Cambiata a {sec} s ({ms} ms)',
     end_at: 'Tutto inviato a {sec} s ({ms} ms)',
+    waits: 'I passi che attendono una conferma possono durare più di quanto indicato.',
     phase_exit: 'Esci da {name}',
     phase_power_off: 'Spegni {name}',
     phase_power_on: 'Accendi {name}',
@@ -110,6 +119,8 @@ const it: Catalog = {
     command: 'Comando',
     delay: 'Ritardo',
     deferred_badge: 'Differito',
+    condition: 'Condizione',
+    condition_row: 'L’Hub controlla un dispositivo ed esegue una di due liste di passi',
     device_id: 'Dispositivo {id}',
   },
   devices: {
@@ -121,7 +132,9 @@ const it: Catalog = {
     views: 'Viste del dispositivo',
     none: 'Non ci sono ancora dispositivi su questo Hub.',
     all_hidden:
-      'Tutti i dispositivi sono nascosti in questa scheda. Deseleziona "Nascondi nella scheda Dispositivi" nelle impostazioni del dispositivo per mostrarne uno.',
+      'Tutti i dispositivi sono nascosti in questa scheda. Deseleziona "Nascondi in Dispositivi" nelle impostazioni del dispositivo per mostrarne uno.',
+    hidden_count: 'Dispositivi nascosti ({count})',
+    none_hidden: 'Nessun dispositivo è nascosto nella scheda Dispositivi.',
     no_match: 'Nessun dispositivo o comando corrisponde a "{query}".',
     no_command_match: 'Nessun comando corrisponde a "{query}".',
     no_commands: 'Questo dispositivo non ha ancora comandi.',
@@ -149,6 +162,8 @@ const it: Catalog = {
     state_on: 'Acceso',
     state_off: 'Spento',
     state_unknown: 'Stato sconosciuto',
+    state_open: 'Aperto',
+    state_closed: 'Chiuso',
     state_volume: 'Vol {volume}',
     state_muted: 'Muto',
     state_playing: 'In riproduzione',
@@ -174,11 +189,15 @@ const it: Catalog = {
   ha_value: {
     level: 'Valore (%)',
     level_hint: 'Da 0 a 100, ad esempio una luminosità del 60 %, al decimo.',
+    degrees: 'Valore ({unit})',
+    degrees_hint: 'Da {low} a {high}, a passi di {step}.',
     option: 'Valore',
     none: 'Nessun valore',
     missing: 'Ancora nessun valore: l’Hub non invia nulla finché non ne viene impostato uno.',
     range:
       'Una percentuale da 0 a 100. Fino ad allora viene salvato senza valore e l’Hub non invia nulla.',
+    degrees_range:
+      'Un numero da {low} a {high}. Fino ad allora viene salvato senza valore e l’Hub non invia nulla.',
     not_an_option:
       '{value} non è disponibile al momento. Resta salvato e l’Hub non invia nulla finché il dispositivo non lo offre di nuovo.',
   },
@@ -204,6 +223,20 @@ const it: Catalog = {
     template_help: 'I modelli arrivano con i loro comandi, pronti all’uso.',
     setup_question: 'Completa la configurazione',
     setup_help: 'Controlla il nome, tieni i trasporti che vuoi e compila i campi.',
+    commands_question: 'Come vuoi aggiungere i suoi comandi?',
+    commands_help:
+      '{name} è stato creato. Aggiungi i suoi comandi ora, o più tardi dalla scheda Comandi.',
+    commands_ways: 'Modi per aggiungere comandi',
+    commands_learn: 'Impara dal suo telecomando',
+    commands_learn_help: 'Premi ogni tasto del telecomando davanti all’Hub.',
+    commands_search: 'Cerca nei database',
+    commands_search_help: 'Trova produttore e modello, poi importa i codici.',
+    commands_paste: 'Incolla un codice',
+    commands_paste_help: 'Un codice o un elenco di codici che hai già.',
+    commands_add: 'Aggiungi comandi {transport}',
+    commands_net_help: 'Inserisci il suo indirizzo, poi i suoi comandi.',
+    commands_plugin_help: 'Dal catalogo del plugin o con un codice personalizzato.',
+    commands_later: 'Più tardi',
     kinds: 'Tipi di dispositivo',
     chosen: 'Scelto',
     kind_ir: 'Infrarossi',
@@ -386,6 +419,7 @@ const it: Catalog = {
   },
   settings: {
     hub: 'Hub',
+    updates: 'Aggiornamenti',
     remotes: 'Telecomandi',
     bluetooth: 'Bluetooth',
     integrations: 'Integrazioni',
@@ -503,6 +537,40 @@ const it: Catalog = {
       'Ciò che usa questo token, come Home Assistant o uno script, smette di funzionare.',
     revoked: 'Token di accesso {name} revocato',
   },
+  ssh_keys: {
+    title: 'Chiavi SSH',
+    intro:
+      'Chiavi pubbliche che possono accedere all’Hub via SSH come root. Il server SSH dell’Hub accetta solo chiavi Ed25519.',
+    need_sign_in:
+      'Attiva l’accesso per aggiungere o rimuovere chiavi SSH: una chiave dà una shell root sull’Hub.',
+    load_failed: 'Impossibile leggere le chiavi SSH.',
+    none: 'Nessuna chiave SSH',
+    not_for_server: 'non accettata dal server SSH dell’Hub',
+    has_options: 'con opzioni della chiave',
+    add: 'Aggiungi una chiave SSH',
+    add_detail: 'Incolla una chiave pubblica, ad esempio la riga di ~/.ssh/id_ed25519.pub',
+    add_message:
+      'Chi possiede la chiave privata di questa chiave pubblica può accedere all’Hub come root.',
+    add_submit: 'Aggiungi',
+    key: 'Chiave pubblica',
+    key_hint: 'Una riga: ssh-ed25519 AAAA… e un commento facoltativo.',
+    key_required: 'Incolla una chiave pubblica.',
+    key_one_line: 'Incolla una sola chiave su una riga.',
+    key_type:
+      'Inizia con il tipo di chiave (ssh-ed25519, ssh-rsa o ecdsa-sha2-nistp256/384/521), senza opzioni prima.',
+    added: 'Chiave SSH {name} aggiunta',
+    remove: 'Rimuovi',
+    remove_named: 'Rimuovi {name}',
+    remove_title: 'Rimuovere {name}?',
+    remove_message:
+      'I computer che accedono con questa chiave non potranno più usare SSH sull’Hub.',
+    removed: 'Chiave SSH {name} rimossa',
+    keep_last: 'L’ultima chiave SSH resta: aggiungine prima un’altra.',
+    keep_last_ed25519:
+      'L’ultima chiave Ed25519 resta: il server SSH dell’Hub accetta solo queste. Aggiungine prima un’altra.',
+    ed25519_first:
+      'Aggiungi prima una chiave Ed25519: il server SSH dell’Hub accetta solo queste, e l’accesso con password termina appena il file contiene una chiave.',
+  },
   access_check: {
     banner:
       'L’accesso è stato attivato: controlla gli account e i token di accesso che potevano usare l’Hub.',
@@ -581,6 +649,14 @@ const it: Catalog = {
     enter_address: 'Inserisci un indirizzo',
   },
   commands: {
+    bt_modifiers: 'Modificatori',
+    bt_chord: 'Invia {chord}',
+    bt_modifiers_hint:
+      'Ctrl, Maiusc, Alt e Win vanno con un tasto della tastiera: lettera, cifra, tasto F, freccia o tasto con nome.',
+    bt_modifiers_none:
+      'Questo codice non accetta modificatori: tasti multimediali, tasti PS3 e codici tastiera senza nome del tasto partono così come sono.',
+    bt_modifiers_ps3: 'L’host è una PlayStation 3: non riceve Ctrl, Maiusc, Alt o Win.',
+    bt_modifiers_media: 'L’host non ha la pagina tastiera: non riceve Ctrl, Maiusc, Alt o Win.',
     new_macro: 'Nuova sequenza',
     edit_macro: 'Modifica sequenza',
     remove: 'Elimina',
@@ -590,7 +666,7 @@ const it: Catalog = {
       one: '{count} passaggio',
       other: '{count} passaggi',
     },
-    hold_class_label: 'Comportamento alla pressione',
+    hold_class_label: 'Comportamento tenendo premuto',
     hold_class_auto: 'Auto (predefinito protocollo)',
     hold_class_repeatable: 'Ripetibile (ripeti finché premuto)',
     hold_class_fire_once: 'Attivazione singola',
@@ -624,6 +700,10 @@ const it: Catalog = {
     repeats_more: 'Più ripetizioni',
     repeats_hint:
       'Salvato con il comando: una pressione invia le ripetizioni impostate sul dispositivo.',
+    repeats_once_hint:
+      'Questo codice non ha una parte di ripetizione: una pressione lo invia una volta, qualunque siano le ripetizioni.',
+    let_repeat_hint: 'Alcuni dispositivi ignorano un codice inviato una sola volta.',
+    let_repeat: 'Fallo ripetere',
     port_label: 'Porta di emissione',
     test: 'Prova',
     code_sent: 'Codice inviato.',
@@ -694,6 +774,9 @@ const it: Catalog = {
     net_port: 'Porta',
     net_port_hint: 'Vuoto: 80, o 443 con TLS.',
     net_timeout: 'Timeout (ms)',
+    net_close_delay: 'Attesa prima della chiusura (ms)',
+    net_close_delay_hint:
+      'Per un dispositivo che ignora un comando se la connessione si chiude subito dopo. 0: chiudi subito.',
     net_tls: 'Usa TLS',
     net_tls_check: 'Verifica del certificato',
     net_check_verify: 'Autorità di certificazione attendibile',
@@ -724,6 +807,7 @@ const it: Catalog = {
     net_host_required: 'Inserisci un host.',
     net_port_range: 'Una porta va da 1 a 65535.',
     net_timeout_range: 'Da 500 a 15000 ms.',
+    net_close_delay_range: 'Da 0 a 1000 ms.',
     net_bad_header: 'Ogni riga è «Nome: valore».',
     net_too_many_headers: 'Al massimo 8 intestazioni.',
     net_header_hub: 'Host, Connection, Content-Length e Transfer-Encoding li imposta l’Hub.',
@@ -759,6 +843,10 @@ const it: Catalog = {
       one: '{count} comando aggiunto.',
       other: '{count} comandi aggiunti.',
     },
+    remote_learned: 'Appreso su un telecomando',
+    remote_learned_item: 'Telecomando {slot}, {time}',
+    remote_learned_use: 'Usa',
+    remote_learned_refresh: 'Aggiorna',
     learn_hint: 'Tieni il telecomando a 5–8 cm dall’Hub, premi Impara, poi il tasto una volta.',
     learn_start: 'Impara',
     learn_again: 'Impara di nuovo',
@@ -874,6 +962,7 @@ const it: Catalog = {
       'Questo codice è per {plugin}: scegli il trasporto di quel plugin per aggiungerlo.',
   },
   remotes: {
+    edit: 'Modifica telecomandi',
     rename_layer: 'Rinomina',
     rename_layer_title: 'Rinomina il livello {name}',
     layer_name: 'Nome del livello',
@@ -912,7 +1001,6 @@ const it: Catalog = {
     action_help: 'Aiuto attività',
     action_sleep_timer: 'Timer spegnimento',
     action_layer_toggle: 'Attiva/disattiva livello',
-    target_device: 'Dispositivo destinazione',
     target_command: 'Comando',
     target_activity: 'Attività destinazione',
     target_layer: 'Livello destinazione',
@@ -933,7 +1021,6 @@ const it: Catalog = {
     clear_map_title: 'Cancellare la mappa dello slot {slot}?',
     clear_map_message:
       'Tutti i tasti, i pulsanti a schermo, i preferiti e i livelli di questo slot vengono rimossi nell’editor. L’Hub tiene la sua mappa finché non salvi; Ripristina la riporta.',
-    slot: 'Slot del telecomando',
     no_remote_paired:
       "Nessun telecomando è associato all'Hub. Puoi comunque impostare i tasti di ogni slot: un telecomando associato lì in seguito li userà.",
     no_buttons: 'Nessun tasto assegnato.',
@@ -1003,7 +1090,7 @@ const it: Catalog = {
     start_page_favorites: 'Preferiti',
     numpad_device: 'I tasti numerici vanno a',
     numpad_device_hint:
-      'Un tasto assegnato qui ha la precedenza; gli altri inviano il comando con lo stesso nome del dispositivo.',
+      'Un tasto assegnato qui ha la precedenza; gli altri inviano il comando del dispositivo con il nome del tasto.',
     numpad_device_keys: 'Ogni tasto come assegnato',
     gestures: 'Gesti',
     gestures_hint:
@@ -1018,14 +1105,35 @@ const it: Catalog = {
     source_fixed: 'Fisso',
     source_none: 'Non assegnato',
     source_reserved: 'Riservato alla navigazione',
+    nav_keys: 'Tasti di navigazione',
+    nav_keys_hint:
+      "I tasti per muoversi nello schermo mentre questa attività è in corso. Un tasto scelto qui comanda lo schermo e non viene inviato all'Hub.",
+    nav_keys_hint_off:
+      "I tasti per muoversi nello schermo quando nessuna attività è in corso. Un tasto scelto qui comanda lo schermo e non viene inviato all'Hub.",
+    nav_role_up: 'Su',
+    nav_role_down: 'Giù',
+    nav_role_left: 'Sinistra (pagina precedente)',
+    nav_role_right: 'Destra (pagina successiva)',
+    nav_role_select: 'Seleziona',
+    nav_role_back: 'Indietro',
+    nav_key_none: 'Nessuno',
+    nav_key_needed: 'Necessario con il touchscreen spento',
+    nav_keys_defaults: 'Usa i tasti predefiniti',
+    nav_keys_defaults_all: 'Usa i tasti predefiniti',
+    nav_keys_off: 'Spento',
+    nav_keys_required:
+      'Il touchscreen è spento: Spento e ogni attività hanno bisogno di tutti e sei i tasti di navigazione. Mancano in: {contexts}',
+    nav_keys_problem: 'Scegli prima tutti e sei i tasti di navigazione',
     hint_default:
       'Dalle assegnazioni di Spento / Inattivo, che ogni attività eredita. Assegna il tasto per sostituirla qui.',
     hint_name:
-      "Non c'è nulla di assegnato: l'Hub invia il comando con lo stesso nome del dispositivo.",
+      "Non c'è nulla di assegnato: l'Hub invia il comando del dispositivo con il nome del tasto.",
     hint_fixed: "L'Hub termina sempre l'attività con questo tasto.",
     hint_layer: "Non in questo livello: vale l'assegnazione dell'attività.",
+    hint_device:
+      "Non c'è nulla di assegnato nella pagina di questo dispositivo: il tasto fa ciò che fa fuori da essa, mostrato qui per {activity}. Assegna il tasto per sostituirlo in questa pagina.",
     hint_reserved:
-      'La navigazione fisica del telecomando usa questo tasto (attivata nelle sue impostazioni): non può essere assegnato.',
+      "Un tasto di navigazione di questa attività: comanda lo schermo e non viene inviato all'Hub.",
     turns_off: "Termina l'attività",
     hint_fixed_presses:
       "Una pressione termina sempre l'attività; una pressione lunga o doppia fa ciò che le assegna questa mappa.",
@@ -1037,7 +1145,7 @@ const it: Catalog = {
       "Script salvato: {script}. L'Hub non esegue script dai tasti del telecomando: scegli un'altra azione.",
     preset_navigation: 'Navigazione e volume da un dispositivo',
     preset_navigation_detail:
-      'Frecce, OK, Indietro, volume, canali e riproduzione prendono i comandi con lo stesso nome del dispositivo.',
+      'Frecce, OK, Indietro, volume, canali, riproduzione e tasti colorati prendono i comandi del dispositivo con gli stessi nomi.',
     preset_numbers: 'Tasti numerici da un dispositivo',
     preset_numbers_detail: '0-9, il trattino e Invio prendono i comandi numerici del dispositivo.',
     preset_device: 'Dispositivo',
@@ -1047,6 +1155,59 @@ const it: Catalog = {
     preset_apply: {
       one: 'Assegna {count} tasto',
       other: 'Assegna {count} tasti',
+    },
+  },
+  favorites_import: {
+    open: 'Importa canali',
+    title: 'Importa canali',
+    message:
+      'Incolla un elenco di canali o scegli un file. Ogni canale diventa un preferito che invia il suo numero: una sequenza “Channel <numero>” del dispositivo, salvata subito sull’Hub. I preferiti vanno sull’Hub con “Salva sull’Hub”.',
+    list: 'Elenco canali',
+    list_hint:
+      'Un canale per riga: numero, nome e facoltativamente un id icona (virgola, punto e virgola o tab in mezzo). Funzionano anche le playlist M3U con tvg-chno.',
+    file: 'Oppure leggi un file (CSV, testo, M3U)',
+    device: 'Dispositivo che sintonizza',
+    enter: 'Invia {command} dopo il numero',
+    mode: 'Preferiti',
+    append: {
+      one: 'Aggiungi dopo il {count} preferito presente',
+      other: 'Aggiungi dopo i {count} preferiti presenti',
+    },
+    replace: 'Sostituisci i preferiti presenti',
+    preview: 'Canali trovati',
+    summary: {
+      one: '{count} canale da importare, {skipped} saltati.',
+      other: '{count} canali da importare, {skipped} saltati.',
+    },
+    no_number: 'Riga {line}: nessun numero di canale',
+    too_long: 'Riga {line}: troppe cifre per una sequenza',
+    duplicate: 'Riga {line}: già elencato',
+    over_limit: 'Riga {line}: oltre i 48 preferiti',
+    name_taken: 'Riga {line}: il dispositivo ha un comando con questo nome che non è una sequenza',
+    replaces: 'sostituisce la sequenza con questo nome',
+    device_page:
+      'Le sequenze compaiono anche nella pagina del dispositivo sul telecomando, a meno che quella pagina non abbia un proprio elenco.',
+    no_device:
+      'Nessun dispositivo ha i comandi delle cifre da 0 a 9: aggiungili prima al dispositivo dei canali.',
+    nothing: 'Nessun canale dell’elenco può essere importato.',
+    submit: 'Importa',
+    submit_count: { one: 'Importa {count} canale', other: 'Importa {count} canali' },
+    saving: 'Salvataggio sequenze: {done} di {total}',
+    failed: 'L’importazione si è fermata dopo {done} sequenze: {error}',
+    match_icons: 'Abbina icone dal catalogo online',
+    match_icons_hint:
+      'Scarica una volta il catalogo icone di Harmony-NG. Un canale senza icona riceve il logo TV del suo nome, salvato sull’Hub come icona personalizzata.',
+    catalog_loading: 'Caricamento del catalogo icone…',
+    catalog_failed: 'Impossibile caricare il catalogo icone: {error}',
+    country: 'Preferisci i loghi di',
+    country_any: 'Qualsiasi paese',
+    icons_found: 'Icone trovate per {count} canali su {total}.',
+    icon_match: 'icona: {name}',
+    icons_saving: 'Aggiunta icone: {done} di {total}',
+    icons_missed: {
+      one: '{count} icona trovata non è stata aggiunta: lo spazio per le icone dell’Hub potrebbe essere pieno.',
+      other:
+        '{count} icone trovate non sono state aggiunte: lo spazio per le icone dell’Hub potrebbe essere pieno.',
     },
   },
   screen_buttons: {
@@ -1089,6 +1250,9 @@ const it: Catalog = {
     icon_choose: 'Scegli un’icona',
     icon_hide: 'Nascondi le icone',
     icon_remove: 'Nessuna icona',
+    uses_command_icon: 'Usa l’icona del comando: {icon}',
+    device_icons_update_remote:
+      'Icone, Solo icona e Conferma nelle pagine dispositivo richiedono un aggiornamento del telecomando: fino ad allora invia il comando al primo tocco.',
     icon_only: 'Solo icona',
     icon_name: 'Icona: {icon}',
     more: 'Altro per {name}',
@@ -1180,38 +1344,46 @@ const it: Catalog = {
       'Questa pagina è riservata agli amministratori: accedi con un account amministratore per aprirla.',
   },
   remote_edit: {
-    open: 'Modifica i pulsanti a schermo',
-    title: 'Pulsanti a schermo',
-    done: 'Fatto',
-    help: 'I pulsanti di «Altri tasti», in quest’ordine. I tasti che il tastierino ha già mantengono il loro posto per i telecomandi più vecchi.',
-    dropped: {
-      one: '{count} pulsante è stato tolto: il suo dispositivo o comando non è più sull’Hub. Salva per tenere pulito il layout.',
-      other:
-        '{count} pulsanti sono stati tolti: il loro dispositivo o comando non è più sull’Hub. Salva per tenere pulito il layout.',
-    },
-    none: 'Ancora nessun pulsante a schermo.',
-    none_default:
-      'Nessuno: «Altri tasti» mostra quelli predefiniti, {keys}, finché non se ne aggiunge uno.',
-    edit: 'Modifica',
-    move_up: 'Sposta su',
-    move_down: 'Sposta giù',
+    title: 'Modifica il telecomando web',
+    help: 'Seleziona un tasto, un posto vuoto o il titolo di una sezione per modificarlo. Qui i tasti non inviano nulla.',
+    undo: 'Annulla modifica',
+    redo: 'Ripristina modifica',
+    saved: 'Telecomando web salvato',
+    save_failed: 'Impossibile salvare il telecomando web: {error}',
+    too_large:
+      'Non salvato: i telecomandi di tutte le attività non entrano più nei 256 KB dell’Hub. Rimuovi alcuni pulsanti.',
+    changed_elsewhere:
+      'Questi pulsanti sono stati modificati altrove. Ricarica per vedere la modifica; le tue modifiche non salvate andranno perse.',
+    reload: 'Ricarica',
+    replace_title: 'Sostituire la modifica fatta altrove?',
+    replace_message:
+      'Questi pulsanti sono stati salvati da un’altra finestra o app mentre modificavi. Salvando, i tuoi prendono il loro posto.',
+    replace: 'Sostituisci',
+    none_selected: 'Nessuna selezione',
+    block: 'Frecce e volume',
+    show_block: 'Mostra in questa attività',
+    empty_slot: 'Posto vuoto',
+    place: '{name}, {section}, posizione {place}',
+    unplaced: 'Tasti non mostrati',
+    section: 'Sezione',
+    section_title: 'Titolo della sezione',
+    untitled_section: 'Sezione senza titolo',
+    add_section: 'Aggiungi una sezione',
+    remove_section: 'Rimuovi la sezione e i suoi tasti',
+    add_row: 'Aggiungi una riga',
+    move_earlier: 'Sposta prima',
+    move_later: 'Sposta dopo',
+    try_it: 'Prova',
     remove: 'Rimuovi',
-    more: 'Altro per {name}',
-    add: 'Aggiungi un pulsante',
     reset: 'Torna al layout predefinito',
-    full: 'Il layout non ha più posti liberi: contiene 40 pulsanti, compresi quelli del tastierino.',
-    save: 'Salva sull’Hub',
-    restore: 'Riprendi quello dell’Hub',
-    saved: 'Pulsanti a schermo salvati',
-    save_failed: 'Impossibile salvare i pulsanti a schermo: {error}',
-    unsaved: 'I pulsanti a schermo non sono ancora salvati.',
-    new_title: 'Nuovo pulsante',
-    edit_title: 'Modifica il pulsante',
-    no_command: 'Scegli un comando per il pulsante.',
-    scope_devices: 'Dispositivi di questa attività',
-    other_devices: 'Altri dispositivi',
-    on_keypad:
-      'Il tastierino ha già questo tasto: il pulsante mantiene il suo posto per i telecomandi più vecchi, ma «Altri tasti» non lo mostra.',
+    key_reset: 'Ripristina predefinito',
+    key_saved: 'cambiato qui',
+    key_buttons_step: 'passaggio Pulsanti',
+    key_found: 'trovato dal nome',
+    key_none: 'Nessun comando',
+    key_gone: 'Non invia nulla: il dispositivo o il comando non è più sull’Hub.',
+    key_label_hint:
+      'Se vuoto, il tasto mostra il suo nome e la sua icona finché invia uno dei suoi comandi, altrimenti il nome del comando.',
     variant: 'Stile',
     variant_dark: 'Scuro',
     variant_primary: 'Accento ciano',
@@ -1223,18 +1395,6 @@ const it: Catalog = {
     hold_auto_single: 'Come il comando (una pressione)',
     hold_on: 'Ripeti sempre',
     hold_off: 'Non ripetere mai',
-    keypad_keys: 'Tasti del tastierino',
-    keypad_help:
-      'Ogni tasto invia il comando cambiato qui, altrimenti ciò che il passaggio Pulsanti dell’attività ha scelto per i telecomandi, altrimenti un comando trovato dal suo nome.',
-    key_saved: 'cambiato qui',
-    key_buttons_step: 'passaggio Pulsanti',
-    key_found: 'trovato dal nome',
-    key_none: 'Nessun comando',
-    key_reset: 'Ripristina predefinito',
-    key_title: 'Tasto: {key}',
-    key_shows: 'mostra «{label}»',
-    key_label_hint:
-      'Se vuoto, il tasto mostra il suo nome e la sua icona finché invia uno dei suoi comandi, altrimenti il nome del comando.',
   },
   unsaved: {
     title: 'Scartare le modifiche?',
@@ -1333,7 +1493,7 @@ const it: Catalog = {
     supports: 'Supporta {type}',
     unverified: 'Da un repository della community senza firma',
     install: 'Installa',
-    update_to: 'Aggiorna a v{version}',
+    update_in_updates: 'Aggiorna a v{version} in Aggiornamenti',
     installed_badge: 'Installato',
     needs_version: 'Richiede Harmony-NG {version}',
     fit_needs_space: 'Serve più spazio',
@@ -1446,7 +1606,61 @@ const it: Catalog = {
     users: 'Utenti',
     hub_id: 'ID dell’Hub',
     bt_host_profiles: 'Profili host Bluetooth',
+    ha_icons: 'Icone di Home Assistant',
     btstack_keys: 'Chiavi di collegamento Bluetooth',
+  },
+  backup_gist: {
+    title: 'Backup su GitHub (cifrati)',
+    intro:
+      'L’Hub carica la sua configurazione, password e chiavi comprese, in un gist segreto del tuo account GitHub, cifrata con la tua passphrase. Solo chi conosce la passphrase può aprire un backup.',
+    token: 'Token GitHub',
+    token_hint:
+      'Un token classico con il solo ambito gist, oppure un token granulare con Gists in lettura e scrittura.',
+    token_saved: 'È salvato un token (account {account}). Inseriscine uno nuovo per sostituirlo.',
+    passphrase: 'Passphrase',
+    passphrase_hint:
+      'Almeno 8 caratteri. Senza di essa i backup non si possono aprire, nemmeno dall’Hub: conservala in un posto sicuro.',
+    passphrase_saved: 'È salvata una passphrase. Inseriscine una nuova per cambiarla.',
+    passphrase_short: 'La passphrase deve avere almeno {min} caratteri.',
+    passphrase_repeat: 'Ripeti la passphrase',
+    passphrase_mismatch: 'Le due passphrase sono diverse.',
+    passphrase_change:
+      'I backup già nel gist restano cifrati con la vecchia passphrase: per ripristinarne uno, inserisci quella passphrase.',
+    auto: 'Backup automatico',
+    auto_hint:
+      'Si conservano i {keep} backup automatici più recenti; se ne crea uno solo quando la configurazione è cambiata.',
+    schedule: 'Frequenza',
+    daily: 'Ogni giorno',
+    weekly: 'Ogni settimana',
+    running: 'Backup in corso…',
+    last_ok: 'Ultimo backup: {when}',
+    none_yet: 'Ancora nessun backup.',
+    last_error: 'L’ultimo backup non è riuscito: {error}',
+    label: 'Nome del backup (facoltativo)',
+    manual_count: 'Backup manuali: {used} su {max}. L’Hub non li sostituisce né li elimina mai.',
+    back_up_now: 'Esegui backup ora',
+    manual_full: 'Sono conservati {max} backup manuali: eliminane uno prima di crearne un altro.',
+    open_gist: 'Apri il gist su GitHub',
+    kind_manual: 'Backup manuale',
+    kind_auto: 'Backup automatico',
+    size_kb: '{size} KB',
+    restore: 'Ripristina',
+    delete_title: 'Eliminare questo backup?',
+    delete_message:
+      'Viene rimosso dal gist. GitHub conserva le versioni precedenti del gist: elimina l’intero gist su GitHub per rimuovere anche quelle.',
+    delete_message_last:
+      'È l’ultimo backup: l’intero gist viene eliminato su GitHub, con le sue versioni precedenti. Un gist che contiene anche altri file resta.',
+    forget: 'Dimentica token e passphrase',
+    forget_title: 'Dimenticare token e passphrase?',
+    forget_message:
+      'L’Hub interrompe i backup automatici e dimentica l’elenco. Il gist e i suoi backup restano su GitHub.',
+    other_passphrase_title: 'Un’altra passphrase',
+    other_passphrase_message:
+      'Questo backup è stato creato con un’altra passphrase. Inseriscila per aprirlo.',
+    wrong_passphrase: 'Passphrase errata, oppure il file è stato modificato.',
+    encrypted_file:
+      'Questo è un backup cifrato. L’Hub lo apre con la sua passphrase; poi viene controllato come ogni altro file.',
+    decrypt: 'Apri',
   },
   rf: {
     service_off:
@@ -1522,10 +1736,9 @@ const it: Catalog = {
     unpaired: 'Lo slot {slot} è libero.',
     failed: 'L’azione non è riuscita: {error}',
     locked: 'Bloccato mentre il telecomando nello slot {slot} si aggiorna.',
-    update: 'Aggiorna',
-    update_available: 'È disponibile un aggiornamento.',
     update_kernel6:
       'Questo telecomando ha prima bisogno del nuovo sistema Linux 6.18: collegalo via USB a un computer e passa a 6.18 con install_remote_kernel6.py. Se esegue già Linux 6.18, installa una volta con deploy_remote.py. Dopo, gli aggiornamenti arrivano via RF.',
+    update_available_version: 'Aggiornamento disponibile: {version}',
     update_usb:
       'Precedente alla 2.4.0: installa un aggiornamento via USB, poi i successivi arrivano via RF.',
     update_same_build:
@@ -1537,7 +1750,8 @@ const it: Catalog = {
     update_progress: 'Aggiornamento dello slot {slot}',
     ota_preparing: 'Download e verifica dell’aggiornamento…',
     ota_sending: 'Invio dell’aggiornamento: {percent}% ({sent} di {total} KB)',
-    ota_installing: 'Inviato: il telecomando installa l’aggiornamento e si riavvia.',
+    ota_installing:
+      'Inviato: il telecomando installa l’aggiornamento e si riavvia. Attendi circa un minuto.',
     ota_failed: 'L’aggiornamento non è riuscito: {error}',
     ota_stopped:
       'L’aggiornamento si è fermato prima della fine. Aggiorna di nuovo per riprenderlo.',
@@ -1554,6 +1768,15 @@ const it: Catalog = {
     banner_push: 'Invia al telecomando',
     push_save_first: 'Salva prima le modifiche di questa pagina.',
     pending_details: 'Modifiche in attesa',
+    banner_changes: 'Da inviare: {changes}',
+    pending_device_added: 'Dispositivo {name} aggiunto',
+    pending_device_changed: 'Dispositivo {name} modificato',
+    pending_device_removed: 'Dispositivo {name} rimosso',
+    pending_activity_added: 'Attività {name} aggiunta',
+    pending_activity_changed: 'Attività {name} modificata',
+    pending_activity_removed: 'Attività {name} rimossa',
+    pending_other_settings: 'altre impostazioni',
+    pending_more: { one: '{count} altra modifica', other: '{count} altre modifiche' },
   },
   remote_settings: {
     long_press_shorter: 'Pressione lunga più breve',
@@ -1562,7 +1785,6 @@ const it: Catalog = {
     double_press_longer: 'Finestra di doppia pressione più lunga',
     load_failed: 'Non è stato possibile leggere le impostazioni di questo telecomando.',
     no_remote: 'Nessun telecomando nello slot {slot}.',
-    no_settings: 'Questo telecomando non ha uno schermo, quindi non ha impostazioni.',
     activities: 'Attività',
     language: 'Lingua',
     confirm_activity: 'Conferma il cambio di attività',
@@ -1593,6 +1815,9 @@ const it: Catalog = {
     night_end: 'Fine della notte',
     theme: 'Tema',
     theme_on_remote: 'Impostato sul telecomando',
+    theme_package: 'Un pacchetto: se il telecomando non lo ha, installalo in “Temi e app”.',
+    theme_package_old:
+      'Non integrato: questo telecomando può usarlo solo se lo ha installato un aggiornamento precedente.',
     theme_classic: 'Classico',
     theme_dark: 'Scuro',
     theme_light: 'Chiaro',
@@ -1605,7 +1830,7 @@ const it: Catalog = {
     layout_list: 'Elenco',
     layout_grid: 'Griglia',
     layout_carousel: 'Carosello',
-    layout_locked: 'Un elenco finché i tasti fisici navigano',
+    layout_locked: 'Un elenco finché le assegnazioni hanno tasti di navigazione',
     font_size: 'Dimensione del testo',
     font_normal: 'Normale',
     font_large: 'Grande',
@@ -1619,16 +1844,12 @@ const it: Catalog = {
     sensitivity_low: 'Bassa',
     sensitivity_normal: 'Normale',
     sensitivity_high: 'Alta',
-    physical_nav: 'Navigazione con i tasti fisici',
-    physical_nav_detail:
-      'Il dimmer +/− sposta, il tasto lampadina in alto seleziona, il tasto presa in basso apre la scheda successiva, gli altri due tornano indietro; il pad direzionale comanda ancora l’attività; la home è un elenco',
     power: 'Alimentazione',
     gyro: 'Riattivazione al movimento',
     gyro_detail: 'Disattivata risparmia batteria',
     system: 'Sistema',
     debug: 'Registro di debug dell’alimentazione',
     debug_detail: 'Scritto in /tmp/power_debug.log sul telecomando',
-    save: 'Salva e invia',
     saved: 'Salvato. Un telecomando in sospensione riceve le impostazioni al risveglio.',
     save_failed: 'Le impostazioni non sono state salvate: {error}',
   },
@@ -1727,7 +1948,7 @@ const it: Catalog = {
     keypad_hint:
       'Le frecce spostano, Invio è OK, Backspace è Indietro; i tasti multimediali riproducono, mettono in pausa e scorrono.',
     volume_overline: 'Vol',
-    channel_overline: 'Can',
+    below_arrows: 'Sotto le frecce',
     modes: 'Modalità del telecomando',
     mode_buttons: 'Pulsanti',
     mode_keyboard: 'Tastiera',
@@ -1901,6 +2122,10 @@ const it: Catalog = {
     power_off_failed: 'Impossibile spegnere: {error}',
     cancel_failed: 'Impossibile annullare: {error}',
     resend_failed: 'Impossibile inviare di nuovo: {error}',
+    restart: 'Riavvia',
+    restart_title: 'Riavviare {name}?',
+    restart_message: 'La sequenza di avvio viene inviata di nuovo, senza spegnere nulla prima.',
+    restart_failed: 'Impossibile riavviare: {error}',
     sleep_timer: 'Timer di spegnimento',
     sleep_left: {
       one: 'Spento tra {count} minuto',
@@ -1916,6 +2141,21 @@ const it: Catalog = {
     },
     sleep_cancel: 'Annulla il timer',
     sleep_failed: 'Impossibile impostare il timer: {error}',
+  },
+  fix_it: {
+    title: 'Qualcosa non va?',
+    resend: 'Invia di nuovo tutto il necessario',
+    off: 'È spento',
+    switch_input: 'Passa a {input}',
+    already_on: 'Già acceso',
+    now_on: 'Ora su {input}',
+    already_selected: 'Già selezionato',
+    none: 'Non c’è nulla da risolvere singolarmente in questa attività.',
+    sent: 'Inviato a {device}.',
+    nothing_to_send: 'Niente da inviare a {device}.',
+    busy: 'L’Hub sta ancora inviando comandi. Riprovare tra un momento.',
+    not_running: 'Questa attività non è più in corso.',
+    failed: 'L’Hub non l’ha fatto: {error}',
   },
   activities: {
     list: 'Tutte le attività',
@@ -1938,21 +2178,16 @@ const it: Catalog = {
     power_off: 'Power Off',
     power_off_detail: 'Spegne tutto',
     turn_off_all: 'Spegni tutto',
-    edit_power_off: 'Modifica i passi di spegnimento',
     start_name: 'Avvia {name}',
     turn_off_name: 'Spegni {name}',
     more: 'Altro per {name}',
-    edit: 'Modifica',
-    buttons: 'Pulsanti',
-    buttons_remote: 'Pulsanti di {name} su quale telecomando?',
-    change_icon: 'Cambia icona',
+    buttons_name: 'Pulsanti di {name}',
     duplicate: 'Duplica',
-    move_up: 'Sposta su',
-    move_down: 'Sposta giù',
+    move_up_name: 'Sposta {name} su',
+    move_down_name: 'Sposta {name} giù',
     delete_title: 'Eliminare {name}?',
     delete_message: 'I suoi passi vengono eliminati con essa; i dispositivi restano.',
     deleted: '{name} eliminata',
-    icon_saved: 'Icona di {name} cambiata',
     save_failed: 'Impossibile salvare la modifica: {reason}',
     delete_failed: 'Impossibile eliminare {name}: {reason}',
     save_failed_named: 'Impossibile salvare {name}: {reason}',
@@ -2040,8 +2275,6 @@ const it: Catalog = {
     repeat_per_hold: 'Un passo per pressione prolungata',
     repeat_per_hold_detail:
       'Un tasto tenuto premuto invia di nuovo il comando a ogni battito del telecomando, con una pausa in mezzo, invece di un segnale continuo. Per un volume che sale troppo in fretta tenendo premuto.',
-    less: 'Meno',
-    more: 'Più',
     state: 'Stato',
     state_source: 'Da dove viene il suo stato',
     state_assumed: 'Nessuna: l’Hub lo deduce da ciò che ha inviato',
@@ -2084,6 +2317,9 @@ const it: Catalog = {
     port_3: 'Hub ed emettitore 1',
     port_5: 'Hub ed emettitore 2',
     port_6: 'Emettitori 1 e 2',
+    output_remote: 'Telecomando RF',
+    output_remote_hint:
+      'Il telecomando che premi invia il codice IR con il proprio emettitore. Puntalo verso il dispositivo. Hub e telecomando che inviano allo stesso dispositivo possono disturbarsi.',
     output_hub: 'Hub',
     output_jack: 'Emettitore {n}',
     port_all: 'Tutti',
@@ -2122,6 +2358,7 @@ const it: Catalog = {
     bt_delay: 'Attesa prima di riconnettere (s)',
     bt_delay_hint: 'Dopo il comando qui sopra. Un tasto inviato al dispositivo riconnette subito.',
     bt_duration: 'Continua a provare per (s)',
+    bt_duration_hint: '0: finché l’attività è in corso.',
     calibrate: 'Misura il ritardo',
     calibrate_intro:
       'Spegni il dispositivo, poi avvia: l’Hub invia il comando qui sotto e misura quanto tempo impiega l’host a connettersi.',
@@ -2231,15 +2468,15 @@ const it: Catalog = {
     power_off_help:
       'Passi che l’Hub esegue quando tutto si spegne e quando un’attività parte da Power Off.',
     next: 'Avanti: {step}',
+    next_short: 'Avanti',
     save: 'Salva attività',
+    save_changes: 'Salva modifiche',
     name: 'Nome',
     name_required: 'Dai un nome all’attività.',
     order: 'Ordine di visualizzazione',
     order_hint: 'I numeri più bassi vengono prima, anche sui telecomandi.',
     more_icons: 'Altre icone',
     icon: 'Icona',
-    less: 'Meno',
-    more: 'Più',
     power_order: 'Ordine di accensione',
     no_devices: 'Ancora nessun dispositivo: aggiungili qui sotto.',
     add_devices: 'Aggiungi dispositivi',
@@ -2258,6 +2495,7 @@ const it: Catalog = {
       'Abbiamo compilato questi valori in base ai dispositivi scelti. {set} di {total} impostati.',
     undo: 'Annulla',
     no_input: 'Nessun cambio di ingresso',
+    input_in_condition: 'Solo sotto una condizione',
     no_inputs_at_all: 'Nessuno di questi dispositivi ha ingressi.',
     without_inputs: 'Senza ingressi: {names}',
     sequences: 'Passi di accensione e spegnimento',
@@ -2286,6 +2524,8 @@ const it: Catalog = {
       'Nessuna risposta dall’Hub: potrebbe ancora inviare i passaggi. «Prova dal vivo» torna quando sarebbero finiti.',
     test_incomplete:
       'Scegli un comando per ogni passo per provarli: l’Hub salta un passo senza comando.',
+    test_condition:
+      'I passi con una condizione non si possono provare: l’Hub la decide solo durante un cambio.',
     step_buttons: 'Pulsanti',
     buttons_question: 'Quale dispositivo controlla ogni gruppo di tasti?',
     buttons_help:
@@ -2320,6 +2560,7 @@ const it: Catalog = {
     no_steps: 'Nessun passo.',
     add_command: 'Aggiungi un comando',
     add_delay: 'Aggiungi una pausa',
+    add_condition: 'Aggiungi una condizione',
     add_switched: 'Aggiungi il punto Switched',
     step_kind: 'Passo {position}',
     step_command: 'Comando',
@@ -2335,6 +2576,104 @@ const it: Catalog = {
     delay_ms: 'Attesa (ms)',
     switched_note:
       'Qui l’attività conta come avviata; i passi successivi vengono eseguiti in background.',
+    step_if: 'Passo {position}: condizione',
+    if_note:
+      'Qui l’Hub controlla un dispositivo, poi esegue una di due liste di passi. Puoi spostarla o eliminarla; per modificarla serve un Hub che gestisce le condizioni.',
+    if_help:
+      'L’Hub la controlla quando il cambio arriva qui, poi invia i passi di una delle due liste.',
+    condition_mode: 'È vera quando',
+    condition_all: 'Sono vere tutte',
+    condition_any: 'Ne è vera una',
+    condition_row: 'Condizione {position}',
+    condition_compare: 'Confronto',
+    condition_is: 'È',
+    condition_is_not: 'Non è',
+    condition_state: 'Stato',
+    condition_when: 'Quando',
+    condition_at_start: 'All’inizio del cambio',
+    condition_now: 'Ora, a questo passo',
+    condition_wait: 'Attendi uno stato noto (secondi)',
+    condition_wait_hint:
+      'Dopo un cambio, l’Hub ha bisogno di un momento per conoscere lo stato di un dispositivo.',
+    condition_add: 'Controlla un altro stato',
+    condition_delete: 'Elimina la condizione {position}',
+    condition_kept: 'Questa condizione ha gruppi che l’app non può modificare: resta com’è.',
+    condition_broken:
+      'Indica un dispositivo o uno stato che non c’è più, quindi l’attività non può essere salvata così: elimina questo passo.',
+    condition_branch: 'Passo {position}: {branch}',
+    condition_unknown: 'Se lo stato non è noto',
+    condition_unknown_pick: 'Scegli cosa fare',
+    condition_unknown_then: 'Esegui «Allora»',
+    condition_unknown_else: 'Esegui «Altrimenti»',
+    condition_unknown_hint:
+      'Per esempio quando un dispositivo non risponde. Scegli la lista che non fa danni.',
+    condition_then: 'Allora',
+    condition_else: 'Altrimenti',
+    condition_state_refused: 'Il dispositivo non può avere questo stato: scegline un altro.',
+    condition_never_known:
+      'L’Hub non conosce questo stato del dispositivo, quindi vale come non noto. Puoi cambiarlo con «Da dove viene il suo stato» nelle impostazioni del dispositivo.',
+    condition_assumed:
+      'Quando lo stato non è noto, l’Hub si basa sui comandi che ha inviato e può sbagliare.',
+    condition_bt_link:
+      'Questo stato viene dal collegamento Bluetooth: dopo che l’Hub stesso ha chiuso il collegamento, come quando spegne il dispositivo, non sa se il dispositivo è acceso.',
+    condition_power:
+      'L’Hub accende e spegne da sé i dispositivi, qualunque lista esegua: scegli un altro comando.',
+    condition_text: '{device}: {state}',
+    condition_text_not: 'non ({part})',
+    condition_text_any: 'una di ({parts})',
+    condition_text_all: 'tutte ({parts})',
+    rules: 'Quando è concluso e cosa fare se non riesce',
+    done_when: 'Il passo è concluso',
+    done_sent: 'Appena il comando è inviato',
+    done_acked: 'Quando il dispositivo lo conferma',
+    done_verified: 'Quando lo stato del dispositivo lo mostra',
+    done_acked_hint:
+      'Il passo successivo attende la risposta, al massimo 20 secondi. Senza risposta la sequenza continua.',
+    done_acked_never: 'Nulla conferma questo comando: scegli «Appena il comando è inviato».',
+    done_no_answer: 'Nulla conferma questo comando: l’Hub sa solo se è riuscito a inviarlo.',
+    done_verified_hint:
+      'Il passo successivo lo attende. Se allo scadere del tempo lo stato mostra ancora altro, il passo non è riuscito; se nessuno conosce lo stato, la sequenza continua.',
+    done_verified_never:
+      'Lo stato del dispositivo non può mostrarlo: scegli «Appena il comando è inviato».',
+    done_no_state:
+      'L’Hub non conosce lo stato di questo dispositivo. Per attenderlo, imposta «Da dove viene il suo stato» nelle impostazioni del dispositivo.',
+    done_no_state_ha:
+      'Home Assistant non fornisce uno stato per questo dispositivo, quindi nessun passo può attenderlo.',
+    state_shows: 'Il suo stato mostra',
+    state_input: 'Ingresso {input}',
+    state_link: 'Collegamento Bluetooth aperto',
+    state_available: 'Raggiungibile',
+    state_never:
+      'Lo stato del dispositivo non mostra mai questo dopo questo comando: scegli altro.',
+    state_seconds: 'Per al massimo (secondi)',
+    state_seconds_hint:
+      'Un controllo di rete o Home Assistant può notare un cambiamento con qualche secondo di ritardo.',
+    if_it_fails: 'Se non riesce',
+    fail_go_on: 'Continua con il passo successivo',
+    fail_retry: 'Invialo ancora una volta',
+    fail_abort: 'Fermati lì',
+    fail_ask: 'Chiedimi',
+    fail_retry_hint:
+      'Inviato di nuovo dopo un secondo. Se non riesce neanche così, la sequenza continua.',
+    fail_retry_state:
+      'Inviato di nuovo solo se lo stato del dispositivo mostra che non è cambiato.',
+    fail_retry_early:
+      'Questo passo deve inoltre attendere più di 45 secondi: fino ad allora lo stato può essere quello vecchio.',
+    fail_retry_never:
+      'L’Hub non invia questo comando due volte, perché potrebbe essere dannoso: la sequenza continua.',
+    fail_abort_hint: 'I passi rimasti non vengono inviati e l’Hub resta nell’attività in cui era.',
+    fail_abort_background:
+      'I passi rimasti in background non vengono inviati, tranne quelli che accendono o spengono un dispositivo.',
+    fail_ask_hint:
+      'L’app non può ancora chiedere: senza risposta la sequenza continua, dopo un minuto al massimo.',
+    fail_late:
+      'Un rifiuto che arriva dopo il passo non viene notato, a meno che il passo sia concluso «Quando il dispositivo lo conferma».',
+    rule_acked: 'Attende la conferma',
+    rule_verified: 'Attende lo stato del dispositivo',
+    rule_verified_for: 'Attende lo stato «{state}»',
+    rule_retry: 'Reinviato se non riesce',
+    rule_ask: 'Chiede se non riesce',
+    rule_abort: 'Si ferma se non riesce',
     step_up: 'Sposta su il passo {position}',
     step_down: 'Sposta giù il passo {position}',
     step_delete: 'Elimina il passo {position}',
@@ -2354,6 +2693,22 @@ const it: Catalog = {
     problem_step_command_unknown: '{sequence}, passo {step}: {device} non ha il comando {command}.',
     problem_step_device_outside:
       '{sequence}, passo {step}: {device} non è tra i dispositivi dell’attività, quindi l’Hub non lo accende.',
+    problem_step_unconfirmed:
+      '{sequence}, passo {step}: nulla conferma {command}. Scegli «Appena il comando è inviato».',
+    problem_step_unverified:
+      '{sequence}, passo {step}: lo stato di {device} non può mostrare ciò che il passo attende. Scegli altro.',
+    problem_condition_device_missing:
+      '{sequence}, passo {step}: la condizione indica un dispositivo che non è più sull’Hub.',
+    problem_condition_state_missing:
+      '{sequence}, passo {step}: {device} non può avere lo stato indicato dalla condizione.',
+    problem_condition_never_known:
+      '{sequence}, passo {step}: l’Hub non conosce lo stato di {device} che la condizione controlla.',
+    problem_condition_unknown_missing:
+      '{sequence}, passo {step}: scegli cosa fare se lo stato non è noto.',
+    problem_condition_empty:
+      '{sequence}, passo {step}: aggiungi un passo sotto «Allora» o «Altrimenti».',
+    problem_condition_power:
+      '{sequence}, passo {step}: {command} accende o spegne {device}, cosa che un passo sotto una condizione non può fare.',
     problem_input_twice: '{sequence}, passo {step}: {device} cambia di nuovo ingresso ({command}).',
     problem_switched_twice: '{sequence}, passo {step}: conta solo il primo punto Switched.',
     save_failed: 'L’Hub non ha salvato l’attività: {reason}',
@@ -2387,6 +2742,13 @@ const it: Catalog = {
     led_ack: 'Lampeggia al comando',
     led_ack_hint:
       'Spegne brevemente la spia anteriore quando un comando viene accettato (inattivo se la spia è spenta).',
+    led_night: 'Spenta di notte',
+    led_night_hint:
+      "La spia anteriore è spenta tra gli orari qui sotto, nel fuso orario dell'Hub. L'abbinamento e gli aggiornamenti la usano comunque.",
+    led_night_now: 'La spia anteriore è spenta ora: è notte.',
+    led_night_start: 'Spenta dalle',
+    led_night_end: 'Di nuovo accesa alle',
+    led_night_same: 'Scegli un orario di fine diverso da quello di inizio.',
     source: 'Origine degli aggiornamenti',
     source_address: 'Indirizzo',
     source_hint: 'Vuoto: l’origine ufficiale. Un mirror è un indirizzo http:// o https://.',
@@ -2408,7 +2770,6 @@ const it: Catalog = {
   },
   update: {
     title: 'Aggiornamento software',
-    installed: 'Versione installata',
     dev_installed: 'Build di sviluppo: {build}, commit {commit}',
     build_pr: 'pull request #{pr}',
     build_branch: 'branch {branch}',
@@ -2476,8 +2837,89 @@ const it: Catalog = {
     unchanged: 'L’aggiornamento è finito, ma l’Hub funziona ancora con la versione {version}.',
     repair_failed: 'Il sistema non è ancora scritto: installa di nuovo l’aggiornamento.',
     failed: 'L’aggiornamento non è riuscito: {error}',
+    rolled_back: 'La versione {version} non ha funzionato: ritorno alla {to}.',
+    rolled_back_hub_daemon: 'Il software dell’Hub non si è avviato o ha smesso di rispondere.',
+    rolled_back_hub_rf: 'La parte che comunica con i telecomandi Harmony non ha funzionato.',
+    rolled_back_hub_btstack: 'Il Bluetooth non ha funzionato.',
+    rolled_back_restarts: 'Una parte del software dell’Hub continuava a riavviarsi.',
+    rolled_back_starts:
+      'L’Hub si è avviato tre volte prima che la nuova versione funzionasse abbastanza a lungo.',
+    rolled_back_files: 'Non è stato possibile installare tutti i file della nuova versione.',
+    rolled_back_unknown: 'La nuova versione non ha funzionato correttamente.',
+    rolled_back_lost:
+      'L’Hub è tornato indietro da solo. Impostazioni, account e password modificati dopo l’aggiornamento sono di nuovo come prima. Associa di nuovo i dispositivi Bluetooth e i telecomandi associati da allora.',
     timed_out: 'L’Hub non ha completato l’aggiornamento: controllalo e riavvialo se serve.',
+    restart_timed_out:
+      'L’Hub non è ancora tornato. Aspetta ancora una decina di minuti, perché può tornare da solo alla versione precedente, e riavvialo solo dopo.',
     no_restart: 'L’Hub non ha avviato l’aggiornamento.',
+  },
+  updates: {
+    done_at: 'Aggiornato a {version} · {time}',
+    from_updates: 'Si installa da Aggiornamenti, dopo l’Hub.',
+    current: 'Aggiornato',
+    installed: '{version} installata',
+    save_source: 'Salva la sorgente',
+    status_count: {
+      one: '{count} aggiornamento disponibile',
+      other: '{count} aggiornamenti disponibili',
+    },
+    status_current: 'Tutto aggiornato',
+    status_current_hub: 'Hub e telecomandi aggiornati',
+    remote_name: '{name} · slot {slot}',
+    installing: 'Installazione…',
+    waiting: 'In attesa',
+    after_hub: 'dopo l’Hub',
+    skipped_battery: 'Batteria sotto il 40%: caricalo prima',
+    skipped_usb: 'Serve prima un aggiornamento via USB',
+    skipped_kernel6: 'Serve prima Linux 6.18 via USB',
+    skipped_bundle: 'Si installa solo con il pacchetto della release',
+    skipped_sign_in: 'Attiva l’accesso per installare i plugin',
+    skipped_rolled_back: 'L’ultima volta non ha funzionato',
+    rebuild: 'Ricompila per questo Hub',
+    available: 'Aggiornamento disponibile',
+    update: 'Aggiorna',
+    rebuild_action: 'Ricompila',
+    remote_asleep:
+      'Il telecomando non ha risposto: è in standby o fuori portata. Premi un tasto, tienilo vicino all’Hub e riprova.',
+    remote_battery:
+      'Il telecomando ha rifiutato l’aggiornamento: la batteria è sotto il 40%. Caricalo e riprova.',
+    remote_stopped: 'Il trasferimento si è interrotto prima della fine. Riprova per riprenderlo.',
+    remote_lost: 'Il telecomando non è tornato con la nuova versione: controllalo e riprova.',
+    part_hub: 'l’Hub',
+    part_remotes: {
+      one: '{count} telecomando',
+      other: '{count} telecomandi',
+    },
+    part_plugins: {
+      one: '{count} plugin',
+      other: '{count} plugin',
+    },
+    summary: 'Da installare: {list}, in quest’ordine.',
+    running: 'Aggiornamento in ordine',
+    step: 'Passaggio {index} di {count}.',
+    can_leave: 'Puoi lasciare questa schermata: prosegue da sola.',
+    stop_after: 'Fermati dopo questo passaggio',
+    stopped: 'Fermato a {name}',
+    in_order: 'Aggiorna tutto in ordine',
+    nothing: 'È tutto aggiornato.',
+    nothing_new: 'Nessun altro aggiornamento da installare.',
+    carry_on: 'Continua',
+    update_all: 'Aggiorna tutto',
+    group_hub: '1 · Hub',
+    group_remotes: '2 · Telecomandi',
+    group_plugins: '3 · Plugin',
+    remotes_wait:
+      'I telecomandi si aggiornano quando l’Hub è aggiornato: ricevono il firmware della versione dell’Hub.',
+    plugins_wait:
+      'I plugin si aggiornano quando l’Hub è aggiornato: sono compilati per la versione dell’Hub.',
+    remotes_current: 'Tutti i telecomandi sono aggiornati.',
+    plugins_current: 'Tutti i plugin sono aggiornati.',
+    more: 'Altro',
+    confirm_all_title: 'Aggiornare tutto?',
+    confirm_all_hub:
+      'Prima l’Hub riavvia i suoi servizi: telecomandi e attività si fermano per qualche minuto, poi l’app si ricarica e prosegue.',
+    confirm_all_remotes: 'Tieni i telecomandi vicino all’Hub con più del 40% di batteria.',
+    see: 'Vedi aggiornamenti',
   },
   versions: {
     title: 'Versioni',
@@ -2684,6 +3126,22 @@ const it: Catalog = {
     way_back_router: 'Cerca il suo indirizzo nell’elenco dei dispositivi del router.',
     notice_applied:
       'Le impostazioni IP sono applicate. Se questa pagina smette di rispondere, apri l’Hub al suo nuovo indirizzo.',
+    notice_trial: {
+      one: 'L’Hub prova questo indirizzo. Se nulla lo raggiunge lì entro {count} minuto, torna alle impostazioni precedenti.',
+      other:
+        'L’Hub prova questo indirizzo. Se nulla lo raggiunge lì entro {count} minuti, torna alle impostazioni precedenti.',
+    },
+    notice_trial_next_start: {
+      one: 'L’Hub proverà questo indirizzo al prossimo avvio. Se nulla lo raggiunge lì entro {count} minuto, torna alle impostazioni precedenti.',
+      other:
+        'L’Hub proverà questo indirizzo al prossimo avvio. Se nulla lo raggiunge lì entro {count} minuti, torna alle impostazioni precedenti.',
+    },
+    reverted_no_answer:
+      'L’Hub è tornato alle impostazioni IP precedenti: nulla lo ha raggiunto a {ip}.',
+    reverted_in_use:
+      'L’Hub è tornato alle impostazioni IP precedenti: un altro dispositivo usa {ip}.',
+    reverted_interrupted:
+      'L’Hub è tornato alle impostazioni IP precedenti: si è riavviato mentre provava {ip}.',
     notice_restarting: 'L’Hub si riavvia con le nuove impostazioni: torna tra circa un minuto.',
     notice_joined:
       'L’Hub è su {ssid}. Se ha ricevuto un altro indirizzo, questa pagina smette di rispondere.',
@@ -2921,6 +3379,7 @@ const it: Catalog = {
     free: '{size} liberi',
     this_hub: 'Questo Hub',
     theme_signature: 'Signature',
+    theme_signature_glass: 'Signature Glass',
     theme_system: 'Tema di sistema',
     theme_dark: 'Scuro',
     theme_light: 'Chiaro',
@@ -3179,7 +3638,7 @@ const it: Catalog = {
     clear_key: 'Cancella tasto',
     auto_map: 'Assegnazione automatica',
     auto_map_hint:
-      'Assegna accensione, ingresso, numeri, colori, frecce, OK, Indietro, Home, volume, muto e canali ai comandi con lo stesso nome di questo dispositivo, per l’attività o il livello qui sopra.',
+      'Assegna accensione, ingresso, numeri, colori, frecce, OK, Indietro, Home, volume, muto e canali ai comandi di questo dispositivo con lo stesso nome, per l’attività o il livello qui sopra.',
     auto_mapped: {
       one: '{count} tasto assegnato: controllalo, poi salva.',
       other: '{count} tasti assegnati: controllali, poi salva.',
@@ -3194,6 +3653,7 @@ const it: Catalog = {
     saved: 'Assegnazione salvata sull’Hub.',
   },
   ir_tools: {
+    combine_subtitle: 'Trasformare più dispositivi in uno',
     title: 'Strumenti',
     lab_subtitle: 'Inviare alcuni comandi di un dispositivo uno dopo l’altro',
     capture_subtitle: 'Vedere i codici infrarossi che l’Hub riceve',
@@ -3258,6 +3718,50 @@ const it: Catalog = {
     copied: 'Tempi copiati',
     copy_failed: 'Impossibile copiare i tempi',
   },
+  usb_boot: {
+    title: 'Avvio da USB',
+    running: 'In esecuzione dalla chiavetta USB: {name}',
+    boots_next: 'Si avvia al prossimo avvio',
+    boot_next: 'Avvia al prossimo avvio',
+    flash: 'La memoria flash dell’Hub',
+    flash_note: 'Si avvia quando la chiavetta manca o nessun sistema è scelto',
+    use_flash: 'Usa la flash',
+    note: 'La scelta vale dal prossimo riavvio. Se un sistema non si avvia, si avvia la flash. La chiavetta USB viene ritentata dopo il prossimo avvio riuscito della flash e dopo un’interruzione di corrente.',
+    action_failed: 'L’Hub ha rifiutato: {error}',
+  },
+  combine: {
+    intro:
+      'Trasforma due o più dispositivi in un unico dispositivo che invia ogni comando per la sua strada: infrarossi, Bluetooth, rete o plugin. Attività, tasti del telecomando, preferiti e layout passano a esso, e i vecchi dispositivi vengono eliminati.',
+    backup_first:
+      'Scarica prima un backup completo: senza, i vecchi dispositivi non si possono recuperare.',
+    backup_done: 'Backup scaricato. Tieni il file riservato: contiene password e chiavi.',
+    backup: 'Scarica un backup completo',
+    devices: 'Dispositivi da combinare',
+    order_note:
+      'Seleziona da 2 a {max} dispositivi. Il primo selezionato guida: restano i suoi ritardi e le sue impostazioni. Ogni dispositivo mantiene i propri comandi di accensione e ingressi.',
+    name: 'Nome del nuovo dispositivo',
+    name_long: 'Il nome è troppo lungo.',
+    refused: 'L’Hub ha rifiutato: {error}. Non è stato cambiato nulla.',
+    preview: 'Anteprima',
+    combine: 'Combina',
+    preview_title: 'Cosa cambierà',
+    new_device: '{commands} comandi · {transports}',
+    moves:
+      'Attività: {activities} · Altri dispositivi: {devices} · Mappe del telecomando e layout: {maps}',
+    renamed: '«{from}» diventa «{to}»',
+    confirm_title: {
+      one: 'Combinare {count} dispositivo?',
+      other: 'Combinare {count} dispositivi?',
+    },
+    confirm_message:
+      '{names} diventano un unico dispositivo e vengono eliminati. Senza il backup non si può annullare.',
+    done: '{name} è pronto.',
+    unknown:
+      'L’Hub non ha risposto: {error}. Potrebbe aver già combinato i dispositivi: controlla l’elenco dei dispositivi prima di riprovare.',
+    input_renamed: 'L’ingresso «{from}» diventa «{to}»',
+    input_steps: 'Attività in cui un ingresso diventa un passo di avvio: {count}',
+    power_steps: 'Attività i cui passi di accensione e spegnimento cambiano: {count}',
+  },
   usb: {
     title: 'Archiviazione USB',
     data_on: 'Dati, icone e plugin',
@@ -3304,6 +3808,8 @@ const it: Catalog = {
     theme: 'Tema',
     theme_system: 'Sistema',
     theme_system_hint: 'Segue l’impostazione chiara o scura del dispositivo.',
+    theme_plugin_hint: 'Un plugin di tema di questo Hub.',
+    theme_plugin_missing: 'Questo Hub ora non ha questo tema. Torna quando l’Hub lo ha di nuovo.',
     about: 'Informazioni',
     version: 'Versione',
     licences: 'Licenze',
@@ -3317,7 +3823,7 @@ const it: Catalog = {
     legacy_ui_hint: 'L’interfaccia precedente dell’Hub, mantenuta finché questa app la sostituisce',
   },
   hold_ui: {
-    section_title: 'Comportamento alla pressione',
+    section_title: 'Comportamento tenendo premuto',
     presets_label: 'Preset tempi',
     preset_fast: 'Veloce',
     preset_standard: 'Predefinito',
@@ -3391,6 +3897,70 @@ const it: Catalog = {
       'Bloccato da CORS del browser. Accedi come admin per scaricare tramite Hub.',
     upload_error: "Impossibile salvare l'icona: {error}",
     add_icon: 'Aggiungi icona personalizzata',
+  },
+  remote_plugins: {
+    title: 'Temi e app',
+    row_detail: 'Installa temi e app su questo telecomando',
+    unsupported:
+      'Temi e app richiedono un telecomando con il sistema Linux 6.18 e il firmware aggiornato.',
+    tab_themes: 'Temi',
+    tab_apps: 'App',
+    installed: 'Su questo telecomando',
+    none_installed: 'Ancora nulla installato',
+    marketplace: 'Catalogo',
+    load_catalog: 'Sfoglia il catalogo',
+    catalog_failed: 'Impossibile caricare il catalogo: {error}',
+    catalog_empty: 'Ancora nulla di questo tipo nel catalogo',
+    unverified: 'Repository non verificato',
+    space: '{free} MB liberi sul telecomando per i plugin',
+    no_room: 'Spazio insufficiente sul telecomando',
+    install: 'Installa',
+    sending: 'Invio al telecomando… {percent}%',
+    checking: 'Il telecomando sta controllando il pacchetto…',
+    installed_ok: '{name} installato',
+    install_failed: 'Installazione non riuscita: {error}',
+    upload: 'Installa da un file',
+    upload_hint:
+      'Un pacchetto .tar.gz di massimo 1 MB, creato con l’SDK dei plugin per telecomandi.',
+    use_now: 'Usa ora',
+    use_day: 'Usa di giorno',
+    use_night: 'Usa di notte',
+    in_use: 'In uso',
+    day: 'Di giorno',
+    night: 'Di notte',
+    remove: 'Rimuovi',
+    remove_confirm: 'Rimuovere {name} da questo telecomando?',
+    launch: 'Apri sul telecomando',
+    stop: 'Ferma',
+    running: 'In esecuzione',
+    permissions_title: 'Consenti a {name} di usare:',
+    permissions_sensitive:
+      'Alcuni vanno oltre il telecomando: consentili solo ad app di cui ti fidi.',
+    accept: 'Consenti e installa',
+    apps_need_auth: 'Attiva l’accesso sull’Hub prima di installare app.',
+    version: 'Versione {version}',
+    no_answer: 'Il telecomando non ha risposto. Prendilo in mano per risvegliarlo e riprova.',
+  },
+  ha_icons: {
+    title: 'Icone di Home Assistant (tutti i telecomandi)',
+    hint: 'Per tutti i telecomandi: la riga Home Assistant e i dispositivi di ogni tipo senza icona propria. Tocca una riga per scegliere un’icona dell’Hub.',
+    row: 'Riga Home Assistant',
+    light: 'Luci',
+    switch: 'Interruttori',
+    input_boolean: 'Booleani',
+    cover: 'Tapparelle',
+    fan: 'Ventilatori',
+    media_player: 'Lettori multimediali',
+    scene: 'Scene e script',
+    climate: 'Termostati',
+    standard: 'Icona standard',
+    reset: 'Predefinita',
+    use: 'Usa questa icona',
+    saved: 'Icona salvata. Un telecomando in sospensione la riceve al risveglio.',
+    reset_done:
+      'Icona standard ripristinata. Un telecomando in sospensione la riceve al risveglio.',
+    save_failed: 'Impossibile cambiare l’icona: {error}',
+    load_failed: 'L’Hub non ha inviato le icone: {error}',
   },
   errors: {
     generic: 'Qualcosa è andato storto: {error}',

@@ -1,0 +1,88 @@
+# main loop every 40 ms
+      0 file /data/harmony/current_activity: -1
+      0 file /tmp/current_activity: -1
+      0 file /tmp/activity_state: idle
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+      0 > switch errors
+      0 file /tmp/activity_state: starting
+      0 file /tmp/activity_target: errors
+      0 file /tmp/activity_switches: 1
+      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"errors"}
+      0 progress errors state=1 0/9 error=0 failed=-1 "Starting switch..."
+      0   -> 0
+      0   status -1 target=errors state=1 busy=1 sending=1 queued=
+      0 send tv PowerOn tap origin=activity activity=errors step=1 rc=0
+     60 progress errors state=1 1/9 error=0 failed=-1 "Power on TV"
+    580 send amp PowerToggle tap origin=activity activity=errors step=2 rc=0
+    640 progress errors state=1 2/9 error=0 failed=-1 "Power on Amp"
+    960 progress errors state=1 3/9 error=0 failed=-1 "Warmup delay 3000ms"
+   3960 send tv NoSuchCommand tap origin=activity activity=errors step=4 rc=-6
+   3960 progress errors state=1 4/9 error=-6 failed=-1 "Starting: NoSuchCommand"
+   4000 > switch -1
+   4000 file /tmp/activity_state: stopping
+   4000 file /tmp/activity_target: -1
+   4000 file /tmp/activity_switches: 2
+   4000 btstack stop_reconnect
+   4000 event activity_state {"activity":"-1","state":3,"stateName":"stopping","busy":true,"sending":true,"queued":null,"target":"-1"}
+   4000 progress -1 state=3 0/4 error=0 failed=-1 "Starting switch..."
+   4000   -> 0
+   4000   status -1 target=-1 state=3 busy=1 sending=1 queued=
+   4000 send tv PowerOff tap origin=activity activity=-1 step=1 rc=0
+   4060 progress -1 state=3 1/4 error=0 failed=-1 "Power off TV"
+   4580 send amp PowerToggle tap origin=activity activity=-1 step=2 rc=0
+   4640 progress -1 state=3 2/4 error=0 failed=-1 "Power off Amp"
+   4960 send box Sleep tap origin=activity activity=-1 step=3 rc=0
+   4962 progress -1 state=3 3/4 error=0 failed=-1 "PowerOff: Sleep"
+   5322 file /tmp/activity_target: (none)
+   5322 file /tmp/activity_state: idle
+   5322 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
+   5322 progress -1 state=0 4/4 error=0 failed=-1 "Activity switched"
+   5362 progress -1 state=0 0/0 error=0 failed=0 "Transition completed"
+   5642 send tv VolumeDown tap origin=activity activity=-1 step=5 rc=0
+   5702 progress -1 state=0 5/5 error=0 failed=-1 "Start tail: VolumeDown"
+   5702 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+   5702 end in -1
+# main loop every 1 ms
+      0 file /data/harmony/current_activity: -1
+      0 file /tmp/current_activity: -1
+      0 file /tmp/activity_state: idle
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+      0 > switch errors
+      0 file /tmp/activity_state: starting
+      0 file /tmp/activity_target: errors
+      0 file /tmp/activity_switches: 1
+      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"errors"}
+      0 progress errors state=1 0/9 error=0 failed=-1 "Starting switch..."
+      0   -> 0
+      0   status -1 target=errors state=1 busy=1 sending=1 queued=
+      0 send tv PowerOn tap origin=activity activity=errors step=1 rc=0
+     60 progress errors state=1 1/9 error=0 failed=-1 "Power on TV"
+    560 send amp PowerToggle tap origin=activity activity=errors step=2 rc=0
+    620 progress errors state=1 2/9 error=0 failed=-1 "Power on Amp"
+    920 progress errors state=1 3/9 error=0 failed=-1 "Warmup delay 3000ms"
+   3920 send tv NoSuchCommand tap origin=activity activity=errors step=4 rc=-6
+   3920 progress errors state=1 4/9 error=-6 failed=-1 "Starting: NoSuchCommand"
+   4000 > switch -1
+   4000 file /tmp/activity_state: stopping
+   4000 file /tmp/activity_target: -1
+   4000 file /tmp/activity_switches: 2
+   4000 btstack stop_reconnect
+   4000 event activity_state {"activity":"-1","state":3,"stateName":"stopping","busy":true,"sending":true,"queued":null,"target":"-1"}
+   4000 progress -1 state=3 0/4 error=0 failed=-1 "Starting switch..."
+   4000   -> 0
+   4000   status -1 target=-1 state=3 busy=1 sending=1 queued=
+   4000 send tv PowerOff tap origin=activity activity=-1 step=1 rc=0
+   4060 progress -1 state=3 1/4 error=0 failed=-1 "Power off TV"
+   4560 send amp PowerToggle tap origin=activity activity=-1 step=2 rc=0
+   4620 progress -1 state=3 2/4 error=0 failed=-1 "Power off Amp"
+   4920 send box Sleep tap origin=activity activity=-1 step=3 rc=0
+   4922 progress -1 state=3 3/4 error=0 failed=-1 "PowerOff: Sleep"
+   5272 file /tmp/activity_target: (none)
+   5272 file /tmp/activity_state: idle
+   5272 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
+   5272 progress -1 state=0 4/4 error=0 failed=-1 "Activity switched"
+   5273 progress -1 state=0 0/0 error=0 failed=0 "Transition completed"
+   5572 send tv VolumeDown tap origin=activity activity=-1 step=5 rc=0
+   5632 progress -1 state=0 5/5 error=0 failed=-1 "Start tail: VolumeDown"
+   5632 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+   5632 end in -1

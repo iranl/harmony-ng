@@ -9,17 +9,22 @@
  *   hub_fetch [options] -o out|- URL               HTTP(S) request
  *   hub_fetch --tcp [options] -o out|- HOST PORT   TCP (with --tls: TLS) send, then one read
  *   hub_fetch --probe                              exit 0 (update.sh tells it from nothing)
+ *   hub_fetch --seal PASSFILE [--iterations N] IN OUT   a backup sealed with the passphrase in
+ *                                                  PASSFILE (backup_seal.h)
+ *   hub_fetch --open PASSFILE IN OUT               opened again: exit 3 for a wrong passphrase
+ *                                                  or a changed file, 1 for not a sealed file
  *
  * Options: -T sec, -X METHOD, -H "Name: value" (repeatable), --header-file f (one
  * "Name: value" per line), --data-file f (request body / TCP bytes), --max bytes,
  * --no-redirect, --ca file, --insecure, --pin HEX (the server key must have this SHA-256),
  * --pin-any (any key, reported), --tls (TCP), --read bytes (TCP: answer bytes to keep),
- * --status-file f (writes status=, fingerprint=, error= lines; for the caller), --connect-to
+ * --status-file f (writes status=, fingerprint=, sent=, error= lines; for the caller), --connect-to
  * ADDR[,ADDR...] (numeric addresses to connect to instead of resolving the host, which still
  * names the server for SNI, the certificate and Host; the first request only, not a redirect).
  * Exit 0 on a 2xx answer (TCP: sent), 1 on any other answer or error (one line on stderr, the
  * output file removed unless --status-file is given), 2 on bad arguments.
  */
+#include "backup_seal.h"
 #include "http_client.h"
 #include "tls_client.h"
 
@@ -30,6 +35,10 @@
 #include <unistd.h>
 
 #define MAX_FILE_HEADERS 10
+/* the largest backup --seal and --open take (a bundle: POST /import takes 2 MB) */
+#define SEAL_FILE_MAX (4u * 1024 * 1024)
+/* the largest --data-file of an HTTP request: a sealed backup in base64, inside JSON */
+#define HTTP_DATA_MAX (8u * 1024 * 1024)
 
 static int usage(void)
 {
@@ -37,7 +46,9 @@ static int usage(void)
                     "         [--max bytes] [--no-redirect] [--ca file] [--insecure|--pin hex|--pin-any]\n"
                     "         [--status-file f] [--connect-to addr[,addr...]] -o out|- url\n"
                     "       hub_fetch --tcp [-T sec] [--tls] [--insecure|--pin hex|--pin-any] [--data-file f]\n"
-                    "         [--read bytes] [--status-file f] [--connect-to addr[,addr...]] -o out|- host port\n");
+                    "         [--read bytes] [--status-file f] [--connect-to addr[,addr...]] -o out|- host port\n"
+                    "       hub_fetch --seal passfile [--iterations n] in out\n"
+                    "       hub_fetch --open passfile in out\n");
     return 2;
 }
 
@@ -57,13 +68,97 @@ static char *read_file(const char *path, size_t max, size_t *len)
     return buf;
 }
 
-static void write_status(const char *path, int status, const char *pin, const char *err)
+static void write_status(const char *path, int status, const char *pin, int sent, const char *err)
 {
     if (!path) return;
     FILE *f = fopen(path, "w");
     if (!f) return;
-    fprintf(f, "status=%d\nfingerprint=%s\nerror=%s\n", status, pin ? pin : "", err ? err : "");
+    fprintf(f, "status=%d\nfingerprint=%s\nsent=%d\nerror=%s\n", status, pin ? pin : "", sent, err ? err : "");
     fclose(f);
+}
+
+/* The passphrase: the file's first line, without its line end */
+static char *read_pass(const char *path, size_t *len)
+{
+    char *p = read_file(path, SEAL_PASS_MAX + 2, len);
+    if (!p) return NULL;
+    p[strcspn(p, "\r\n")] = '\0';
+    *len = strlen(p);
+    return p;
+}
+
+static int write_out(const char *path, const uint8_t *buf, size_t len)
+{
+    char tmp[512];
+    if (snprintf(tmp, sizeof tmp, "%s.part", path) >= (int)sizeof tmp) return -1;
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) return -1;
+    size_t done = 0;
+    while (done < len) {
+        ssize_t n = write(fd, buf + done, len - done);
+        if (n <= 0) break;
+        done += (size_t)n;
+    }
+    if (close(fd) != 0 || done != len || rename(tmp, path) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    return 0;
+}
+
+/* --seal / --open: 0, 1 (an error), 3 (wrong passphrase or changed file), 2 (arguments) */
+static int seal_main(int argc, char **argv)
+{
+    int sealing = strcmp(argv[1], "--seal") == 0;
+    const char *passfile = argc > 2 ? argv[2] : NULL, *in = NULL, *outp = NULL;
+    uint32_t iterations = SEAL_ITERATIONS;
+    for (int i = 3; i < argc; i++) {
+        if (sealing && strcmp(argv[i], "--iterations") == 0 && i + 1 < argc) {
+            iterations = (uint32_t)strtoul(argv[++i], NULL, 10);
+        } else if (!in) in = argv[i];
+        else if (!outp) outp = argv[i];
+        else return usage();
+    }
+    if (!passfile || !in || !outp || iterations == 0 || iterations > SEAL_ITERATIONS_MAX) return usage();
+    size_t plen = 0, ilen = 0;
+    char *pass = read_pass(passfile, &plen);
+    if (!pass || plen < SEAL_PASS_MIN || plen > SEAL_PASS_MAX) {
+        fprintf(stderr, "hub_fetch: the passphrase must have %d to %d characters\n", SEAL_PASS_MIN, SEAL_PASS_MAX);
+        free(pass);
+        return 1;
+    }
+    char *data = read_file(in, SEAL_FILE_MAX, &ilen);
+    if (!data) {
+        fprintf(stderr, "hub_fetch: cannot read %s (or larger than %u bytes)\n", in, SEAL_FILE_MAX);
+        memset(pass, 0, plen);
+        free(pass);
+        return 1;
+    }
+    uint8_t *res = NULL;
+    size_t rlen = 0;
+    int rc = sealing ? seal_buffer(pass, plen, (const uint8_t *)data, ilen, iterations, NULL, &res, &rlen)
+                     : seal_open(pass, plen, (const uint8_t *)data, ilen, &res, &rlen);
+    memset(pass, 0, plen);
+    free(pass);
+    memset(data, 0, ilen);
+    free(data);
+    if (rc == SEAL_WRONG_PASS) {
+        fprintf(stderr, "hub_fetch: wrong passphrase, or the file was changed\n");
+        return 3;
+    }
+    if (rc != SEAL_OK) {
+        fprintf(stderr, "hub_fetch: %s\n", rc == SEAL_BAD_FORMAT ? "not a sealed backup" :
+                rc == SEAL_NO_RANDOM ? "no random numbers (/dev/urandom)" : "out of memory");
+        return 1;
+    }
+    int w = write_out(outp, res, rlen);
+    memset(res, 0, rlen);
+    free(res);
+    if (w != 0) {
+        fprintf(stderr, "hub_fetch: cannot write %s\n", outp);
+        return 1;
+    }
+    return 0;
 }
 
 int main(int argc, char **argv)
@@ -78,6 +173,7 @@ int main(int argc, char **argv)
     const char *header_file = NULL, *data_file = NULL, *pin = NULL;
     int nh = 0, tcp = 0, tcp_tls = 0;
     size_t tcp_read = 0;
+    if (argc > 1 && (strcmp(argv[1], "--seal") == 0 || strcmp(argv[1], "--open") == 0)) return seal_main(argc, argv);
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
         const char *v = i + 1 < argc ? argv[i + 1] : NULL;
@@ -133,7 +229,8 @@ int main(int argc, char **argv)
     char *body = NULL;
     size_t body_len = 0;
     if (data_file) {
-        body = read_file(data_file, 65536, &body_len);
+        /* a TCP payload is a device command; an HTTP body may be a whole backup (backup_gist_daemon.c) */
+        body = read_file(data_file, tcp ? 65536 : HTTP_DATA_MAX, &body_len);
         if (!body) {
             fprintf(stderr, "hub_fetch: cannot read %s\n", data_file);
             return 2;
@@ -152,12 +249,13 @@ int main(int argc, char **argv)
     int rc;
     char err[160] = "";
     char fp[NET_PIN_HEX_LEN + 1] = "";
-    int status = 0;
+    int status = 0, sent = 0;
     if (tcp) {
         /* TCP: connect (TLS with --tls), send the data, keep up to --read bytes of the answer */
         req.conn.tls = tcp_tls;
         net_conn *c = net_conn_open(arg1, atoi(arg2), &req.conn, fp, err, sizeof(err));
         rc = c ? 0 : -1;
+        sent = c && body_len;
         if (c && body_len && net_conn_write(c, body, body_len) != 0) {
             snprintf(err, sizeof(err), "%s", net_conn_error(c));
             rc = -1;
@@ -174,6 +272,7 @@ int main(int argc, char **argv)
         http_resp resp;
         rc = http_request(arg1, &req, &resp);
         status = resp.status;
+        sent = resp.sent;
         snprintf(fp, sizeof(fp), "%s", resp.pin);
         snprintf(err, sizeof(err), "%s", resp.err);
         if (rc == 0 && resp.truncated) {
@@ -189,7 +288,7 @@ int main(int argc, char **argv)
         rc = -1;
         snprintf(err, sizeof(err), "cannot write %s", out);
     }
-    write_status(status_path, status, fp, rc == 0 ? "" : err);
+    write_status(status_path, status, fp, sent, rc == 0 ? "" : err);
     free(hbuf);
     free(body);
     if (rc != 0) {

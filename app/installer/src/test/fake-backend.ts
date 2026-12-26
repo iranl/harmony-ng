@@ -37,6 +37,7 @@ export function fakeBackend(setup: Setup = READY, hubs: FoundHub[] = []): FakeBa
     usbState: vi.fn(async () => false),
     answer: vi.fn(async () => {}),
     cancel: vi.fn(async () => {}),
+    skipBackup: vi.fn(async () => {}),
     exportLog: vi.fn(async () => {}),
     quit: vi.fn(async () => {}),
     pickScript: vi.fn(async () => '/picked/install_hub.py'),

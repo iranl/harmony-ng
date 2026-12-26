@@ -63,7 +63,7 @@ python tools/install_remote.py
 | Step | Tool | Section |
 | :--- | :--- | :--- |
 | Find the remote | USB HID, or its USB network (`192.168.2.1`) | [2](#2-automated-usb-hid-rooting--firmware-update) |
-| USB network | Windows: the RNDIS driver (`tools/setup_remote_driver.ps1`, as administrator), and a static address when the adapter has only a 169.254.x.x one; Linux and macOS: the command that sets it; a remote set up before #745: restart it with the cable plugged in | [RNDIS](RNDIS_AND_NETWORK_SETUP.md) |
+| USB network | Windows: the RNDIS driver (`tools/setup_remote_driver.ps1`, as administrator; on Windows on ARM Windows' own RNDIS driver, or the Device Manager steps), and a static address when the adapter has only a 169.254.x.x one or none; Linux and macOS: the command that sets it; a remote set up before #745: restart it with the cable plugged in | [RNDIS](RNDIS_AND_NETWORK_SETUP.md) |
 | Open the remote | `setup_remote.py` (a stock remote only) | [2](#2-automated-usb-hid-rooting--firmware-update) |
 | Back up the original files | `setup_remote.py`'s backup, checked (`setup_remote.py --backup` when missing) | [3](#3-stock-remote-backup-automatic) |
 | Linux 6.18 system | `deploy_remote.py` for what the switch needs on the stock kernel, then `install_remote_kernel6.py`; the update on 6.18 | [8](#8-linux-618-kernel-screen-remotes-experimental) |
@@ -78,11 +78,14 @@ restart (`--force` writes and restarts it all the same). For another remote, plu
 run it again. Options: `--key <file>`, `--skip-fw-check`, `--no-screen`, `--no-kernel6` (a remote
 already on 6.18 keeps its system), `--force`,
 `--verbose`. On Windows, when the remote's USB network has no driver, it offers to install it
-(`tools/setup_remote_driver.ps1`, which Windows runs as administrator). A remote set up with an older
+(`tools/setup_remote_driver.ps1`, which Windows runs as administrator). On Windows on ARM (ARM64) the
+bundled driver does not apply: the script binds Windows' own RNDIS driver (Remote NDIS Compatible
+Device) instead, and when it cannot, the install stops with the Device Manager steps that do it by hand
+([RNDIS](RNDIS_AND_NETWORK_SETUP.md#option-b-manual-device-manager-driver-selection)). A remote set up with an older
 release (before the DHCP fix of #745) may give the computer no address once plugged in again, and
 then does not answer: restart it with the USB cable plugged in, then run it again. A remote on its
 original kernel gives no address either: when the remote's network adapter has only a self-assigned one
-(169.254.x.x), the tool sets a free `192.168.2.x/24` on that adapter alone (Windows asks for
+(169.254.x.x), or none at all, the tool sets a free `192.168.2.x/24` on that adapter alone (Windows asks for
 administrator rights); on Linux and macOS it stops and names the command that does. When the remote
 answers a ping but not SSH, restart it with the USB cable plugged in: the original kernel starts SSH
 over USB only then. The sections below
@@ -101,6 +104,12 @@ remote is paired with the Hub (with how to pair it when not); **Another remote**
 cable screen for the next one. **Cancel** stops the install and every tool it runs at once, the
 backup included, except while the Linux 6.18 system is written: the window then says so, asks
 first, and stops once that part has ended (within a few minutes, the restart included). The
+**Skip the backup** button stops a running backup, also when the USB link is slow (the window says so and
+what to try: a port of the computer itself, not a hub, dock or monitor); unless a complete backup of this
+remote is on the computer, the installer asks first, as there is then no way back, and the last screen
+says so. The switch on the cable screen skips the backup from the start, with the same question.
+**Diagnostics** checks the remote and the way to it without installing anything ([the installer
+app](FIRST_INSTALL_HUB.md#the-installer-app)). The
 prerequisites above (the network
 adapter, the Linux udev rule, the SSH client) apply as they are.
 
@@ -406,6 +415,80 @@ cannot run. The tool downloads the v4 remote bundle kept in the GitHub release `
 (the one of 4.0.0 beta3, the last v4 release: from the final 4.0.0 the releases are `v4-time64`)
 and checks it against that release's `sha256sums.txt`. Without internet, pass a v4 remote bundle:
 `--runtime harmony-remote-v4.x.y.tar.gz` (or its unpacked folder).
+
+### U-Boot-NG: USB recovery without a serial cable (experimental)
+
+On a remote that runs the 6.18 system, `--uboot-ng` installs U-Boot-NG, a current U-Boot with
+USB fastboot recovery and the Harmony-NG logo:
+
+```bash
+BOARDS=remote bash build/build_uboot_ng.sh       # build/output/uboot_ng/u-boot-ng-remote.uImage
+python tools/install_remote_kernel6.py --uboot-ng
+```
+
+The stock U-Boot is never replaced, and the boot area of the NAND is never written: the stock
+U-Boot starts U-Boot-NG from the `kernel` UBI volume as if it were its kernel, and U-Boot-NG starts
+the 6.18 kernel from a new volume, `linux`. The space comes from the stock `cache` volume, which the
+6.18 system uses only to hand a factory reset to the stock system (`build/kernel6_remote/layout.sh`):
+
+| Volume | Stock | Under U-Boot-NG |
+|---|---|---|
+| `kernel` | stock or 6.18 kernel (2.1 MB) | U-Boot-NG |
+| `kernel2` | fallback kernel (2.1 MB) | the stock kernel, as before |
+| `root` | stock root file system, 31.5 MB (its squashfs uses 11.4 MB) | 11.4 MB: down to what the squashfs uses |
+| `data` | 52.7 MB (a 45 MB file system) | 99.5 MB: all the space freed below, formatted anew (a 93 MB file system) |
+| `mfg`, `log` | | unchanged |
+| `cache` | 35.7 MB | 4.8 MB |
+| `linux` | | the 6.18 kernel (2.9 MB) |
+| `ngboot` | | 124 KB: the 6.18 system's request for fastboot |
+| free | none | none (UBI keeps a few blocks as spares for bad ones) |
+
+The tool first makes the new volumes (the 6.18 kernel in `kernel` still starts if it is cut there),
+writes the 6.18 kernel to `linux`, then U-Boot-NG to `kernel`, restarts and checks that U-Boot-NG
+started the system. At each start under U-Boot-NG, the 6.18 system shrinks the stock `root` volume to the
+blocks its squashfs uses (`layout.sh shrinkroot`, before anything mounts it): the stock image is not
+changed, so the stock system, Menu + Off and the stock images the 6.18 system shows work as before.
+
+Then the data volume takes all that space, for remote apps and plugins. A mounted UBIFS volume does
+not change size, and this one is the 6.18 system's root, so the tool first copies all its files to
+`backups/remote-data/<remote>-<time>.tar` (checked file by file) and restarts the remote. There
+`/kernel6/init` copies what starts the system (`kernel6/`, the SSH keys) to RAM, moves its root
+there, and `layout.sh growdata` grows the volume, formats it anew (UBIFS format 4 with LZO, which the
+stock kernel mounts) and puts those files back. The tool then puts all the files back, checks them,
+writes the kernel and the root file system image again and restarts. A run cut in between puts the
+files back first the next time (`kernel6/restore.pending` names the copy, which must be on that
+computer). `--keep-data-size` leaves the volume as it is. What the remote did is in
+`kernel6/growdata.log`, a rescue start's reason in `kernel6/rescue.log`. Should the remote not come back,
+`fastboot flash data` writes the volume from that copy: an image made with
+`mkfs.ubifs -r <the copy unpacked as root> -m 2048 -e 126976 -c 784 -x lzo` (mtd-utils). U-Boot-NG
+takes one raw image of at most 23 MB (`max-download-size`, 0x1700000) and refuses a sparse one, which
+the fastboot client makes of a larger image. For more files, make the image of what starts the system
+(`kernel6/`, the SSH keys, an empty `dev/`) and put the rest back over SSH from the copy once the remote runs.
+
+A cut U-Boot-NG write makes the stock U-Boot start the stock kernel in
+`kernel2`: the stock system, with USB network and SSH. Run the tool from there without
+`--uboot-ng`, then again with it. Updates afterwards write the 6.18 kernel to `linux`.
+
+U-Boot-NG waits for fastboot over USB (an orange band at the bottom of the screen) when **OK + Mute**
+are held while the remote starts (until the band shows), after `sh /mnt/data/kernel6/layout.sh fastboot` and
+a restart (once: the request is cleared), or when `linux` holds no kernel it can start. The request
+goes through the `ngboot` volume. `fastboot flash <volume> <image>` writes a UBI volume
+(`fastboot flash linux harmony-remote.uImage`), `fastboot reboot` restarts.
+
+**Repair with the installer app.** For a remote in fastboot, *A Hub that no longer starts* → Repair
+also works: the app recognises the remote (U-Boot-NG answers the product `harmony-remote`), writes
+the 6.18 kernel of the release (`remote/kernel6/harmony-remote.uImage` in the installer bundle) to
+`linux`, restarts it and waits for its system. Its settings and root file system, on the data
+volume, stay.
+
+The way back to stock (`rollback_remote_kernel6.py`, **Menu + Off**, the factory reset in
+Settings) keeps U-Boot-NG, and with it USB recovery: the stock kernel replaces the 6.18 kernel in
+`linux`, U-Boot-NG starts it from there, `root` grows back to its stock size first (`layout.sh growroot`;
+when something still has it open it stays small, which the stock system runs on all the same), and
+`cache` grows back for the stock system (as large as
+the free space allows, empty). Once the data volume took the free space, `root` stays small and the
+cache stays at 4.8 MB. `install_remote_kernel6.py` sees U-Boot-NG from the stock
+system too, so the switch back to 6.18 writes `linux` again and leaves U-Boot-NG in place.
 
 ---
 

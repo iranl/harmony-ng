@@ -20,7 +20,8 @@ RC = REPO_DIR / "build" / "kernel6" / "rc.sh"
 def no_ng_branch() -> str:
     text = RC.read_text()
     start = text.index("    # no Harmony-NG:")
-    end = text.index('\nfi\n\nup "done (rcS.local returned)"', start)
+    # the branch ends at the first fi of the outer if (column 0): its own lines are indented
+    end = text.index("\nfi\n", start)
     return text[start:end]
 
 

@@ -1,4 +1,4 @@
-import type { HaBridgeStatus } from '../../lib/services/ha-bridge';
+import type { HaBridgeIcons, HaBridgeStatus } from '../../lib/services/ha-bridge';
 import type { HaBridgeEvent } from '../../lib/services/types';
 
 /** `ha_bridge`, docs/API.md 12.6: connected instance with one device that left the export. */
@@ -49,3 +49,9 @@ export const haBridgeStateFixture = {
   devices: 12,
   notExported: 1,
 } satisfies HaBridgeStatus;
+
+/** `GET /api/ha-bridge/icons` (docs/API.md 12.6): an uploaded icon for the lights. */
+export const haBridgeIconsFixture = {
+  ok: true,
+  icons: { ha_light: 'custom_kodi.png' },
+} satisfies HaBridgeIcons;

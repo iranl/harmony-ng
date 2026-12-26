@@ -54,6 +54,44 @@ fn default_push_config() -> String {
     "push_config".to_string()
 }
 
+// Vec<Value> generates items: true, which makes Gemini reject the entire tool list.
+// Describe common fields without closing the Hub's extensible objects.
+fn sequence_steps_schema(_gen: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "type": {"type": "string"},
+                "deviceId": {"anyOf": [{"type": "string"}, {"type": "integer"}]},
+                "command": {"type": "string"},
+                "delay": {"type": "integer", "description": "Delay in milliseconds"},
+                "hold": {"type": "integer", "description": "Hold duration in milliseconds"},
+                "value": {"anyOf": [{"type": "number"}, {"type": "string"}]}
+            },
+            "additionalProperties": true
+        }
+    })
+}
+
+fn batch_commands_schema(_gen: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "raw": {"type": "string"},
+                "code": {"type": "string"},
+                "port": {"type": "integer"},
+                "repeats": {"type": "integer"},
+                "transport": {"type": "string"}
+            },
+            "additionalProperties": true
+        }
+    })
+}
+
 // ------------------------------------------------------------------ Parameter structs
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -439,6 +477,7 @@ pub struct TestSequenceParams {
     /// Approved Hub alias.
     pub hub: String,
     /// Sequence steps (max 64) such as [{"type":"Command","deviceId":"8","command":"Mute"}].
+    #[schemars(schema_with = "sequence_steps_schema")]
     pub steps: Vec<Value>,
     /// When true, validate and preview without executing.
     #[serde(default)]
@@ -466,7 +505,7 @@ pub struct SaveRemoteConfigParams {
 pub struct SaveBtRemoteMappingParams {
     /// Admin-approved Hub alias.
     pub hub: String,
-    /// Complete BLE remote mapping JSON object (< 256 KB; bdaddr is forbidden).
+    /// Complete BLE remote mapping JSON object (< 256 KB; bdaddr is forbidden, the stored one is kept).
     pub mapping: Value,
     /// When true, validate size and keys without saving.
     #[serde(default)]
@@ -478,7 +517,7 @@ pub struct SaveBtRemoteMappingParams {
 pub struct SaveVirtualRemoteLayoutParams {
     /// Admin-approved Hub alias.
     pub hub: String,
-    /// Virtual remote layout JSON object (< 256 KB).
+    /// All layouts (< 256 KB), as the `layouts` object of harmony_virtual_remote_layout.
     pub layouts: Value,
     /// When true, validate size without saving.
     #[serde(default)]
@@ -493,6 +532,7 @@ pub struct CommandsBatchParams {
     /// Target device ID.
     pub device_id: String,
     /// List of command objects to import atomically (total body <= 64 KB).
+    #[schemars(schema_with = "batch_commands_schema")]
     pub commands: Vec<Value>,
     /// When true, validate count/size/secret fields without importing.
     #[serde(default)]
@@ -1006,7 +1046,7 @@ impl Harmony {
         self.read_op(s.hub, Operation::Remotes).await
     }
 
-    /// Read sanitized button bindings, key layers, screen buttons, favorites and active layer for a remote slot (1..6).
+    /// Read sanitized button bindings, key layers, screen buttons, favorites, device order and active layer for a remote slot (1..6).
     #[tool(annotations(read_only_hint = true))]
     async fn harmony_remote_mapping(
         &self,
@@ -1598,7 +1638,7 @@ impl Harmony {
         .await
     }
 
-    /// Read sanitized key mappings for the paired Bluetooth remote (B25) without its Bluetooth address.
+    /// Read sanitized key mappings and key layers for the paired Bluetooth remote (B25) without its Bluetooth address.
     #[tool(annotations(read_only_hint = true))]
     async fn harmony_bt_remote_mapping(&self, Parameters(s): Parameters<Select>) -> CallToolResult {
         self.read_op(s.hub, Operation::BtRemoteMapping).await

@@ -7,20 +7,22 @@ on:
     branches: [ '**' ]
 
 # A new push to a pull request cancels the run of its older head, which nobody reads any more.
-# Runs on main are never cancelled: each push to main keeps its own group (its commit).
+# On main one run goes at a time and is never cancelled; only the newest merge waits behind it, and
+# replaces the one that waited. The next run also covers the replaced merges: see job "changes".
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
-    # A change that only touches Markdown files no test reads (the roadmap, guides) skips the
-    # builds and the firmware tests; every other change runs them. A pull request is compared with
-    # main, a push to main with the commit main was on before it (all the commits it brought);
-    # a push skips only when CI passed on that commit (.github/scripts/previous_run.sh). The
-    # kernels build when a commit of the change touched them (.github/scripts/kernel_changed.sh),
-    # whatever that run did: a failed kernel build shows on its own commit only, as before.
-    # The lists are .github/scripts/changed_files.sh, the rule .github/scripts/code_changed.sh
+    # A change that only touches documents (Markdown files, docs/openapi.yaml) skips the builds and
+    # the firmware tests: the tests that read those documents run in the job "docs-tests". Every
+    # other change runs everything. A pull request is compared with
+    # main, a push to main with the last commit of main whose CI run passed
+    # (.github/scripts/last_green.sh): merges whose run failed, or was replaced while it waited,
+    # count too. The kernels build when that change touched them (.github/scripts/kernel_changed.sh).
+    # The list is .github/scripts/changed_files.sh, the rule .github/scripts/code_changed.sh, the
+    # tests of the documents .github/scripts/docs_tests.sh
     # (tests/test_ci_changed_files.sh, test_ci_code_changed.sh).
     name: Changed Files
     runs-on: ubuntu-latest
@@ -30,6 +32,7 @@ jobs:
     outputs:
       code: ${{ steps.check.outputs.code }}
       kernel: ${{ steps.kernel.outputs.kernel }}
+      docs_tests: ${{ steps.docs.outputs.tests }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -37,23 +40,24 @@ jobs:
       - name: Changed files
         env:
           EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          # Two lists, each empty when there is none (the check then runs everything): changed.txt,
-          # every file of the change, for the kernel check; docs.txt, the same but on a push only
-          # when the CI run of the commit before it succeeded, for the docs-only skip
-          # (.github/scripts/changed_files.sh).
-          previous=$(sh .github/scripts/previous_run.sh "$EVENT" "$REPO" "$BEFORE")
-          sh .github/scripts/changed_files.sh "$EVENT" "$BEFORE" > "$RUNNER_TEMP/changed.txt"
-          sh .github/scripts/changed_files.sh --docs "$EVENT" "$BEFORE" "$previous" > "$RUNNER_TEMP/docs.txt"
+          # empty when there is nothing to compare with: both checks then run everything
+          base=$(sh .github/scripts/last_green.sh "$EVENT" "$REPO")
+          sh .github/scripts/changed_files.sh "$EVENT" "$base" > "$RUNNER_TEMP/changed.txt"
           cat "$RUNNER_TEMP/changed.txt"
       - name: Docs-only change?
         id: check
         run: |
-          code=$(sh .github/scripts/code_changed.sh < "$RUNNER_TEMP/docs.txt")
+          code=$(sh .github/scripts/code_changed.sh < "$RUNNER_TEMP/changed.txt")
           echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: Tests of the changed documents
+        id: docs
+        run: |
+          # "all" is the job of the firmware tests, which then run too (code_changed.sh)
+          tests=$(sh .github/scripts/docs_tests.sh < "$RUNNER_TEMP/changed.txt")
+          echo "tests=$(printf '%s\n' "$tests" | sed '/^all$/d' | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
       - name: Kernel sources changed?
         id: kernel
         run: |
@@ -106,6 +110,30 @@ jobs:
           python scripts/bump_version.py --sync
           git diff --exit-code || (echo "Version numbers out of sync! Run 'python scripts/bump_version.py --sync'" && exit 1)
 
+  docs-tests:
+    # The tests that read a changed document (docs/openapi.yaml against hub_daemon, the sections and
+    # the role table of API.md, the links in the release bundles, ...), also when code changed with it.
+    name: Document Tests
+    needs: changes
+    # without an answer of the check the job runs too, with the test of the links
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_tests != '') }}
+    # the same pinned image as the firmware tests: some of these tests build hub_daemon
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install PyYAML (docs/openapi.yaml validation)
+        run: python -m pip install pyyaml
+      - name: Run the tests of the changed documents
+        env:
+          DOCS_TESTS: ${{ needs.changes.outputs.docs_tests }}
+        run: |
+          tr -s ' ' '\n' <<< "${DOCS_TESTS:-tests/test_release_bundle_docs.py}" | bash tests/run_docs_tests.sh
+
   build-webui:
     name: Build WebUI & Validate Assets
     needs: changes
@@ -141,7 +169,8 @@ jobs:
           test -f android-app/dist/assets/remote_render.wasm
 
   build-kernels:
-    # the Hub and remote kernels with their out-of-tree drivers (build/kernel6/drivers is shared):
+    # the Hub and remote kernels with their out-of-tree drivers (build/kernel6/drivers is shared), and
+    # U-Boot-NG (build/build_uboot_ng.sh);
     # only a release built them before, so a driver that did not compile went unseen
     name: Build Linux 6.18 Kernels (Hub, Remote)
     needs: changes
@@ -156,7 +185,7 @@ jobs:
           # a failing source of the runner image (packages.microsoft.com 403, 2026-12-13) does not stop
           # the step: the packages come from Ubuntu, and one that apt could not list stops the install
           sudo apt-get -o Acquire::Retries=3 update || echo "::warning::apt-get update: a source failed; installing from the lists it read"
-          sudo apt-get -o Acquire::Retries=3 install -y gcc-mips-linux-gnu gcc-arm-linux-gnueabi flex bison bc xz-utils u-boot-tools squashfs-tools
+          sudo apt-get -o Acquire::Retries=3 install -y gcc-mips-linux-gnu gcc-arm-linux-gnueabi flex bison bc xz-utils u-boot-tools squashfs-tools libssl-dev libgnutls28-dev
       - name: Cache kernel source
         id: cache-kernel-src
         uses: actions/cache@v5
@@ -204,7 +233,14 @@ jobs:
           STAGE="$RUNNER_TEMP/rootfs" bash build/build_rootfs6_remote.sh
           ls -l build/output/kernel6_remote/harmony-remote-rootfs.sqfs
       - name: Hub kernel
-        run: WORK="$RUNNER_TEMP/kwork-hub" bash build/build_kernel6.sh
+        # with the static BusyBox, as the release builds it: also the USB stick kernel, which every
+        # release needs (harmony-hub-usb.uImage)
+        run: |
+          LINK=static bash build/build_busybox.sh mips
+          BUSYBOX="$PWD/payload/bin/busybox" WORK="$RUNNER_TEMP/kwork-hub" bash build/build_kernel6.sh
+          test -s build/output/kernel6/harmony-hub-usb.uImage
+      - name: U-Boot-NG (Hub and remote; v2026.10 with build/uboot_ng/patches, the Hub's size checked against its 320 KB slot)
+        run: BOARDS="hub remote" WORK="$RUNNER_TEMP/uboot-ng" bash build/build_uboot_ng.sh
       - name: Modules of the last releases load in these kernels (the fallback root file systems)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -297,7 +333,7 @@ jobs:
   test-mock-system:
     # Firmware code (Hub daemons, remote UI, device scripts, web UI) built and run on the host
     # against mock hardware; Python only drives the tests. Runs on every change except one made of
-    # Markdown files no test reads (job "changes" above). The host tools
+    # documents (job "changes" above; their tests are in the job "docs-tests"). The host tools
     # have their own workflow (host-tools.yml). The tests are split in six groups of about the
     # same length that run on separate machines at the same time (tests/suite_groups.sh deals the
     # files by their times in tests/suite.d/times.txt; tests/test_suite_groups.sh checks that the
