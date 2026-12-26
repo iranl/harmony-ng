@@ -3780,12 +3780,32 @@ const en = {
     source_picons: 'Picons',
     search_placeholder: 'Search brands or channels…',
     country_all: 'All countries',
-    online_notice:
-      'Searching online icons contacts Harmony-NG/icon-catalog and external icon hosts over the internet. Logos belong to their respective trademark owners.',
     online_enable: 'Search online icons',
     online_loading: 'Loading icon catalog…',
     online_empty: 'No icons match your search.',
     online_error: 'Could not load icon catalog: {error}',
+    match_open: 'Icons from the catalog',
+    match_subtitle: 'For the ones without a picture of their own',
+    match_title: 'Icons from the catalog',
+    match_intro:
+      'Pictures from the online icon catalog for the items that have none of their own. Each one ticked is uploaded to the Hub and shown in the app and on the remotes.',
+    match_none: 'The catalog has no picture for the items without their own.',
+    match_unreadable: '{name}: could not be read',
+    match_apply: {
+      one: 'Use {count} picture',
+      other: 'Use {count} pictures',
+    },
+    match_failed: {
+      one: '{count} picture was not set: {error}',
+      other: '{count} pictures were not set: {error}',
+    },
+    archive_title: 'Logitech icon archive',
+    archive_installed: 'On the Hub ({size} MB).',
+    archive_absent:
+      'Not on the Hub: the icons in use are kept as files, and new icons come from the online catalog.',
+    archive_keep: 'Keep the archive',
+    archive_keep_hint:
+      'Off, the Hub keeps the icons in use as files and removes the archive to free flash. To put it back, deploy from a PC with deploy_hub.py --icon-archive.',
     upload_file: 'Choose image file',
     upload_url_label: 'Image URL',
     upload_url_placeholder: 'https://…',

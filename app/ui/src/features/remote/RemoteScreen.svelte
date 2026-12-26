@@ -4,6 +4,7 @@
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import IconTile from '../../lib/components/IconTile.svelte';
+  import ItemIcon from '../../lib/components/ItemIcon.svelte';
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import { t } from '../../lib/i18n/index.svelte';
@@ -158,7 +159,9 @@
               onclick={() => void control.startActivity(activity.id)}
             >
               <IconTile>
-                {#snippet icon()}<Icon paths={activityIconPaths(activity)} />{/snippet}
+                {#snippet icon()}
+                  <ItemIcon icon={activity.icon} paths={activityIconPaths(activity)} />
+                {/snippet}
               </IconTile>
               <strong>{activity.name}</strong>
             </button>

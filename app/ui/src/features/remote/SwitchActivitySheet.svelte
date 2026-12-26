@@ -3,6 +3,7 @@
   import Button from '../../lib/components/Button.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import IconTile from '../../lib/components/IconTile.svelte';
+  import ItemIcon from '../../lib/components/ItemIcon.svelte';
   import ListGroup from '../../lib/components/ListGroup.svelte';
   import ListRow from '../../lib/components/ListRow.svelte';
   import Sheet from '../../lib/components/Sheet.svelte';
@@ -46,7 +47,9 @@
           >
             {#snippet leading()}
               <IconTile>
-                {#snippet icon()}<Icon paths={activityIconPaths(activity)} />{/snippet}
+                {#snippet icon()}
+                  <ItemIcon icon={activity.icon} paths={activityIconPaths(activity)} />
+                {/snippet}
               </IconTile>
             {/snippet}
           </ListRow>

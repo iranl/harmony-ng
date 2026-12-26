@@ -3887,12 +3887,32 @@ const fr: Catalog = {
     source_picons: 'Picons',
     search_placeholder: 'Rechercher des marques ou chaînes…',
     country_all: 'Tous les pays',
-    online_notice:
-      'La recherche en ligne contacte Harmony-NG/icon-catalog et des hôtes externes. Les logos appartiennent à leurs propriétaires respectifs.',
     online_enable: 'Rechercher des icônes en ligne',
     online_loading: 'Chargement du catalogue…',
     online_empty: 'Aucune icône ne correspond.',
     online_error: 'Impossible de charger le catalogue : {error}',
+    match_open: 'Icônes du catalogue',
+    match_subtitle: 'Des images pour les éléments sans image propre',
+    match_title: 'Icônes du catalogue',
+    match_intro:
+      'Les images du catalogue d’icônes en ligne pour les éléments sans image propre. Chaque image cochée est envoyée au Hub et affichée dans l’application et sur les télécommandes.',
+    match_none: 'Le catalogue n’a aucune image pour les éléments sans image propre.',
+    match_unreadable: '{name} : lecture impossible',
+    match_apply: {
+      one: 'Utiliser {count} image',
+      other: 'Utiliser {count} images',
+    },
+    match_failed: {
+      one: '{count} image n’a pas été définie : {error}',
+      other: '{count} images n’ont pas été définies : {error}',
+    },
+    archive_title: 'Archive d’icônes Logitech',
+    archive_installed: 'Sur le Hub ({size} Mo).',
+    archive_absent:
+      'Absente du Hub : les icônes utilisées sont conservées comme fichiers, et les nouvelles icônes viennent du catalogue en ligne.',
+    archive_keep: 'Conserver l’archive',
+    archive_keep_hint:
+      'Désactivé, le Hub conserve les icônes utilisées comme fichiers et supprime l’archive pour libérer de la mémoire flash. Pour la remettre, déployez depuis un PC avec deploy_hub.py --icon-archive.',
     upload_file: 'Choisir un fichier image',
     upload_url_label: "URL de l'image",
     upload_url_placeholder: 'https://…',

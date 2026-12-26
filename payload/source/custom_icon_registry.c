@@ -4,6 +4,7 @@
 #include "cJSON.h"
 #include "atomic_file.h"
 #include "icon_pack.h"
+#include "icon_trim.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -134,6 +135,8 @@ static bool locate_custom_icon_file(const char *norm, char *out_path, size_t out
         HARMONY_TMP_WWW "/assets/icons/%s",
         "/cache/www/assets/icons/%s.png",
         "/cache/www/assets/icons/%s",
+        ICON_TRIM_STOCK_DIR "/%s.png",
+        ICON_TRIM_STOCK_DIR "/%s",
         NULL
     };
     const int uploaded_paths = 4;

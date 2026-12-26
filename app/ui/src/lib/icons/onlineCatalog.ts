@@ -1,7 +1,25 @@
 import type { HubHttpClient } from '../services/http';
 import { fetchIconViaProxy } from '../services/customIcons';
 
-export type IconSourceId = 'simple-icons' | 'tv-logos' | 'picons';
+/** The catalog's sources, in the order they are read. */
+const SOURCES = [
+  'extra',
+  'simple-icons',
+  'home-assistant',
+  'dashboard-icons',
+  'tv-logos',
+  'picons',
+] as const;
+export type IconSourceId = (typeof SOURCES)[number];
+
+/** What a search looks through: one source, all of them, or those with brands (not channels). */
+export type IconSourceFilter = IconSourceId | 'brands' | 'all';
+
+function inSource(item: OnlineIconItem, filter: IconSourceFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'brands') return item.source !== 'tv-logos' && item.source !== 'picons';
+  return item.source === filter;
+}
 
 export interface OnlineIconItem {
   readonly source: IconSourceId;
@@ -16,6 +34,8 @@ export interface OnlineIconItem {
 export interface CatalogSourceMeta {
   readonly count: number;
   readonly indexUrl: string;
+  /** The address of the source's images, with an entry's `{id}` or `{file}` to fill in. */
+  readonly urlPattern?: string;
   readonly license: string;
   readonly attributionUrl: string;
 }
@@ -33,13 +53,19 @@ export interface CatalogCacheInfo {
 }
 
 export interface SearchOnlineIconsOptions {
-  readonly source?: IconSourceId | 'all';
+  readonly source?: IconSourceFilter;
   readonly country?: string;
   readonly limit?: number;
 }
 
-/** Fixed companion catalog repository endpoint (Harmony-NG/icon-catalog). */
-export const ICON_CATALOG_BASE_URL =
+/**
+ * The companion catalog repository (Harmony-NG/icon-catalog), through the jsDelivr CDN: cached
+ * near the user and not limited as GitHub's raw host is.
+ */
+export const ICON_CATALOG_BASE_URL = 'https://cdn.jsdelivr.net/gh/Harmony-NG/icon-catalog@main';
+
+/** The same files from GitHub itself, read when the CDN does not answer. */
+export const ICON_CATALOG_FALLBACK_URL =
   'https://raw.githubusercontent.com/Harmony-NG/icon-catalog/main';
 
 export const ICON_CATALOG_MANIFEST_URL = `${ICON_CATALOG_BASE_URL}/manifest.json`;
@@ -49,7 +75,7 @@ export const CATALOG_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 const CACHE_DB_NAME = 'harmony-ng-icon-catalog';
 const CACHE_STORE_NAME = 'catalog';
-const CACHE_KEY_DATA = 'index_v1';
+const CACHE_KEY_DATA = 'index_v2';
 
 interface CachedCatalogRecord {
   fetchedAt: number;
@@ -130,13 +156,26 @@ export async function clearCatalogCache(): Promise<void> {
   }
 }
 
-function resolveIndexUrl(url: string): string {
+function resolveIndexUrl(url: string, base: string): string {
   if (/^https?:\/\//i.test(url)) return url;
   const clean = url.replace(/^\/+/, '');
-  return `${ICON_CATALOG_BASE_URL}/${clean}`;
+  return `${base}/${clean}`;
 }
 
-function normalizeSourceItems(source: IconSourceId, raw: unknown): OnlineIconItem[] {
+/** A pattern with the entry's `{id}` or `{file}` in it, escaped but for its slashes. */
+function fillUrlPattern(pattern: string, id: string, file: unknown): string {
+  const path = (value: string) => value.split('/').map(encodeURIComponent).join('/');
+  return pattern
+    .replace('{id}', () => path(id))
+    .replace('{file}', () => path(typeof file === 'string' ? file : id));
+}
+
+function normalizeSourceItems(
+  source: IconSourceId,
+  raw: unknown,
+  base: string,
+  urlPattern = '',
+): OnlineIconItem[] {
   if (!Array.isArray(raw)) return [];
   const items: OnlineIconItem[] = [];
   for (const entry of raw) {
@@ -145,7 +184,10 @@ function normalizeSourceItems(source: IconSourceId, raw: unknown): OnlineIconIte
     const id = typeof obj.id === 'string' ? obj.id : typeof obj.slug === 'string' ? obj.slug : '';
     const name =
       typeof obj.name === 'string' ? obj.name : typeof obj.title === 'string' ? obj.title : id;
-    const url = typeof obj.url === 'string' ? resolveIndexUrl(obj.url) : '';
+    const url =
+      typeof obj.url === 'string'
+        ? resolveIndexUrl(obj.url, base)
+        : fillUrlPattern(urlPattern, id, obj.file);
     if (!id || !name || !url) continue;
     items.push({
       source,
@@ -163,8 +205,32 @@ function normalizeSourceItems(source: IconSourceId, raw: unknown): OnlineIconIte
 }
 
 /**
- * Loads the Harmony-NG icon catalog. Never called automatically on app boot:
- * only invoke after the user explicitly opts into online icon search.
+ * The manifest from the CDN, or from GitHub when the CDN cannot give it; the indexes and their
+ * relative image addresses are then read from the same place.
+ */
+async function readManifest(
+  doFetch: typeof fetch,
+  signal: AbortSignal | undefined,
+): Promise<{ base: string; manifest: CatalogManifest }> {
+  let failure: unknown;
+  for (const base of [ICON_CATALOG_BASE_URL, ICON_CATALOG_FALLBACK_URL]) {
+    try {
+      const res = await doFetch(`${base}/manifest.json`, { signal });
+      if (res.ok) return { base, manifest: (await res.json()) as CatalogManifest };
+      failure = new Error(`Catalog manifest request failed (HTTP ${res.status})`);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      failure = error;
+    }
+  }
+  throw failure;
+}
+
+/**
+ * Loads the Harmony-NG icon catalog: when the icon picker's Online tab or the catalog match
+ * opens, never at app boot. A copy younger than a week comes from the browser's cache.
+ * A source that cannot be read is left out, and the catalog is then not cached, so that the next
+ * load tries again. It throws only when no source can be read.
  */
 export async function loadOnlineCatalog(
   options: { forceRefresh?: boolean; signal?: AbortSignal; fetchImpl?: typeof fetch } = {},
@@ -177,28 +243,34 @@ export async function loadOnlineCatalog(
   }
 
   const doFetch = options.fetchImpl ?? globalThis.fetch;
-  const manifestRes = await doFetch(ICON_CATALOG_MANIFEST_URL, { signal: options.signal });
-  if (!manifestRes.ok) {
-    throw new Error(`Catalog manifest request failed (HTTP ${manifestRes.status})`);
-  }
-  const manifest = (await manifestRes.json()) as CatalogManifest;
-  const sources: IconSourceId[] = ['simple-icons', 'tv-logos', 'picons'];
+  const { base, manifest } = await readManifest(doFetch, options.signal);
   const allItems: OnlineIconItem[] = [];
+  let failure: unknown;
 
-  for (const source of sources) {
+  for (const source of SOURCES) {
     const meta = manifest.sources?.[source];
     if (!meta?.indexUrl) continue;
-    const res = await doFetch(resolveIndexUrl(meta.indexUrl), { signal: options.signal });
-    if (!res.ok) continue;
-    const json: unknown = await res.json();
-    allItems.push(...normalizeSourceItems(source, json));
+    try {
+      const res = await doFetch(resolveIndexUrl(meta.indexUrl, base), { signal: options.signal });
+      if (!res.ok) throw new Error(`Catalog index ${source} request failed (HTTP ${res.status})`);
+      const items = normalizeSourceItems(source, await res.json(), base, meta.urlPattern);
+      // Such as a new index with an old manifest from the CDN, which has no address pattern yet.
+      if (items.length === 0) throw new Error(`Catalog index ${source} has no usable entries`);
+      for (const item of items) allItems.push(item);
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+      failure = error;
+    }
   }
 
-  await writeCacheRecord({
-    fetchedAt: Date.now(),
-    manifest,
-    items: allItems,
-  });
+  if (failure && allItems.length === 0) throw failure;
+  if (!failure) {
+    await writeCacheRecord({
+      fetchedAt: Date.now(),
+      manifest,
+      items: allItems,
+    });
+  }
 
   return { manifest, items: allItems, fromCache: false };
 }
@@ -206,11 +278,11 @@ export async function loadOnlineCatalog(
 /** Extracts sorted unique country codes from the loaded catalog items. */
 export function listCatalogCountries(
   items: readonly OnlineIconItem[],
-  source: IconSourceId | 'all' = 'all',
+  source: IconSourceFilter = 'all',
 ): string[] {
   const set = new Set<string>();
   for (const item of items) {
-    if (source !== 'all' && item.source !== source) continue;
+    if (!inSource(item, source)) continue;
     if (item.country) set.add(item.country);
   }
   return Array.from(set).sort((a, b) => a.localeCompare(b));
@@ -229,7 +301,7 @@ export function searchOnlineIcons(
 
   const matches: Array<{ item: OnlineIconItem; score: number }> = [];
   for (const item of items) {
-    if (source !== 'all' && item.source !== source) continue;
+    if (!inSource(item, source)) continue;
     if (country && item.country !== country) continue;
 
     if (!needle) {

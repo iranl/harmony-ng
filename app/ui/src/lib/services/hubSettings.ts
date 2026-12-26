@@ -5,7 +5,10 @@ type SettingsHttp = Pick<HubHttpClient, 'get' | 'post'>;
 
 /** The settings a client may write (docs/API.md 1.9); a field left out keeps its stored value. */
 export type HubSettingsChange = Partial<
-  Omit<HubSettings, 'ok' | 'update_repo_default' | 'led_night_now'>
+  Omit<
+    HubSettings,
+    'ok' | 'update_repo_default' | 'led_night_now' | 'icon_archive_installed' | 'icon_archive_bytes'
+  >
 >;
 
 /** `GET /api/settings`. */

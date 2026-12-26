@@ -601,7 +601,7 @@ paths:
       tags:
         - Custom Icons
       summary: Download full icon archive (tar.gz)
-      description: Returns the stock icon archive as it is stored on the Hub (also served as /assets/icons.tar.gz). Custom icons are not in it. HEAD is answered too.
+      description: Returns the stock icon archive as it is stored on the Hub (also served as /assets/icons.tar.gz). Custom icons are not in it. HEAD is answered too. 404 when the Hub has none, which is the default; the stock icons in use are then kept as files in /data/harmony/stock_icons (docs/API.md 1.8).
       responses:
         '200':
           description: Icons tarball stream
@@ -1478,6 +1478,9 @@ paths:
                 custom_icon_max_bytes: 16384
                 custom_icon_max_count: 128
                 custom_icon_max_total_bytes: 524288
+                icon_archive_installed: false
+                icon_archive_bytes: 0
+                icon_archive_keep: false
     post:
       tags:
         - System & Status
@@ -1510,6 +1513,7 @@ paths:
                 custom_icon_max_bytes: {type: integer, default: 16384, minimum: 4096, maximum: 262144, description: "Max bytes per uploaded custom icon (0 resets to 16384). Values above 16384 require active USB storage; RF remotes only accept icons up to 16384 bytes."}
                 custom_icon_max_count: {type: integer, default: 128, minimum: 16, maximum: 2048, description: "Max number of uploaded custom icons (0 resets to 128). Values above 128 require active USB storage."}
                 custom_icon_max_total_bytes: {type: integer, default: 524288, minimum: 131072, maximum: 67108864, description: "Max total bytes for uploaded custom icons (0 resets to 524288). Values above 524288 require active USB storage."}
+                icon_archive_keep: {type: boolean, default: false, description: "Keep the Logitech icon archive (writes /data/harmony/icons_keep). false removes the mark and starts the trim at once: the stock icons in use are kept as files in /data/harmony/stock_icons and the archive is removed (docs/API.md 1.8). The replies also report icon_archive_installed and icon_archive_bytes, which a save ignores."}
             example:
               hub_name: Living Room Hub
               dry_run: false
@@ -1548,6 +1552,9 @@ paths:
                 custom_icon_max_bytes: 16384
                 custom_icon_max_count: 128
                 custom_icon_max_total_bytes: 524288
+                icon_archive_installed: false
+                icon_archive_bytes: 0
+                icon_archive_keep: false
         '400':
           description: "Unknown timezone (use a name from the list or a POSIX TZ string), an update_repo that is not a usable URL, or custom icon limits above flash defaults without USB storage (nothing is saved)"
         '500':

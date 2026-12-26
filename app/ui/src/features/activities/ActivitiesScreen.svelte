@@ -1,5 +1,6 @@
 <script lang="ts">
   import refreshIcon from '@phosphor-icons/core/assets/regular/arrows-clockwise.svg?raw';
+  import imagesIcon from '@phosphor-icons/core/assets/regular/images.svg?raw';
   import plusIcon from '@phosphor-icons/core/assets/regular/plus.svg?raw';
   import { onMount } from 'svelte';
   import Button from '../../lib/components/Button.svelte';
@@ -33,6 +34,7 @@
   import type { ActivitiesResponse, Activity, ActivityStateCode } from '../../lib/services/types';
   import { moveItem } from '../../lib/util/list';
   import { keepFocusOnMove } from '../../lib/util/keep-focus.svelte';
+  import CatalogMatchSheet from '../icons/CatalogMatchSheet.svelte';
   import { rowActionsWindow } from '../remote/wide-window.svelte';
   import { buttonsPath, remoteToEdit } from '../settings/remotes/remote-page';
   import ActivityRow from './ActivityRow.svelte';
@@ -81,7 +83,9 @@
   const paths = {
     refresh: phosphorPaths(refreshIcon),
     plus: phosphorPaths(plusIcon),
+    images: phosphorPaths(imagesIcon),
   };
+  let matching = $state(false);
 
   let activities = $state<Activity[] | null>(null);
   /** The state the list came with, until the event stream gives a newer one. */
@@ -230,6 +234,15 @@
       <IconButton aria-label={t('activities.refresh')} variant="ghost" onclick={refresh}>
         {#snippet icon()}<Icon paths={paths.refresh} size={20} />{/snippet}
       </IconButton>
+      {#if canEdit && (activities?.length ?? 0) > 0}
+        <IconButton
+          aria-label={t('icons.match_open')}
+          variant="ghost"
+          onclick={() => (matching = true)}
+        >
+          {#snippet icon()}<Icon paths={paths.images} size={20} />{/snippet}
+        </IconButton>
+      {/if}
       {#if canEdit}
         {#if !wide.current && entries.length > 1}<ReorderToggle bind:pressed={reordering} />{/if}
         <IconButton
@@ -310,6 +323,24 @@
 
     <TransitionSimulator {activities} {devices} rules={hasStepRules(hub)} />
   </div>
+{/if}
+
+{#if matching}
+  <CatalogMatchSheet
+    open={matching}
+    kind="activity"
+    items={entries.map(({ id, name, icon }) => ({ id, name, icon }))}
+    save={async (id, filename) => {
+      const activity = activities?.find((each) => each.id === id);
+      if (!activity) return;
+      try {
+        await saveActivity(http, { ...saveRequest(draftFromActivity(activity)), icon: filename });
+      } finally {
+        await load().catch(() => undefined);
+      }
+    }}
+    onclose={() => (matching = false)}
+  />
 {/if}
 
 <style>

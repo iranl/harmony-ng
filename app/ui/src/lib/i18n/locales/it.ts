@@ -3852,12 +3852,32 @@ const it: Catalog = {
     source_picons: 'Picons',
     search_placeholder: 'Cerca marchi o canali…',
     country_all: 'Tutti i paesi',
-    online_notice:
-      'La ricerca online contatta Harmony-NG/icon-catalog e host esterni su Internet. I loghi appartengono ai rispettivi titolari.',
     online_enable: 'Cerca icone online',
     online_loading: 'Caricamento catalogo icone…',
     online_empty: 'Nessuna icona corrisponde alla ricerca.',
     online_error: 'Impossibile caricare il catalogo: {error}',
+    match_open: 'Icone dal catalogo',
+    match_subtitle: 'Immagini per gli elementi senza immagine propria',
+    match_title: 'Icone dal catalogo',
+    match_intro:
+      'Le immagini del catalogo di icone online per gli elementi senza immagine propria. Ogni immagine selezionata viene caricata sull’Hub e mostrata nell’app e sui telecomandi.',
+    match_none: 'Il catalogo non ha immagini per gli elementi senza immagine propria.',
+    match_unreadable: '{name}: impossibile leggerla',
+    match_apply: {
+      one: 'Usa {count} immagine',
+      other: 'Usa {count} immagini',
+    },
+    match_failed: {
+      one: '{count} immagine non è stata impostata: {error}',
+      other: '{count} immagini non sono state impostate: {error}',
+    },
+    archive_title: 'Archivio icone Logitech',
+    archive_installed: 'Sull’Hub ({size} MB).',
+    archive_absent:
+      'Non è sull’Hub: le icone in uso sono conservate come file e le nuove icone arrivano dal catalogo online.',
+    archive_keep: 'Conserva l’archivio',
+    archive_keep_hint:
+      'Disattivato, l’Hub conserva le icone in uso come file e rimuove l’archivio per liberare memoria flash. Per rimetterlo, esegui il deploy da un PC con deploy_hub.py --icon-archive.',
     upload_file: 'Scegli file immagine',
     upload_url_label: 'URL immagine',
     upload_url_placeholder: 'https://…',

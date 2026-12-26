@@ -3853,12 +3853,32 @@ const es: Catalog = {
     source_picons: 'Picons',
     search_placeholder: 'Buscar marcas o canales…',
     country_all: 'Todos los países',
-    online_notice:
-      'La búsqueda en línea se conecta a Harmony-NG/icon-catalog y servidores externos. Los logotipos pertenecen a sus respectivos propietarios.',
     online_enable: 'Buscar iconos en línea',
     online_loading: 'Cargando catálogo de iconos…',
     online_empty: 'Ningún icono coincide con la búsqueda.',
     online_error: 'No se pudo cargar el catálogo: {error}',
+    match_open: 'Iconos del catálogo',
+    match_subtitle: 'Imágenes para los elementos sin imagen propia',
+    match_title: 'Iconos del catálogo',
+    match_intro:
+      'Las imágenes del catálogo de iconos en línea para los elementos sin imagen propia. Cada una marcada se sube al Hub y se muestra en la app y en los mandos.',
+    match_none: 'El catálogo no tiene imagen para los elementos sin imagen propia.',
+    match_unreadable: '{name}: no se pudo leer',
+    match_apply: {
+      one: 'Usar {count} imagen',
+      other: 'Usar {count} imágenes',
+    },
+    match_failed: {
+      one: '{count} imagen no se estableció: {error}',
+      other: '{count} imágenes no se establecieron: {error}',
+    },
+    archive_title: 'Archivo de iconos de Logitech',
+    archive_installed: 'En el Hub ({size} MB).',
+    archive_absent:
+      'No está en el Hub: los iconos en uso se guardan como archivos y los nuevos iconos vienen del catálogo en línea.',
+    archive_keep: 'Conservar el archivo',
+    archive_keep_hint:
+      'Desactivado, el Hub guarda los iconos en uso como archivos y elimina el archivo para liberar memoria flash. Para volver a ponerlo, despliegue desde un PC con deploy_hub.py --icon-archive.',
     upload_file: 'Elegir archivo de imagen',
     upload_url_label: 'URL de la imagen',
     upload_url_placeholder: 'https://…',

@@ -59,7 +59,7 @@ const githubTree = (repository: string) => [
 
 /**
  * The online catalogues, the only addresses outside the Hub the app may ask for: each from its
- * `screen` after `path`, once its `ask` button is pressed. `failure` is what the screen then says
+ * `screen` after `path`, once its `ask` button (or `role`) is pressed. `failure` is what the screen then says
  * with the internet cut.
  */
 const catalogues: {
@@ -67,6 +67,7 @@ const catalogues: {
   screen: string;
   path?: (page: Page) => Promise<unknown>;
   ask: string | RegExp;
+  role?: 'tab';
   from: string[];
   failure: string | RegExp;
 }[] = [
@@ -105,27 +106,25 @@ const catalogues: {
     name: 'the icon catalogue',
     screen: '/settings/icons',
     ask: 'Refresh catalog',
-    from: ['https://raw.githubusercontent.com/Harmony-NG/icon-catalog/main/'],
+    from: github('Harmony-NG/icon-catalog', 'main'),
     failure: /^Could not load icon catalog/,
   },
   {
     name: 'the icon catalogue of the picker',
     screen: '/settings/icons',
-    path: async (page) => {
-      await page.getByRole('button', { name: 'Add custom icon' }).click();
-      await page.getByRole('tab', { name: 'Online' }).click();
-    },
-    ask: 'Search online icons',
-    from: ['https://raw.githubusercontent.com/Harmony-NG/icon-catalog/main/'],
+    path: (page) => page.getByRole('button', { name: 'Add custom icon' }).click(),
+    ask: 'Online',
+    role: 'tab',
+    from: github('Harmony-NG/icon-catalog', 'main'),
     failure: /^Could not load icon catalog/,
   },
 ];
 
-for (const { name, screen, path, ask, from, failure } of catalogues) {
+for (const { name, screen, path, ask, role, from, failure } of catalogues) {
   test(`${screen} asks for ${name} only on demand, and draws without it`, async ({ page }) => {
     await page.goto(`/#${screen}`);
     await path?.(page);
-    const button = page.getByRole('button', { name: ask, exact: true });
+    const button = page.getByRole(role ?? 'button', { name: ask, exact: true });
     await expect(button).toBeVisible();
     await expectNothingAsked(page);
 

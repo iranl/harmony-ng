@@ -33,12 +33,36 @@ export interface CatalogIcon {
 }
 
 /**
+ * The files of an icon that comes in a set, by the end of the name, and what each adds to its label.
+ * `stock-icons.json` names a set once, under its GUID.
+ */
+const SMALL_VARIANTS = [
+  ['', ' (Large)'],
+  ['_small', ''],
+  ['_smallon', ' (Active)'],
+] as const;
+const SMART_VARIANTS = [
+  ['_off', ' (Inactive)'],
+  ['_on', ' (Active)'],
+] as const;
+
+/**
  * The stock icons' names, categories and search words (from the legacy UI's
  * `android-app/src/icon-metadata.json`, without the GUID words). Loaded when the picker opens: they
  * are not part of the first load.
  */
 export async function loadStockIcons(): Promise<StockIcons> {
-  return (await import('./stock-icons.json')).default;
+  const { files, small, smart } = (await import('./stock-icons.json')).default;
+  const icons: Record<string, readonly string[]> = { ...files };
+  for (const [sets, variants] of [
+    [small, SMALL_VARIANTS],
+    [smart, [...SMALL_VARIANTS, ...SMART_VARIANTS]],
+  ] as const) {
+    for (const [stem, [name, ...rest]] of Object.entries(sets)) {
+      for (const [end, state] of variants) icons[`${stem}${end}.png`] = [name + state, ...rest];
+    }
+  }
+  return icons;
 }
 
 const DEVICE_FILE =

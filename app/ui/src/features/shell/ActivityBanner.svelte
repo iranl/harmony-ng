@@ -3,6 +3,7 @@
   import { untrack } from 'svelte';
   import Button from '../../lib/components/Button.svelte';
   import Icon from '../../lib/components/Icon.svelte';
+  import ItemIcon from '../../lib/components/ItemIcon.svelte';
   import ScrollStrip from '../../lib/components/ScrollStrip.svelte';
   import { appSnackbar, type SnackbarService } from '../../lib/components/snackbar.svelte.js';
   import { t } from '../../lib/i18n/index.svelte';
@@ -116,7 +117,7 @@
                     if (!current) void control.startActivity(activity.id);
                   }}
                 >
-                  <Icon paths={activityIconPaths(activity)} size={20} />
+                  <ItemIcon icon={activity.icon} paths={activityIconPaths(activity)} size={20} />
                   <span>{activity.name}</span>
                 </Button>
               </li>

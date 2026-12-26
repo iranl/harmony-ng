@@ -2,6 +2,7 @@
   import Icon from '../../lib/components/Icon.svelte';
   import IconButton from '../../lib/components/IconButton.svelte';
   import IconTile from '../../lib/components/IconTile.svelte';
+  import ItemIcon from '../../lib/components/ItemIcon.svelte';
   import ListRow from '../../lib/components/ListRow.svelte';
   import MoveButtons from '../../lib/components/MoveButtons.svelte';
   import { t } from '../../lib/i18n/index.svelte';
@@ -75,7 +76,9 @@
 >
   {#snippet leading()}
     <IconTile active={running}>
-      {#snippet icon()}<Icon paths={activityIconPaths(activity)} />{/snippet}
+      {#snippet icon()}
+        <ItemIcon icon={activity.icon} paths={activityIconPaths(activity)} />
+      {/snippet}
     </IconTile>
   {/snippet}
   {#snippet trailing()}

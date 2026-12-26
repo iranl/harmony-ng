@@ -22,6 +22,7 @@
 #include "ws_server.h"
 #include "cJSON.h"
 #include "icon_pack.h"
+#include "icon_trim.h"
 #include "remote_slots.h"
 
 #include <stdio.h>
@@ -369,6 +370,17 @@ static int app_installed(void) {
     return 0;
 }
 
+/* An uploaded icon keeps its name when another picture replaces it (device_<id>.png): the browser
+ * asks again. The other files under /assets/ never change under one name. */
+static const char *cache_header(const char *rel_path) {
+    const char *icon = strncmp(rel_path, "/assets/icons/", 14) == 0 ? rel_path + 14 : "";
+    if (strncmp(icon, "device_", 7) == 0 || strncmp(icon, "activity_", 9) == 0 || strncmp(icon, "custom_", 7) == 0)
+        return "Cache-Control: no-cache\r\n";
+    return strstr(rel_path, "/assets/") ?
+        "Cache-Control: public, max-age=31536000, immutable\r\n" :
+        "Cache-Control: no-cache, no-store, must-revalidate\r\nPragma: no-cache\r\nExpires: 0\r\n";
+}
+
 static int serve_static_file(int client_fd, const char *req, const char *path, int keep_alive) {
     if (strstr(path, "..")) return 0;
     /* An address with no file name opens a page: the new app's under /app/ (and for /, when the
@@ -406,9 +418,7 @@ static int serve_static_file(int client_fd, const char *req, const char *path, i
     }
 
     if (cached) {
-        const char *cache_hdr = (strstr(rel_path, "/assets/") != NULL) ?
-            "Cache-Control: public, max-age=31536000, immutable\r\n" :
-            "Cache-Control: no-cache, no-store, must-revalidate\r\nPragma: no-cache\r\nExpires: 0\r\n";
+        const char *cache_hdr = cache_header(rel_path);
         char header[512];
         int hlen = snprintf(header, sizeof(header),
             "HTTP/1.1 200 OK\r\n"
@@ -449,25 +459,21 @@ static int serve_static_file(int client_fd, const char *req, const char *path, i
             snprintf(file_path, sizeof(file_path), "/cache/www%s", rel_path);
             if (access(file_path, F_OK) != 0 && strncmp(rel_path, "/assets/icons/", 14) == 0) {
                 snprintf(file_path, sizeof(file_path), "/data/harmony/custom_icons/%s", rel_path + 14);
+                /* the archive's icons the configuration uses, kept when it went (icon_trim.c) */
+                if (access(file_path, F_OK) != 0)
+                    snprintf(file_path, sizeof(file_path), ICON_TRIM_STOCK_DIR "/%s", rel_path + 14);
                 if (access(file_path, F_OK) != 0) {
                     const char *ifn = rel_path + 14;
-                    const char *mapped = NULL;
-                    if (strcmp(ifn, "watchtv.png") == 0 || strcmp(ifn, "smarttv.png") == 0) mapped = "tv.png";
-                    else if (strcmp(ifn, "movie.png") == 0) mapped = "BAB09C4A-E61D-4284-B1F3-84135F562217_small.png";
-                    else if (strcmp(ifn, "music.png") == 0) mapped = "72D0AAB4-2ED8-4644-84D2-0031BDAE356E_small.png";
-                    else if (strcmp(ifn, "apple.png") == 0) mapped = "0F40F257-68C8-4F24-9561-3CB3441DA395_small.png";
-                    else if (strcmp(ifn, "roku.png") == 0) mapped = "6EBD03B8-C815-48BE-ADBB-D36E06CAAC5E_small.png";
-                    else if (strcmp(ifn, "pc.png") == 0) mapped = "computer.png";
-                    else if (strcmp(ifn, "receiver.png") == 0) mapped = "heos.png";
-                    else if (strcmp(ifn, "light.png") == 0) mapped = "bulb.png";
-                    else if (strcmp(ifn, "poweroff.png") == 0) mapped = "power_off.png";
-                    else if (strcmp(ifn, "generic.png") == 0) mapped = "default.png";
+                    const char *mapped = icon_trim_alias(ifn);
 
                     if (mapped && serve_packed_icon(client_fd, req, mapped, keep_alive)) return 1;
                     if (mapped) {
                         snprintf(file_path, sizeof(file_path), HARMONY_TMP_WWW "/assets/icons/%s", mapped);
                         if (access(file_path, F_OK) != 0) {
                             snprintf(file_path, sizeof(file_path), "/cache/www/assets/icons/%s", mapped);
+                        }
+                        if (access(file_path, F_OK) != 0) {
+                            snprintf(file_path, sizeof(file_path), ICON_TRIM_STOCK_DIR "/%s", mapped);
                         }
                     }
                 }
@@ -538,9 +544,7 @@ static int serve_static_file(int client_fd, const char *req, const char *path, i
     fseek(f, 0, SEEK_SET);
 
     const char *mime = get_mime_type(rel_path);
-    const char *cache_hdr = (strstr(rel_path, "/assets/") != NULL) ?
-        "Cache-Control: public, max-age=31536000, immutable\r\n" :
-        "Cache-Control: no-cache, no-store, must-revalidate\r\nPragma: no-cache\r\nExpires: 0\r\n";
+    const char *cache_hdr = cache_header(rel_path);
     char header[512];
     int hlen = snprintf(header, sizeof(header),
         "HTTP/1.1 200 OK\r\n"

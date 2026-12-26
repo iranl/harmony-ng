@@ -3910,12 +3910,32 @@ const de: Catalog = {
     source_picons: 'Picons',
     search_placeholder: 'Marken oder Sender suchen…',
     country_all: 'Alle Länder',
-    online_notice:
-      'Die Online-Symbolsuche verbindet sich mit Harmony-NG/icon-catalog und externen Hosts im Internet. Logos gehören den jeweiligen Markeninhabern.',
     online_enable: 'Online-Symbole suchen',
     online_loading: 'Symbolkatalog wird geladen…',
     online_empty: 'Keine passenden Symbole gefunden.',
     online_error: 'Symbolkatalog konnte nicht geladen werden: {error}',
+    match_open: 'Symbole aus dem Katalog',
+    match_subtitle: 'Bilder für Einträge ohne eigenes Bild',
+    match_title: 'Symbole aus dem Katalog',
+    match_intro:
+      'Die Bilder des Online-Symbolkatalogs für Einträge ohne eigenes Bild. Jedes angehakte wird auf den Hub hochgeladen und in der App und auf den Fernbedienungen gezeigt.',
+    match_none: 'Der Katalog hat kein Bild für die Einträge ohne eigenes Bild.',
+    match_unreadable: '{name}: konnte nicht gelesen werden',
+    match_apply: {
+      one: '{count} Bild verwenden',
+      other: '{count} Bilder verwenden',
+    },
+    match_failed: {
+      one: '{count} Bild wurde nicht gesetzt: {error}',
+      other: '{count} Bilder wurden nicht gesetzt: {error}',
+    },
+    archive_title: 'Logitech-Symbolarchiv',
+    archive_installed: 'Auf dem Hub ({size} MB).',
+    archive_absent:
+      'Nicht auf dem Hub: Die verwendeten Symbole sind als Dateien erhalten, neue Symbole kommen aus dem Online-Katalog.',
+    archive_keep: 'Archiv behalten',
+    archive_keep_hint:
+      'Aus: Der Hub behält die verwendeten Symbole als Dateien und entfernt das Archiv, um Flash-Speicher freizugeben. Zurück holen lässt es sich von einem PC mit deploy_hub.py --icon-archive.',
     upload_file: 'Bilddatei wählen',
     upload_url_label: 'Bild-URL',
     upload_url_placeholder: 'https://…',

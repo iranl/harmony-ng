@@ -16,6 +16,8 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_api_bo
     -lpthread -lm && "$BUILD_DIR/test_rf_api_body"
 echo "[-] Hub server: route checks (map saves, custom icons, query parameters, logs)..."
 python3 "$SCRIPT_DIR/test_hub_route_checks.py"
+# The icon archive kept only for the icons in use (icon_trim.c)
+python3 "$SCRIPT_DIR/test_icon_trim.py"
 # backup bundle with every section (six slot maps, slot table, keys) under AddressSanitizer
 python3 "$SCRIPT_DIR/test_backup_bundle_all.py"
 python3 "$SCRIPT_DIR/test_backup_secrets.py"

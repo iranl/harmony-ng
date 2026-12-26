@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "http_api_custom_icons.h"
+#include "icon_trim.h"
 #include "platform.h"
 #include "http_server.h"
 #include "http_util.h"
@@ -300,6 +301,17 @@ int http_api_custom_icons_handle(int client_fd, const char *method, const char *
                 }
             }
             closedir(d);
+        }
+        /* the archive's icons in use, kept when it went (icon_trim.c): stock images too */
+        DIR *sd = opendir(ICON_TRIM_STOCK_DIR);
+        if (sd) {
+            struct dirent *de;
+            while ((de = readdir(sd)) != NULL) {
+                size_t nlen = strlen(de->d_name);
+                if (de->d_name[0] != '.' && nlen > 4 && strcmp(de->d_name + nlen - 4, ".png") == 0)
+                    cJSON_AddItemToArray(arr, cJSON_CreateString(de->d_name));
+            }
+            closedir(sd);
         }
         const char *cust_dir = "/data/harmony/custom_icons";
         DIR *cd = opendir(cust_dir);

@@ -1,4 +1,6 @@
 #include "http_api_system.h"
+#include "atomic_file.h"
+#include "icon_trim.h"
 #include "platform.h"
 #include "ota_source.h"
 #include "hub_info.h"
@@ -122,6 +124,15 @@ static void apply_hub_hostname(const char *hub_name) {
         }
     }
 #endif
+}
+
+/* The Logitech icon archive (icon_trim.h): whether the whole of it is on the Hub, its size, and
+ * whether it is kept (else hub_daemon keeps only the icons in use) */
+static void icon_archive_fields(cJSON *resp) {
+    long bytes = 0;
+    cJSON_AddBoolToObject(resp, "icon_archive_installed", icon_archive_installed(&bytes));
+    cJSON_AddNumberToObject(resp, "icon_archive_bytes", (double)bytes);
+    cJSON_AddBoolToObject(resp, "icon_archive_keep", access(ICON_TRIM_KEEP_FILE, F_OK) == 0);
 }
 
 void apply_hub_settings(const struct hub_settings *s) {
@@ -961,6 +972,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddStringToObject(resp, "timezone", s.timezone[0] ? s.timezone : "UTC");
         cJSON_AddStringToObject(resp, "led_mode", s.led_mode[0] ? s.led_mode : HUB_LED_DEFAULT_MODE);
         cJSON_AddBoolToObject(resp, "led_ack", s.led_ack ? 1 : 0);
+        icon_archive_fields(resp);
         cJSON_AddBoolToObject(resp, "led_night_enabled", s.led_night_enabled ? 1 : 0);
         cJSON_AddStringToObject(resp, "led_night_start", s.led_night_start);
         cJSON_AddStringToObject(resp, "led_night_end", s.led_night_end);
@@ -1026,6 +1038,22 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
             if (item) {
                 if (cJSON_IsBool(item)) s.led_ack = cJSON_IsTrue(item) ? 1 : 0;
                 else if (cJSON_IsNumber(item)) s.led_ack = item->valueint ? 1 : 0;
+            }
+            /* not in settings.json: a mark build/deploy_hub.py --icon-archive sets too */
+            item = cJSON_GetObjectItemCaseSensitive(p, "icon_archive_keep");
+            if (cJSON_IsBool(item)) {
+                if (cJSON_IsTrue(item)) {
+                    if (atomic_file_write_str(ICON_TRIM_KEEP_FILE, "1\n") != 0) {
+                        config_store_settings_unlock();
+                        cJSON_Delete(p);
+                        send_json_error(client_fd, 500, "Could not save the settings (flash full?)");
+                        close(client_fd);
+                        return 1;
+                    }
+                } else if (access(ICON_TRIM_KEEP_FILE, F_OK) == 0) {
+                    unlink(ICON_TRIM_KEEP_FILE);
+                    icon_trim_start(0); /* the icons in use stay, the archive goes */
+                }
             }
             item = cJSON_GetObjectItemCaseSensitive(p, "led_night_enabled");
             if (item) {
@@ -1149,6 +1177,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddStringToObject(resp, "timezone", s.timezone[0] ? s.timezone : "UTC");
         cJSON_AddStringToObject(resp, "led_mode", s.led_mode[0] ? s.led_mode : HUB_LED_DEFAULT_MODE);
         cJSON_AddBoolToObject(resp, "led_ack", s.led_ack ? 1 : 0);
+        icon_archive_fields(resp);
         cJSON_AddBoolToObject(resp, "led_night_enabled", s.led_night_enabled ? 1 : 0);
         cJSON_AddStringToObject(resp, "led_night_start", s.led_night_start);
         cJSON_AddStringToObject(resp, "led_night_end", s.led_night_end);

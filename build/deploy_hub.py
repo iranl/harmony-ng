@@ -314,6 +314,7 @@ class HubDeployer:
         start_fresh: bool = False,
         import_stock_setup: bool = False,
         no_icons: bool = False,
+        icon_archive: bool = False,
     ):
         self.hub_host = hub_host
         self.hub_user = hub_user
@@ -327,6 +328,7 @@ class HubDeployer:
         self.start_fresh = start_fresh
         self.import_stock_setup = import_stock_setup
         self.no_icons = no_icons
+        self.icon_archive = icon_archive
         self.stage_remote_ota = stage_remote_ota
         self.dev_btstack = dev_btstack
         self.skip_kernel_check = skip_kernel_check
@@ -460,9 +462,46 @@ class HubDeployer:
             self.session = ssh_session.Session(self.ssh_base())
         return self.session.run(cmd_str, timeout=None)
 
+    # The Hub keeps only the icons of the archive its configuration uses (payload/source/icon_trim.c):
+    # the archive goes up once, when the Hub has neither it nor the kept icons and its configuration
+    # names icons (a stock import, or the Linux 6.18 installer removed it for room), or with
+    # --icon-archive, which keeps all of it (the mark /data/harmony/icons_keep)
+    # A name that came after the last trim (stock_icons/names.txt; not an uploaded icon's) needs it again
+    ICONS_NEEDED_CHECK = (
+        "if [ -e /data/harmony/icons_keep ]; then echo keep; "
+        "elif [ -f /data/harmony/stock_icons/names.txt ] && ! cat /data/harmony/config/*.json /data/harmony/*.json "
+        "2>/dev/null | grep -o -i '[^\"/]*[.]png[\"?#]' | tr 'A-Z' 'a-z' "
+        "| sed 's/[.]png.$//;s/_smallon$//;t;s/_small$//;t;s/_on$//;t;s/_off$//' "
+        "| grep -v -e '^device_' -e '^activity_' -e '^custom_' "
+        "| grep -v -x -F -f /data/harmony/stock_icons/names.txt | grep -q .; then echo kept; "
+        "elif cat /data/harmony/config/*.json /data/harmony/*.json 2>/dev/null | grep -q -i '[.]png\"'; "
+        "then echo needed; else echo none; fi"
+    )
+
+    def icons_needed(self) -> str:
+        """What the Hub says about its icons (ICONS_NEEDED_CHECK): keep, kept, needed or none"""
+        res = self.run_ssh(self.ICONS_NEEDED_CHECK)
+        answer = (res.stdout or "").strip()
+        return answer if answer in ("keep", "kept", "needed", "none") else "none"
+
     def deploy_icon_archive(self) -> None:
-        """The icon archive: the bundle's, repacked for reading from flash; without one the Hub's
-        stays, or one is built when the Hub has none (asked)"""
+        """The icon archive: with --icon-archive, or once when the Hub's configuration names icons
+        it has no copy of (icons_needed); the Hub then keeps the icons in use and removes it"""
+        if not self.icon_archive:
+            if self.hub_has_icons():
+                print(f"[*] {self.icons_tar.name}: the Hub has its icon archive: left as it is (it keeps the icons in use unless "
+                      "--icon-archive marked it to keep all of it)")
+                return
+            need = self.icons_needed()
+            if need == "keep":
+                self.icon_archive = True  # the Hub keeps the whole archive: put it back
+            elif need != "needed":
+                print("[*] Icon archive: not needed (the Hub has the icons its configuration uses; new ones "
+                      "come from the online catalog). --icon-archive installs the whole archive.")
+                return
+            else:
+                print("[*] The Hub's configuration names icons it has no copy of: the icon archive goes up "
+                      "once, and the Hub keeps the icons in use and removes it.")
         if not self.icons_tar.is_file() and self.hub_has_icons():
             # A release bundle has no icon archive: the Hub's own stays (building one would replace
             # it with icons from a remote backup or Logitech's firmware, issue #805)
@@ -531,6 +570,9 @@ class HubDeployer:
                     "if [ -f /data/harmony/icons.tar.gz ] && [ ! -L /data/harmony/icons.tar.gz ]; then rm -f /data/harmony/icons.tar.gz 2>/dev/null; fi; "
                     "[ -L /data/harmony/icons.tar.gz ] || ln -sf /cache/icons.tar.gz /data/harmony/icons.tar.gz 2>/dev/null"
                 )
+        if self.icon_archive and not self.dry_run:
+            # the whole archive stays (payload/source/icon_trim.c): when it is there now
+            self.run_ssh("[ -s /cache/icons.tar.gz ] && echo 1 > /data/harmony/icons_keep; true")
 
     def hub_has_icons(self) -> bool:
         """The Hub holds an icon archive (/cache/icons.tar.gz, not empty): from the MD5s the deploy
@@ -2002,6 +2044,11 @@ def main() -> None:
     parser.add_argument("--skip-kernel-check", action="store_true",
                         help="Do not compare the Hub's kernel and root file system with the local images "
                              "(a stock-kernel Hub is still refused)")
+    parser.add_argument("--icon-archive", action="store_true",
+                        help="Install the whole Logitech icon archive (about 2 MB of flash: built from a remote's "
+                             "backup or Logitech's remote firmware) and keep it, for the Logitech tab of the icon "
+                             "picker. Without it the Hub keeps only the icons its configuration uses "
+                             "(docs/API.md 1.8)")
     parser.add_argument("--no-icons", action="store_true",
                         help="Do not offer to build icons.tar.gz (the build takes the icons from a remote's backup on this "
                              "computer, else from a .hfw2 in firmware/, else it downloads Logitech's remote "
@@ -2062,6 +2109,7 @@ def main() -> None:
         start_fresh=args.start_fresh,
         import_stock_setup=args.import_stock_setup,
         no_icons=args.no_icons,
+        icon_archive=args.icon_archive,
     )
     success = deployer.deploy()
     sys.exit(0 if success else 1)

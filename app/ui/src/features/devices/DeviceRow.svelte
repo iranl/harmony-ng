@@ -1,8 +1,8 @@
 <script lang="ts">
   import eyeSlashIcon from '@phosphor-icons/core/assets/regular/eye-slash.svg?raw';
   import type { Snippet } from 'svelte';
-  import Icon from '../../lib/components/Icon.svelte';
   import IconTile from '../../lib/components/IconTile.svelte';
+  import ItemIcon from '../../lib/components/ItemIcon.svelte';
   import ListRow from '../../lib/components/ListRow.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { deviceIconPaths } from '../../lib/icons/item-icons';
@@ -38,7 +38,7 @@
 >
   {#snippet leading()}
     <IconTile>
-      {#snippet icon()}<Icon paths={deviceIconPaths(device)} />{/snippet}
+      {#snippet icon()}<ItemIcon icon={device.icon} paths={deviceIconPaths(device)} />{/snippet}
     </IconTile>
   {/snippet}
 </ListRow>

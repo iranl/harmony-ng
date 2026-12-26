@@ -1,5 +1,13 @@
 #!/usr/bin/env python3
-"""build/deploy_hub.py --no-icons: the deploy does not ask about, nor build, icons.tar.gz.
+"""build/deploy_hub.py and icons.tar.gz: --no-icons, --icon-archive, and when the archive goes up.
+
+The Hub keeps only the icons of the archive its configuration uses (payload/source/icon_trim.c).
+Without --icon-archive the archive goes up only when the Hub says its configuration names icons it
+has no copy of ("needed", ICONS_NEEDED_CHECK); "kept" (it has them) and "none" upload nothing and
+ask nothing, "keep" (the mark of --icon-archive) puts the whole archive back. --icon-archive
+uploads it and sets the mark.
+
+--no-icons: the deploy does not ask about, nor build, icons.tar.gz.
 
 Without it, a missing icons.tar.gz (on this computer and on the Hub) makes the deploy ask
 "Build icons.tar.gz now (...)? [Y/n]", and the end of input (a script, or an ssh that used up the
@@ -40,6 +48,7 @@ class Recorder:
         self.questions: list[str] = []
         self.commands: list[list[str]] = []
         self.uploads: list[tuple[str, str]] = []
+        self.ssh: list[str] = []
         self.output = ""
 
     @property
@@ -63,15 +72,20 @@ class DeployNoIcons(unittest.TestCase):
         return path
 
     def run_icons(self, no_icons: bool, dry_run: bool = False, archive: bool = False,
-                  reply: str = "n") -> Recorder:
+                  reply: str = "n", need: str = "needed", icon_archive: bool = False) -> Recorder:
         rec = Recorder()
         d = deploy_hub.HubDeployer(hub_host="hub.invalid", ssh_key="/nonexistent", no_backup=True,
-                                   no_icons=no_icons, dry_run=dry_run)
+                                   no_icons=no_icons, dry_run=dry_run, icon_archive=icon_archive)
         d.icons_tar = self.icons(archive)
         d.fw_tool = self.tmp / "harmony_firmware.py"
         d.fw_tool.write_text("# stands in for the firmware tool\n")
         d.remote_hashes = {}   # the Hub has no icon archive
-        d.run_ssh = lambda cmd: subprocess.CompletedProcess(cmd, 0, "", "")
+        def fake_ssh(cmd):
+            rec.ssh.append(cmd)
+            out = need + "\n" if cmd == deploy_hub.HubDeployer.ICONS_NEEDED_CHECK else ""
+            return subprocess.CompletedProcess(cmd, 0, out, "")
+
+        d.run_ssh = fake_ssh
 
         def upload(src, dst, *args, **kwargs):
             rec.uploads.append((pathlib.Path(src).name, dst))
@@ -130,6 +144,50 @@ class DeployNoIcons(unittest.TestCase):
         self.assertIn("would offer to build it", rec.output)
         self.assertEqual(rec.questions, [])
 
+    def test_the_hub_has_its_icons_nothing_is_asked_nor_uploaded(self):
+        for need in ("kept", "none"):
+            rec = self.run_icons(no_icons=False, archive=True, need=need)
+            self.assertEqual(rec.questions, [], need)
+            self.assertEqual(rec.uploads, [], need)
+            self.assertIn("not needed", rec.output)
+
+    def test_the_check_on_the_hub(self):
+        """ICONS_NEEDED_CHECK in a folder of its own: a name that came after the last trim is needed"""
+        root = self.tmp / "harmony"
+        (root / "config").mkdir(parents=True)
+        check = deploy_hub.HubDeployer.ICONS_NEEDED_CHECK.replace("/data/harmony", str(root))
+
+        def answer(icons: str) -> str:
+            (root / "config" / "devices.json").write_text(icons)
+            return subprocess.run(["sh", "-c", check], capture_output=True, text=True).stdout.strip()
+
+        self.assertEqual(answer('{"icon": "tv"}'), "none")
+        self.assertEqual(answer('{"icon": "tv.png"}'), "needed")
+        (root / "stock_icons").mkdir()
+        self.assertEqual(answer('{"icon": "tv.png"}'), "needed")
+        (root / "stock_icons" / "names.txt").write_text("tv\nbab09c4a\n")
+        self.assertEqual(answer('{"a": "tv.png", "b": "/assets/icons/BAB09C4A_smallon.png?v=2", '
+                                '"c": "device_3.png", "d": "custom_x.png"}'), "kept")
+        self.assertEqual(answer('{"icon": "tv"}'), "kept")
+        self.assertEqual(answer('{"a": "tv.png", "b": "heos_small.png"}'), "needed")
+        (root / "icons_keep").write_text("1\n")
+        self.assertEqual(answer("{}"), "keep")
+
+    def test_the_keep_mark_puts_the_whole_archive_back(self):
+        rec = self.run_icons(no_icons=False, archive=True, need="keep")
+        self.assertIn(("icons.tar.gz", "/cache/icons.tar.gz"), rec.uploads, rec.output)
+        self.assertTrue(any("icons_keep" in c for c in rec.ssh), rec.ssh)
+
+    def test_icon_archive_uploads_and_marks_it_kept(self):
+        rec = self.run_icons(no_icons=False, archive=True, need="kept", icon_archive=True)
+        self.assertIn(("icons.tar.gz", "/cache/icons.tar.gz"), rec.uploads, rec.output)
+        self.assertTrue(any("echo 1 > /data/harmony/icons_keep" in c for c in rec.ssh), rec.ssh)
+
+    def test_needed_uploads_without_the_mark(self):
+        rec = self.run_icons(no_icons=False, archive=True, need="needed")
+        self.assertIn(("icons.tar.gz", "/cache/icons.tar.gz"), rec.uploads, rec.output)
+        self.assertFalse(any("echo 1 > /data/harmony/icons_keep" in c for c in rec.ssh), rec.ssh)
+
     def run_main(self, *extra: str) -> dict:
         seen: dict = {}
 
@@ -154,6 +212,10 @@ class DeployNoIcons(unittest.TestCase):
 
     def test_without_the_command_line_option_the_deployer_gets_false(self):
         self.assertIs(self.run_main().get("no_icons"), False)
+        self.assertIs(self.run_main().get("icon_archive"), False)
+
+    def test_icon_archive_reaches_the_deployer(self):
+        self.assertIs(self.run_main("--icon-archive").get("icon_archive"), True)
 
 
 if __name__ == "__main__":

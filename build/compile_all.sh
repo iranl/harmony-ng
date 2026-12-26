@@ -306,6 +306,7 @@ build_daemon() {
         payload/source/hw_action.c \
         payload/source/device_command.c \
         payload/source/hub_led_ack.c \
+        payload/source/icon_trim.c \
         payload/source/hub_led_night.c \
         payload/source/hw_hold.c \
         payload/source/hw_macro.c \

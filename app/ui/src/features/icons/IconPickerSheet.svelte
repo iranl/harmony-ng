@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Banner from '../../lib/components/Banner.svelte';
   import Button from '../../lib/components/Button.svelte';
   import Chip from '../../lib/components/Chip.svelte';
@@ -10,8 +11,8 @@
   import TextField from '../../lib/components/TextField.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import {
-    analyzeIsDarkSilhouette,
     blobToDataUrl,
+    isDarkSilhouette,
     loadImageElement,
     renderIconToPng,
     sanitizeIconName,
@@ -24,7 +25,7 @@
     listCatalogCountries,
     loadOnlineCatalog,
     searchOnlineIcons,
-    type IconSourceId,
+    type IconSourceFilter,
     type OnlineIconItem,
   } from '../../lib/icons/onlineCatalog';
   import { appHubHttp, appSession } from '../../lib/services/app-hub';
@@ -45,12 +46,14 @@
     /** Called when an icon is picked or saved. */
     onselect: (filename: string, url?: string) => void;
     onclose: () => void;
+    /** The tab it opens on; the Online tab reads the catalog at once. */
+    tab?: 'hub' | 'upload' | 'online';
   }
 
-  let { open, targetType = 'custom', targetId, onselect, onclose }: Props = $props();
+  let { open, targetType = 'custom', targetId, onselect, onclose, tab = 'hub' }: Props = $props();
 
   type TabId = 'hub' | 'upload' | 'online';
-  let activeTab = $state<TabId>('hub');
+  let activeTab = $state<TabId>(untrack(() => tab));
 
   // Hub tab state
   let hubIcons = $state<CustomIconEntry[]>([]);
@@ -63,13 +66,13 @@
   let fetchingUrl = $state(false);
   let uploadError = $state('');
 
-  // Online tab state (opt-in: zero external requests until enabled)
-  let onlineEnabled = $state(false);
+  // Online tab state: the catalog is read when the tab is first opened, not before
+  let onlineLoaded = false;
   let onlineLoading = $state(false);
   let onlineError = $state('');
   let catalogItems = $state<OnlineIconItem[]>([]);
   let searchQuery = $state('');
-  let selectedSource = $state<IconSourceId | 'all'>('all');
+  let selectedSource = $state<IconSourceFilter>('all');
   let selectedCountry = $state('');
   let loadingOnlineItemId = $state<string | null>(null);
 
@@ -172,20 +175,7 @@
     }
 
     // Auto-suggest white silhouette for dark monochrome images.
-    try {
-      const canvas = document.createElement('canvas');
-      canvas.width = 64;
-      canvas.height = 64;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.drawImage(img, 0, 0, 64, 64);
-        renderMode = analyzeIsDarkSilhouette(ctx, 64, 64) ? 'white' : 'original';
-        return;
-      }
-    } catch {
-      // Ignore canvas readback failures.
-    }
-    renderMode = 'original';
+    renderMode = isDarkSilhouette(img) ? 'white' : 'original';
   }
 
   async function handleFileChange(event: Event): Promise<void> {
@@ -228,7 +218,7 @@
   }
 
   async function handleEnableOnline(forceRefresh = false): Promise<void> {
-    onlineEnabled = true;
+    onlineLoaded = true;
     onlineLoading = true;
     onlineError = '';
     try {
@@ -240,6 +230,17 @@
       onlineLoading = false;
     }
   }
+
+  /** Opens a tab; the Online tab reads the catalog the first time (from the cache when fresh). */
+  function openTab(id: TabId): void {
+    activeTab = id;
+    if (id === 'online' && !onlineLoaded) void handleEnableOnline(false);
+  }
+
+  // Opened on the Online tab: read the catalog now.
+  $effect(() => {
+    if (open && activeTab === 'online' && !onlineLoaded) void handleEnableOnline(false);
+  });
 
   async function handleSelectOnlineItem(item: OnlineIconItem): Promise<void> {
     loadingOnlineItemId = item.id;
@@ -255,7 +256,7 @@
         dataUrl = await blobToDataUrl(blob);
       }
       const img = await loadImageElement(dataUrl);
-      await applyLoadedImage(img, item.id, {
+      await applyLoadedImage(img, item.id.split('/').pop()!, {
         hex: item.hex,
         // Default simple-icons mode: Brand hex colour.
         preferMode: item.source === 'simple-icons' && item.hex ? 'brand' : undefined,
@@ -306,7 +307,7 @@
       label={t('icons.picker_title')}
       segments={tabs}
       selected={activeTab}
-      onselect={(id) => (activeTab = id as TabId)}
+      onselect={(id) => openTab(id as TabId)}
     />
 
     {#if activeTab === 'hub'}
@@ -321,7 +322,7 @@
       {:else if hubIcons.length === 0}
         <EmptyState message={t('icons.empty_hub')}>
           {#snippet action()}
-            <Button variant="tonal" onclick={() => (activeTab = 'online')}>
+            <Button variant="tonal" onclick={() => openTab('online')}>
               {t('icons.online_enable')}
             </Button>
           {/snippet}
@@ -373,14 +374,7 @@
         {/if}
       </div>
     {:else if activeTab === 'online'}
-      {#if !onlineEnabled}
-        <div class="consent">
-          <Banner tone="info" message={t('icons.online_notice')} />
-          <Button variant="filled" onclick={() => handleEnableOnline(false)}>
-            {t('icons.online_enable')}
-          </Button>
-        </div>
-      {:else if onlineLoading}
+      {#if onlineLoading}
         <Progress label={t('icons.online_loading')} />
       {:else}
         <div class="online-controls">
@@ -404,9 +398,9 @@
             <Chip
               variant="filter"
               label={t('icons.source_brands')}
-              selected={selectedSource === 'simple-icons'}
+              selected={selectedSource === 'brands'}
               onchange={() => {
-                selectedSource = 'simple-icons';
+                selectedSource = 'brands';
                 selectedCountry = '';
               }}
             />
@@ -581,7 +575,6 @@
   }
 
   .upload-section,
-  .consent,
   .online-controls {
     display: flex;
     flex-direction: column;
