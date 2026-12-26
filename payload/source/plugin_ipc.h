@@ -58,6 +58,11 @@ int plugin_ipc_check_reply(const char *req_id, int *out_ok, char *out_reason, si
 #define PLUGIN_IPC_REPLY_MAX_MS 5000
 #endif
 typedef void (*plugin_ipc_reply_fn)(void *arg, int ok, const char *reason);
+
+/* Ends a request whose command never reached the plugin, as a reply with "ok": false would. A
+ * request that is not tracked or is over does nothing. */
+void plugin_ipc_fail(const char *req_id, const char *reason);
+
 int plugin_ipc_on_reply(const char *req_id, plugin_ipc_reply_fn fn, void *arg);
 
 /* The request with a listener was not sent: 1 when fn was still to be called (it is not: arg is the

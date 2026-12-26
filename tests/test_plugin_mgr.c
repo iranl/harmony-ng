@@ -555,6 +555,29 @@ static void test_app_theme(void) {
 #include "plugin_update_cases.h"
 #endif
 
+/* What the last dropped on-demand command said (plugin_drop_fn) */
+static volatile int od_drops;
+static unsigned od_seq;
+static char od_req[32], od_why[128];
+static void od_dropped(const char *req_id, unsigned seq, const char *reason) {
+    od_seq = seq;
+    snprintf(od_req, sizeof(od_req), "%s", req_id);
+    snprintf(od_why, sizeof(od_why), "%s", reason);
+    __atomic_add_fetch(&od_drops, 1, __ATOMIC_RELEASE);
+}
+static void od_wait_drops(int n, int ms) {
+    for (; __atomic_load_n(&od_drops, __ATOMIC_ACQUIRE) < n && ms > 0; ms -= 20) usleep(20000);
+}
+static int od_out_has(const char *text) {
+    char buf[1024] = {0};
+    FILE *f = fopen("/tmp/test_od_out", "r");
+    if (!f) return 0;
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    buf[n] = '\0';
+    fclose(f);
+    return strstr(buf, text) != NULL;
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IOLBF, 0); /* progress survives an abort in CI logs */
     char err[256] = {0};
@@ -1458,6 +1481,175 @@ int main(void) {
     assert(access(RUN "/test-roku.log", F_OK) != 0);
     assert(installed_field("test-roku", "pid") == -1);
     printf("[+] Uninstall removes plugin, data and log; unknown id refused.\n");
+
+    /* 18a. on_demand is for executable plugins without events */
+    static const char *const bad_od[] = {
+        "{\"id\": \"badod\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"on_demand\": true, \"events\": [\"command_sent\"]}\n",
+        "{\"id\": \"badod\", \"version\": \"1\", \"platform\": \"any\", \"on_demand\": true, \"app_theme\": {\"base\": \"dark\", \"tokens\": {\"--canvas\": \"#0a0e17\"}}}\n",
+        "{\"id\": \"badod\", \"version\": \"1\", \"platform\": \"any\", \"on_demand\": true, \"output_definition\": {\"transport\": \"bluetooth-bd-v1\"}, "
+            "\"device_definition\": {\"device_type\": \"x\", \"default_commands\": [{\"name\": \"Play\", \"keyCode\": \"PS3:32\"}]}}\n",
+    };
+    for (int i = 0; i < 3; i++) {
+        sh("rm -rf " SRC " && mkdir -p " SRC "/bin");
+        write_file(SRC "/manifest.json", bad_od[i], 0);
+        if (i == 0) write_file(SRC "/bin/drv", "#!/bin/sh\nexit 0\n", 1);
+        else rmdir(SRC "/bin");
+        pack("/tmp/test_bad_od.tar.gz");
+        assert(plugin_mgr_install_archive("/tmp/test_bad_od.tar.gz", NULL, err, sizeof(err)) == -1);
+        assert(strstr(err, "on_demand") != NULL);
+        unlink("/tmp/test_bad_od.tar.gz");
+    }
+
+    /* 18b. On-demand plugins: manifest validation, no autostart/watchdog restart, HARMONY_ON_DEMAND=1,
+     * serialized back-to-back command delivery, disabled refusal, and runtime safety cap */
+    sh("rm -rf " SRC " && mkdir -p " SRC "/bin");
+    write_file(SRC "/manifest.json", "{\"id\": \"badod\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"on_demand\": \"yes\"}\n", 0);
+    write_file(SRC "/bin/drv", "#!/bin/sh\nexit 0\n", 1);
+    pack("/tmp/test_bad_od.tar.gz");
+    assert(plugin_mgr_install_archive("/tmp/test_bad_od.tar.gz", NULL, err, sizeof(err)) == -1);
+    assert(strstr(err, "on_demand") != NULL);
+    unlink("/tmp/test_bad_od.tar.gz");
+
+    sh("rm -rf " SRC " && mkdir -p " SRC "/bin");
+    write_file(SRC "/manifest.json", "{\"id\": \"ondem\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"on_demand\": true}\n", 0);
+    write_file(SRC "/bin/drv",
+               "#!/usr/bin/env python3\n"
+               "import os, socket, sys, time\n"
+               "if os.path.exists('/tmp/test_od_nosock'): time.sleep(30)\n"
+               "s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)\n"
+               "s.bind(sys.argv[1])\n"
+               "msg = s.recv(4096).decode()\n"
+               "with open('/tmp/test_od_out', 'a') as f:\n"
+               "    f.write(os.environ.get('HARMONY_ON_DEMAND', '') + ':' + msg + '\\n')\n"
+               "s.close()\n"
+               "if 'HANG' in msg:\n"
+               "    import time; time.sleep(30)\n",
+               1);
+    pack("/tmp/test_od.tar.gz");
+    unlink("/tmp/test_od_out");
+    assert(plugin_mgr_install_archive("/tmp/test_od.tar.gz", NULL, err, sizeof(err)) == 0);
+    unlink("/tmp/test_od.tar.gz");
+
+    assert(plugin_mgr_is_on_demand("ondem") == 1);
+    assert(installed_field("ondem", "on_demand") == 1);
+    assert(!plugin_mgr_is_running("ondem"));
+    plugin_mgr_init();
+    assert(!plugin_mgr_is_running("ondem"));
+    assert(plugin_mgr_set_enabled("ondem", 1) == 0);
+    assert(!plugin_mgr_is_running("ondem"));
+    plugin_mgr_watchdog_tick();
+    assert(!plugin_mgr_is_running("ondem"));
+
+    /* Two back-to-back commands: both delivered across separate invocations */
+    assert(plugin_mgr_send_on_demand("ondem", "{\"command\":\"Wake1\"}", NULL, NULL, 0) == 0);
+    assert(plugin_mgr_send_on_demand("ondem", "{\"command\":\"Wake2\"}", NULL, NULL, 0) == 0);
+    int got_both = 0;
+    for (int i = 0; i < 150; i++) {
+        FILE *f = fopen("/tmp/test_od_out", "r");
+        if (f) {
+            char buf[512] = {0};
+            size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+            fclose(f);
+            buf[n] = '\0';
+            if (strstr(buf, "1:{\"command\":\"Wake1\"}") && strstr(buf, "1:{\"command\":\"Wake2\"}")) {
+                got_both = 1;
+                break;
+            }
+        }
+        usleep(50000);
+    }
+    assert(got_both);
+    for (int i = 0; i < 40 && plugin_mgr_is_running("ondem"); i++) usleep(50000);
+    assert(!plugin_mgr_is_running("ondem"));
+    plugin_mgr_watchdog_tick();
+    assert(!plugin_mgr_is_running("ondem"));
+
+    /* Disabled on-demand plugin refuses commands */
+    assert(plugin_mgr_set_enabled("ondem", 0) == 0);
+    assert(plugin_mgr_send_on_demand("ondem", "{\"command\":\"Wake3\"}", NULL, NULL, 0) == -1);
+    assert(plugin_mgr_set_enabled("ondem", 1) == 0);
+
+    /* Hung on-demand plugin stopped by watchdog safety cap (-DPLUGIN_ON_DEMAND_MAX_RUN_S=2) */
+    assert(plugin_mgr_send_on_demand("ondem", "{\"command\":\"HANG\"}", NULL, NULL, 0) == 0);
+    for (int i = 0; i < 60 && !plugin_mgr_is_running("ondem"); i++) usleep(50000);
+    assert(plugin_mgr_is_running("ondem"));
+    sleep(3);
+    plugin_mgr_watchdog_tick();
+    assert(!plugin_mgr_is_running("ondem"));
+    assert(installed_field("ondem", "stopped") == 0); /* the limit is no stop on request */
+
+    /* 18c. A command that never arrives is told, with its reason, whatever drops it */
+    od_drops = 0;
+    assert(plugin_mgr_send_on_demand("ondem", "{\"command\":\"HANG\"}", od_dropped, "a", 1) == 0);
+    for (int i = 0; i < 100 && !od_out_has("HANG"); i++) usleep(50000);
+    unlink("/tmp/test_od_out");
+    /* behind the running one: too old after OD_QUEUE_MAX_AGE_MS (4 s here) */
+    assert(plugin_mgr_send_on_demand("ondem", "{\"command\":\"Old\"}", od_dropped, "b", 2) == 0);
+    od_wait_drops(1, 8000);
+    assert(od_drops == 1 && od_seq == 2 && !strcmp(od_req, "b") && strstr(od_why, "busy"));
+    /* a full queue refuses, a disable drops what waits */
+    int queued = 0, qrc;
+    while ((qrc = plugin_mgr_send_on_demand("ondem", "{\"command\":\"Full\"}", od_dropped, "c", 3)) == 0) queued++;
+    assert(qrc == PLUGIN_ERR_BUSY && queued == 16);
+    assert(plugin_mgr_set_enabled("ondem", 0) == 0);
+    assert(od_drops == 17 && strstr(od_why, "disabled"));
+    assert(plugin_mgr_set_enabled("ondem", 1) == 0);
+    usleep(300000);
+    assert(!plugin_mgr_is_running("ondem") && !od_out_has("Full"));
+
+    /* no socket within 3 s */
+    write_file("/tmp/test_od_nosock", "", 0);
+    assert(plugin_mgr_send_on_demand_wait("ondem", "{\"command\":\"NoSock\"}") == -1);
+    unlink("/tmp/test_od_nosock");
+    assert(plugin_mgr_stop("ondem") == 0);
+    /* the pairing's way: returns once the plugin has it */
+    assert(plugin_mgr_send_on_demand_wait("ondem", "{\"command\":\"Pair\"}") == 0);
+    for (int i = 0; i < 100 && plugin_mgr_is_running("ondem"); i++) usleep(50000);
+    assert(od_out_has("Pair"));
+
+    /* a restart by hand while a command runs: the next command does not wait for the old instance */
+    assert(plugin_mgr_send_on_demand_wait("ondem", "{\"command\":\"HANG\"}") == 0);
+    assert(plugin_mgr_restart("ondem") == 0);
+    assert(plugin_mgr_send_on_demand_wait("ondem", "{\"command\":\"After\"}") == 0);
+    for (int i = 0; i < 100 && plugin_mgr_is_running("ondem"); i++) usleep(50000);
+    assert(od_out_has("After"));
+
+    /* what cannot run is refused at once: its program is missing, then another platform */
+    sh("chmod -x " HARMONY_PLUGIN_ROOT "/plugins/ondem/bin/drv");
+    plugin_mgr_init();
+    assert(plugin_mgr_send_on_demand("ondem", "{\"command\":\"X\"}", od_dropped, "d", 4) == PLUGIN_ERR_CANNOT_RUN);
+    sh("chmod +x " HARMONY_PLUGIN_ROOT "/plugins/ondem/bin/drv && "
+       "sed -i 's/\"on_demand\"/\"platform\": \"other\", \"on_demand\"/' " HARMONY_PLUGIN_ROOT "/plugins/ondem/manifest.json");
+    plugin_mgr_init();
+    assert(plugin_mgr_send_on_demand("ondem", "{\"command\":\"X\"}", od_dropped, "d", 4) == PLUGIN_ERR_CANNOT_RUN);
+    sh("sed -i 's/\"platform\": \"other\", //' " HARMONY_PLUGIN_ROOT "/plugins/ondem/manifest.json");
+    plugin_mgr_init();
+
+    /* an update to a persistent version that does not start goes back to the on-demand one */
+    sh("rm -rf " SRC " && mkdir -p " SRC "/bin");
+    write_file(SRC "/manifest.json", "{\"id\": \"ondem\", \"version\": \"2\", \"entrypoint\": \"bin/drv\"}\n", 0);
+    write_file(SRC "/bin/drv", "#!/no/such/interpreter\n", 1);
+    pack("/tmp/test_od.tar.gz");
+    assert(plugin_mgr_install_archive("/tmp/test_od.tar.gz", NULL, err, sizeof(err)) != 0);
+    unlink("/tmp/test_od.tar.gz");
+    assert(plugin_mgr_is_on_demand("ondem") == 1);
+    assert(plugin_mgr_send_on_demand_wait("ondem", "{\"command\":\"Back\"}") == 0);
+
+    /* nothing starts after the shutdown, until the next init */
+    plugin_mgr_shutdown();
+    assert(plugin_mgr_send_on_demand("ondem", "{\"command\":\"Late\"}", od_dropped, "e", 5) == -1);
+    assert(!plugin_mgr_is_running("ondem"));
+    plugin_mgr_init();
+    /* an uninstall drops what waits and forgets the plugin */
+    od_drops = 0;
+    assert(plugin_mgr_send_on_demand_wait("ondem", "{\"command\":\"HANG\"}") == 0);
+    assert(plugin_mgr_send_on_demand("ondem", "{\"command\":\"Gone\"}", od_dropped, "f", 6) == 0);
+    assert(plugin_mgr_uninstall("ondem") == 0);
+    assert(od_drops == 1 && strstr(od_why, "uninstalled"));
+    assert(plugin_mgr_is_on_demand("ondem") == 0);
+    plugin_mgr_shutdown();
+    unlink("/tmp/test_od_out");
+    printf("[+] On-demand plugin validation, serialized execution, and safety timeout verified.\n");
 
     /* 19. Dev install from raw files over HTTP; pull installs it again from the same URL */
     sh("rm -rf /tmp/test_dev_src && mkdir -p /tmp/test_dev_src/bin /tmp/test_dev_src/sub /tmp/test_dev_src/big");

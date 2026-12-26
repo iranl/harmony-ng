@@ -1449,6 +1449,7 @@ const de: Catalog = {
     state_stopped: 'Gestoppt',
     state_disabled: 'Deaktiviert',
     state_incompatible: 'Update nötig',
+    state_on_demand: 'Bei Bedarf',
     version: 'Version {version}',
     restarts: {
       one: '{count}-mal neu gestartet',

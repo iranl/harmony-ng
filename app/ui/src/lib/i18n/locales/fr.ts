@@ -1443,6 +1443,7 @@ const fr: Catalog = {
     state_stopped: 'Arrêté',
     state_disabled: 'Désactivé',
     state_incompatible: 'Mise à jour requise',
+    state_on_demand: 'À la demande',
     version: 'Version {version}',
     restarts: {
       one: 'redémarré {count} fois',

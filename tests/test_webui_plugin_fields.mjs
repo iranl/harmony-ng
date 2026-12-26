@@ -124,6 +124,29 @@ await t.check('legacy UI: the marketplace offers a newer release, or the build f
   }
 });
 
+await t.check('legacy UI: on-demand idle plugin shows On-demand badge and omits Start and Restart', async () => {
+  const { HarmonyAppPlugins } = await import('../android-app/src/app/app_plugins.js');
+  const el = document.createElement('div');
+  el.id = 'installedPluginsList';
+  body.appendChild(el);
+  const own = Object.create(HarmonyAppPlugins.prototype);
+  const app = new Proxy(own, { get: (o, k) => (k in o ? o[k] : () => {}) });
+  try {
+    own.installedPlugins = [{ id: 'ps5-wake', name: 'PS5', version: '1.4.0', enabled: true, running: false, on_demand: true }];
+    try { own.renderInstalledPlugins.call(app); } catch (_) { /* button binding on the stand-in DOM */ }
+    assert.ok(el.innerHTML.includes('On-demand (Idle)'), 'expected On-demand (Idle) badge');
+    assert.ok(!el.innerHTML.includes('btn-plugin-restart'), 'idle on-demand plugin should omit Restart');
+    assert.ok(!el.innerHTML.includes('btn-plugin-start'), 'idle on-demand plugin should omit Start');
+
+    own.installedPlugins = [{ id: 'ps5-wake', name: 'PS5', version: '1.4.0', enabled: true, running: true, pid: 42, on_demand: true }];
+    try { own.renderInstalledPlugins.call(app); } catch (_) { /* button binding on the stand-in DOM */ }
+    assert.ok(el.innerHTML.includes('Running (PID 42)'), 'running on-demand plugin shows PID');
+    assert.ok(el.innerHTML.includes('btn-plugin-stop'), 'running on-demand plugin shows Stop');
+  } finally {
+    el.remove();
+  }
+});
+
 await t.check('new UI: the marketplace offers a newer release, or the build for this Hub of a plugin it does not start', async () => {
   const { api } = await import('../frontend/src/api/index.js');
   const { createView } = await import('../frontend/src/views/setup/plugins.js');

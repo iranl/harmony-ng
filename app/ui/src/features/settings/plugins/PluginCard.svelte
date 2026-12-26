@@ -35,6 +35,7 @@
   const states: Record<PluginState, { tone: StatusTone; key: MessageKey }> = {
     running: { tone: 'live', key: 'plugins.state_running' },
     stopped: { tone: 'attention', key: 'plugins.state_stopped' },
+    on_demand: { tone: 'inactive', key: 'plugins.state_on_demand' },
     disabled: { tone: 'inactive', key: 'plugins.state_disabled' },
     incompatible: { tone: 'attention', key: 'plugins.state_incompatible' },
   };
@@ -50,6 +51,8 @@
   };
 
   const stateView = $derived(states[pluginState(plugin)]);
+  // The Hub starts it for a command or a pairing: started by hand it would only wait for one.
+  const idleOnDemand = $derived(!!plugin.on_demand && !plugin.running);
   const pairing = $derived(pluginPairing(plugin));
   const portField = $derived(
     plugin.device_definition?.config_fields?.find((field) => field.key === 'port'),
@@ -126,7 +129,7 @@
       >
         {t('plugins.stop')}
       </Button>
-    {:else}
+    {:else if !idleOnDemand}
       <Button
         context={nameId}
         size="small"
@@ -137,15 +140,17 @@
         {t('plugins.start')}
       </Button>
     {/if}
-    <Button
-      context={nameId}
-      size="small"
-      variant="tonal"
-      disabled={busy || !plugin.enabled}
-      onclick={() => lifecycle('restart')}
-    >
-      {t('plugins.restart')}
-    </Button>
+    {#if !idleOnDemand}
+      <Button
+        context={nameId}
+        size="small"
+        variant="tonal"
+        disabled={busy || !plugin.enabled}
+        onclick={() => lifecycle('restart')}
+      >
+        {t('plugins.restart')}
+      </Button>
+    {/if}
     <Button
       context={nameId}
       size="small"

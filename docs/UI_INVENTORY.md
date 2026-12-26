@@ -458,7 +458,7 @@ Legacy: `#view-plugins`, `app/app_plugins.js`. `frontend/`: `views/setup/plugins
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 15.01 | Installed: Hub storage bar, status (running, stopped, disabled), enable, start, stop, restart, uninstall | `renderInstalledPlugins` | 🟡 no start, no stop | 7.6 Plugins | ☑ #516 |
+| 15.01 | Installed: Hub storage bar, status (running, stopped, disabled, on-demand), enable, start, stop, restart, uninstall | `renderInstalledPlugins` | 🟡 no start, no stop | 7.6 Plugins | ☑ #516 |
 | 15.02 | Pull a plugin's files again | `renderInstalledPlugins` (`/api/plugins/pull`) | ❌ | 7.6 Plugins | ☑ #516 |
 | 15.03 | "Add device" and "Pair with TV" from a plugin card | `renderInstalledPlugins`, `openAddDeviceForPlugin` | ❌ | 7.6 Plugins, 7.5 | ☑ Pair with TV: #516; Add device: #537 |
 | 15.04 | Marketplace: catalog, supported devices, install, installed mark, "Update to v{version}", "Needs Harmony-NG {version}" badge in place of Install | `renderMarketplaceCatalog` | ✅ plus a docs link | 7.6 Plugins, 7.6 Updates | ☑ #516; "Update to v{version}" moved to Settings, Updates, after the Hub's, with the rebuild of a plugin built for another platform; the card links there (#922) |

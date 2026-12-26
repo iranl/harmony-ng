@@ -2130,6 +2130,7 @@ export default {
     "plg_start_failed": "Start fehlgeschlagen: {error}",
     "plg_start_pairing": "Kopplung starten",
     "plg_status_disabled": "Deaktiviert",
+    "plg_status_on_demand": "Bei Bedarf (Inaktiv)",
     "plg_status_running": "Läuft (PID {pid})",
     "plg_status_stopped": "Gestoppt",
     "plg_stop": "Stoppen",

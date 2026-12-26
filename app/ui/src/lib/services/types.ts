@@ -1659,6 +1659,8 @@ export interface InstalledPlugin {
   /** Starts with the Hub. */
   enabled: boolean;
   running: boolean;
+  /** Runs only for a command or a pairing, then exits (docs/PLUGINS.md, On-Demand Lifecycle). */
+  on_demand?: boolean;
   /** Stopped on request: the watchdog leaves it stopped (docs/PLUGINS.md, Process Supervisor). */
   stopped: boolean;
   restarts: number;

@@ -15,6 +15,9 @@
 #include "../payload/source/orchestrator.h"
 #include "../payload/source/hub_events.h"
 #include "../payload/source/net_action.h"
+#include "../payload/source/plugin_mgr.h"
+#include "../payload/source/plugin_ipc.h"
+#include "../payload/source/device_command.h"
 int g_log_level = 3; /* hub_log.h: every line, as before the levels */
 
 /* Mock device database */
@@ -28,6 +31,24 @@ void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_
 /* HTTP/TCP devices (net_action.c): none in these tests */
 int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name, const char *command, int live_key, key_trace_t *trace) { (void)trace; (void)dev; (void)cmd; (void)dev_id; (void)dev_name; (void)command; (void)live_key; return 0; }
 int device_state_report(const cJSON *obj, int sender, cJSON **answer) { (void)obj; (void)sender; if (answer) *answer = NULL; return 200; }
+/* On-demand plugin stubs (plugin_mgr.c is not linked here) */
+static int s_od_calls = 0;
+static char s_od_last[512] = "";
+static int s_od_rc = 0;
+static plugin_drop_fn s_od_drop;
+static char s_od_req[32];
+static unsigned s_undone;
+static void note_undone(unsigned seq) { s_undone = seq; }
+int plugin_mgr_is_on_demand(const char *plugin_id) { return plugin_id && strcmp(plugin_id, "ps5-wake") == 0; }
+int plugin_mgr_send_on_demand(const char *plugin_id, const char *json_payload, plugin_drop_fn drop, const char *req_id, unsigned seq) {
+    (void)plugin_id;
+    (void)seq;
+    s_od_drop = drop;
+    snprintf(s_od_req, sizeof(s_od_req), "%s", req_id);
+    s_od_calls++;
+    snprintf(s_od_last, sizeof(s_od_last), "%s", json_payload ? json_payload : "");
+    return s_od_rc;
+}
 int plugin_mgr_output_plugin_state(const char *plugin_id) { (void)plugin_id; return 0; }
 
 /* The shared device list (resource_cache.h): every acquire must be released */
@@ -439,7 +460,46 @@ int main(void) {
     assert(hw_plugin_command_send("", "dev", "Dev", "Cmd", 0, 0, NULL) == -1);
     assert(hw_plugin_command_send("plug", "dev", "Dev", NULL, 0, 0, NULL) == -1);
     assert(hw_plugin_command_send("plug", "dev", "Dev", "", 0, 0, NULL) == -1);
-    printf("[+] Direct hw_plugin_command_send validation verified.\n");
+    s_od_calls = 0;
+    s_od_last[0] = '\0';
+    assert(hw_plugin_command_send("ps5-wake", "dev", "PS5", "Wake", HW_BTN_ACTION_TAP, 0, NULL) == 0);
+    assert(hw_plugin_command_send("ps5-wake", "dev", "PS5", "Wake", HW_BTN_ACTION_PRESS, 0, NULL) == 0);
+    assert(hw_plugin_command_send("ps5-wake", "dev", "PS5", "Wake", HW_BTN_ACTION_REPEAT, 0, NULL) == 0);
+    assert(hw_plugin_command_send("ps5-wake", "dev", "PS5", "Wake", HW_BTN_ACTION_RELEASE, 0, NULL) == 0);
+    assert(s_od_calls == 2 && strstr(s_od_last, "\"command\":\"Wake\"") != NULL);
+
+    /* a refused send gives the event back with the reason and keeps no pending request */
+    hw_state_hooks_t hooks = { .undone = note_undone };
+    hw_set_state_hooks(&hooks);
+    ha_send_ctx_t hctx = {0};
+    hctx.want_reply = 1;
+    ha_send_ctx_t *prev = ha_ctx_push(&hctx);
+    int refusals[] = { PLUGIN_ERR_BUSY, PLUGIN_ERR_CANNOT_RUN, -1 };
+    for (int i = 0; i < 3; i++) {
+        s_od_rc = refusals[i];
+        dcmd_begin("dev", "PS5", "Wake", "1", HW_BTN_ACTION_TAP);
+        dcmd_set_transport("plugin", "ps5-wake");
+        assert(hw_plugin_command_send("ps5-wake", "dev", "PS5", "Wake", HW_BTN_ACTION_TAP, 0, NULL) == -1);
+        assert(s_od_req[0] && plugin_ipc_check_reply(s_od_req, NULL, NULL, 0) == -1);
+        assert(dcmd_transport() && (dcmd_noted() != NULL) == (i < 2));
+        dcmd_drop();
+    }
+    s_od_rc = 0;
+    ha_ctx_pop(prev);
+
+    /* a command dropped later: the assumed state goes back and the one who waits hears the reason */
+    plugin_ipc_track_begin();
+    assert(hw_plugin_command_send("ps5-wake", "dev", "PS5", "Wake", HW_BTN_ACTION_TAP, 0, NULL) == 0);
+    plugin_ipc_track_end();
+    int rep_ok = 1;
+    char rep_why[64] = "";
+    assert(plugin_ipc_check_reply(s_od_req, &rep_ok, rep_why, sizeof(rep_why)) == 1);
+    s_od_drop(s_od_req, 7, "too late");
+    assert(s_undone == 7);
+    assert(plugin_ipc_check_reply(s_od_req, &rep_ok, rep_why, sizeof(rep_why)) == 0);
+    assert(rep_ok == 0 && strcmp(rep_why, "too late") == 0);
+    hw_set_state_hooks(NULL);
+    printf("[+] Direct hw_plugin_command_send validation and on-demand repeat/release skip verified.\n");
 
     /* 10. Non-existent device and command error handling */
     memset(out, 0, sizeof(out));

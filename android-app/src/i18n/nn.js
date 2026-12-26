@@ -2130,6 +2130,7 @@ export default {
     "plg_start_failed": "Klarte ikkje å starte: {error}",
     "plg_start_pairing": "Start paring",
     "plg_status_disabled": "Av",
+    "plg_status_on_demand": "Ved behov (inaktiv)",
     "plg_status_running": "Køyrer (PID {pid})",
     "plg_status_stopped": "Stoppa",
     "plg_stop": "Stopp",

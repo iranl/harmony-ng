@@ -3025,6 +3025,13 @@ static void plugin_step_done(void *arg, int ok, const char *reason) {
                    ok != 0 ? NULL : reason && reason[0] ? reason : "the plugin refused it");
 }
 
+/* A queued command never reached its on-demand plugin (plugin_drop_fn): the device did not get it, so
+ * its assumed state goes back, and whoever waits for the reply hears why */
+static void plugin_dropped(const char *req_id, unsigned seq, const char *reason) {
+    if (seq && s_state_hooks.undone) s_state_hooks.undone(seq);
+    plugin_ipc_fail(req_id, reason);
+}
+
 int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char *dev_name,
                           const char *command, int action, int value, const cJSON *config) {
     /* the id goes into the socket path */
@@ -3046,13 +3053,10 @@ int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char
         return 0;
     }
 
-    int s = socket(AF_UNIX, SOCK_DGRAM, 0);
-    if (s < 0) return -1;
-
-    struct sockaddr_un sun;
-    memset(&sun, 0, sizeof(sun));
-    sun.sun_family = AF_UNIX;
-    strncpy(sun.sun_path, sock_path, sizeof(sun.sun_path) - 1);
+    int on_demand = plugin_mgr_is_on_demand(plugin_id);
+    if (on_demand && (action == HW_BTN_ACTION_RELEASE || action == HW_BTN_ACTION_REPEAT)) {
+        return 0;
+    }
 
     char req_id[PLUGIN_IPC_REQ_ID_MAX] = {0};
     int replies = g_ha_ctx && dcmd_transport() && (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS);
@@ -3110,16 +3114,31 @@ int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char
     char *json = msg ? cJSON_PrintUnformatted(msg) : NULL;
     ssize_t sent = -1;
     if (json) {
-        /* Never waits: this runs under the lock of every device send, and a plugin busy with
-         * a slow device (its queue full) stalled IR and Bluetooth keys behind it */
-        sent = sendto(s, json, strlen(json), MSG_DONTWAIT, (struct sockaddr *)&sun, sizeof(sun));
-        int werr = errno;
-        if (sent <= 0 && ev && plugin_ipc_take_back(req_id)) dcmd_give(ev); /* ends with this failure */
-        if (sent <= 0 && step && plugin_ipc_take_back(req_id)) dcmd_give_step(step);
-        errno = werr;
-        if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-            printf("[!] Plugin '%s' busy (queue full): '%s' %s dropped\n", plugin_id, command, action_str);
-            dcmd_note(DCMD_FAILED, "plugin busy");
+        if (on_demand) {
+            int rc = plugin_mgr_send_on_demand(plugin_id, json, plugin_dropped, req_id, t_noted_seq);
+            sent = rc == 0 ? 1 : -1;
+            if (sent <= 0 && ev && plugin_ipc_take_back(req_id)) dcmd_give(ev);
+            if (sent <= 0 && step && plugin_ipc_take_back(req_id)) dcmd_give_step(step);
+            if (rc == PLUGIN_ERR_BUSY) dcmd_note(DCMD_FAILED, "plugin busy");
+            else if (rc == PLUGIN_ERR_CANNOT_RUN) dcmd_note(DCMD_FAILED, "the plugin cannot run on this Hub (update it)");
+        } else {
+            int s = socket(AF_UNIX, SOCK_DGRAM, 0);
+            struct sockaddr_un sun;
+            memset(&sun, 0, sizeof(sun));
+            sun.sun_family = AF_UNIX;
+            strncpy(sun.sun_path, sock_path, sizeof(sun.sun_path) - 1);
+            /* Never waits: this runs under the lock of every device send, and a plugin busy with
+             * a slow device (its queue full) stalled IR and Bluetooth keys behind it */
+            if (s >= 0) sent = sendto(s, json, strlen(json), MSG_DONTWAIT, (struct sockaddr *)&sun, sizeof(sun));
+            int werr = errno;
+            if (s >= 0) close(s);
+            if (sent <= 0 && ev && plugin_ipc_take_back(req_id)) dcmd_give(ev); /* ends with this failure */
+            if (sent <= 0 && step && plugin_ipc_take_back(req_id)) dcmd_give_step(step);
+            errno = werr;
+            if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                printf("[!] Plugin '%s' busy (queue full): '%s' %s dropped\n", plugin_id, command, action_str);
+                dcmd_note(DCMD_FAILED, "plugin busy");
+            }
         }
         free(json);
     } else {
@@ -3128,6 +3147,5 @@ int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char
     }
     dcmd_sent_tell(said, sent > 0);
     if (msg) cJSON_Delete(msg);
-    close(s);
     return (sent > 0) ? 0 : -1;
 }
