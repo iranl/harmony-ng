@@ -598,6 +598,8 @@ A plugin that finds its device itself (it hears the device's own radio packets, 
 { "ok": true, "action": "start_pair", "stage": "done", "message": "Switch 2 found", "config": { "switch_mac": "98:E2:55:99:1F:97", "controller_mac": "11:22:33:44:55:66" } }
 ```
 
+A status may also carry `"qr"`, a text of at most 180 bytes that the web app shows as a QR code under the message, for a pairing that another app scans (a Matter setup code, a link). Put the code to type in `message` too: a Harmony-NG without this field shows only the message. The Hub passes the text on as it is.
+
 #### Pairing confirmed on the device (`"type": "confirm"`)
 For a device that asks the user to accept the Hub on its own screen (a Samsung or LG TV) and then gives the plugin a token: `"pairing": {"supported": true, "type": "confirm", "timeout_s": 45}`. It runs as `listen` above (the route answers within 1 s, here with `stage: confirm_on_device`, and the UIs poll `status`), but a `host` is needed (the device's `host` config field) and no PIN is asked. Keep the token the device gives in `HARMONY_PLUGIN_DATA`, not in the status `config`: `config` is for values the user may see and edit.
 

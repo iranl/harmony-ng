@@ -66,6 +66,17 @@ describe('PairingSheet', () => {
     expect(screen.getByText('switch_mac')).toBeInTheDocument();
   });
 
+  it('shows the text the plugin sends for scanning as a QR code', async () => {
+    renderSheet({ supported: true, type: 'listen' }, [
+      { ok: true, stage: 'done', message: 'Pairing code: 1234', qr: 'MT:DEMO' },
+    ]);
+    expect(screen.queryByRole('img', { name: 'Code' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Start pairing' }));
+
+    expect(await screen.findByText('Pairing code: 1234')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Code' })).toBeInTheDocument();
+  });
+
   it('stops on the plugin error while it waits', async () => {
     renderSheet({ supported: true, type: 'listen' }, [
       { ok: true, stage: 'listening' },

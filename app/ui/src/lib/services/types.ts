@@ -1714,6 +1714,8 @@ export interface PluginPairStatus {
   message?: string;
   /** What a `listen` or `confirm` pairing learned, for the device's config fields. */
   config?: Record<string, string | number | boolean>;
+  /** Text to show as a QR code, such as the setup code another app scans. */
+  qr?: string;
   timeout_s?: number;
 }
 
