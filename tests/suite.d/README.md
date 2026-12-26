@@ -17,7 +17,7 @@ Within a group the files run in name order. A file must not need anything anothe
 writes: which files share a machine changes whenever a time does.
 
 To refresh `times.txt` (when one group gets much longer than the others): take a green CI run on
-main that ran the firmware tests (a docs-only push skips them), `gh run view <run id> --log >
+main that ran the firmware tests (a push that only changes documents skips them), `gh run view <run id> --log >
 ci.log`, and read the timestamps of the `[-] Test group <name>` lines of each "Firmware Tests"
 job. A file's seconds run from its line to the next one in the same job (the last file: to the
 job's `GROUP <g> OF 6` line). Round to whole seconds, and write the commit and the run id in the

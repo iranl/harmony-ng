@@ -168,7 +168,10 @@ use it to decide whether an install or update fits.
     `activity_restart` (`POST /api/activity-restart` and the `restart_activity` action, 4.3b and
     10.4a; a power off with `"resendOff": true` while off sends the discrete power offs again, 4.4),
     `step_conditions` (`If` steps in an activity's sequences, 4.6c; a Hub without this flag drops such a
-    step with both its branches on save, import and load).
+    step with both its branches on save, import and load). Specified, not implemented yet, so no firmware
+    lists them ([#1196](https://github.com/Harmony-NG/harmony-ng/discussions/1196)): `plugin_events` (the Hub sends a plugin the events its manifest names, `docs/PLUGINS.md`, "Events
+    from the Hub"), `linked_devices` (a device's `linkedDevices`, 3.12), `activity_target` (`target` in
+    the activity state while an activity starts or stops, 4.2 and 10.8).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -1380,6 +1383,7 @@ Returns all registered devices and basic commands from `/data/harmony/config/dev
   `HomeAssistant` device stores no list: `GET /api/inventory` and `GET /api/devices` give it
   `inputs` made from the `options` of its input `select` (12.2), in the same shape, so a client
   reads one format for every device. A device without a list has no `inputs` field.
+  Any kind of device has `linkedDevices` when it is linked to others (3.12).
 - **Response `404`**: `{"ok": false, "error": "DeviceList not found"}` when the list cannot be loaded.
 
 #### `GET /api/devices`
@@ -1563,11 +1567,13 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   equals, without case, the name or id of a `HomeAssistant` device, is refused (`400`). A save of a
   `HomeAssistant` device takes only `icon`, `hideOnRemote`, `hideInDevicesTab`, `powerOnDelay`,
   `isPowerAlwaysOn`, `powerOnSequence` and `powerOffSequence` (naming its own commands),
-  `interDeviceDelay` and `interKeyDelay`; a catalog field (`name`, `type`, `source`, `group`,
+  `interDeviceDelay`, `interKeyDelay` and `linkedDevices` (3.12); a catalog field (`name`, `type`, `source`, `group`,
   `area`, `stateSource`, `ha`, `commands`) that differs from the stored one is refused (`400`).
   Its `inputs` are the `options` of its input `select` (12.2): a save may send them back as
   `GET /api/inventory` gives them, and is refused (`400`) when they differ.
   A Combined device's `ha` commands follow 3.10.
+- `linkedDevices` (every kind of device; specified, not implemented yet): the ids of the devices that
+  work together with this one. 3.12 has the rules.
 - `stateSource` (`bt_link`, `probe`, `ha`, `plugin` or `assumed`) and `stateProbe` (an object
   `{"host", "port"}` or `{"url"}`) choose how the Hub knows the device's state (section 13, 13.1
   and 13.3). `null`, `""` or `"assumed"` removes `stateSource`, `null` removes `stateProbe`; left
@@ -1643,7 +1649,8 @@ no editor shows them yet, so a device a layer binds can still be deleted; the bi
 and the map of a touchscreen slot that has no remote: a slot counts when `hub_rf` reports it active
 (`GET /api/rf/status`, asked for at most 1.5 s), or, not active, when its
 `remote_slot<N>_version.json` still names a remote (`remote_id` or `skin`; an unpair clears both);
-when `hub_rf` does not answer, when that file exists. Any other slot does not count. Deleting an activity
+when `hub_rf` does not answer, when that file exists. Any other slot does not count. The links of
+the device (`linkedDevices`, 3.12) do not count either: they go with it. Deleting an activity
 (`POST /api/activity-delete`) removes its sections (`activities/<id>`) and its own key layer (`layers/<id>`, with those of
 activities deleted earlier, so a new activity given the id starts without them; named layers stay) from the maps; a device
 delete removes its page and pages of devices deleted earlier. Both only once the configuration in
@@ -2119,10 +2126,12 @@ them at it, and deletes them, in one request. Admin only.
   (`devices/<id>`) become one page of the new device: the first source's key wins, the others
   add the keys it does not have. Of the layouts `device_<id>` and `web_device_<id>`, the first
   source's become the new device's.
+- **Links** (3.12): the new device is linked to every device a source was linked to. Links between
+  the sources go.
 - **Refused** with `400` and an `error`, nothing changed: fewer than 2 or more than 8 sources, one
   twice, an unknown one, a Home Assistant device (12.3), two that need the one connection a
   device has of a kind (Bluetooth, HTTP, TCP, MQTT), or the same plugin twice; a source that
-  picks inputs through a menu when another one has inputs; more than 32 inputs together; a first
+  picks inputs through a menu when another one has inputs; more than 32 inputs or 16 links together; a first
   source with a `stateSource` (13.1) and another one powered by a toggle, by its own
   power or by a step of an activity (that state would decide whether the toggle is sent); an activity that
   uses one of the sources and switches one on or off that is `isPowerAlwaysOn` (turn that setting off first);
@@ -2152,6 +2161,44 @@ them at it, and deletes them, in one request. Admin only.
   ```
   `activities` and `devices`: how many of them changed; `maps`: the files that changed. With
   `preview`, `"preview": true` as well. `device` holds no connection secrets.
+
+### 3.12 Linked Devices
+**Specified, not implemented yet** ([#1196](https://github.com/Harmony-NG/harmony-ng/discussions/1196)): until a Hub lists
+the capability `linked_devices`, it ignores the field.
+
+The user links devices that work together, for example a TV and its soundbar. The plugin of each of
+them then also gets the events of the other one (`docs/PLUGINS.md`, "Events from the Hub").
+
+```json
+{"id": "3", "name": "Samsung TV", "linkedDevices": ["7"]}
+{"id": "7", "name": "Samsung Soundbar", "linkedDevices": ["3"]}
+```
+
+- **A link only informs.** The Hub never switches a device, plans a step or changes a state because
+  of a link. What is switched together is the job of an activity (section 4). A client that offers the
+  setting says so.
+- **It is not a Combined device** (3.10): that is one device with several transports. Linked devices
+  stay separate, each with its own commands, state and place in activities. A device of any kind can
+  be linked, with or without a plugin.
+- **Both ways.** `linkedDevices` in a `device-save` (3.2) is the whole list of that device. The Hub
+  changes the other devices in the same write: one that is new in the list gets the link back, one that is
+  gone from it loses it. `null` or `[]` removes all links of the device; left out, they are kept, so a
+  client that does not know the field changes nothing.
+- **No chains.** With 3 linked to 7 and 3 linked to 9, nothing links 7 and 9.
+- **Limits.** Ids as strings or numbers, stored as strings; at most 16 links per device. A save is refused with
+  `400`, naming the reason, and changes nothing: the device's own id, an id the Hub does not have, an id
+  given twice, something that is not a list of ids, or a 17th link on this device or on the other one.
+- **Deleting** a device removes its links on the other devices. A link does not keep a device from being
+  deleted (3.3). **Combining** devices moves their links to the new one (3.11).
+- **`HomeAssistant` devices** (12.3) can be linked too. A new catalog keeps their links, as it keeps
+  their `icon`. A device that left the export is not kept because of a link.
+- **Loading and import** (9.2). A link that only one of the two devices names counts and is completed.
+  An id the list does not have, the device's own id and links over the limit are left out, with one log
+  line each.
+- **Older firmware** keeps only the device fields it knows: after a downgrade the links are lost
+  the next time it writes the devices file.
+- A change of links is a change of `devices` in `config_changed` (10.10), and counts from the next
+  event on. No plugin is restarted.
 
 ---
 
@@ -2203,6 +2250,9 @@ Returns active activity and orchestration status.
     the command that goes out or of an input menu walk, or of the commands of a device power
     request (then `busy` is `false` and `sending` `true`; it starts when the request's warm-up
     begins, 4.4b).
+  - `target`: only while `state` is `1` or `3`: the activity the Hub is going to, `"-1"` for a power off.
+    `activity` is still the previous one then. Specified, not implemented yet: only a Hub with the capability
+    `activity_target` sends it.
   - `ask`, `failed`: only while there is something to say: the step that waits for an answer, and the
     step that ended the last transition (4.3a).
 
@@ -6284,7 +6334,7 @@ a client that connects later: it fetches the current state over REST (or the `sn
 10.14). A client that fails a send is dropped.
 
 #### 10.8 Activity State
-Sent on every change of the orchestrator state, of the current activity or of the queued request
+Sent on every change of the orchestrator state, of the current activity, of the target or of the queued request
 (4.3), including cancel and dry runs, and once at daemon start. Same shape as the `get_state` reply
 and `GET /api/activity`. `queued` is the id of the request waiting for the next step boundary (4.3),
 `null` when none: a start or power off that cannot take over at once sets it, the next request replaces
@@ -6305,6 +6355,9 @@ or `stopping`) or is dropped.
 ```
 - `state`: `0` idle, `1` starting, `2` running, `3` stopping; `stateName` is the same as a word.
 - `activity` is `"-1"` when idle; while starting it is still the previous activity.
+- `target` (specified, not implemented yet: capability `activity_target`), only while `state` is `1` or `3`: the activity the Hub is
+  going to, `"-1"` for a power off. When another request takes over a running transition (4.3), the event
+  comes again with the new `target`, also when nothing else in it changed.
 - `ask` and `failed` (4.3a), only while there is something to say: the event is sent when a step
   begins to wait for an answer, when that ends, and when a step ended the transition.
 
@@ -7406,8 +7459,8 @@ it. Only its name still matters to a catalog, through `clashes` (12.2). In
 - **What may change them.** Only the catalog creates them and changes their catalog fields
   (`name`, `type`, `source`, `group`, `area`, `stateSource`, `ha`, `commands`). `device-save` on
   one also takes `icon`, `hideOnRemote`, `hideInDevicesTab`, `powerOnDelay`, `isPowerAlwaysOn`,
-  `powerOnSequence` and `powerOffSequence` (naming the device's own commands), `interDeviceDelay`
-  and `interKeyDelay`. A catalog field in a save is ignored when it equals the stored value and
+  `powerOnSequence` and `powerOffSequence` (naming the device's own commands), `interDeviceDelay`,
+  `interKeyDelay` and `linkedDevices` (3.12). A catalog field in a save is ignored when it equals the stored value and
   refused with `400` when it differs; any other field is ignored, as in 3.2. A new exported device
   gets `powerOnDelay` 0 and `interDeviceDelay` 0. `command-save`, `commands-batch` and
   `command-delete` refuse the commands of a `HomeAssistant` device (`400`).
@@ -8418,3 +8471,7 @@ texts of a Bluetooth `NACK` with its reason word (`no_host`, `link_closed`, `que
 - **`activity_progress` (10.9)** reports a transition step by step; `device_command` reports
   each command, and its `step` names the frame of the same step.
 - **`device_state` (13.5)** says what a device is; `device_command` says what the Hub sent it.
+- **`command_sent`** (specified, not implemented yet) goes to plugins that ask for it only (`docs/PLUGINS.md`, "Events from the Hub").
+  It says that a command went out, at that moment; `device_command` says what came of it, for a
+  `verified` step only when its wait is over. It does not go over the bus: it takes no `seq`, so the
+  other clients see no gap.
