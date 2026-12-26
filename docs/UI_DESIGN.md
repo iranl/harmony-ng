@@ -716,8 +716,8 @@ need USB or SSH and exist only in the desktop app.
 ## 17. Moving from today's apps
 
 1. A new app (Svelte 5, Tauri 2), built by CI from the start and served by the Hub on request;
-   tokens and base components (section 3 to 5, 8); icons instead of emoji. `frontend/` gets no
-   more changes from here.
+   tokens and base components (section 3 to 5, 8); icons instead of emoji. The previous v3 web
+   UI gets no more changes from here (now removed).
 2. Navigation: four tabs, routes, sub-page top bar; today's sections moved as in 6.3 without
    changing what they do.
 3. Remote tab (7.1 to 7.3) with the state strip, More keys, Switch activity, Fix it.
@@ -731,7 +731,7 @@ need USB or SSH and exist only in the desktop app.
 
 The new app is the Hub's default web UI: `/` is redirected to `/app/`. The legacy web UI stays
 at `/index.html` (and at `/` on a Hub without the app) until the new app has every function it
-has, then it and `frontend/` are retired.
+has, then it is retired.
 
 ## 18. Do and don't
 
@@ -756,5 +756,5 @@ has, then it and `frontend/` are retired.
   with one place to edit the web remote and the physical remotes (#848).
 - Signing: Windows (SignPath Foundation offers free signing to open-source projects), macOS and
   iOS (Apple developer account). Until then macOS builds are unsigned and documented.
-- Proposed in #314 (2026-11-30): a new app rather than `frontend/` or the legacy UI; Svelte 5;
+- Proposed in #314 (2026-11-30): a new app rather than the legacy UI or the retired v3 UI; Svelte 5;
   Tauri 2 for desktop and phones; the device tools in a Rust library inside the app.

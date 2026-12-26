@@ -267,20 +267,4 @@ await t.check('legacy UI, Bluetooth page: the PIN box says which code was refuse
   assert.equal(document.getElementById('btPinMsg').textContent, fill(en.bt_pin_required, PS3));
 });
 
-await t.check('new UI, Bluetooth hosts view: the PIN card says which code was refused', async () => {
-  const { api } = await import('../frontend/src/api/index.js');
-  const enNew = (await import('../frontend/src/i18n/en.js')).default;
-  const textOf = async (pin) => {
-    api.getBtStatus = async () => ({ state: 'ready', hosts: [], host: { pairing: true }, pin });
-    const { createView } = await import('../frontend/src/views/setup/bt-hosts.js');
-    const view = createView();
-    for (let i = 0; i < 10; i++) await tick(1);
-    return view.textContent;
-  };
-  const w = await textOf(wrong('wrong_pin'));
-  assert.ok(w.includes(fill(enNew.bt_pin_wrong, PS3)) && !w.includes('0000'), w.slice(0, 200));
-  const d = await textOf(wrong('default_refused'));
-  assert.ok(d.includes(fill(enNew.bt_pin_required, PS3)), d.slice(0, 200));
-});
-
 t.finish();

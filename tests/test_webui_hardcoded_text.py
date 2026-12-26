@@ -456,9 +456,6 @@ def walk(base, sub):
 
 def scan_all():
     hits = []
-    fe = os.path.join(ROOT, 'frontend', 'src')
-    for p in walk(fe, ['views', 'components', 'remote', 'main.js']):
-        hits += js_hits(p, NEW_UI, True)
     la = os.path.join(ROOT, 'android-app', 'src')
     for p in walk(la, ['app', 'remote']):
         hits += js_hits(p, LEGACY, False)

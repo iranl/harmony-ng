@@ -39,185 +39,6 @@ const ctxSelect = editor => [...editor.element.walk()].find(n => n.tagName === '
 
 const t = makeChecker('Web UI number pad of the touchscreen remotes');
 
-// ── New UI (frontend/src/views/setup/remote-buttons.js) ──
-const { store } = await import('../frontend/src/store.js');
-const { createButtonEditor } = await import('../frontend/src/views/setup/remote-buttons.js');
-store.set('activities.list', [{ id: '10', name: 'Watch TV', deviceIds: ['7', '3'] }]);
-
-await t.check('new UI: the pad shows for an activity of a touchscreen remote only', async () => {
-  const editor = createButtonEditor();
-  body.appendChild(editor.element);
-  await editor.load(1);
-  const pad = editor.element.querySelector('.eb-numpad');
-  const ctx = ctxSelect(editor);
-  assert.ok(pad, 'no number pad');
-  assert.equal(pad.style.display, 'none', 'shown without an activity');
-  ctx.value = 'a:10';
-  await ctx.fire('change');
-  assert.equal(pad.style.display, '', 'not shown for the activity');
-  assert.equal(pad.querySelectorAll('[data-key]').length, 12, 'not twelve keys');
-  ctx.value = 'd:3';
-  await ctx.fire('change');
-  assert.equal(pad.style.display, 'none', 'shown for a device');
-  ctx.value = 'a:10';
-  await ctx.fire('change');
-  editor.setScreenless(true);
-  assert.equal(pad.style.display, 'none', 'shown for a remote without a screen');
-  editor.element.remove();
-});
-
-await t.check('new UI: Map automatically binds the free number keys to the device that has them', async () => {
-  const editor = createButtonEditor();
-  body.appendChild(editor.element);
-  await editor.load(1);
-  const ctx = ctxSelect(editor);
-  ctx.value = 'a:10';
-  await ctx.fire('change');
-  await buttonByText(editor.element, 'Map automatically').fire('click');
-  calls = [];
-  await buttonByText(editor.element, 'Save to Hub').fire('click');
-  assert.equal(saves().length, 1, 'not saved');
-  const act = JSON.parse(saves()[0].body).activities['10'];
-  assert.deepEqual(act.Number1, { type: 'command', action: 'device_cmd', deviceId: '3', command: '1' });
-  assert.equal(act.Number0.command, '0');
-  assert.equal(act.NumberEnter.command, 'Enter');
-  assert.equal(act.NumberPlus.command, 'Dash');
-  assert.deepEqual(act.Number5, { type: 'command', action: 'device_cmd', deviceId: '7', command: 'VolumeUp' }, 'a key bound before was changed');
-  editor.element.remove();
-});
-
-await t.check('new UI: Map automatically takes the stock names of the dash and Enter keys', async () => {
-  store.set('activities.list', [{ id: '11', name: 'Cable', deviceIds: ['5'] }, { id: '12', name: 'Sat', deviceIds: ['6'] }]);
-  mapReply = { body: { activities: {}, devices: {} } };
-  const editor = createButtonEditor();
-  body.appendChild(editor.element);
-  await editor.load(1);
-  const ctx = ctxSelect(editor);
-  for (const id of ['11', '12']) {
-    ctx.value = `a:${id}`;
-    await ctx.fire('change');
-    await buttonByText(editor.element, 'Map automatically').fire('click');
-  }
-  calls = [];
-  await buttonByText(editor.element, 'Save to Hub').fire('click');
-  const acts = JSON.parse(saves()[0].body).activities;
-  assert.equal(acts['11'].NumberPlus?.command, ' - ');
-  assert.equal(acts['11'].NumberEnter?.command, '#');
-  assert.equal(acts['12'].NumberPlus?.command, '.');
-  assert.equal(acts['12'].NumberEnter?.command, 'ENT');
-  assert.equal(Object.keys(acts['11']).length, 12, 'not all twelve keys');
-  editor.element.remove();
-  store.set('activities.list', [{ id: '10', name: 'Watch TV', deviceIds: ['7', '3'] }]);
-});
-
-await t.check('new UI: Map automatically binds the device chosen beside it; the default follows the keys bound', async () => {
-  // the TV comes first in the activity and has digits, the cable box is the one the numbers belong to
-  store.set('activities.list', [{ id: '13', name: 'Cable TV', deviceIds: ['3', '5'] }]);
-  mapReply = { body: { activities: {}, devices: {} } };
-  let editor = createButtonEditor();
-  body.appendChild(editor.element);
-  await editor.load(1);
-  let ctx = ctxSelect(editor);
-  ctx.value = 'a:13';
-  await ctx.fire('change');
-  const devSelect = () => [...editor.element.walk()].find(n => n.tagName === 'select' && n.getAttribute('aria-label') === 'Device for the number keys');
-  assert.ok(devSelect(), 'no device select');
-  assert.deepEqual(devSelect().querySelectorAll('option').map(o => o.getAttribute('value')), ['3', '5', '6'], 'not the devices with digits, the activity\'s first');
-  assert.equal(devSelect().value, '3', 'not the first device of the activity');
-  devSelect().value = '5';
-  await devSelect().fire('change');
-  await buttonByText(editor.element, 'Map automatically').fire('click');
-  calls = [];
-  await buttonByText(editor.element, 'Save to Hub').fire('click');
-  const act = JSON.parse(saves()[0].body).activities['13'];
-  assert.ok(NUMPAD_IDS.every(id => act[id]?.deviceId === '5'), 'a key not bound to the chosen device');
-  editor.element.remove();
-  // keys already bound to the cable box: that is the default, and a free key goes to it too
-  mapReply = { body: { activities: { 13: { Number1: { type: 'command', action: 'device_cmd', deviceId: '5', command: '1' },
-    Number2: { type: 'command', action: 'device_cmd', deviceId: '5', command: '2' } } }, devices: {} } };
-  editor = createButtonEditor();
-  body.appendChild(editor.element);
-  await editor.load(1);
-  ctx = ctxSelect(editor);
-  ctx.value = 'a:13';
-  await ctx.fire('change');
-  assert.equal(devSelect().value, '5', 'the default is not the device the keys are bound to');
-  await buttonByText(editor.element, 'Map automatically').fire('click');
-  calls = [];
-  await buttonByText(editor.element, 'Save to Hub').fire('click');
-  assert.equal(JSON.parse(saves()[0].body).activities['13'].NumberPlus?.deviceId, '5', 'the free dash key went to another device');
-  editor.element.remove();
-  store.set('activities.list', [{ id: '10', name: 'Watch TV', deviceIds: ['7', '3'] }]);
-});
-
-await t.check('new UI: the select\'s default reads every shape of a command binding, and again after a reload', async () => {
-  store.set('activities.list', [{ id: '13', name: 'Cable TV', deviceIds: ['3', '5'] }]);
-  const devSelect = editor => [...editor.element.walk()].find(n => n.tagName === 'select' && n.getAttribute('aria-label') === 'Device for the number keys');
-  const tenKeys = shape => Object.fromEntries(DIGITS.map(d => [`Number${d}`, shape(d)]));
-  const shapes = {
-    'device_cmd (legacy Companion editor)': d => ({ type: 'device_cmd', deviceId: '5', command: d }),
-    'action only': d => ({ action: 'device_cmd', deviceId: '5', command: d }),
-    'targetDevice only': d => ({ type: 'command', targetDevice: '5', command: d }),
-  };
-  for (const [name, shape] of Object.entries(shapes)) {
-    mapReply = { body: { activities: { 13: tenKeys(shape) }, devices: {} } };
-    const editor = createButtonEditor();
-    body.appendChild(editor.element);
-    await editor.load(1);
-    const ctx = ctxSelect(editor);
-    ctx.value = 'a:13';
-    await ctx.fire('change');
-    assert.equal(devSelect(editor).value, '5', `${name}: the default is not the device the keys are bound to`);
-    await buttonByText(editor.element, 'Map automatically').fire('click');
-    calls = [];
-    await buttonByText(editor.element, 'Save to Hub').fire('click');
-    assert.equal(JSON.parse(saves()[0].body).activities['13'].NumberPlus?.deviceId, '5', `${name}: the free dash key went to another device`);
-    editor.element.remove();
-  }
-  // the activity open with nothing bound, then the map loaded again with the keys on the cable box
-  mapReply = { body: { activities: {}, devices: {} } };
-  const editor = createButtonEditor();
-  body.appendChild(editor.element);
-  await editor.load(1);
-  const ctx = ctxSelect(editor);
-  ctx.value = 'a:13';
-  await ctx.fire('change');
-  assert.equal(devSelect(editor).value, '3', 'not the first device of the activity');
-  mapReply = { body: { activities: { 13: tenKeys(d => ({ type: 'command', action: 'device_cmd', deviceId: '5', command: d })) }, devices: {} } };
-  await buttonByText(editor.element, 'Revert').fire('click');
-  await new Promise(r => setTimeout(r, 0));
-  assert.equal(devSelect(editor).value, '5', 'the default was not worked out again after the map was loaded again');
-  // the user's choice stays through a refresh of the same activity (a key selected in between)
-  devSelect(editor).value = '3';
-  await devSelect(editor).fire('change');
-  await editor.element.querySelector('.eb-numpad [data-key="Number7"]').fire('click');
-  assert.equal(devSelect(editor).value, '3', 'the choice was dropped at the next refresh');
-  editor.element.remove();
-  store.set('activities.list', [{ id: '10', name: 'Watch TV', deviceIds: ['7', '3'] }]);
-});
-
-await t.check('new UI: of two names for one key the first of the list wins', async () => {
-  // "#" and "Enter" both name Enter, "*" and "-" both the dash key: the list takes Enter and "-"
-  DEVICES.push({ id: '8', name: 'Box two names', commands: [...DIGITS, '#', 'Enter', '*', '-'].map(name => ({ name })) });
-  store.set('activities.list', [{ id: '14', name: 'Two names', deviceIds: ['8'] }]);
-  mapReply = { body: { activities: {}, devices: {} } };
-  const editor = createButtonEditor();
-  body.appendChild(editor.element);
-  await editor.load(1);
-  const ctx = ctxSelect(editor);
-  ctx.value = 'a:14';
-  await ctx.fire('change');
-  await buttonByText(editor.element, 'Map automatically').fire('click');
-  calls = [];
-  await buttonByText(editor.element, 'Save to Hub').fire('click');
-  const act = JSON.parse(saves()[0].body).activities['14'];
-  assert.equal(act.NumberEnter?.command, 'Enter');
-  assert.equal(act.NumberPlus?.command, '-');
-  editor.element.remove();
-  DEVICES.pop();
-  store.set('activities.list', [{ id: '10', name: 'Watch TV', deviceIds: ['7', '3'] }]);
-});
-
 // ── Legacy UI (android-app/src/app/app_remotes_screen.js) ──
 const { HarmonyAppRemotesScreen } = await import('../android-app/src/app/app_remotes_screen.js');
 
@@ -329,16 +150,14 @@ await t.check('legacy UI: in Off / Idle a touch remote has no Auto-Map Number Ke
   assert.equal(row.style.display, '', 'the row is hidden for a remote with number keys');
 });
 
-await t.check('both UIs: the dash key of the pad has one name in every language', async () => {
+await t.check('legacy UI: the dash key of the pad has one name in every language', async () => {
   const { readFileSync } = await import('node:fs');
   const html = readFileSync(new URL('../android-app/index.html', import.meta.url), 'utf8');
   const panel = html.slice(html.indexOf('id="remoteNumpadPanel"'), html.indexOf('id="remoteScreenViewBar"'));
   assert.match(panel, /data-btn="NumberPlus" title="Dash \(-\)" data-i18n-title="numpad_dash_title">-</);
   for (const lang of ['en', 'de', 'es', 'fr', 'it', 'nl', 'nb', 'nn']) {
     const legacy = (await import(`../android-app/src/i18n/${lang}.js`)).default;
-    const fresh = (await import(`../frontend/src/i18n/${lang}.js`)).default;
     assert.ok(legacy.numpad_dash_title, `${lang}: no numpad_dash_title`);
-    assert.equal(legacy.numpad_dash_title, fresh.rkey_number_dash, lang);
   }
 });
 

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 
 // The remote screen renderer and its themes sit unhashed in public/assets, which the Hub serves as immutable;
-// the app imports it with this content hash so each new renderer reaches the browser (as in frontend/)
+// the app imports it with this content hash so each new renderer reaches the browser
 const rendererHash = createHash('sha256');
 const themeFiles = existsSync('public/assets/themes') ? readdirSync('public/assets/themes').sort().map(f => `themes/${f}`) : [];
 ['remote_preview.js', 'remote_render.js', 'remote_render.wasm', ...themeFiles]

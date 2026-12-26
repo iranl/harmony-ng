@@ -137,7 +137,7 @@ class EnsureNodeModulesTest(unittest.TestCase):
         with mock.patch.object(build_webui.subprocess, "run", side_effect=npm), \
              mock.patch.object(build_webui.shutil, "which", return_value=None), \
              contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            build_webui.build_webui("legacy", pathlib.Path(self.tmp.name))
+            build_webui.build_webui(pathlib.Path(self.tmp.name))
         self.assertEqual(npm.calls, [["ci"], ["run", "build"]])
 
     def test_build_webui_stops_when_install_fails(self):
@@ -146,7 +146,7 @@ class EnsureNodeModulesTest(unittest.TestCase):
         with mock.patch.object(build_webui.subprocess, "run", side_effect=npm), \
              mock.patch.object(build_webui.shutil, "which", return_value=None), \
              contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            self.assertFalse(build_webui.build_webui("legacy", pathlib.Path(self.tmp.name)))
+            self.assertFalse(build_webui.build_webui(pathlib.Path(self.tmp.name)))
         self.assertEqual(npm.calls, [["ci"]])
 
 

@@ -1,8 +1,8 @@
 name: App UI
 
 # The new Svelte app (roadmap task 5.2). Runs when the app, the recorded contracts, a source its
-# tests compare it with (key names, time zones, icons, the old Setup sections) or this workflow
-# change. app-release.yml calls it on a ui-v* tag and publishes the app it built.
+# tests compare it with (key names, time zones, icons) or this workflow change. app-release.yml
+# calls it on a ui-v* tag and publishes the app it built.
 on:
   push:
     branches: [ main ]
@@ -10,7 +10,6 @@ on:
       - 'app/ui/**'
       - 'tests/fixtures/ha/**'
       # what its tests compare it with (tests/test_ci_workflow_paths.py keeps this list whole)
-      - 'frontend/src/views/setup/index.js'
       - 'payload/source/cmd_class.h'
       - 'payload/source/hub_btstack/bt_hid.c'
       - 'payload/source/hub_btstack/bt_remote.c'

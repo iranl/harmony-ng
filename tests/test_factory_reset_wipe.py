@@ -435,8 +435,6 @@ class WebUiText(unittest.TestCase):
             for key in keys:
                 self.assertRegex(text, rf'\n    "{key}": "', f"{key} missing in {lang}")
             self.assertNotIn('"configs_are_safe"', text)
-            front = (REPO_DIR / "frontend" / "src" / "i18n" / f"{lang}.js").read_text()
-            self.assertNotIn('"configs_are_safe"', front, "no unused promise left in the new UI either")
 
 
 class OneScript(unittest.TestCase):

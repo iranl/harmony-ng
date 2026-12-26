@@ -426,9 +426,8 @@ const RF_DPAD: [&[&str]; 5] = [
 ];
 const RF_COLOURS: [&[&str]; 4] = [&["Red"], &["Green"], &["Yellow"], &["Blue"]];
 
-/// A point of the Elite's front as the web UI's key editor traced it from a photo
-/// (`frontend/src/views/setup/remote-buttons.js`: its body is 560 wide with its corner at
-/// (40, 10)), in this drawing's units.
+/// A point of the Elite's front as the retired v3 key editor traced it from a photo
+/// (its body is 560 wide with its corner at (40, 10)), in this drawing's units.
 fn traced(x: f32, y: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
     const S: f32 = 5.6;
     ((x - 40.0) / S, (y - 10.0) / S, w / S, h / S)

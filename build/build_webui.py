@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Build Web UI static assets and gzip compress for embedded HTTP delivery.
 
-The web UI chosen with --ui goes to payload/www (served at /), and the new app (app/ui) to
-payload/www/app (served at /app/, where the Hub sends /). --app-only builds just the new
-app: the release and development builds build the legacy web UI with their own steps.
+The legacy web UI (android-app) goes to payload/www (served at /index.html), and the new app
+(app/ui) to payload/www/app (served at /app/, where the Hub sends /). --app-only builds just the
+new app: the release and development builds build the legacy web UI with their own steps.
 
 Usage:
-    python build/build_webui.py [--ui legacy|new]
+    python build/build_webui.py
     python build/build_webui.py --app-only
 """
 
@@ -138,7 +138,7 @@ def sync_dist_to_www(dist_dir: pathlib.Path, www_dir: pathlib.Path, repo_root: p
 
 def run_vite_build(app_dir: pathlib.Path) -> bool:
     """`npm run build` in app_dir; False when it failed (sync_dist_to_www checks its output)."""
-    print(f"[*] Compiling frontend bundle with Vite in {app_dir.name}...")
+    print(f"[*] Compiling web UI bundle with Vite in {app_dir.name}...")
     res = subprocess.run([npm_command(), "run", "build"], cwd=app_dir)
     if res.returncode != 0:
         print(f"[-] Vite build failed in {app_dir.name} (exit code {res.returncode})", file=sys.stderr)
@@ -169,13 +169,12 @@ def build_ui(app_dir: pathlib.Path, www_dir: pathlib.Path, repo_root: pathlib.Pa
             and sync_dist_to_www(app_dir / "dist", www_dir, repo_root, favicon=favicon))
 
 
-def build_webui(ui: str = "legacy", repo_root: pathlib.Path | None = None) -> bool:
+def build_webui(repo_root: pathlib.Path | None = None) -> bool:
     if repo_root is None:
         repo_root = pathlib.Path(__file__).resolve().parent.parent
 
-    is_legacy = ui in ("legacy", "old", "android-app")
-    app_dir = repo_root / ("android-app" if is_legacy else "frontend")
-    ui_label = "Legacy WebUI (android-app)" if is_legacy else "New Modular WebUI v3 (frontend)"
+    app_dir = repo_root / "android-app"
+    ui_label = "Legacy WebUI (android-app)"
     www_dir = repo_root / "payload" / "www"
 
     print("============================================================")
@@ -197,12 +196,6 @@ def build_webui(ui: str = "legacy", repo_root: pathlib.Path | None = None) -> bo
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build and package WebUI static assets")
-    parser.add_argument(
-        "--ui",
-        choices=["legacy", "new", "v3", "frontend", "old", "android-app"],
-        default="legacy",
-        help="Choice of Web UI to build (default: legacy)",
-    )
     parser.add_argument("--app-only", action="store_true",
                         help="Build only the new app (app/ui) into payload/www/app")
     args = parser.parse_args()
@@ -210,7 +203,7 @@ def main() -> None:
         repo_root = pathlib.Path(__file__).resolve().parent.parent
         success = build_app(repo_root / "payload" / "www", repo_root)
     else:
-        success = build_webui(ui=args.ui)
+        success = build_webui()
     sys.exit(0 if success else 1)
 
 

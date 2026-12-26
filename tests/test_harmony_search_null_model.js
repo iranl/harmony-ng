@@ -26,7 +26,7 @@ function loadSearchFn(relPath) {
 }
 
 async function runTests() {
-  const targets = ['android-app/src/irdb.js', 'frontend/src/utils/irdb.js'];
+  const targets = ['android-app/src/irdb.js'];
 
   for (const relPath of targets) {
     const searchHarmonyModels = loadSearchFn(relPath);
@@ -54,7 +54,7 @@ async function runTests() {
     assert.strictEqual(ps5Res[0].m, 'PlayStation 5');
   }
 
-  console.log('✓ All harmony search null model tests passed for android-app and frontend.');
+  console.log('✓ All harmony search null model tests passed for android-app.');
 }
 
 await runTests();

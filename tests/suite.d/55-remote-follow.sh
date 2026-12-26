@@ -1,4 +1,4 @@
-# hub_rf key fallback to another activity's mapping (and the web editor's preview of it); the
+# hub_rf key fallback to another activity's mapping; the
 # remote follows a Hub activity change only on its home and activity screens; no raw touch I2C
 
 # A key the current activity does not map: "-1", "default", then only the single activity of a map
@@ -42,7 +42,6 @@ python3 "$SCRIPT_DIR/test_activity_keys_ha.py"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_loopback_links" \
     "$SCRIPT_DIR/test_rf_loopback.c" "$REPO_ROOT/payload/source/rf_state.c" "$REPO_ROOT/payload/source/rf_api.c" \
     "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm
-if command -v node >/dev/null 2>&1; then node "$SCRIPT_DIR/test_frontend_key_fallback.mjs"; else echo "    (node not found, test_frontend_key_fallback.mjs skipped)"; fi
 
 # The remote follows a Hub activity change only on home and activity screens; Settings, pairing
 # and the device browser stay, and a switch started on the remote ends on its target screen

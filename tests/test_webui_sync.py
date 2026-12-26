@@ -89,7 +89,7 @@ class WebuiSync(unittest.TestCase):
              mock.patch.object(build_webui, "ensure_node_modules", return_value=True), \
              mock.patch.object(build_webui, "run_vite_build", return_value=True) as vite, \
              contextlib.redirect_stdout(io.StringIO()):
-            self.assertTrue(build_webui.build_webui("legacy", repo_root=self.root))
+            self.assertTrue(build_webui.build_webui(repo_root=self.root))
         self.assertEqual([c.args[0] for c in vite.call_args_list], [legacy, app])
         self.assertEqual(self.files(), ["app/assets/index-app.js.gz", "app/index.html.gz",
                                         "assets/index-new.js.gz", "index.html.gz"])
@@ -102,7 +102,7 @@ class WebuiSync(unittest.TestCase):
              mock.patch.object(build_webui, "ensure_node_modules", return_value=True), \
              mock.patch.object(build_webui, "run_vite_build", side_effect=[True, False]), \
              contextlib.redirect_stdout(io.StringIO()):
-            self.assertFalse(build_webui.build_webui("legacy", repo_root=self.root))
+            self.assertFalse(build_webui.build_webui(repo_root=self.root))
 
     def test_failed_new_app_build_leaves_no_app(self):
         """A failed gzip leaves the app's raw files: a deploy would upload them"""

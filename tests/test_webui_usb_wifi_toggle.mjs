@@ -41,65 +41,6 @@ const realError = console.error, realWarn = console.warn;
 const quiet = () => { console.error = console.warn = () => {}; };
 const loud = () => { console.error = realError; console.warn = realWarn; };
 
-// ---- new web UI (frontend/)
-const { createView } = await import('../frontend/src/views/setup/network.js');
-
-async function drawNew() {
-  quiet();
-  const view = createView();
-  body.appendChild(view);
-  await tick(20);
-  loud();
-  const toggle = [...view.walk()].find(n => n.id === 'usb-wifi-setup-toggle');
-  return { view, toggle };
-}
-
-async function flip(toggle, on) {
-  toggle.checked = on;
-  quiet();
-  await toggle.fire('change');
-  await tick(20);
-  loud();
-}
-
-await check.check('new UI: switch disabled when the stored value cannot be read', async () => {
-  statusReply = null;
-  const { toggle } = await drawNew();
-  assert.ok(toggle, 'switch drawn');
-  assert.equal(toggle.disabled, true);
-});
-
-await check.check('new UI: switch shows the stored value and turning it off keeps the Ethernet settings', async () => {
-  statusReply = STORED;
-  posts.length = 0;
-  const { toggle } = await drawNew();
-  assert.equal(toggle.disabled, false);
-  assert.equal(toggle.checked, true);
-  await flip(toggle, false);
-  assert.equal(posts.length, 1, 'one save');
-  const b = posts[0].body;
-  assert.equal(b.get('usb_wifi_setup'), '0');
-  assert.equal(b.get('apply'), 'save');
-  assert.equal(b.get('eth_mode'), 'static');
-  assert.equal(b.get('eth_ip'), '192.168.1.20');
-  assert.equal(b.get('eth_gateway'), '192.168.1.1');
-  assert.equal(b.get('eth_dns'), '1.1.1.1');
-  assert.equal(b.get('eth_enabled'), '1');
-  assert.equal(b.get('eth_fallback_wifi'), '1');
-});
-
-await check.check('new UI: a refused save puts the switch back', async () => {
-  statusReply = STORED;
-  posts.length = 0;
-  saveStatus = 400;
-  const { toggle } = await drawNew();
-  await flip(toggle, false);
-  saveStatus = 200;
-  assert.equal(posts.length, 1);
-  assert.equal(toggle.checked, true, 'back on after the refusal');
-  assert.equal(toggle.disabled, false);
-});
-
 // ---- legacy web UI (android-app/): the switch is part of the Ethernet form
 const { HarmonyAppSettingsSystem } = await import('../android-app/src/app/app_settings_system.js');
 
@@ -310,10 +251,8 @@ await check.check('legacy UI: the adapter block is hidden and not sent after a v
   assert.equal(toggle.dataset.loaded, '');
 });
 
-await check.check('both API clients pass on whether the adapter is in use', async () => {
+await check.check('API client passes on whether the adapter is in use', async () => {
   statusReply = V4;
-  const { api } = await import('../frontend/src/api/index.js');
-  assert.equal((await api.getNetworkStatus()).wifi_usb_adapter, true, 'new UI client');
   const { HarmonyClient } = await import('../android-app/src/api.js');
   const legacy = new HarmonyClient({ ip: '192.168.1.20', port: 8089 });
   assert.equal((await legacy.getNetworkStatus()).wifi_usb_adapter, true, 'legacy client');

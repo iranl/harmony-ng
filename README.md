@@ -366,7 +366,6 @@ A busy controller can drop a keystroke. The Hub never queues typing for reconnec
 │   ├── installer/          # Graphical Hub installer (Tauri): the installer app of the release
 │   └── mcp/                # hng-mcp: local MCP server for AI agents
 ├── android-app/            # Legacy web UI (at /index.html) & Android Capacitor project
-├── frontend/               # Second web UI (frozen, see ROADMAP phase 5)
 ├── build/                  # Cross-compilation toolchains, build, and deploy scripts
 │   ├── kernel6/            # Linux 6.18 LTS port: Device Tree, drivers, config, scripts
 │   │   ├── ar9330_logitech_harmony-hub.dts # Hub Device Tree source
@@ -505,7 +504,7 @@ Deploy to Hub over SSH:
 ```bash
 python build/deploy_hub.py <HUB_IP>
 ```
-Options: `--ui legacy|new` (the web UI at `/index.html`: `android-app/`, the default, or `frontend/`; the web app at `/app/` is built and deployed with either; when its build fails, the deploy goes on without it and removes the Hub's `/app/`, so the Hub opens the legacy web UI), `--webui-only`, `--reboot` (default is a hot restart), `--dry-run` / `-n` (reports what would change), `--no-backup`, `--stage-remote-ota`, `--dev-btstack` (installs `build/output/hub_btstack_dev`, the Bluetooth daemon with BTstack info logs; from a git checkout only), `--key <private key>`, `--user` and `--skip-kernel-check`.
+Options: `--webui-only`, `--reboot` (default is a hot restart), `--dry-run` / `-n` (reports what would change), `--no-backup`, `--stage-remote-ota`, `--dev-btstack` (installs `build/output/hub_btstack_dev`, the Bluetooth daemon with BTstack info logs; from a git checkout only), `--key <private key>`, `--user` and `--skip-kernel-check`. The deploy builds both the legacy web UI (`android-app/`, served at `/index.html`) and the web app (`app/ui/`, served at `/app/`); when the web app build fails, the deploy goes on without it and removes the Hub's `/app/`, so the Hub opens the legacy web UI.
 
 `deploy_hub.py` does not deploy to a Hub on the stock kernel: it offers to run `tools/install_kernel6.py` first. It compares the Hub's kernel and root file system with the local images (`--skip-kernel-check` skips that).
 

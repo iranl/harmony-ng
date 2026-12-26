@@ -74,70 +74,7 @@ const toCheck = {
   console.log('    ok   legacy dialog: own account left out, Delete per item, Keep all closes');
 }
 
-// New UI
-{
-  const { showSwitchCheck } = await import('../frontend/src/components/hub-decisions.js');
-  const calls = [];
-  const api = {
-    deleteUser: async (u) => { calls.push(`user ${u}`); },
-    deleteToken: async (id) => { calls.push(`token ${id}`); throw notFound(); },
-  };
-  const modal = showSwitchCheck(api, toCheck);
-  const labels = [...body.walk()].map(n => n.textContent).filter(s => /^(Account|Access token): /.test(s));
-  assert.deepEqual(labels, ['Account: ghost (admin)', 'Access token: ghost token (admin, ghost)', 'Access token: HA (user)'],
-    'new UI: the account logged in is not listed');
-  const dels = [...body.walk()].filter(n => n.textContent === 'Delete');
-  await dels[1].click();
-  assert.deepEqual(calls, ['token tok_ghost']);
-  assert.equal([...body.walk()].filter(n => n.textContent === 'Delete').length, 2, 'new UI: a 404 counts as deleted');
-  await findText(body, 'Keep all').click();
-  assert.equal(calls.length, 1, 'new UI: Keep all sends nothing');
-  assert.ok(modal && typeof modal.close === 'function');
-  assert.equal(showSwitchCheck(api, { users: [{ username: 'owner', role: 'admin' }], tokens: [] }), null,
-    'new UI: nothing to show when only the own account is listed');
-  console.log('    ok   new UI dialog: own account left out, Delete per item, Keep all closes');
-}
-// New UI flow: restore -> reply with to_check -> list kept in sessionStorage -> names only while
-// nobody is logged in (the import ended every session), nothing for a user-role login, the full
-// dialog once an admin is logged in (after the Users page login reloads the page)
-{
-  const session = {};
-  globalThis.sessionStorage = { getItem: k => session[k] ?? null, setItem: (k, v) => { session[k] = String(v); }, removeItem: k => { delete session[k]; } };
-  const target = new EventTarget();
-  globalThis.window = { addEventListener: (...a) => target.addEventListener(...a), dispatchEvent: (e) => target.dispatchEvent(e) };
-  let who = { authenticated: false };
-  const sent = [];
-  const client = {
-    postJson: async (path, body) => { sent.push([path, body.target]); return { ok: true, auth_enabled: true, to_check: toCheck }; },
-    request: async (path) => { if (path === '/api/auth/me') return who; throw new Error('unexpected ' + path); },
-  };
-  const { createSystemApi } = await import('../frontend/src/api/system.js');
-  const sys = createSystemApi(client);
-  const api = { ...sys, deleteUser: async () => {}, deleteToken: async () => {} };
-  const { installSwitchCheck, showPendingSwitchCheck } = await import('../frontend/src/components/hub-decisions.js');
-  const deletes = () => [...body.walk()].filter(n => n.textContent === 'Delete').length;
-  const clear = () => { body.children = []; };
-  clear();
-  installSwitchCheck(api);
-  await sys.restoreBackup('all', '{"users": {}}', false);
-  await new Promise(r => globalThis.setImmediate ? setImmediate(r) : r());
-  await new Promise(r => setImmediate(r));
-  assert.deepEqual(sent, [['/import', 'bundle']], 'new UI: the restore sends target bundle');
-  assert.ok(session.harmony_auth_switch_check, 'new UI: the list is kept for after the login');
-  assert.ok(findText(body, 'Account: ghost (admin)') && deletes() === 0, 'new UI: no login yet: names only, no Delete');
-  clear();
-  who = { authenticated: true, role: 'user' };
-  assert.equal(await showPendingSwitchCheck(api), null, 'new UI: a user-role login gets nothing');
-  assert.ok(session.harmony_auth_switch_check, 'new UI: the list waits for an admin');
-  who = { authenticated: true, role: 'admin' };
-  await showPendingSwitchCheck(api);  // as installSwitchCheck does after the login reload
-  assert.equal(deletes(), 3, 'new UI: an admin gets the dialog with Delete');
-  assert.equal(session.harmony_auth_switch_check, undefined, 'new UI: shown once');
-  clear();
-  assert.equal(await showPendingSwitchCheck(api), null, 'new UI: not again after that');
-  console.log('    ok   new UI flow: restore, list kept, names only before the login, dialog for an admin');
-}
-// "Device in use" (409 "users" of a refused device delete) as text people can read, both UIs
+// "Device in use" (409 "users" of a refused device delete) as text people can read
 {
   const users = [
     { type: 'activity', id: '1', name: 'Shield TV', fields: ['deviceIds', 'startSequence'] },
@@ -155,21 +92,12 @@ const toCheck = {
     'Bluetooth remote: 2 keys in the default page',
   ];
   const legacy = await import('../android-app/src/app/decision_dialogs.js');
-  const fresh = await import('../frontend/src/components/hub-decisions.js');
   assert.deepEqual(legacy.deviceUsersLines(users), expected, 'legacy: readable lines');
-  assert.deepEqual(fresh.deviceUsersLines(users), expected, 'new UI: readable lines');
   const text = legacy.deviceUsersText(users);
   assert.ok(text.startsWith('This device is still used:\n') && text.endsWith('Remove the device from these first, then delete it.'),
     'legacy: intro and hint around the lines');
   assert.ok(!/activities\/|deviceIds|startSequence/.test(text), 'legacy: no raw paths or field names');
-  const older = [{ type: 'remote_map', slot: 2, count: 3, keys: ['activities/2/A'] }];
-  assert.deepEqual(fresh.deviceUsersLines(older), ['Remote slot 2: 3 keys'], 'a Hub without groups: the count');
-  body.children = [];
-  fresh.showDeviceInUse(Object.assign(new Error('Device is in use'), { status: 409, data: { users } }));
-  const shown = [...body.walk()].map(n => n.textContent);
-  assert.ok(shown.includes('This device is still used:') && expected.every(l => shown.includes(l)) && !shown.includes('Device is in use'),
-    'new UI: the dialog shows the readable lines');
-  console.log('    ok   device in use: readable lines in both UIs');
+  console.log('    ok   device in use: readable lines in legacy UI');
 }
 console.log('    all passed');
 process.exit(0);

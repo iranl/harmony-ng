@@ -1,8 +1,8 @@
-// frontend/scripts/i18n-check.js fails on: a translation that loses, adds or repeats a
+// android-app/scripts/i18n-check.js fails on: a translation that loses, adds or repeats a
 // {placeholder}; a key missing in one language file; a key asked for through tf(), tfHtml(), ui.t() or
 // t(cond ? 'a' : 'b') that does not exist; a call whose values do not match the {placeholders} of the
 // English text; a machine-translated.json entry naming an unknown key.
-// Works on a copy of the new UI's language files in a temporary folder: no browser, no Hub.
+// Works on a copy of the legacy UI's language files in a temporary folder: no browser, no Hub.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -12,13 +12,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeChecker } from './webui_fake_dom.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const checker = join(root, 'frontend/scripts/i18n-check.js');
+const checker = join(root, 'android-app/scripts/i18n-check.js');
 const t = makeChecker('i18n checker');
 
 function makeApp() {
   const dir = mkdtempSync(join(tmpdir(), 'hng-i18n-'));
   mkdirSync(join(dir, 'src'));
-  cpSync(join(root, 'frontend/src/i18n'), join(dir, 'src/i18n'), { recursive: true });
+  cpSync(join(root, 'android-app/src/i18n'), join(dir, 'src/i18n'), { recursive: true });
   return dir;
 }
 function run(dir) {

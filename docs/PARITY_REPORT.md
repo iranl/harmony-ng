@@ -1,6 +1,6 @@
 # New app parity report
 
-Roadmap task 5.10 retires the legacy web UI (`android-app/`) and `frontend/` once the new app
+Roadmap task 5.10 retires the legacy web UI (`android-app/`) and the retired v3 UI once the new app
 (`app/ui`) has every function of [`UI_INVENTORY.md`](UI_INVENTORY.md). This report is the part of
 that check that code and CI can do: for each row, the PR that brought it, the automated test that
 proves it and how strong that proof is; the cross-cutting sections of the inventory; the design
@@ -39,7 +39,7 @@ and #599 adds row 18.10. 265 rows, 255 ticked.
   opening the tab, typing and confirmation dialogs do not count; a passive display counts 0.
 - **Cross-cutting sections.** Every path the legacy UI calls (`android-app/src`,
   `android-app/index.html`: 94 paths) was looked up in `app/ui` code and tests; the
-  `frontend/` sources of section 21 were compared with the new screens; each bug of section 22
+  the retired v3 UI sources of section 21 were compared with the new screens; each bug of section 22
   and each dead item of section 23 was checked in `app/ui`; every export of `app/ui/src` was
   checked for a caller.
 - **Journeys and latency.** The full e2e suite (333 tests) was run as it is, then again with
@@ -373,9 +373,9 @@ replaced by a route that `docs/API.md` documents as the same route or its succes
 | `/ir/new-device`, `/ir/device`, `/ir/device-mqtt`, `/ir/device-power`, `/ir/command`, `/ir/delete-device`, `/ir/delete-command`, `/bt/delete-command` | `/api/device-save`, `/api/command-save`, `/api/device-delete`, `/api/command-delete` (`docs/API.md` documents each legacy path as their alias) | `devices.test.ts`, `commands.test.ts`, `BtKeyboardScreen.svelte.test.ts` |
 | `/api/icons/archive` | not used: the icon pack cache is row 16.20, open | – |
 
-The `frontend/` client methods the section lists are all reached through these routes.
+The retired v3 UI client methods the section lists are all reached through these routes.
 
-### 21. Only in `frontend/`
+### 21. Only in the retired v3 UI
 
 | Function | Status | PR | Test |
 |---|---|---|---|
@@ -396,11 +396,11 @@ None is reproduced, and each has a test:
 | Power Off card's Turn off throws | the entry calls the activity control | `ActivitiesScreen.test.ts` › turns off the running activity from its own row and from Power Off (mutation caught); e2e `activities.spec.ts` |
 | `#curDevBtHost` always `undefined` | the host is linked at once with `/api/bt-link-device`; the save has no host field | `DeviceSettingsScreen.test.ts` › shows the linked host, and links the device to another paired host |
 | Hub id backup: `/export/hub-id` 404, `hub_id` import 400 | no Hub id target; it travels in the full bundle | `backup.test.ts` › offers no Hub id target, which the Hub does not have (mutation caught) |
-| `frontend/` "Export Remotes" asks for `/export/remotes` | only the nine targets the Hub has | `BackupScreen.test.ts` › downloads each backup under the Hub file name… |
+| the retired v3 UI "Export Remotes" asks for `/export/remotes` | only the nine targets the Hub has | `BackupScreen.test.ts` › downloads each backup under the Hub file name… |
 
 ### 23. Dead code
 
-Nothing listed was ported: no Bulk IR lab of `app_lab.js` (the IR Lab comes from `frontend/`),
+Nothing listed was ported: no Bulk IR lab of `app_lab.js` (the IR Lab comes from the retired v3 UI),
 none of the compatibility elements, none of the handlers for missing ids, no `firmware` target.
 Of the client methods with no legacy caller, the new app has `cancelActivity` (used: 2.2.02) and
 its own `sendDeviceCommand` (used by every command send), not the legacy one. Every export under

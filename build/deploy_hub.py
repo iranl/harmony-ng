@@ -300,7 +300,6 @@ class HubDeployer:
         hub_host: str,
         hub_user: str = "root",
         ssh_key: str | None = None,
-        ui_choice: str = "legacy",
         webui_only: bool = False,
         reboot_hub: bool = False,
         dry_run: bool = False,
@@ -319,7 +318,6 @@ class HubDeployer:
         self.hub_user = hub_user
         self.ssh_key = ssh_key or find_default_ssh_key()
         self.session: ssh_session.Session | None = None   # run_ssh's one login (tools/ssh_session.py)
-        self.ui_choice = "legacy" if ui_choice in ("legacy", "old", "android-app") else "new"
         self.webui_only = webui_only
         self.reboot_hub = reboot_hub
         self.dry_run = dry_run
@@ -839,12 +837,12 @@ class HubDeployer:
         new app (www/app) only warns when it fails: a web UI deployed without the app removes the
         Hub's (deploy_webui_files), and the Hub then serves the legacy web UI at / again. False when the web UI
         build failed."""
-        if self.www_dir != self.repo_root / "payload" / "www" or not (self.repo_root / "frontend").is_dir():
+        if self.www_dir != self.repo_root / "payload" / "www" or not (self.repo_root / "android-app").is_dir():
             return True
         if self.dry_run:
-            print(f"    [dry-run] would build web UI ({self.ui_choice}) first; comparison below uses files currently in payload/www")
+            print("    [dry-run] would build web UI first; comparison below uses files currently in payload/www")
             return True
-        ui_src_dir = self.repo_root / ("android-app" if self.ui_choice == "legacy" else "frontend")
+        ui_src_dir = self.repo_root / "android-app"
         # One copy of the build steps for build_webui.py and this tool (same folder)
         sys.path.insert(0, str(self.script_dir))
         import build_webui
@@ -1942,7 +1940,7 @@ class HubDeployer:
             self.query_remote_hashes(f"{www_dir_paths('/*')} /cache/icons.tar.gz")
 
         # 4. Deploy WebUI to /cache/www/ (built before the Hub was touched: build_web)
-        print(f"[4/5] Syncing WebUI ({self.ui_choice}) to /cache/www/ (MD5 check)...")
+        print("[4/5] Syncing WebUI to /cache/www/ (MD5 check)...")
         if not self.dry_run:
             self.run_ssh(
                 "mkdir -p /cache/www/assets 2>/dev/null; rm -rf /cache/www/assets/icons 2>/dev/null; "
@@ -1985,14 +1983,6 @@ def main() -> None:
     parser.add_argument("--host", "-H", dest="flag_host", help="Harmony Hub IP or hostname (alternative)")
     parser.add_argument("--user", default="root", help="SSH username (default: root)")
     parser.add_argument("--key", "-k", help="Path to SSH private key")
-    parser.add_argument(
-        "--ui",
-        choices=["legacy", "new", "v3", "frontend", "old", "android-app"],
-        default="legacy",
-        help="Choice of Web UI: 'legacy' (android-app) or 'new' (frontend v3) (default: legacy)",
-    )
-    parser.add_argument("--ui-legacy", "--legacy-ui", "--old-ui", action="store_true", help="Alias for --ui=legacy")
-    parser.add_argument("--ui-new", "--new-ui", action="store_true", help="Alias for --ui=new")
     parser.add_argument("--webui-only", "--ui-only", action="store_true", help="Deploy Web UI assets only to /cache/www (no service restart: served at once)")
     parser.add_argument("--reboot", action="store_true", help="Reboot Hub safely after deployment (default: hot restart)")
     parser.add_argument("--dry-run", "-n", action="store_true", help="Read Hub state and report changes without modifying Hub")
@@ -2036,19 +2026,10 @@ def main() -> None:
     if args.reset_host_key:
         ssh_hostkeys.reset_host(target_host)
 
-    ui_choice = "legacy"
-    if args.ui_new:
-        ui_choice = "new"
-    elif args.ui_legacy:
-        ui_choice = "legacy"
-    else:
-        ui_choice = args.ui
-
     deployer = HubDeployer(
         hub_host=target_host,
         hub_user=args.user,
         ssh_key=args.key,
-        ui_choice=ui_choice,
         webui_only=args.webui_only,
         reboot_hub=args.reboot,
         dry_run=args.dry_run,

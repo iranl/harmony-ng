@@ -28,8 +28,8 @@ build_test -Wall -Wextra -Wno-format-truncation -O1 -g -fsanitize=address,undefi
 # test running at the same time would see: run the suite under /tmp/hng_suite.lock as usual (not
 # taken here: the suite may hold it).
 python3 "$SCRIPT_DIR/test_bt_forget_host.py"
-# the Forget button's API call and texts in both web UIs
-if command -v node >/dev/null 2>&1; then node "$SCRIPT_DIR/test_frontend_bt_forget.mjs"; else echo "    (node not found, test_frontend_bt_forget.mjs skipped)"; fi
+# the Forget button's API call and texts in the legacy web UI
+if command -v node >/dev/null 2>&1; then node "$SCRIPT_DIR/test_webui_bt_forget.mjs"; else echo "    (node not found, test_webui_bt_forget.mjs skipped)"; fi
 # how hub_daemon hands commands to hub_btstack: socket only for host_forget (-1 when nobody listens),
 # socket or command file for the others
 build_test -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$REPO_ROOT/payload/source" \
