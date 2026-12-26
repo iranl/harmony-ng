@@ -420,7 +420,17 @@
     "script.backup.skipped_none",
     "script.error.recovery_not_hub",
     "script.hint.recovery_not_hub",
-    "script.kernel6.uboot_ng_refused"
+    "script.kernel6.uboot_ng_refused",
+    "recovery.remote",
+    "done.recovery_remote_title",
+    "done.recovery_remote_hint",
+    "script.detect.recovery_remote",
+    "script.kernel6.recovery_linux",
+    "script.kernel6.recovery_remote_done",
+    "script.verify.recovery_remote_starting",
+    "script.verify.recovery_remote_done",
+    "script.error.recovery_remote_no_start",
+    "script.hint.recovery_remote_no_start"
   ],
   "es": [
     "start.title",
@@ -842,7 +852,17 @@
     "script.backup.skipped_none",
     "script.error.recovery_not_hub",
     "script.hint.recovery_not_hub",
-    "script.kernel6.uboot_ng_refused"
+    "script.kernel6.uboot_ng_refused",
+    "recovery.remote",
+    "done.recovery_remote_title",
+    "done.recovery_remote_hint",
+    "script.detect.recovery_remote",
+    "script.kernel6.recovery_linux",
+    "script.kernel6.recovery_remote_done",
+    "script.verify.recovery_remote_starting",
+    "script.verify.recovery_remote_done",
+    "script.error.recovery_remote_no_start",
+    "script.hint.recovery_remote_no_start"
   ],
   "fr": [
     "start.title",
@@ -1264,7 +1284,17 @@
     "script.backup.skipped_none",
     "script.error.recovery_not_hub",
     "script.hint.recovery_not_hub",
-    "script.kernel6.uboot_ng_refused"
+    "script.kernel6.uboot_ng_refused",
+    "recovery.remote",
+    "done.recovery_remote_title",
+    "done.recovery_remote_hint",
+    "script.detect.recovery_remote",
+    "script.kernel6.recovery_linux",
+    "script.kernel6.recovery_remote_done",
+    "script.verify.recovery_remote_starting",
+    "script.verify.recovery_remote_done",
+    "script.error.recovery_remote_no_start",
+    "script.hint.recovery_remote_no_start"
   ],
   "it": [
     "start.title",
@@ -1686,7 +1716,17 @@
     "script.backup.skipped_none",
     "script.error.recovery_not_hub",
     "script.hint.recovery_not_hub",
-    "script.kernel6.uboot_ng_refused"
+    "script.kernel6.uboot_ng_refused",
+    "recovery.remote",
+    "done.recovery_remote_title",
+    "done.recovery_remote_hint",
+    "script.detect.recovery_remote",
+    "script.kernel6.recovery_linux",
+    "script.kernel6.recovery_remote_done",
+    "script.verify.recovery_remote_starting",
+    "script.verify.recovery_remote_done",
+    "script.error.recovery_remote_no_start",
+    "script.hint.recovery_remote_no_start"
   ],
   "nl": [
     "start.title",
@@ -2108,7 +2148,17 @@
     "script.backup.skipped_none",
     "script.error.recovery_not_hub",
     "script.hint.recovery_not_hub",
-    "script.kernel6.uboot_ng_refused"
+    "script.kernel6.uboot_ng_refused",
+    "recovery.remote",
+    "done.recovery_remote_title",
+    "done.recovery_remote_hint",
+    "script.detect.recovery_remote",
+    "script.kernel6.recovery_linux",
+    "script.kernel6.recovery_remote_done",
+    "script.verify.recovery_remote_starting",
+    "script.verify.recovery_remote_done",
+    "script.error.recovery_remote_no_start",
+    "script.hint.recovery_remote_no_start"
   ],
   "nb": [
     "start.title",
@@ -2530,7 +2580,17 @@
     "script.backup.skipped_none",
     "script.error.recovery_not_hub",
     "script.hint.recovery_not_hub",
-    "script.kernel6.uboot_ng_refused"
+    "script.kernel6.uboot_ng_refused",
+    "recovery.remote",
+    "done.recovery_remote_title",
+    "done.recovery_remote_hint",
+    "script.detect.recovery_remote",
+    "script.kernel6.recovery_linux",
+    "script.kernel6.recovery_remote_done",
+    "script.verify.recovery_remote_starting",
+    "script.verify.recovery_remote_done",
+    "script.error.recovery_remote_no_start",
+    "script.hint.recovery_remote_no_start"
   ],
   "nn": [
     "start.title",
@@ -2952,6 +3012,16 @@
     "script.backup.skipped_none",
     "script.error.recovery_not_hub",
     "script.hint.recovery_not_hub",
-    "script.kernel6.uboot_ng_refused"
+    "script.kernel6.uboot_ng_refused",
+    "recovery.remote",
+    "done.recovery_remote_title",
+    "done.recovery_remote_hint",
+    "script.detect.recovery_remote",
+    "script.kernel6.recovery_linux",
+    "script.kernel6.recovery_remote_done",
+    "script.verify.recovery_remote_starting",
+    "script.verify.recovery_remote_done",
+    "script.error.recovery_remote_no_start",
+    "script.hint.recovery_remote_no_start"
   ]
 }

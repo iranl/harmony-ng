@@ -1,0 +1,177 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Harmony-NG <harmony-ng@invalid>
+Date: Tue, 22 Dec 2026 20:47:42 +0000
+Subject: [PATCH 09/13] usb: musb-new: da8xx: peripheral mode under
+ DM_USB_GADGET
+
+With dr_mode = "peripheral" the controller binds to a gadget driver
+(UCLASS_USB_GADGET_GENERIC, as ti-musb-peripheral), so fastboot and the
+other gadgets run on DA8xx. The host driver declines such a node and is
+only built with USB_MUSB_HOST. The PHY is forced to device mode, as Linux
+does for a peripheral.
+---
+ drivers/usb/musb-new/da8xx.c | 128 +++++++++++++++++++++++++++++++++--
+ 1 file changed, 124 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/usb/musb-new/da8xx.c b/drivers/usb/musb-new/da8xx.c
+index 7caf03cc..5b032b11 100644
+--- a/drivers/usb/musb-new/da8xx.c
++++ b/drivers/usb/musb-new/da8xx.c
+@@ -19,6 +19,7 @@
+ #include <dm/device_compat.h>
+ #include <dm/lists.h>
+ #include <asm/arch/hardware.h>
++#include <asm/io.h>
+ #include <asm/arch/da8xx-usb.h>
+ #include <linux/delay.h>
+ #include <linux/usb/otg.h>
+@@ -279,6 +280,12 @@ static int da8xx_musb_of_to_plat(struct udevice *dev)
+ 	return 0;
+ }
+ 
++static const struct udevice_id da8xx_musb_ids[] = {
++	{ .compatible = "ti,da830-musb" },
++	{ }
++};
++
++#if CONFIG_IS_ENABLED(USB_MUSB_HOST)
+ static int da8xx_musb_probe(struct udevice *dev)
+ {
+ 	struct musb_host_data *host = dev_get_priv(dev);
+@@ -335,15 +342,20 @@ static int da8xx_musb_remove(struct udevice *dev)
+ 	return 0;
+ }
+ 
+-static const struct udevice_id da8xx_musb_ids[] = {
+-	{ .compatible = "ti,da830-musb" },
+-	{ }
+-};
++/* the host driver takes the node unless dr_mode is "peripheral" (da8xx_musb_peripheral) */
++static int da8xx_musb_bind(struct udevice *dev)
++{
++	if (usb_get_dr_mode(dev_ofnode(dev)) == USB_DR_MODE_PERIPHERAL)
++		return -ENODEV;
++
++	return 0;
++}
+ 
+ U_BOOT_DRIVER(da8xx_musb) = {
+ 	.name	= "da8xx-musb",
+ 	.id		= UCLASS_USB,
+ 	.of_match = da8xx_musb_ids,
++	.bind = da8xx_musb_bind,
+ 	.of_to_plat = da8xx_musb_of_to_plat,
+ 	.probe = da8xx_musb_probe,
+ 	.remove = da8xx_musb_remove,
+@@ -351,3 +363,111 @@ U_BOOT_DRIVER(da8xx_musb) = {
+ 	.plat_auto	= sizeof(struct da8xx_musb_plat),
+ 	.priv_auto	= sizeof(struct musb_host_data),
+ };
++#endif /* USB_MUSB_HOST */
++
++#if CONFIG_IS_ENABLED(DM_USB_GADGET)
++/*
++ * Peripheral mode (dr_mode = "peripheral"), for the USB gadgets (fastboot): the same controller
++ * set up as the host driver does, then handed to the gadget core, as ti-musb-peripheral does.
++ */
++struct da8xx_musb_peripheral {
++	struct musb *periph;
++};
++
++static int da8xx_musb_peripheral_bind(struct udevice *dev)
++{
++	if (usb_get_dr_mode(dev_ofnode(dev)) != USB_DR_MODE_PERIPHERAL)
++		return -ENODEV;
++
++	return 0;
++}
++
++static int da8xx_musb_peripheral_of_to_plat(struct udevice *dev)
++{
++	struct da8xx_musb_plat *plat = dev_get_plat(dev);
++	int ret;
++
++	ret = da8xx_musb_of_to_plat(dev);
++	if (ret)
++		return ret;
++	plat->plat.mode = MUSB_PERIPHERAL;
++
++	return 0;
++}
++
++static int da8xx_musb_peripheral_probe(struct udevice *dev)
++{
++	struct da8xx_musb_peripheral *priv = dev_get_priv(dev);
++	struct da8xx_musb_plat *plat = dev_get_plat(dev);
++	int ret;
++
++	ret = generic_phy_get_by_name(dev, "usb-phy", &plat->phy);
++	if (ret)
++		return ret;
++	ret = generic_phy_init(&plat->phy);
++	if (ret)
++		return ret;
++	/* enable psc for usb2.0 */
++	lpsc_on(33);
++	generic_phy_power_on(&plat->phy);
++	/* a device whatever the ID pin says, as Linux sets it for dr_mode = "peripheral" */
++	clrsetbits_le32(&davinci_syscfg_regs->cfgchip2, CFGCHIP2_OTGMODE,
++			CFGCHIP2_FORCE_DEVICE);
++
++	priv->periph = musb_init_controller(&plat->plat,
++					    (struct device *)&plat->otg_board_data,
++					    plat->base);
++	if (!priv->periph) {
++		ret = -EIO;
++		goto shutdown;
++	}
++
++	musb_gadget_setup(priv->periph);
++	ret = usb_add_gadget_udc((struct device *)dev, &priv->periph->g);
++	if (!ret)
++		return 0;
++shutdown:
++	generic_phy_power_off(&plat->phy);
++	lpsc_disable(33);
++	return ret;
++}
++
++static int da8xx_musb_peripheral_remove(struct udevice *dev)
++{
++	struct da8xx_musb_peripheral *priv = dev_get_priv(dev);
++	struct da8xx_musb_plat *plat = dev_get_plat(dev);
++
++	usb_del_gadget_udc(&priv->periph->g);
++	musb_stop(priv->periph);
++	generic_phy_power_off(&plat->phy);
++	lpsc_disable(33);
++
++	return 0;
++}
++
++static int da8xx_musb_gadget_handle_interrupts(struct udevice *dev)
++{
++	struct da8xx_musb_peripheral *priv = dev_get_priv(dev);
++
++	priv->periph->isr(0, priv->periph);
++
++	return 0;
++}
++
++static const struct usb_gadget_generic_ops da8xx_musb_gadget_ops = {
++	.handle_interrupts	= da8xx_musb_gadget_handle_interrupts,
++};
++
++U_BOOT_DRIVER(da8xx_musb_peripheral) = {
++	.name	= "da8xx-musb-peripheral",
++	.id	= UCLASS_USB_GADGET_GENERIC,
++	.of_match = da8xx_musb_ids,
++	.bind = da8xx_musb_peripheral_bind,
++	.of_to_plat = da8xx_musb_peripheral_of_to_plat,
++	.ops	= &da8xx_musb_gadget_ops,
++	.probe = da8xx_musb_peripheral_probe,
++	.remove = da8xx_musb_peripheral_remove,
++	.plat_auto	= sizeof(struct da8xx_musb_plat),
++	.priv_auto	= sizeof(struct da8xx_musb_peripheral),
++};
++#endif

@@ -135,6 +135,9 @@ const fr: InstallerCatalog = {
     recovery_title: 'Le Hub est réparé',
     recovery_hint:
       'Le Hub fonctionne avec le système Linux 6.18 de cette version, avec ses réglages. Un Hub dont l’installation ou le retour arrière a été interrompu doit relancer cet outil. Son interface web peut mettre une minute à répondre.',
+    recovery_remote_title: 'La télécommande est réparée',
+    recovery_remote_hint:
+      'La télécommande fonctionne de nouveau avec Harmony-NG, avec ses réglages.',
     title: 'Harmony-NG est installé',
     address: 'Adresse du Hub',
     open_web_ui: 'Ouvrir l’interface web',
@@ -194,6 +197,8 @@ const fr: InstallerCatalog = {
       'Débranchez le Hub. Maintenez Pair enfoncé pendant que vous le branchez à cet ordinateur avec un câble USB de données, jusqu’à ce que son voyant devienne orange.',
     auto: 'Un Hub qui redémarre sans cesse de lui-même passe seul en récupération USB après sept essais : son voyant est orange. Un Hub figé ou débranché ne le fait pas : utilisez Pair.',
     pro: 'Un Hub Pro 2400 se répare par le réseau : reliez-le à ce réseau en Ethernet.',
+    remote:
+      'Une télécommande à écran avec récupération USB se répare par USB : branchez-la à cet ordinateur et maintenez OK et Muet pendant son démarrage, jusqu’à ce que son écran affiche la bande fastboot. Une télécommande dont le système ne démarre pas l’affiche d’elle-même.',
     steps: 'Étapes',
     kernel6_hint: 'Le noyau et le système de fichiers racine de cette version.',
     verify_hint: 'Le Hub redémarre son système.',
@@ -317,6 +322,7 @@ const fr: InstallerCatalog = {
       recovery_searching: 'Recherche d’un Hub en récupération USB, par USB et sur le réseau',
       recovery_usb: 'Hub en récupération USB trouvé par USB ({version})',
       recovery_udp: 'Hub Pro 2400 en récupération trouvé à {address} ({version})',
+      recovery_remote: 'Télécommande en récupération USB trouvée sur USB ({version})',
       looking: 'Recherche du Hub',
       ssh_system: 'Le Hub à {ip} répond en SSH (système Linux 6.18)',
       ssh_ng3: 'Le Hub à {ip} répond en SSH (noyau d’origine, Harmony-NG 3.x)',
@@ -371,6 +377,8 @@ const fr: InstallerCatalog = {
       recovery_writing: 'Écriture du système Linux 6.18 de cette version',
       recovery_kernel: 'Écriture du noyau',
       recovery_root: 'Écriture du système de fichiers racine',
+      recovery_linux: 'Écriture du noyau de la télécommande',
+      recovery_remote_done: 'Le noyau de la télécommande est écrit',
       recovery_done: 'Le noyau et le système de fichiers racine sont écrits',
       kept: 'Le Hub garde son système Linux 6.18',
       moved: 'Le Hub exécute le système Linux 6.18 (déplacé de {old} vers {new})',
@@ -393,6 +401,8 @@ const fr: InstallerCatalog = {
     verify: {
       recovery_starting: 'Démarrage du Hub',
       recovery_done: 'Le Hub a démarré son système',
+      recovery_remote_starting: 'Démarrage de la télécommande',
+      recovery_remote_done: 'La télécommande a démarré son système',
       checking: 'Vérification des services et de l’interface web',
       moved: 'Le Hub est passé de {old} à {new} après le déploiement',
       done: 'Les services tournent et l’interface web répond',
@@ -451,6 +461,7 @@ const fr: InstallerCatalog = {
       recovery_device: 'Le Hub en récupération USB ne répond plus : {detail}',
       recovery_write: 'L’écriture de {part} a échoué : {detail}',
       recovery_no_start: 'Le Hub n’a pas démarré son système en {limit} s.',
+      recovery_remote_no_start: 'La télécommande n’a pas démarré son système en {limit} s.',
       host_key_changed: 'La clé d’hôte SSH de {ip} a changé.',
       unknown_kernel: '{ip} tourne sous le noyau {release} : ce n’est pas un Harmony Hub.',
       no_address: 'Aucune adresse de Hub n’a été donnée.',
@@ -532,6 +543,8 @@ const fr: InstallerCatalog = {
         'Laissez le Hub branché et recommencez : il reste en récupération USB jusqu’à ce qu’un système soit écrit.',
       recovery_no_start:
         'Si son voyant est orange, il est de nouveau en récupération USB : recommencez, et envoyez le journal exporté si cela se reproduit.',
+      recovery_remote_no_start:
+        'Si elle affiche le logo avec la bande fastboot, elle est de nouveau en récupération USB : recommencez, et envoyez le journal exporté si cela se reproduit.',
       host_key_changed:
         'Vérifiez que {ip} est bien votre Hub, puis relancez l’installation et acceptez la nouvelle clé.',
       check_address: 'Vérifiez l’adresse du Hub.',

@@ -138,6 +138,8 @@ const en = {
     recovery_title: 'The Hub is repaired',
     recovery_hint:
       'The Hub runs the Linux 6.18 system of this release, with its settings. A Hub whose install or rollback was cut short needs that tool run again. Its web UI can take a minute to answer.',
+    recovery_remote_title: 'The remote is repaired',
+    recovery_remote_hint: 'The remote runs Harmony-NG again, with its settings.',
     title: 'Harmony-NG is installed',
     address: 'Hub address',
     open_web_ui: 'Open the web UI',
@@ -196,6 +198,8 @@ const en = {
       'Unplug the Hub. Hold Pair while you plug it into this computer with a USB data cable, until its light turns amber.',
     auto: 'A Hub that keeps restarting by itself enters USB recovery on its own after seven tries: its light is amber. A Hub that hangs or was unplugged does not: use Pair.',
     pro: 'A Hub Pro 2400 is repaired over the network: connect it to this network with Ethernet.',
+    remote:
+      'A screen remote with USB recovery is repaired over USB: connect it to this computer and hold OK and Mute while it starts, until its screen shows the fastboot band. A remote whose system does not start shows it by itself.',
     steps: 'Steps',
     kernel6_hint: 'The kernel and the root file system of this release.',
     verify_hint: 'The Hub starts its system again.',
@@ -317,6 +321,7 @@ const en = {
       recovery_searching: 'Looking for a Hub in USB recovery, on USB and on the network',
       recovery_usb: 'Found a Hub in USB recovery on USB ({version})',
       recovery_udp: 'Found a Hub Pro 2400 in recovery at {address} ({version})',
+      recovery_remote: 'Found a remote in USB recovery on USB ({version})',
       looking: 'Looking for the Hub',
       ssh_system: 'The Hub at {ip} answers over SSH (Linux 6.18 system)',
       ssh_ng3: 'The Hub at {ip} answers over SSH (original kernel, Harmony-NG 3.x)',
@@ -369,6 +374,8 @@ const en = {
       recovery_writing: 'Writing the Linux 6.18 system of this release',
       recovery_kernel: 'Writing the kernel',
       recovery_root: 'Writing the root file system',
+      recovery_linux: 'Writing the kernel of the remote',
+      recovery_remote_done: 'The kernel of the remote is written',
       recovery_done: 'The kernel and the root file system are written',
       kept: 'The Hub keeps its Linux 6.18 system',
       moved: 'The Hub runs the Linux 6.18 system (moved from {old} to {new})',
@@ -391,6 +398,8 @@ const en = {
     verify: {
       recovery_starting: 'Starting the Hub',
       recovery_done: 'The Hub started its system',
+      recovery_remote_starting: 'Starting the remote',
+      recovery_remote_done: 'The remote started its system',
       checking: 'Checking the services and the web UI',
       moved: 'The Hub moved from {old} to {new} after deployment',
       done: 'The services run and the web UI answers',
@@ -446,6 +455,7 @@ const en = {
       recovery_device: 'The Hub in USB recovery stopped answering: {detail}',
       recovery_write: 'Writing the {part} failed: {detail}',
       recovery_no_start: 'The Hub did not start its system within {limit} s.',
+      recovery_remote_no_start: 'The remote did not start its system within {limit} s.',
       host_key_changed: 'The SSH host key of {ip} changed.',
       unknown_kernel: '{ip} runs kernel {release}: not a Harmony Hub.',
       no_address: 'No Hub address was given.',
@@ -517,6 +527,8 @@ const en = {
         'Keep the Hub plugged in and start again: it stays in USB recovery until a system is written.',
       recovery_no_start:
         'If its light is amber, it is in USB recovery again: start again, and send the exported log if it happens again.',
+      recovery_remote_no_start:
+        'If it shows the logo with the fastboot band, it is in USB recovery again: start again, and send the exported log if it happens again.',
       host_key_changed:
         'Check that {ip} is your Hub, then run the install again and accept the new key.',
       check_address: 'Check the Hub’s address.',

@@ -136,6 +136,8 @@ const de: InstallerCatalog = {
     recovery_title: 'Der Hub ist repariert',
     recovery_hint:
       'Der Hub läuft mit dem Linux-6.18-System dieser Version, mit seinen Einstellungen. Bei einem Hub, dessen Installation oder Rückkehr abgebrochen wurde, muss dieses Werkzeug erneut laufen. Seine Weboberfläche kann eine Minute brauchen, bis sie antwortet.',
+    recovery_remote_title: 'Die Fernbedienung ist repariert',
+    recovery_remote_hint: 'Die Fernbedienung läuft wieder mit Harmony-NG, mit ihren Einstellungen.',
     title: 'Harmony-NG ist installiert',
     address: 'Adresse des Hub',
     open_web_ui: 'Weboberfläche öffnen',
@@ -196,6 +198,8 @@ const de: InstallerCatalog = {
       'Trennen Sie den Hub. Halten Sie Pair gedrückt, während Sie ihn mit einem USB-Datenkabel an diesen Computer anschließen, bis seine Leuchte gelb wird.',
     auto: 'Ein Hub, der sich immer wieder selbst neu startet, wechselt nach sieben Versuchen von selbst in die USB-Wiederherstellung: Seine Leuchte ist gelb. Ein Hub, der hängt oder vom Strom getrennt wurde, nicht: Verwenden Sie Pair.',
     pro: 'Ein Hub Pro 2400 wird über das Netzwerk repariert: verbinden Sie ihn per Ethernet mit diesem Netzwerk.',
+    remote:
+      'Eine Bildschirm-Fernbedienung mit USB-Wiederherstellung wird über USB repariert: Schließen Sie sie an diesen Computer an und halten Sie beim Start OK und Stumm gedrückt, bis ihr Bildschirm das Fastboot-Band zeigt. Eine Fernbedienung, deren System nicht startet, zeigt es von selbst.',
     steps: 'Schritte',
     kernel6_hint: 'Der Kernel und das Root-Dateisystem dieses Releases.',
     verify_hint: 'Der Hub startet sein System neu.',
@@ -322,6 +326,7 @@ const de: InstallerCatalog = {
         'Suche nach einem Hub in der USB-Wiederherstellung, über USB und im Netzwerk',
       recovery_usb: 'Hub in der USB-Wiederherstellung über USB gefunden ({version})',
       recovery_udp: 'Hub Pro 2400 in der Wiederherstellung unter {address} gefunden ({version})',
+      recovery_remote: 'Fernbedienung in USB-Wiederherstellung über USB gefunden ({version})',
       looking: 'Hub wird gesucht',
       ssh_system: 'Der Hub unter {ip} antwortet per SSH (Linux-6.18-System)',
       ssh_ng3: 'Der Hub unter {ip} antwortet per SSH (Original-Kernel, Harmony-NG 3.x)',
@@ -376,6 +381,8 @@ const de: InstallerCatalog = {
       recovery_writing: 'Das Linux-6.18-System dieses Releases wird geschrieben',
       recovery_kernel: 'Der Kernel wird geschrieben',
       recovery_root: 'Das Root-Dateisystem wird geschrieben',
+      recovery_linux: 'Kernel der Fernbedienung wird geschrieben',
+      recovery_remote_done: 'Der Kernel der Fernbedienung ist geschrieben',
       recovery_done: 'Kernel und Root-Dateisystem sind geschrieben',
       kept: 'Der Hub behält sein Linux-6.18-System',
       moved: 'Auf dem Hub läuft das Linux-6.18-System (von {old} nach {new} gewechselt)',
@@ -398,6 +405,8 @@ const de: InstallerCatalog = {
     verify: {
       recovery_starting: 'Der Hub wird gestartet',
       recovery_done: 'Der Hub hat sein System gestartet',
+      recovery_remote_starting: 'Fernbedienung wird gestartet',
+      recovery_remote_done: 'Die Fernbedienung hat ihr System gestartet',
       checking: 'Dienste und Weboberfläche werden geprüft',
       moved: 'Der Hub ist nach der Installation von {old} nach {new} gewechselt',
       done: 'Die Dienste laufen und die Weboberfläche antwortet',
@@ -457,6 +466,8 @@ const de: InstallerCatalog = {
       recovery_device: 'Der Hub in der USB-Wiederherstellung antwortet nicht mehr: {detail}',
       recovery_write: 'Schreiben von {part} fehlgeschlagen: {detail}',
       recovery_no_start: 'Der Hub hat sein System nicht innerhalb von {limit} s gestartet.',
+      recovery_remote_no_start:
+        'Die Fernbedienung hat ihr System nicht innerhalb von {limit} s gestartet.',
       host_key_changed: 'Der SSH-Hostschlüssel von {ip} hat sich geändert.',
       unknown_kernel: '{ip} läuft mit dem Kernel {release}: kein Harmony Hub.',
       no_address: 'Es wurde keine Hub-Adresse angegeben.',
@@ -538,6 +549,8 @@ const de: InstallerCatalog = {
         'Lassen Sie den Hub angeschlossen und starten Sie erneut: Er bleibt in der USB-Wiederherstellung, bis ein System geschrieben ist.',
       recovery_no_start:
         'Ist seine Leuchte gelb, ist er wieder in der USB-Wiederherstellung: Starten Sie erneut und senden Sie das exportierte Protokoll, falls es wieder passiert.',
+      recovery_remote_no_start:
+        'Zeigt sie das Logo mit dem Fastboot-Band, ist sie wieder in der USB-Wiederherstellung: Starten Sie erneut und senden Sie das exportierte Protokoll, wenn es wieder passiert.',
       host_key_changed:
         'Prüfen Sie, ob {ip} Ihr Hub ist, starten Sie dann die Installation erneut und akzeptieren Sie den neuen Schlüssel.',
       check_address: 'Prüfen Sie die Adresse des Hubs.',

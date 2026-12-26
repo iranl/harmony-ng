@@ -89,6 +89,9 @@ class FakeRemote:
                 return "ubiupdatevol: error\nrc=1\n"
             self.files[m.group(1)] = self.files[m.group(2)]
             return "rc=0\n"
+        if m := re.match(r"(?:\S+ )?dd if=(\S+) bs=64 count=1 2>/dev/null \| (?:\S+ )?dd bs=1 skip=32 "
+                         r"count=(\d+) 2>/dev/null", cmd):   # a uImage name
+            return self.files.get(m.group(1), b"")[32:32 + int(m.group(2))].replace(b"\0", b"").decode(errors="replace")
         if m := re.match(r"(?:\S+ )?dd if=(\S+) bs=(\d+) count=1 2>/dev/null \| (?:\S+ )?md5sum", cmd):
             return f"{md5(self.files.get(m.group(1), b'')[:int(m.group(2))])}  -\n"
         if m := re.fullmatch(r"rm -f '?([^' ]+)'?; (?:true|sync)", cmd):
@@ -117,6 +120,9 @@ class FakeRemote:
 
     def reachable(self) -> bool:
         return True
+
+    def _cmd(self, remote: str) -> list[str]:   # as Hub._cmd: the ssh command line for a stream
+        return ["ssh", remote]
 
     def check_link(self) -> None:
         self.log.append("check_link")
@@ -151,7 +157,7 @@ class Base(unittest.TestCase):
         (d / "out").mkdir()
         (d / "out" / "harmony-remote.uImage").write_bytes(uimage("Linux-6.18.65-harmony"))
         (d / "out" / "harmony-remote-rootfs.sqfs").write_bytes(b"rootfs-new")
-        for n in ("init", "usb_gadget.sh"):
+        for n in ("init", "usb_gadget.sh", "layout.sh"):
             (d / n).write_bytes(b"#!/bin/sh\r\necho " + n.encode() + b"\r\n")
         for n in ("busybox", "dropbearmulti_musl"):
             (d / n).write_bytes(n.encode())
@@ -229,6 +235,22 @@ class Stage(Base):
                 self.inst.stage()
                 self.assertIn("/kernel6/ui-upgrade-pending", r.files)
                 self.assertEqual(r.files.get("/kernel6/no-ui"), owner_mark)
+
+    def test_a_held_ui_names_the_deploy(self):
+        # the hold stays until deploy_remote.py: every run that finds it says what comes next
+        import contextlib
+        import io
+        import types
+
+        for held in (True, False):
+            with self.subTest(held=held):
+                def run(cmd, check=True, timeout=600):
+                    assert cmd == "[ -e '/kernel6/ui-upgrade-pending' ] && echo held; true", cmd
+                    return "held\n" if held else ""
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    irk.say_ui_held(types.SimpleNamespace(k6="/kernel6", r=types.SimpleNamespace(run=run)))
+                self.assertEqual("remote/deploy_remote.py" in out.getvalue(), held)
 
     def test_current_system_update_does_not_hold_working_ui(self):
         r = self.inst.r = FakeRemote()
@@ -771,6 +793,31 @@ class FirstSwitch(Base):
         self.inst.wait_back()
         self.assertNotIn("/mnt/data/kernel6/rootfs.unconfirmed", r.files)
 
+    def test_stock_under_ubootng_keeps_it_and_writes_linux(self):
+        """the way back to stock kept U-Boot-NG, which starts the stock kernel from "linux": the switch
+        back to 6.18 writes "linux", never "kernel" (read with the UBI nodes the stock system lacks)"""
+        r = NgRemote({"/data/init.sh": b"[ -f /data/factory_reset_pending ]",
+                      "/dev/ubi0_0": uimage("U-Boot-NG v2026.10 remote")}, release="2.6.37-ge384483")
+        r.vols["linux"] = "/dev/ubi0_7"
+        self.inst.r = r
+        self.inst.probe()
+        self.assertEqual(self.inst.mode, irk.STOCK)
+        self.assertTrue(self.inst.ng)
+        self.assertEqual(self.inst.kvol, "linux")
+        read = next(i for i, c in enumerate(r.log) if "skip=32" in c)
+        self.assertEqual(r.log[read - 1], irk.MKNODS_CMD)
+        self.assertEqual(r.log[read + 1], irk.UNMKNODS_CMD)
+        self.assertTrue(r.log[read].startswith("/data/busybox dd if=/dev/ubi0_0"))
+
+    def test_stock_with_a_stock_kernel_is_no_ubootng(self):
+        r = NgRemote({"/data/init.sh": b"[ -f /data/factory_reset_pending ]",
+                      "/dev/ubi0_0": uimage("Linux-2.6.37-ge384483")}, release="2.6.37-ge384483")
+        r.vols["linux"] = "/dev/ubi0_7"   # left by a cut install
+        self.inst.r = r
+        self.inst.probe()
+        self.assertFalse(self.inst.ng)
+        self.assertEqual(self.inst.kvol, "kernel")
+
     def test_old_init_sh_refused(self):
         self.inst.r = FakeRemote({"/data/init.sh": b"old"})
         with self.assertRaises(SystemExit) as cm:
@@ -912,11 +959,11 @@ class StaticFallback(Base):
         self.assertNotIn("/data/remote_ui.static", r.files)
 
 
-class ToolMain(Base):
-    """main() itself on a remote that runs the 6.18 system: the key check stops it before any
-    change, and a shared-library remote_ui has its static fallback before the image is staged."""
+class MainRun(Base):
+    """main() on a fake remote that runs the 6.18 system (run_main)"""
 
     ED25519 = b"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + b"A" * 43 + b" me\n"
+    remote_cls = FakeRemote
 
     def run_main(self, keys: bytes, *args: str, files: dict[str, bytes] | None = None) -> FakeRemote:
         """main() on a 6.18 remote with files on top of its own; self.out: what it printed, with RESTART and
@@ -926,21 +973,22 @@ class ToolMain(Base):
         (d / "build").mkdir()
         (d / "build" / "kernel6_remote").mkdir()
         (d / "remote" / "bin").mkdir(parents=True)
-        for n in ("init", "usb_gadget.sh"):
+        for n in ("init", "usb_gadget.sh", "layout.sh"):
             shutil.copy(d / n, d / "build" / "kernel6_remote" / n)
         for n in ("busybox", "dropbearmulti_musl"):
             shutil.copy(d / n, d / "remote" / "bin" / n)
         shutil.copy(d / "factory_reset.sh", d / "remote" / "factory_reset.sh")
         (d / "remote" / "bin" / "remote_ui").write_bytes(b"\x7fELF static")
-        r = FakeRemote({irk.AUTHORIZED_KEYS: keys, "/data/init.sh": b"factory_reset_pending",
-                        "/data/remote_ui": b"\x7fELF..../lib/ld-uClibc.so.0\0",
-                        "/sys/class/block/loop*/loop/backing_file": b"/kernel6/rootfs.sqfs\n", **(files or {})},
-                       release="6.18.65-harmony")
+        r = self.remote_cls({irk.AUTHORIZED_KEYS: keys, "/data/init.sh": b"factory_reset_pending",
+                             "/data/remote_ui": b"\x7fELF..../lib/ld-uClibc.so.0\0",
+                             "/sys/class/block/loop*/loop/backing_file": b"/kernel6/rootfs.sqfs\n",
+                             **(files or {})},
+                            release="6.18.65-harmony")
         self.out = io.StringIO()
         with mock.patch.object(irk, "HERE", d / "tools"), mock.patch.object(irk, "Remote", lambda *a: r), \
                 mock.patch.object(irk, "find_key", lambda k: None), \
                 mock.patch.object(irk.ssh_hostkeys, "require_known_hosts", lambda: None), \
-                mock.patch.object(irk.Installer, "restart", lambda s: print("RESTART")), \
+                mock.patch.object(irk.Installer, "restart", lambda s, first="": print("RESTART")), \
                 mock.patch.object(irk.Installer, "wait_back", lambda s: print("BACK")), \
                 mock.patch.object(sys, "argv", ["install_remote_kernel6.py", "--yes", "--files", str(d / "out"), *args]), \
                 contextlib.redirect_stdout(self.out):
@@ -955,6 +1003,11 @@ class ToolMain(Base):
         d = pathlib.Path(self.tmp.name)
         return {"/dev/ubi0_0": (d / "out" / "harmony-remote.uImage").read_bytes() + b"\xff" * 50,
                 "/mnt/data/kernel6/rootfs.sqfs": b"rootfs-new"}
+
+
+class ToolMain(MainRun):
+    """main() itself on a remote that runs the 6.18 system: the key check stops it before any
+    change, and a shared-library remote_ui has its static fallback before the image is staged."""
 
     def test_a_remote_on_this_system_is_neither_written_nor_restarted(self):
         """Issue #805, section 9"""
@@ -976,6 +1029,24 @@ class ToolMain(Base):
         self.assertLess(start, lines.index('=== Writing the 6.18 kernel to the "kernel" volume ==='))
         self.assertLess(lines.index("BACK"), lines.index("Done."))
         self.assertLess(lines.index("Done."), lines.index(irk.uncut.END))
+
+    def test_a_grow_mark_left_by_an_earlier_run_goes_first(self):
+        r = self.run_main(self.ED25519, files={irk.GROW_MARK: b"old.tar\n", **self.current_system()})
+        self.assertNotIn(irk.GROW_MARK, r.files)
+        self.assertLess(r.log.index(f"rm -f {irk.GROW_MARK}; true"), r.log.index("uname -r"), "before the probe")
+
+    def test_a_pending_copy_goes_back_first_then_a_forced_install(self):
+        backups = pathlib.Path(self.tmp.name) / "bk"
+        (backups / irk.DATA_COPIES).mkdir(parents=True)
+        (backups / irk.DATA_COPIES / "x.tar").write_bytes(b"")
+        put = []
+        with mock.patch.object(irk, "backup_folder", return_value=backups), \
+                mock.patch.object(irk.Installer, "restore_data", autospec=True,
+                                  side_effect=lambda inst, tar: put.append((tar.name, len(inst.r.log)))):
+            r = self.run_main(self.ED25519, files={irk.RESTORE_MARK: b"x.tar\n", **self.current_system()})
+        self.assertEqual([n for n, _ in put], ["x.tar"])
+        self.assertLessEqual(put[0][1], r.log.index("uname -r"), "before the probe")
+        self.assertTrue(any("ubiupdatevol /dev/ubi0_0" in c for c in r.log), "forced: the system written again")
 
     def test_rsa_key_only_stops_before_any_change(self):
         with self.assertRaises(SystemExit) as e:
@@ -1004,6 +1075,296 @@ class ToolMain(Base):
 
     def test_keep_upper_reaches_the_check(self):
         self.assertEqual(self.upper_check("--keep-upper"), [(True, True)])
+
+
+class NgRemote(FakeRemote):
+    """A 6.18 remote with its UBI volumes by name (kernel /dev/ubi0_0, kernel2 /dev/ubi0_1, cache), and
+    "linux" (/dev/ubi0_7) once layout.sh made it; bootargs: what U-Boot gave the running kernel."""
+
+    def __init__(self, files=None, **kw):
+        super().__init__(files, **kw)
+        self.vols = {"kernel": "/dev/ubi0_0", "kernel2": "/dev/ubi0_1", "cache": "/dev/ubi0_4"}
+        self.layout_fails = False
+        self.bootargs = "mem=64M console=ttyS2,115200n8 ubootng=1"
+
+    def run(self, cmd: str, check: bool = True, timeout: int = 600) -> str:
+        if cmd == irk.VOLUMES_CMD:
+            self.log.append(cmd)
+            return "".join(f"{dev.rsplit('/', 1)[1]} {name} {24 * 126976} 253:1\n" for name, dev in self.vols.items())
+        if re.fullmatch(r"sh '\S+/layout\.sh' ubootng 2>&1; echo \"rc=\$\?\"", cmd):
+            self.log.append(cmd)
+            if self.layout_fails:
+                return "layout: no room for the linux volume\nrc=1\n"
+            self.vols["linux"] = "/dev/ubi0_7"
+            return "layout: U-Boot-NG volumes: cache 40 LEBs, linux 24 LEBs, 217 free\nrc=0\n"
+        if m := re.match(r"dd if=(\S+) bs=64 count=1 2>/dev/null \| dd bs=1 skip=32 count=32 2>/dev/null \| tr", cmd):
+            self.log.append(cmd)
+            return self.files.get(m[1], b"")[32:64].rstrip(b"\0").decode(errors="replace") + "\n"
+        if cmd.startswith("cat /sys/firmware/devicetree/base/chosen/u-boot,bootargs"):
+            self.log.append(cmd)
+            return self.bootargs
+        return super().run(cmd, check, timeout)
+
+
+class UBootNG(MainRun):
+    """--uboot-ng: the U-Boot-NG volumes, the 6.18 kernel to "linux", then U-Boot-NG to "kernel"; and
+    updates under U-Boot-NG"""
+
+    remote_cls = NgRemote
+    STOCK_IMG = uimage("Linux-2.6.37-ge384483")
+    IMAGE = uimage("U-Boot-NG v2026.10 remote", b"u" * 300)
+
+    def setUp(self):
+        super().setUp()
+        (pathlib.Path(self.tmp.name) / "out" / irk.UBOOTNG_IMAGE).write_bytes(self.IMAGE)
+
+    def kernel(self) -> bytes:
+        return (pathlib.Path(self.tmp.name) / "out" / "harmony-remote.uImage").read_bytes()
+
+    def system(self, ng: bool = False, kernel: bytes | None = None) -> dict[str, bytes]:
+        """A 6.18 remote of this release with the stock kernel kept (kernel2 and kernel6/stock.uImage);
+        with ng, U-Boot-NG in "kernel" and the kernel (default: this one) in "linux"."""
+        k = self.kernel() if kernel is None else kernel
+        files = {"/mnt/data/kernel6/rootfs.sqfs": b"rootfs-new",
+                 "/mnt/data/kernel6/stock.uImage": self.STOCK_IMG,
+                 "/mnt/data/kernel6/stock.uImage.md5": md5(self.STOCK_IMG).encode() + b"\n",
+                 "/dev/ubi0_1": self.STOCK_IMG + b"\xff" * 20}
+        if ng:
+            files.update({"/dev/ubi0_0": self.IMAGE + b"\xff" * 20, "/dev/ubi0_7": k + b"\xff" * 20})
+        else:
+            files["/dev/ubi0_0"] = k + b"\xff" * 20
+        return files
+
+    def writes(self) -> list[str]:
+        return [c.split()[1] for c in self.r.log if c.startswith("ubiupdatevol ")]
+
+    def run_ng(self, *args: str, files: dict[str, bytes], prepare=None) -> NgRemote:
+        """run_main with the volumes of files' state ("linux" there when "kernel" holds U-Boot-NG)"""
+        def remote(*a, **kw):
+            r = NgRemote(*a, **kw)
+            if r.files.get("/dev/ubi0_0", b"").startswith(self.IMAGE):
+                r.vols["linux"] = "/dev/ubi0_7"
+            if prepare:
+                prepare(r)
+            return r
+        with mock.patch.object(self, "remote_cls", remote):
+            return self.run_main(self.ED25519, *args, files=files)
+
+    def test_layout_then_kernel_to_linux_then_ubootng(self):
+        r = self.run_ng("--uboot-ng", files=self.system())
+        layout = next(i for i, c in enumerate(r.log) if "layout.sh' ubootng" in c)
+        linux = r.log.index("ubiupdatevol /dev/ubi0_7 /tmp/k6.uImage 2>&1; echo \"rc=$?\"")
+        boot = r.log.index("ubiupdatevol /dev/ubi0_0 /tmp/ubootng.uImage 2>&1; echo \"rc=$?\"")
+        self.assertLess(layout, linux)
+        self.assertLess(linux, boot)
+        self.assertEqual(r.files["/dev/ubi0_7"], self.kernel())
+        self.assertEqual(r.files["/dev/ubi0_0"], self.IMAGE)
+        out = self.out.getvalue()
+        self.assertIn("RESTART", out)
+        lines = out.splitlines()
+        start = next(i for i, ln in enumerate(lines) if ln.startswith(irk.uncut.START))
+        self.assertLess(lines.index('=== U-Boot-NG volumes: a small cache, "linux" for the 6.18 kernel, "ngboot" ==='), start)
+        self.assertLess(start, lines.index('=== Writing the 6.18 kernel to the "linux" volume ==='))
+        self.assertIn("/mnt/data/kernel6/layout.sh", r.files)
+
+    def test_failed_layout_writes_nothing(self):
+        with self.assertRaises(SystemExit) as e:
+            self.run_ng("--uboot-ng", files=self.system(), prepare=lambda r: setattr(r, "layout_fails", True))
+        self.assertIn("U-Boot-NG volumes could not be made", str(e.exception))
+        self.assertEqual(self.writes(), [])
+        self.assertNotIn("RESTART", self.out.getvalue())
+
+    def test_needs_the_stock_kernel_in_kernel2(self):
+        files = self.system()
+        del files["/mnt/data/kernel6/stock.uImage.md5"]
+        with self.assertRaises(SystemExit) as e:
+            self.run_ng("--uboot-ng", files=files)
+        self.assertIn("kernel2", str(e.exception))
+        self.assertEqual(self.writes(), [])
+
+    def test_installed_and_current_writes_nothing(self):
+        self.run_ng("--uboot-ng", files=self.system(ng=True))
+        self.assertEqual(self.writes(), [])
+        self.assertNotIn("RESTART", self.out.getvalue())
+        self.assertIn("U-Boot-NG starts this remote", self.out.getvalue())
+
+    def test_update_under_ubootng_writes_linux_only(self):
+        self.run_ng(files=self.system(ng=True, kernel=uimage("Linux-6.18.64-harmony")))
+        self.assertEqual(self.writes(), ["/dev/ubi0_7"])
+        self.assertEqual(self.r.files["/dev/ubi0_7"], self.kernel())
+        self.assertTrue(self.r.files["/dev/ubi0_0"].startswith(self.IMAGE))
+        self.assertIn("RESTART", self.out.getvalue())
+
+    def test_newer_ubootng_only(self):
+        older = uimage("U-Boot-NG v2026.07 remote", b"o" * 300)
+        files = self.system(ng=True)
+        files["/dev/ubi0_0"] = older
+
+        def prepare(r):
+            r.vols["linux"] = "/dev/ubi0_7"
+        self.run_ng("--uboot-ng", files=files, prepare=prepare)
+        self.assertEqual(self.writes(), ["/dev/ubi0_0"])
+        self.assertEqual(self.r.files["/dev/ubi0_0"], self.IMAGE)
+        # layout.sh ubootng runs again: it adds what an older layout lacks ("ngboot"), else nothing
+        self.assertTrue(any("layout.sh' ubootng" in c for c in self.r.log))
+
+    def grown(self, *args: str, ng: bool = False) -> int:
+        calls = []
+        with mock.patch.object(irk.Installer, "grow_data", autospec=True, side_effect=lambda inst: calls.append(1)):
+            self.run_ng("--uboot-ng", *args, files=self.system(ng=ng))
+        return len(calls)
+
+    def test_data_grows_after_the_install_and_on_a_current_system(self):
+        self.assertEqual(self.grown(), 1)
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.grown(ng=True), 1)
+
+    def test_keep_data_size_leaves_the_volume(self):
+        self.assertEqual(self.grown("--keep-data-size"), 0)
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.grown("--keep-data-size", ng=True), 0)
+
+    def test_ubootng_too_large_for_kernel_is_refused(self):
+        self.inst.ubootng = pathlib.Path(self.tmp.name) / "out" / irk.UBOOTNG_IMAGE
+        self.inst.vols = {"kernel": ("/dev/ubi0_0", len(self.IMAGE) - 1)}
+        with self.assertRaises(SystemExit) as e:
+            self.inst.check_ubootng()
+        self.assertIn("does not fit", str(e.exception))
+
+    def test_kernel_too_large_for_linux_is_refused(self):
+        r = NgRemote({}, release="6.18.65-harmony")
+        r.vols = {"kernel": "/dev/ubi0_0"}
+        self.inst.r = r
+        with mock.patch.object(irk, "parse_volumes", return_value={"linux": ("/dev/ubi0_7", 10)}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit) as e:
+                self.inst.ubootng_layout()
+        self.assertIn("does not fit the \"linux\" volume", str(e.exception))
+        self.assertFalse(self.inst.to_ng)
+
+    def test_stock_under_ubootng_without_its_kept_kernel_is_refused(self):
+        """under U-Boot-NG "kernel" holds U-Boot-NG: without the kept stock kernel there is none to back up"""
+        def probe(inst):
+            inst.mode, inst.ng, inst.k6 = irk.STOCK, True, "/kernel6"
+        with mock.patch.object(irk.Installer, "probe", autospec=True, side_effect=probe), \
+                mock.patch.object(irk.Installer, "stock_kernel_kept", return_value=False), \
+                mock.patch.object(irk.Installer, "switch_backup") as backup:
+            with self.assertRaises(SystemExit) as e:
+                self.run_ng(files=self.system(ng=True))
+        self.assertIn("stock under U-Boot-NG", str(e.exception))
+        backup.assert_not_called()
+        self.assertEqual(self.writes(), [])
+
+    def test_refused_on_the_stock_system(self):
+        self.inst.mode, self.inst.ubootng = irk.STOCK, pathlib.Path(self.tmp.name) / "out" / irk.UBOOTNG_IMAGE
+        with self.assertRaises(SystemExit) as e:
+            self.inst.check_ubootng()
+        self.assertIn("switch first", str(e.exception))
+
+    def test_refuses_another_image(self):
+        other = pathlib.Path(self.tmp.name) / "hub.uImage"
+        other.write_bytes(uimage("U-Boot-NG v2026.10 hub"))
+        self.inst.ubootng = other
+        with self.assertRaises(SystemExit) as e:
+            self.inst.check_ubootng()
+        self.assertIn("not U-Boot-NG for the remotes", str(e.exception))
+
+    def wait_back(self, bootargs: str):
+        r = NgRemote({"/mnt/data/kernel6/rootfs.sqfs": b"rootfs-new",
+                      "/sys/class/block/loop*/loop/backing_file": b"/kernel6/rootfs.sqfs\n"},
+                     release="6.18.65-harmony")
+        r.bootargs = bootargs
+        self.inst.r, self.inst.to_ng = r, True
+        with mock.patch.object(irk.time, "sleep", lambda s: None), contextlib.redirect_stdout(io.StringIO()) as out:
+            self.inst._wait_back()
+        return out.getvalue()
+
+    def test_back_through_ubootng(self):
+        self.assertIn("started by U-Boot-NG", self.wait_back("mem=64M console=ttyS2 ubootng=1"))
+
+    def test_back_without_ubootng_is_an_error(self):
+        with self.assertRaises(SystemExit) as e:
+            self.wait_back("mem=64M console=ttyS2")
+        self.assertIn("U-Boot-NG did not start it", str(e.exception))
+
+
+class NgRollbackRemote(RollbackRemote):
+    """A remote under U-Boot-NG ("linux" there) for the rollback; layout_rc: what layout.sh back ends with"""
+
+    layout_rc = 0
+
+    def run(self, cmd: str, check: bool = True, timeout: int = 600) -> str:
+        if cmd == irk.VOLUMES_CMD:
+            self.log.append(cmd)
+            return "ubi0_0 kernel 4096 253:1\nubi0_1 kernel2 4096 253:2\nubi0_7 linux 4096 253:8\n"
+        if "layout.sh back" in cmd:
+            self.log.append(cmd)
+            return f"layout: stock under U-Boot-NG: cache 256 LEBs, linux 24 LEBs, 0 free\nrc={self.layout_rc}\n"
+        return super().run(cmd, check, timeout)
+
+
+class RollbackUBootNG(unittest.TestCase):
+    """Under U-Boot-NG it stays in "kernel": the stock kernel replaces the 6.18 kernel in "linux", then
+    the stock system's cache comes back (layout.sh back)"""
+    UBOOTNG = uimage("U-Boot-NG v2026.10 remote")
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.d = pathlib.Path(self.tmp.name)
+        (self.d / "bk").mkdir()
+        self.stock = uimage("Linux-2.6.37-ge384483")
+        (self.d / "bk" / "ubi0_0-kernel.img").write_bytes(self.stock + b"\xff" * 10)
+
+    def rollback(self, layout_rc: int = 0, release: str = "6.18.65-harmony",
+                 linux: bytes | None = None) -> tuple[NgRollbackRemote, str]:
+        r = NgRollbackRemote({"/dev/ubi0_0": self.UBOOTNG,
+                              "/dev/ubi0_7": linux if linux is not None else uimage("Linux-6.18.65-harmony")},
+                             release=release)
+        r.layout_rc = layout_rc
+        argv = ["rollback_remote_kernel6.py", "--backup", str(self.d / "bk"), "--yes"]
+        with mock.patch.object(sys, "argv", argv), mock.patch.object(rrk, "Remote", return_value=r), \
+                mock.patch.object(rrk, "find_key", return_value=None), \
+                mock.patch.object(rrk.ssh_hostkeys, "require_known_hosts"), \
+                mock.patch.object(rrk.time, "sleep"), contextlib.redirect_stdout(io.StringIO()) as out:
+            rrk.main()
+        return r, out.getvalue()
+
+    def test_stock_kernel_to_linux_ubootng_stays_then_cache_then_restart(self):
+        r, out = self.rollback()
+        self.assertEqual(r.files["/dev/ubi0_7"], self.stock)
+        self.assertEqual(r.files["/dev/ubi0_0"], self.UBOOTNG, "U-Boot-NG stays")
+        self.assertFalse(any(c.startswith("ubiupdatevol /dev/ubi0_0") for c in r.log))
+        write = next(i for i, c in enumerate(r.log) if c.startswith("ubiupdatevol /dev/ubi0_7"))
+        layout = next(i for i, c in enumerate(r.log) if "layout.sh back" in c)
+        restart = next(i for i, c in enumerate(r.log) if "reboot" in c)
+        self.assertLess(write, layout)
+        self.assertLess(layout, restart)
+        self.assertIn("LAYOUT_BB='' sh /mnt/data/kernel6/layout.sh back", r.log[layout])
+        self.assertIn("stock under U-Boot-NG: cache 256 LEBs", out)
+        self.assertIn("U-Boot-NG starts this remote: it stays", out)
+        self.assertIn("Done", out)
+
+    def test_a_failed_layout_only_warns(self):
+        r, out = self.rollback(layout_rc=1)
+        self.assertIn("the stock volumes were not restored", out)
+        self.assertIn("Done", out)
+
+    def test_on_the_stock_system_with_the_stock_busybox_prefix_and_nodes(self):
+        # stock from "kernel2", "linux" holding no stock kernel: /data/busybox has the UBI applets
+        r, out = self.rollback(release="2.6.37-ge384483")
+        layout = next(i for i, c in enumerate(r.log) if "layout.sh back" in c)
+        self.assertIn("LAYOUT_BB='/data/busybox ' sh /kernel6/layout.sh back", r.log[layout])
+        self.assertEqual(r.log[layout - 1], irk.MKNODS_CMD)
+        self.assertEqual(r.log[layout + 1], irk.UNMKNODS_CMD)
+        self.assertEqual(r.files["/dev/ubi0_0"], self.UBOOTNG)
+
+    def test_stock_under_ubootng_already_is_refused(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.rollback(release="2.6.37-ge384483", linux=self.stock + b"\xff" * 10)
+        self.assertIn("runs the stock kernel already", str(cm.exception))
 
 
 class RollbackRuntime(unittest.TestCase):
@@ -1143,7 +1504,8 @@ class InitDecisions(unittest.TestCase):
         (self.k / "stock.uImage.md5").write_text(md5(self.STOCK_IMG) + "\n")
         (self.d / "bootargs").write_text("")
 
-    def run_init(self, ubi: str = "ok", bootargs: str = "") -> str:
+    def run_init(self, ubi: str = "ok", bootargs: str = "", layout: str = "") -> str:
+        """layout: stand-ins for layout.sh's functions (the real init sources layout.sh), if any"""
         (self.d / "bootargs").write_text(bootargs)
         src = INIT.read_bytes().decode().replace("\r\n", "\n")
         part = src[src.index("have_stock_copy() {"):src.index("for img in $K/rootfs.sqfs")]
@@ -1165,7 +1527,7 @@ ubiupdatevol() {{
     *) return 1 ;;
     esac
 }}
-"""
+""" + layout
         script = self.d / "sim.sh"
         script.write_bytes((stubs + part + "echo CONTINUE\n").encode())
         return subprocess.run([SH, script.as_posix()], capture_output=True, text=True, check=True).stdout
@@ -1235,6 +1597,106 @@ ubiupdatevol() {{
         self.assertEqual((self.k / "rootfs.sqfs.old").read_bytes(), b"A")
         self.assertTrue((self.k / "rootfs.unconfirmed").exists())
 
+
+    # Under U-Boot-NG: "kernel" holds U-Boot-NG, "linux" the running 6.18 kernel, layout.sh's
+    # volumes are there; the way back to stock keeps U-Boot-NG and writes "linux"
+    UBOOTNG = uimage("U-Boot-NG v2026.10 remote")
+
+    def ng(self) -> pathlib.Path:
+        """the U-Boot-NG volumes: U-Boot-NG in "kernel", the 6.18 kernel in "linux" (ubi0_7)"""
+        self.kernel.write_bytes(self.UBOOTNG)
+        (self.d / "sys" / "ubi0_7").mkdir()
+        (self.d / "sys" / "ubi0_7" / "name").write_text("linux\n")
+        linux = self.d / "dev" / "ubi0_7"
+        linux.write_bytes(self.RUNNING)
+        return linux
+
+    def ng_layout(self) -> str:
+        return f"""layout_show() {{ echo ubootng; }}
+layout_stock_dev() {{ echo {self.d.as_posix()}/dev/ubi0_7; }}
+layout_back() {{ echo "layout: stock under U-Boot-NG"; rm -f $K/cache/factoryreset; }}
+"""
+
+    def test_ubootng_menu_off_stock_kernel_to_linux_ubootng_stays_reset_armed_again(self):
+        linux = self.ng()
+        self.mark(on=False)
+        out = self.run_init(bootargs="factoryreset", layout=self.ng_layout())
+        self.assertIn("REBOOT", out)
+        self.assertEqual(linux.read_bytes(), self.STOCK_IMG)
+        self.assertEqual(self.kernel.read_bytes(), self.UBOOTNG, "U-Boot-NG stays")
+        self.assertIn("say: layout: stock under U-Boot-NG", out)
+        # the new cache is empty: the reset is armed in it again
+        self.assertTrue((self.k / "cache" / "factoryreset").exists())
+
+    def test_ubootng_menu_off_with_a_failed_write_keeps_ubootng(self):
+        linux = self.ng()
+        self.mark(on=False)
+        out = self.run_init(ubi="fail", bootargs="factoryreset", layout=self.ng_layout())
+        self.assertNotIn("REBOOT", out)
+        self.assertIn("unchanged", out)
+        self.assertNotIn("stock under U-Boot-NG", out)
+        self.assertEqual(self.kernel.read_bytes(), self.UBOOTNG)
+        self.assertEqual(linux.read_bytes(), self.RUNNING)
+        self.assertFalse((self.k / "cache" / "factoryreset").exists())
+
+    def test_ubootng_menu_off_with_a_cut_write_disarms_and_names_usb_recovery(self):
+        # no "kernel2" fallback under U-Boot-NG: a cut "linux" means USB recovery, then 6.18 again
+        self.ng()
+        self.mark(on=False)
+        out = self.run_init(ubi="cut", bootargs="factoryreset", layout=self.ng_layout())
+        self.assertNotIn("REBOOT", out)
+        self.assertIn("USB recovery", out)
+        self.assertEqual(self.kernel.read_bytes(), self.UBOOTNG)
+        self.assertFalse((self.k / "cache" / "factoryreset").exists())
+
+    def test_ubootng_never_confirmed_stays_on_6_18(self):
+        self.ng()
+        self.mark()
+        out = self.run_init(layout=self.ng_layout())
+        self.assertIn("CONTINUE", out)
+        self.assertIn("U-Boot-NG stays", out)
+        self.assertEqual(self.kernel.read_bytes(), self.UBOOTNG)
+        self.assertFalse((self.k / "rootfs.unconfirmed").exists())
+
+    def test_volumes_shrink_only_under_ubootng(self):
+        """layout_ubootng at the start only when "kernel" holds U-Boot-NG: a cut install (the 6.18
+        kernel still in "kernel") keeps the volumes as they are"""
+        layout = """layout_show() { echo ubootng; }
+layout_ubootng() { echo "layout: made small"; }
+"""
+        self.assertNotIn("made small", self.run_init(layout=layout))
+        self.ng()
+        self.assertIn("say: layout: made small", self.run_init(layout=layout))
+
+    def test_devtmpfs_mounted_when_the_volume_has_no_dev(self):
+        """a data volume formatted anew has no dev/: the kernel mounts no devtmpfs, init does"""
+        src = INIT.read_bytes().decode().replace("\r\n", "\n")
+        part = src[src.index("if [ ! -c /dev/null ]; then"):]
+        part = part[:part.index("\nfi\n") + 4]
+        for null, mounts in (("/dev/null", False), ((self.d / "none").as_posix(), True)):
+            with self.subTest(null=null):
+                script = self.d / "dev.sh"
+                script.write_text(f'B="echo busybox"\n' + part.replace("[ ! -c /dev/null ]", f"[ ! -c {null} ]"))
+                out = subprocess.run([SH, script.as_posix()], capture_output=True, text=True, check=True).stdout
+                self.assertEqual("mount -t devtmpfs dev /dev" in out, mounts, out)
+
+    def test_ram_and_rescue_starts_feed_the_watchdog(self):
+        """with no remote_ui the hardware watchdog restarts the remote after a minute, SSH with it"""
+        src = INIT.read_bytes().decode().replace("\r\n", "\n")
+        ram = src[src.index("if [ $rc = 2 ]"):src.index("while :; do sleep 3600; done")]
+        rescue = src[src.index("\n# rescue\n"):src.index("exec setsid cttyhack sh")]
+        for name, part in (("RAM", ram), ("rescue", rescue)):
+            with self.subTest(start=name):
+                self.assertRegex(part, r"(?m)^\s*watchdog -T 60 -t 5 /dev/watchdog")
+
+    def test_stock_layout_menu_off_leaves_the_volumes(self):
+        self.mark(on=False)
+        out = self.run_init(bootargs="factoryreset", layout="""layout_show() { echo stock; }
+layout_stock() { echo "layout: stock volumes"; }
+""")
+        self.assertIn("REBOOT", out)
+        self.assertNotIn("stock volumes", out)
+        self.assertTrue((self.k / "cache" / "factoryreset").exists())
 
     def test_hidden_c_library_is_the_rescue_shell(self):
         # a file of the image's C library that a whiteout in upper/lib hides: no pivot
@@ -1567,6 +2029,249 @@ class UpperCheckShell(unittest.TestCase):
         tmp = self.log.read_text().split()[2]
         self.assertNotIn("umount", self.log.read_text())
         self.assertFalse(pathlib.Path(tmp).exists(), "the temporary folder is removed")
+
+
+def data_tar(files: dict[str, bytes]) -> bytes:
+    """a tar as the remote's BusyBox makes it of the data volume ("./" names)"""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as t:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            t.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+DATA_FILES = {"./data/remote_ui": b"ui", "./kernel6/init": b"init", "./home/root/.ssh/authorized_keys": b"key"}
+
+
+class GrowData(Base):
+    """Under U-Boot-NG the data volume takes all the free space: copied here, formatted anew by the
+    remote (kernel6/growdata), its files back, then a forced install"""
+
+    def setUp(self):
+        super().setUp()
+        self.inst.r = FakeRemote({"/dev/ubi0_5": b"mfg"})
+        self.inst.vols["mfg"] = ("/dev/ubi0_5", 3)
+        self.backups = pathlib.Path(self.tmp.name) / "backups"
+        patch = mock.patch.object(irk, "backup_folder", return_value=self.backups)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.sums = {n: hashlib.md5(d).hexdigest() for n, d in DATA_FILES.items()}
+
+    def stream_tar(self, files=DATA_FILES):
+        def stream(cmd, dst, meter, timeout):
+            self.assertIn(irk.DATA_TAR, cmd)
+            dst.write(data_tar(files))
+            return subprocess.CompletedProcess(cmd, 0, None, b"")
+        return mock.patch.object(irk.progress, "stream", side_effect=stream)
+
+    def test_tar_sums_name_files_as_find_does(self):
+        tar = pathlib.Path(self.tmp.name) / "d.tar"
+        tar.write_bytes(data_tar({"./a": b"1", "b/c": b"2"}))
+        self.assertEqual(irk.tar_sums(tar), {"./a": md5(b"1"), "./b/c": md5(b"2")})
+
+    def test_copy_data_checks_each_file(self):
+        with self.stream_tar(), mock.patch.object(self.inst, "data_sums", return_value=self.sums):
+            tar = self.inst.copy_data()
+        self.assertEqual(tar.parent, self.backups / irk.DATA_COPIES)
+        self.assertTrue(tar.name.startswith(md5(b"mfg")[:12]))
+        self.assertEqual(irk.tar_sums(tar), self.sums)
+
+    def test_copy_data_that_differs_is_not_kept(self):
+        wrong = dict(self.sums, **{"./data/remote_ui": md5(b"other")})
+        with self.stream_tar(), mock.patch.object(self.inst, "data_sums", return_value=wrong):
+            with self.assertRaises(SystemExit) as e:
+                self.inst.copy_data()
+        self.assertIn("Nothing was changed", str(e.exception))
+        self.assertEqual(list((self.backups / irk.DATA_COPIES).iterdir()), [])
+
+    def test_restore_data_checks_and_clears_the_mark(self):
+        tar = self.backups / irk.DATA_COPIES / "x.tar"
+        tar.parent.mkdir(parents=True)
+        tar.write_bytes(data_tar(DATA_FILES))
+        self.inst.r.files[irk.RESTORE_MARK] = b"x.tar\n"
+        ok = subprocess.CompletedProcess([], 0, b"", b"")
+        with mock.patch.object(irk.ssh_hostkeys, "run_with_input", return_value=ok) as send, \
+                mock.patch.object(self.inst, "data_sums", return_value=self.sums):
+            self.inst.restore_data(tar)
+        self.assertEqual(send.call_args[0][1], tar.read_bytes())
+        self.assertNotIn(irk.RESTORE_MARK, self.inst.r.files)
+        # /data bound to the files put back, before the mark goes (the checks after read /data)
+        log = self.inst.r.log
+        self.assertLess(log.index(irk.BIND_DATA), log.index(f"rm -f {irk.RESTORE_MARK}; sync"))
+
+    def test_restore_data_missing_a_file_keeps_the_mark(self):
+        tar = self.backups / "x.tar"
+        self.backups.mkdir()
+        tar.write_bytes(data_tar(DATA_FILES))
+        self.inst.r.files[irk.RESTORE_MARK] = b"x.tar\n"
+        ok = subprocess.CompletedProcess([], 0, b"", b"")
+        short = {n: m for n, m in self.sums.items() if n != "./kernel6/init"}
+        with mock.patch.object(irk.ssh_hostkeys, "run_with_input", return_value=ok), \
+                mock.patch.object(self.inst, "data_sums", return_value=short):
+            with self.assertRaises(SystemExit) as e:
+                self.inst.restore_data(tar)
+        self.assertIn("Run this tool again", str(e.exception))
+        self.assertIn(irk.RESTORE_MARK, self.inst.r.files)
+
+    def test_pending_data(self):
+        self.assertIsNone(self.inst.pending_data())
+        self.inst.r.files[irk.RESTORE_MARK] = b"x.tar\n"
+        with self.assertRaises(SystemExit) as e:
+            self.inst.pending_data()
+        self.assertIn("x.tar", str(e.exception))
+        (self.backups / irk.DATA_COPIES).mkdir(parents=True)
+        (self.backups / irk.DATA_COPIES / "x.tar").write_bytes(b"")
+        self.assertEqual(self.inst.pending_data(), self.backups / irk.DATA_COPIES / "x.tar")
+
+    def grow(self, formats: bool = True, room: int = 369, copy_fails: bool = False) -> list[str]:
+        steps: list[str] = []
+        tar = self.backups / irk.DATA_COPIES / "x.tar"
+        r = self.inst.r
+
+        def restart(first=""):
+            steps.append("restart")
+            # the mark only in the restart's own command
+            if m := re.fullmatch(r"echo (\S+) > (\S+); sync; ", first):
+                r.files[m[2]] = m[1].encode()
+            if formats and irk.GROW_MARK in r.files:
+                r.files[irk.RESTORE_MARK] = r.files.pop(irk.GROW_MARK)
+        orig_run = r.run
+
+        def run(cmd, check=True, timeout=600):
+            return orig_run(cmd, check, timeout)
+
+        def copy():
+            steps.append("copy")
+            if copy_fails:
+                raise SystemExit("Error: copying the data volume: cut. Nothing was changed.")
+            return tar
+        with mock.patch.object(self.inst, "data_room", return_value=room), \
+                mock.patch.object(self.inst, "copy_data", side_effect=copy), \
+                mock.patch.object(self.inst, "restart", side_effect=restart), \
+                mock.patch.object(self.inst, "wait_back", side_effect=lambda: steps.append("back")), \
+                mock.patch.object(self.inst, "restore_data", side_effect=lambda t: steps.append(f"restore {t.name}")), \
+                mock.patch.object(self.inst, "reinstall", side_effect=lambda: steps.append("reinstall")), \
+                mock.patch.object(r, "run", side_effect=run):
+            self.inst.grow_data()
+        return steps
+
+    def test_grow_data(self):
+        self.assertEqual(self.grow(), ["copy", "restart", "back", "restore x.tar", "reinstall"])
+        self.assertEqual(self.inst.r.log[0], irk.STOP_UI)
+        self.assertNotIn(irk.START_UI, self.inst.r.log)
+        self.assertFalse(any(f"> {irk.GROW_MARK};" in c for c in self.inst.r.log), "the mark goes with the restart only")
+
+    def test_stop_ui_stops_the_supervisor_and_feeds_the_watchdog(self):
+        """init.sh's supervisor starts a killed remote_ui again a second later: init.sh stop; and
+        with no remote_ui nothing feeds the hardware watchdog (60 s): BusyBox's watchdog does"""
+        stop = irk.STOP_UI.split("; ")
+        self.assertTrue(stop[0].endswith("/data/init.sh stop >/dev/null 2>&1"))
+        self.assertIn("watchdog -T 60 -t 5 /dev/watchdog", stop)
+        self.assertLess(next(i for i, c in enumerate(stop) if "killall -9" in c and " watchdog " in c),
+                        stop.index("watchdog -T 60 -t 5 /dev/watchdog"))
+
+    @unittest.skipUnless(SH, "no sh")
+    def test_start_ui_keeps_a_held_ui_held(self):
+        """no-ui and ui-upgrade-pending hold the UI, as in rcS: BusyBox's watchdog goes on feeding"""
+        for hold in (None, "no-ui", "ui-upgrade-pending"):
+            with self.subTest(hold=hold), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp)
+                (root / "kernel6").mkdir()
+                if hold:
+                    (root / "kernel6" / hold).touch()
+                init = root / "init.sh"
+                init.write_text(f"#!/bin/sh\necho \"init $*\" >> '{tmp}/log'\n")
+                init.chmod(0o755)
+                cmd = (irk.START_UI.replace(irk.DATA, tmp).replace("/data/init.sh", init.as_posix())
+                       .replace("/tmp/remote_stop", f"{tmp}/remote_stop").replace("/tmp/elite_stop", f"{tmp}/elite_stop"))
+                subprocess.run([SH, "-c", f"killall() {{ echo \"killall $*\" >> '{tmp}/log'; }}\n{cmd}\nwait; sleep 0.3"],
+                               check=True)
+                log = (root / "log").read_text().splitlines() if (root / "log").exists() else []
+                # one opener: the feeder goes before remote_ui takes the watchdog over
+                self.assertEqual(log, [] if hold else ["killall -9 watchdog", "init start"])
+
+    def test_failed_copy_starts_the_ui_again(self):
+        with self.assertRaises(SystemExit):
+            self.grow(copy_fails=True)
+        self.assertEqual(self.inst.r.log, [irk.STOP_UI, irk.START_UI])
+
+    def test_grow_data_not_formatted_leaves_the_files(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(self.grow(formats=False), ["copy", "restart", "back"])
+        self.assertIn("not formatted anew", out.getvalue())
+        self.assertNotIn(irk.GROW_MARK, self.inst.r.files, "no mark left to format the volume later")
+
+    def test_restart_carries_the_mark(self):
+        """the mark and the restart in one command: a link lost in between leaves neither"""
+        self.inst.restart(first=f"echo x.tar > {irk.GROW_MARK}; sync; ")
+        self.assertEqual(len(self.inst.r.log), 1)
+        self.assertTrue(self.inst.r.log[0].startswith(f"echo x.tar > {irk.GROW_MARK}; sync; "))
+        self.assertIn("reboot", self.inst.r.log[0])
+
+    def test_tar_sums_count_hard_links(self):
+        """find lists a hard link as a file: so does the copy's list"""
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as t:
+            info = tarfile.TarInfo("./a")
+            info.size = 1
+            t.addfile(info, io.BytesIO(b"1"))
+            link = tarfile.TarInfo("./b")
+            link.type, link.linkname = tarfile.LNKTYPE, "./a"
+            t.addfile(link)
+        tar = pathlib.Path(self.tmp.name) / "l.tar"
+        tar.write_bytes(buf.getvalue())
+        self.assertEqual(irk.tar_sums(tar), {"./a": md5(b"1"), "./b": md5(b"1")})
+
+    def test_copy_data_whose_tar_fails_is_not_kept(self):
+        def stream(cmd, dst, meter, timeout):
+            dst.write(data_tar(DATA_FILES))   # all there, but tar said it failed
+            return subprocess.CompletedProcess(cmd, 1, None, b"tar: short read")
+        with mock.patch.object(irk.progress, "stream", side_effect=stream), \
+                mock.patch.object(self.inst, "data_sums", return_value=self.sums):
+            with self.assertRaises(SystemExit) as e:
+                self.inst.copy_data()
+        self.assertIn("short read", str(e.exception))
+        self.assertEqual(list((self.backups / irk.DATA_COPIES).iterdir()), [])
+
+    def test_copy_data_cut_leaves_no_part(self):
+        def stream(cmd, dst, meter, timeout):
+            dst.write(b"half")
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        with mock.patch.object(irk.progress, "stream", side_effect=stream):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                self.inst.copy_data()
+        self.assertEqual(list((self.backups / irk.DATA_COPIES).iterdir()), [])
+
+    def test_restore_data_whose_tar_fails_keeps_the_mark(self):
+        tar = self.backups / "x.tar"
+        self.backups.mkdir()
+        tar.write_bytes(data_tar(DATA_FILES))
+        self.inst.r.files[irk.RESTORE_MARK] = b"x.tar\n"
+        bad = subprocess.CompletedProcess([], 2, b"", b"tar: write error")
+        with mock.patch.object(irk.ssh_hostkeys, "run_with_input", return_value=bad), \
+                mock.patch.object(self.inst, "data_sums", return_value=self.sums):
+            with self.assertRaises(SystemExit) as e:
+                self.inst.restore_data(tar)
+        self.assertIn("write error", str(e.exception))
+        self.assertIn(irk.RESTORE_MARK, self.inst.r.files)
+
+    def test_reinstall_writes_the_kernel(self):
+        steps = []
+        with mock.patch.object(self.inst, "stage", side_effect=lambda: steps.append("stage")), \
+                mock.patch.object(self.inst, "push_atomic", side_effect=lambda *a: steps.append("image")), \
+                mock.patch.object(self.inst, "write_kernel", side_effect=lambda: steps.append("kernel")), \
+                mock.patch.object(self.inst, "restart", side_effect=lambda: steps.append("restart")), \
+                mock.patch.object(self.inst, "wait_back", side_effect=lambda: steps.append("back")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.inst.reinstall()
+        self.assertEqual(steps, ["stage", "image", "kernel", "restart", "back"])
+
+    def test_no_free_space_no_grow(self):
+        self.assertEqual(self.grow(room=0), [])
+        self.assertEqual(self.inst.r.log, [])
 
 
 if __name__ == "__main__":

@@ -36,6 +36,7 @@
   <ListRow title={ti('recovery.enter')} />
   <ListRow title={ti('recovery.auto')} />
   <ListRow title={ti('recovery.pro')} />
+  <ListRow title={ti('recovery.remote')} />
 </ListGroup>
 
 <SectionLabel id={stepsId} label={ti('recovery.steps')} />

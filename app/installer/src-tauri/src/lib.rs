@@ -255,7 +255,8 @@ fn start_recovery(
         recovery::images_beside(&script),
         Arc::new(recovery::RealHardware),
         recovery::Timing::REAL,
-    );
+    )
+    .with_remote_images(recovery::remote_images_beside(&script));
     let run = installer
         .start(Box::new(move |output| {
             let _ = on_output.send(output);
