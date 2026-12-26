@@ -29,6 +29,7 @@ void plugin_ipc_shutdown(void);
 /* Mark/unmark the calling thread as waiting for the next plugin command reply so only
  * callers that use "wait" consume a tracking slot in s_reqs[]. */
 void plugin_ipc_track_begin(void);
+void plugin_ipc_track_begin_data(void);
 void plugin_ipc_track_end(void);
 /* As plugin_ipc_track_begin(), for a reply that is only good to know: the request is tracked when a
  * slot is free, and never takes the slot of somebody who waits (plugin_ipc_on_reply() is -1 then) */
@@ -44,6 +45,12 @@ int plugin_ipc_alloc_req(const char *plugin_id, const char *device_id, const cha
  * -1 on timeout or invalid req_id. */
 int plugin_ipc_wait_reply(const char *req_id, int timeout_ms, int *out_ok,
                           char *out_reason, size_t reason_sz);
+
+/* Same as plugin_ipc_wait_reply, but allows up to 15 s and returns the serialized JSON "data"
+ * field (if present in the reply and tracking started with plugin_ipc_track_begin_data()).
+ * Caller must free *out_data_json when non-NULL. */
+int plugin_ipc_wait_reply_data(const char *req_id, int timeout_ms, int *out_ok,
+                               char *out_reason, size_t reason_sz, char **out_data_json);
 
 /* The same without waiting, for the thread that runs plugin_ipc_poll() (the main loop): a wait
  * there would keep out the reply it waits for. Returns 0 if the reply arrived (as above, the

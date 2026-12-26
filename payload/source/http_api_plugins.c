@@ -2,6 +2,7 @@
 #include "hw_action.h"
 #include "http_api_plugins.h"
 #include "plugin_mgr.h"
+#include "plugin_ipc.h"
 #include "http_util.h"
 #include "http_auth.h"
 #include "cJSON.h"
@@ -12,6 +13,8 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <time.h>
+#include <limits.h>
+#include <sys/stat.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <errno.h>
@@ -79,10 +82,46 @@ static cJSON *read_pair_status(const char *stat_path, const char *want, int is_p
     return NULL;
 }
 
+/* Validate a relative path for setup.page: no leading '/', no '..', no '\', no control chars */
+static int is_safe_setup_relpath(const char *rel) {
+    if (!rel || !rel[0] || rel[0] == '/' || strlen(rel) >= 128) return 0;
+    const char *p = rel;
+    while (*p) {
+        if ((unsigned char)*p < 0x20 || *p == 0x7f || *p == '\\') return 0;
+        p++;
+    }
+    /* Reject any '.' or '..' segment */
+    const char *seg = rel;
+    while (*seg) {
+        const char *slash = strchr(seg, '/');
+        size_t len = slash ? (size_t)(slash - seg) : strlen(seg);
+        if (len == 0 || (len == 1 && seg[0] == '.') || (len == 2 && seg[0] == '.' && seg[1] == '.')) {
+            return 0;
+        }
+        if (!slash) break;
+        seg = slash + 1;
+    }
+    return 1;
+}
+
+/* Parse /api/plugins/<id>/<suffix>. Returns 1 when matched and writes safe id. */
+static int match_plugin_subroute(const char *path, const char *suffix, char *id_out, size_t id_sz) {
+    const char *prefix = "/api/plugins/";
+    size_t plen = strlen(prefix);
+    if (strncmp(path, prefix, plen) != 0) return 0;
+    const char *rest = path + plen;
+    const char *slash = strchr(rest, '/');
+    if (!slash) return 0;
+    if (strcmp(slash, suffix) != 0) return 0;
+    size_t id_len = (size_t)(slash - rest);
+    if (id_len == 0 || id_len >= id_sz) return 0;
+    memcpy(id_out, rest, id_len);
+    id_out[id_len] = '\0';
+    return 1;
+}
+
 int http_api_plugins_handle(int client_fd, const char *method, const char *path,
                             const char *query, const char *body, const char *req) {
-    (void)req;
-
     if (strncmp(path, "/api/plugins", 12) != 0) return 0;
 
     /* 1. GET /api/plugins - List installed plugins */
@@ -547,6 +586,231 @@ int http_api_plugins_handle(int client_fd, const char *method, const char *path,
         }
         close(client_fd);
         return 1;
+    }
+
+    /* 8. GET /api/plugins/:id/setup-page - Stream plugin-bundled static setup HTML (not cached in RAM) */
+    {
+        char id[64] = "";
+        if (strcmp(method, "GET") == 0 && match_plugin_subroute(path, "/setup-page", id, sizeof(id))) {
+            if (!plugin_mgr_is_safe_id(id) || plugin_mgr_id_reserved(id)) {
+                send_json_error(client_fd, 400, "Invalid plugin id");
+                close(client_fd);
+                return 1;
+            }
+            cJSON *setup = plugin_mgr_get_manifest_item(id, "setup");
+            const cJSON *j_page = setup ? cJSON_GetObjectItemCaseSensitive(setup, "page") : NULL;
+            char rel[128] = "";
+            if (cJSON_IsString(j_page) && j_page->valuestring[0]) {
+                snprintf(rel, sizeof(rel), "%s", j_page->valuestring);
+            }
+            cJSON_Delete(setup);
+            if (!is_safe_setup_relpath(rel)) {
+                send_json_error(client_fd, 404, "Plugin does not provide a bundled setup page");
+                close(client_fd);
+                return 1;
+            }
+
+            char plug_dir[256];
+            char plug_dir_real[PATH_MAX];
+            snprintf(plug_dir, sizeof(plug_dir), HARMONY_PLUGINS_DIR "/%s", id);
+            if (!realpath(plug_dir, plug_dir_real)) {
+                send_json_error(client_fd, 404, "Plugin directory not found");
+                close(client_fd);
+                return 1;
+            }
+
+            char accept_enc[128] = "";
+            int client_gzip = (req && http_header_value(req, "Accept-Encoding", accept_enc, sizeof(accept_enc)) == 0 &&
+                               strstr(accept_enc, "gzip") != NULL);
+
+            char cand_plain[512];
+            char cand_gz[512];
+            snprintf(cand_plain, sizeof(cand_plain), "%s/%s", plug_dir, rel);
+            size_t rlen = strlen(rel);
+            int rel_is_gz = (rlen > 3 && strcmp(rel + rlen - 3, ".gz") == 0);
+            snprintf(cand_gz, sizeof(cand_gz), "%s/%s%s", plug_dir, rel, rel_is_gz ? "" : ".gz");
+
+            const char *chosen = NULL;
+            int is_gzip = 0;
+            struct stat st;
+            if (client_gzip && stat(cand_gz, &st) == 0 && S_ISREG(st.st_mode)) {
+                chosen = cand_gz;
+                is_gzip = 1;
+            } else if (!rel_is_gz && stat(cand_plain, &st) == 0 && S_ISREG(st.st_mode)) {
+                chosen = cand_plain;
+                is_gzip = 0;
+            } else if (stat(cand_gz, &st) == 0 && S_ISREG(st.st_mode)) {
+                /* Only .gz is present on flash */
+                chosen = cand_gz;
+                is_gzip = 1;
+            }
+
+            if (!chosen) {
+                send_json_error(client_fd, 404, "Setup page file not found");
+                close(client_fd);
+                return 1;
+            }
+
+            char file_real[PATH_MAX];
+            size_t pdir_len = strlen(plug_dir_real);
+            if (!realpath(chosen, file_real) ||
+                strncmp(file_real, plug_dir_real, pdir_len) != 0 ||
+                file_real[pdir_len] != '/') {
+                send_json_error(client_fd, 403, "Invalid setup page path");
+                close(client_fd);
+                return 1;
+            }
+
+            int fd = open(file_real, O_RDONLY | O_NOFOLLOW);
+            if (fd < 0 || fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+                if (fd >= 0) close(fd);
+                send_json_error(client_fd, 404, "Setup page file not readable");
+                close(client_fd);
+                return 1;
+            }
+
+            char hdr[640];
+            int hlen = snprintf(hdr, sizeof(hdr),
+                "HTTP/1.1 200 OK\r\n"
+                "Content-Type: text/html; charset=utf-8\r\n"
+                "%s"
+                "Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:;\r\n"
+                "X-Content-Type-Options: nosniff\r\n"
+                "Cache-Control: no-store\r\n"
+                "Content-Length: %lld\r\n"
+                "Connection: close\r\n\r\n",
+                is_gzip ? "Content-Encoding: gzip\r\n" : "",
+                (long long)st.st_size);
+            if (http_send_all(client_fd, hdr, (size_t)hlen) == 0) {
+                char buf[4096];
+                ssize_t n;
+                while ((n = read(fd, buf, sizeof(buf))) > 0) {
+                    if (http_send_all(client_fd, buf, (size_t)n) != 0) break;
+                }
+            }
+            close(fd);
+            close(client_fd);
+            return 1;
+        }
+    }
+
+    /* 9. POST /api/plugins/:id/setup - JSON RPC proxy to plugin UNIX datagram socket */
+    {
+        char id[64] = "";
+        if (strcmp(method, "POST") == 0 && match_plugin_subroute(path, "/setup", id, sizeof(id))) {
+            if (!plugin_mgr_is_safe_id(id) || plugin_mgr_id_reserved(id)) {
+                send_json_error(client_fd, 400, "Invalid plugin id");
+                close(client_fd);
+                return 1;
+            }
+            cJSON *json = body ? cJSON_Parse(body) : NULL;
+            if (!json || !cJSON_IsObject(json)) {
+                cJSON_Delete(json);
+                send_json_error(client_fd, 400, "Invalid JSON body");
+                close(client_fd);
+                return 1;
+            }
+            const cJSON *j_act = cJSON_GetObjectItemCaseSensitive(json, "action");
+            if (!cJSON_IsString(j_act) || !j_act->valuestring[0] || strlen(j_act->valuestring) > 63) {
+                cJSON_Delete(json);
+                send_json_error(client_fd, 400, "Missing or invalid action");
+                close(client_fd);
+                return 1;
+            }
+            char action[64];
+            snprintf(action, sizeof(action), "%s", j_act->valuestring);
+
+            const cJSON *j_to = cJSON_GetObjectItemCaseSensitive(json, "timeout_ms");
+            int timeout_ms = cJSON_IsNumber(j_to) ? j_to->valueint : 10000;
+            if (timeout_ms < 500) timeout_ms = 500;
+            if (timeout_ms > 15000) timeout_ms = 15000;
+
+            const cJSON *j_params = cJSON_GetObjectItemCaseSensitive(json, "params");
+
+            if (!plugin_mgr_is_running(id)) {
+                cJSON_Delete(json);
+                send_json_error(client_fd, 400, "Plugin is not running");
+                close(client_fd);
+                return 1;
+            }
+
+            char req_id[PLUGIN_IPC_REQ_ID_MAX] = "";
+            plugin_ipc_track_begin_data();
+            int alloc_rc = plugin_ipc_alloc_req(id, "_setup", action, req_id, sizeof(req_id));
+            plugin_ipc_track_end();
+            if (alloc_rc != 0 || !req_id[0]) {
+                cJSON_Delete(json);
+                send_json_error(client_fd, 500, "Failed to allocate setup request");
+                close(client_fd);
+                return 1;
+            }
+
+            cJSON *cmd_obj = cJSON_CreateObject();
+            cJSON_AddStringToObject(cmd_obj, "plugin_id", id);
+            cJSON_AddStringToObject(cmd_obj, "command", "setup");
+            cJSON_AddStringToObject(cmd_obj, "action", action);
+            cJSON_AddStringToObject(cmd_obj, "request_id", req_id);
+            if (j_params) {
+                cJSON_AddItemToObject(cmd_obj, "params", cJSON_Duplicate(j_params, 1));
+            }
+            cJSON_Delete(json);
+
+            char *cmd_str = cJSON_PrintUnformatted(cmd_obj);
+            cJSON_Delete(cmd_obj);
+            if (!cmd_str) {
+                plugin_ipc_forget(req_id);
+                send_json_error(client_fd, 500, "Out of memory");
+                close(client_fd);
+                return 1;
+            }
+
+            char sock_path[128];
+            snprintf(sock_path, sizeof(sock_path), HARMONY_PLUGINS_RUN_DIR "/%s.sock", id);
+            int sent = 0;
+            int s = socket(AF_UNIX, SOCK_DGRAM, 0);
+            if (s >= 0) {
+                struct sockaddr_un sun;
+                memset(&sun, 0, sizeof(sun));
+                sun.sun_family = AF_UNIX;
+                strncpy(sun.sun_path, sock_path, sizeof(sun.sun_path) - 1);
+                sent = sendto(s, cmd_str, strlen(cmd_str), MSG_DONTWAIT,
+                              (struct sockaddr *)&sun, sizeof(sun)) >= 0;
+                close(s);
+            }
+            free(cmd_str);
+
+            if (!sent) {
+                plugin_ipc_forget(req_id);
+                send_json_error(client_fd, 400, "The plugin does not take setup commands (no socket)");
+                close(client_fd);
+                return 1;
+            }
+
+            int plug_ok = 0;
+            char reason[PLUGIN_IPC_REASON_MAX] = "";
+            char *data_json = NULL;
+            int wrc = plugin_ipc_wait_reply_data(req_id, timeout_ms, &plug_ok,
+                                                 reason, sizeof(reason), &data_json);
+            if (wrc != 0) {
+                free(data_json);
+                send_json_error(client_fd, 504, "Plugin setup request timed out");
+                close(client_fd);
+                return 1;
+            }
+
+            cJSON *resp = cJSON_CreateObject();
+            cJSON_AddBoolToObject(resp, "ok", plug_ok ? 1 : 0);
+            if (reason[0]) cJSON_AddStringToObject(resp, "reason", reason);
+            if (data_json) {
+                cJSON *parsed = cJSON_Parse(data_json);
+                free(data_json);
+                if (parsed) cJSON_AddItemToObject(resp, "data", parsed);
+            }
+            send_cjson_resp(client_fd, plug_ok ? 200 : 400, resp);
+            cJSON_Delete(resp);
+            close(client_fd);
+            return 1;
+        }
     }
 
     return 0;

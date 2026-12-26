@@ -26,4 +26,37 @@ describe('PluginCard', () => {
       expect(screen.getByRole('button', { name: 'Restart Demo TV' })).toBeEnabled(),
     );
   });
+
+  it('shows a Setup link only when the plugin declares manifest.setup', () => {
+    const http = mockHubHttp(
+      async () => ({}),
+      async () => ({ ok: true }),
+    );
+    const onchanged = vi.fn(async () => {});
+    const { unmount } = render(PluginCard, {
+      http,
+      plugin: runningPlugin,
+      canInstall: true,
+      onchanged,
+    });
+    expect(screen.queryByRole('link', { name: 'Setup' })).not.toBeInTheDocument();
+    unmount();
+
+    render(PluginCard, {
+      http,
+      plugin: {
+        ...runningPlugin,
+        manifest: {
+          ...runningPlugin.manifest,
+          setup: { schema: { sections: [] } },
+        },
+      },
+      canInstall: true,
+      onchanged,
+    });
+    expect(screen.getByRole('link', { name: 'Setup' })).toHaveAttribute(
+      'href',
+      `/settings/plugins/${encodeURIComponent(runningPlugin.id)}/setup`,
+    );
+  });
 });
