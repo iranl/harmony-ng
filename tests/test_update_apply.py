@@ -217,7 +217,9 @@ class UpdateApply(unittest.TestCase):
 
     def sandboxed(self, text: str) -> str:
         """A Hub script with its paths moved into the temporary root"""
-        return re.sub(r"(?<![\w./])/(data|cache|etc|tmp|usr)/", lambda m: f"{self.root}/{m.group(1)}/", text)
+        text = re.sub(r"(?<![\w./])/(data|cache|etc|tmp|usr)/", lambda m: f"{self.root}/{m.group(1)}/", text)
+        # no such file: the RAM is unknown, so nothing waits there, unless a test writes one
+        return text.replace("/proc/meminfo", f"{self.root}/proc_meminfo")
 
     def restart_script(self, tag: str = "") -> str:
         return self.records_restart(f'echo "{tag}$0 $*"')
@@ -1252,6 +1254,26 @@ done
         before.pop("cache/icons.tar.gz", None)
         self.assertEqual(self.installed(), before)
         self.assertEqual(self.version(), OLD_VER)
+
+    def test_icon_archive_in_ram_comes_back_after_that_failure(self):
+        """The same failure with free RAM: the archive waited there, and is back when it ends"""
+        budget = self.full_cache()
+        self.stock_layout()
+        self.new_files["bin/busybox"] = FAKE_BUSYBOX + "#" * (self.CACHE_SIZES["bin/busybox"] - len(FAKE_BUSYBOX) - 2) + "x\n"
+        self.serve_bundle()
+        self.write(self.root / "proc_meminfo", "MemAvailable: 40000 kB\n")
+        before = self.installed()
+        text = self.script.read_text()
+        self.script.write_text(text.replace(
+            "install_room_kb() {\n",
+            f"install_room_kb() {{\n  [ ! -e '{self.root}/cache/icons.tar.gz' ] && [ -z \"$ICONS_GONE\" ] && return 137\n", 1))
+        r = self.run_apply(cache_budget=budget, data_budget=self.data_used() + 4 * 1024 * 1024)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("goes back on flash", r.stdout)
+        installed = self.installed()
+        installed.pop("proc_meminfo", None)
+        before.pop("proc_meminfo", None)
+        self.assertEqual(installed, before)
 
     def run_repair(self) -> subprocess.CompletedProcess[str]:
         env = {"PATH": f"{self.root / 'fakebin'}:/usr/bin:/bin", "UPD_SERVE": str(self.root / "serve")}

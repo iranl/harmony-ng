@@ -135,6 +135,15 @@ esac
 COMPAT_SRC=""
 # Build date in UTC (YYYYMMDD) for the time sync in hub_ntp.c: a clock before it is not set yet
 CFLAGS="$CFLAGS -DHUB_BUILD_DATE_UTC=$(date -u +%Y%m%d)"
+# hub_util is in the Hub's root file system too: there the day is the one of the image's time stamps
+# (SOURCE_DATE_EPOCH, the same commits as build/build_rootfs6.sh), so that two releases with the same
+# system sources carry the same image and update.sh need not write it again. The date is only the
+# lowest clock value it accepts: an older one is safe.
+UTIL_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$REPO_ROOT" log -1 --format=%ct -- build/kernel6 build/build_kernel6.sh \
+    build/build_rootfs6.sh payload/scripts/update.sh 2>/dev/null || true)}"
+UTIL_DATE=""
+[ -z "$UTIL_EPOCH" ] || UTIL_DATE="$(date -u -d "@$UTIL_EPOCH" +%Y%m%d 2>/dev/null || true)"
+UTIL_DATE="${UTIL_DATE:-$(date -u +%Y%m%d)}"
 
 TARGET="${1:-all}"
 
@@ -238,7 +247,7 @@ build_util() {
     # unused functions are left out (the Wi-Fi code shares http_util.c with hub_daemon).
     # Static so hub_util in hub_ota.tar.gz also runs on an older rootfs (uClibc-ng 1.0.24)
     # during pre-reboot OTA (update.sh apply_kernel6) before rebooting into 1.0.59.
-    "$CC" $CFLAGS -static $OTA_KEY_CFLAGS -Ipayload/source -o "$BIN/hub_util" payload/source/hub_util.c payload/source/flash_image.c payload/source/mfg_id.c payload/source/usb_hid_relay.c payload/source/hub_ntp.c payload/source/ota_verify.c payload/source/tweetnacl.c payload/source/sha256.c payload/source/cJSON.c payload/source/usb_wifi.c payload/source/wifi_config.c payload/source/http_util.c $COMPAT_SRC -lm -lcrypt
+    "$CC" $CFLAGS -UHUB_BUILD_DATE_UTC -DHUB_BUILD_DATE_UTC=$UTIL_DATE -static $OTA_KEY_CFLAGS -Ipayload/source -o "$BIN/hub_util" payload/source/hub_util.c payload/source/flash_image.c payload/source/mfg_id.c payload/source/usb_hid_relay.c payload/source/hub_ntp.c payload/source/ota_verify.c payload/source/tweetnacl.c payload/source/sha256.c payload/source/cJSON.c payload/source/usb_wifi.c payload/source/wifi_config.c payload/source/http_util.c $COMPAT_SRC -lm -lcrypt
     rm -f "$BIN/hub_sync" "$BIN/sync" "$BIN/mknod" "$BIN/register_ehci" "$BIN/eth_fix" \
           "$OUT/hub_sync" "$OUT/sync" "$OUT/mknod" "$OUT/register_ehci" "$OUT/eth_fix" 2>/dev/null || true
     for app in hub_sntp hub_usbwifi; do
