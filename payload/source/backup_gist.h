@@ -49,6 +49,7 @@ typedef struct {
     int nfiles;
     char last_hash[17];               /* of the configuration last uploaded */
     long long last_auto, last_try, last_ok;
+    int token_refused;                /* the last try ended with GitHub's 401 */
     char last_error[192];
 } gist_conf;
 
@@ -69,7 +70,8 @@ cJSON *gist_conf_public(const gist_conf *c, int running, long long now);
 
 /* 1 when the next automatic backup is due */
 int gist_auto_due(const gist_conf *c, long long now);
-/* When it is (0: none planned) */
+/* When it is (0: none planned). After a failed try an hour later, or a day when GitHub refused the
+ * token: that one needs the owner. */
 long long gist_next_auto(const gist_conf *c, long long now);
 
 int gist_manual_count(const gist_conf *c);

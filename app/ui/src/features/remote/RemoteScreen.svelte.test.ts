@@ -61,6 +61,7 @@ describe('RemoteScreen', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     for (const stop of stops.splice(0)) stop();
   });
 
@@ -102,16 +103,19 @@ describe('RemoteScreen', () => {
     expect(await screen.findByRole('heading', { name: 'Everything’s off' })).toBeInTheDocument();
   });
 
-  it('lists the activities to start when everything is off, with their devices', async () => {
+  it('lists the activities to start when everything is off, then the devices', async () => {
     const { http, user } = setup();
 
     expect(await screen.findByRole('heading', { name: 'Everything’s off' })).toBeInTheDocument();
     expect(screen.getByText('What do you want to do?')).toBeInTheDocument();
     const card = await screen.findByRole('button', { name: /Watch TV/ });
-    // The devices line: the activity's devices by name, read from the inventory.
-    expect(await within(card).findByText('TV')).toBeInTheDocument();
 
-    expect(screen.getByRole('link', { name: /^TV\b/ })).toHaveAttribute('href', '#/devices/2001');
+    expect(await screen.findByRole('link', { name: /^TV\b/ })).toHaveAttribute(
+      'href',
+      '#/devices/2001',
+    );
+    // The tile is the activity's name alone.
+    expect(card).toHaveTextContent(/^Watch TV$/);
     await user.click(card);
     expect(http.post).toHaveBeenCalledWith('/api/activity-start', { activity: '1001' });
   });
@@ -130,6 +134,27 @@ describe('RemoteScreen', () => {
       'href',
       '#/settings/remotes/1/buttons/1001',
     );
+  });
+
+  it('has Edit remotes beside the title under the activity bar, after the devices on a phone', async () => {
+    const rfStatus = rfStatusFixture as RfStatusEvent;
+    setup({ rfStatus });
+    const text = await screen.findByRole('link', { name: 'Edit remotes' });
+    expect(text).toHaveTextContent('Edit remotes');
+    expect(screen.getByRole('banner')).not.toContainElement(text);
+    cleanup();
+
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: true }));
+    setup({ rfStatus });
+    const icon = await screen.findByRole('link', { name: 'Edit remotes' });
+    expect(icon).toHaveAttribute('title', 'Edit remotes');
+    expect(icon).toHaveAttribute('href', '#/settings/remotes/1/buttons');
+    expect(screen.getByRole('banner')).toContainElement(icon);
+    cleanup();
+
+    setup({ rfStatus, admin: false });
+    await screen.findByRole('button', { name: /Watch TV/ });
+    expect(screen.queryByRole('link', { name: 'Edit remotes' })).toBeNull();
   });
 
   it.each([

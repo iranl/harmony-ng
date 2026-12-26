@@ -1495,9 +1495,6 @@ int main(void) {
         assert(gestures_touch_down(120, 306));
         assert(gestures_touch_move(120, 160));
         assert(gestures_touch_up(120, 306) && !ui_help_active());
-        gestures_touch_woke();
-        assert(gestures_touch_down(120, 306));
-        assert(gestures_touch_up(120, 306) && !ui_help_active());
         assert(gestures_touch_down(120, 306));
         strcpy(g_active_activity_id, "102");
         assert(gestures_touch_up(120, 306) && !ui_help_active());
@@ -1511,7 +1508,7 @@ int main(void) {
         g_current_view = VIEW_ACTIVITIES;
         g_theme.footer_help = false;
         assert(gestures_available());
-        printf("[+] Footer Help tap, swipe cancellation, wake and activity guards passed\n");
+        printf("[+] Footer Help tap, swipe cancellation and activity guards passed\n");
         assert(home_layout()==HOME_LAYOUT_LIST);
         g_rf_link_connected = false;
         render_header();

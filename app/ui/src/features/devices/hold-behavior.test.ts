@@ -103,6 +103,12 @@ describe('hold-behavior helpers', () => {
     });
   });
 
+  it('passes over an input without a command, which the input menu selects', () => {
+    const menuTv = { ...irTv, inputs: [{ name: 'HDMI 2' }, ...irTv.inputs!] };
+    expect(effectiveHoldBehavior(menuTv, { name: 'VolumeUp' })?.repeats).toBe(true);
+    expect(effectiveHoldBehavior(menuTv, { name: 'CustomGamePort' })?.repeats).toBe(false);
+  });
+
   it('keeps Home Assistant commands and MQTT-named plugins repeatable on auto', () => {
     const haDev = { id: '3', name: 'HA Light', type: 'HomeAssistant', commands: [] } as Device;
     expect(effectiveHoldBehavior(haDev, { name: 'BrightnessUp' })).toEqual({

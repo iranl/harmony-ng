@@ -2,19 +2,25 @@
 # Does a change need the builds and the firmware tests? Reads the changed paths, one per line,
 # on stdin (run from the repository root) and prints "true" or "false".
 # "false" only when every changed file is either
-# - a Markdown file that no test reads: such files are prose only (the roadmap, guides). A test
-#   reads a file by naming it in quotes ("API.md", '.../API.md'); a name in a comment or a
-#   docstring is a reference, not a read. Markdown files under build/, scripts/ and tools/ are
-#   not prose: tests scan the text of those folders. Or
+# - a document: a Markdown file or docs/openapi.yaml. The tests that read it run on their own, in
+#   the job "docs-tests" of ci.yml (.github/scripts/docs_tests.sh finds them). Only when one of
+#   them cannot run alone, the firmware suite runs too. Markdown files under build/, scripts/ and tools/ are
+#   no documents: tests scan the text of those folders. Or
 # - a file of the new app that has its own workflow: app/ui (app-ui.yml), the Rust workspace
-#   app/Cargo.toml, app/Cargo.lock, app/core, app/cli, app/plugins, app/remotes (app-rust.yml)
-#   and app/installer (installer.yml, installer-app.yml), unless a test under tests/ names its
-#   path. Those workflows test the app; the firmware does not use it.
-# A Markdown file a test reads (DEV_BUILDS.md, the SmartIR lists, ...) still runs everything, and so does
-# any file under tests/ or .github/, any other file under app/, and an empty list (nothing to
-# compare: run, to be safe).
+#   app/Cargo.toml, app/Cargo.lock, app/core, app/cli, app/hub-account, app/plugins, app/remotes
+#   (app-rust.yml) and app/installer (installer.yml, installer-app.yml), unless a test under
+#   tests/ names its path. Those workflows test the app; the firmware does not use it.
+# Any file under tests/ or .github/ still runs everything, and so do any other file under app/ and
+# an empty list (nothing to compare: run, to be safe).
+here=$(dirname "$0")
 run=false
 count=0
+# True when a test that does not run alone reads this document, and when there is no answer (the
+# script is missing or failed)
+needs_suite() {
+    tests=$(printf '%s\n' "$1" | sh "$here/docs_tests.sh" 2>/dev/null) || return 0
+    printf '%s\n' "$tests" | grep -qx all
+}
 while IFS= read -r path; do
     [ -n "$path" ] || continue
     count=$((count + 1))
@@ -23,9 +29,12 @@ while IFS= read -r path; do
             echo "tests needed: $path" >&2
             run=true
             ;;
-        app/ui/*|app/core/*|app/cli/*|app/plugins/*|app/remotes/*|app/installer/*|app/Cargo.toml|app/Cargo.lock)
+        app/ui/*|app/core/*|app/cli/*|app/hub-account/*|app/plugins/*|app/remotes/*|app/installer/*|app/Cargo.toml|app/Cargo.lock)
             if grep -rqF -- "$path" tests; then
                 echo "tests needed: $path (named in tests/)" >&2
+                run=true
+            elif [ "${path%.md}" != "$path" ] && needs_suite "$path"; then
+                echo "tests needed: $path (read by a test that does not run alone)" >&2
                 run=true
             else
                 echo "app, own workflow: $path" >&2
@@ -35,14 +44,12 @@ while IFS= read -r path; do
             echo "tests needed: $path (tests scan this folder)" >&2
             run=true
             ;;
-        *.md)
-            name=${path##*/}
-            quoted=$(printf '%s' "$name" | sed 's/[.[\*^$]/\\&/g')
-            if grep -rqE -- "[\"'/]$quoted[\"']" tests; then
-                echo "tests needed: $path (read by a test)" >&2
+        docs/openapi.yaml|*.md)
+            if needs_suite "$path"; then
+                echo "tests needed: $path (read by a test that does not run alone)" >&2
                 run=true
             else
-                echo "prose only: $path" >&2
+                echo "document: $path" >&2
             fi
             ;;
         *)

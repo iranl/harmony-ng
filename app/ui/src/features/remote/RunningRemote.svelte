@@ -1,5 +1,6 @@
 <script lang="ts">
   import chevronIcon from '@phosphor-icons/core/assets/regular/caret-down.svg?raw';
+  import moreIcon from '@phosphor-icons/core/assets/regular/numpad.svg?raw';
   import editIcon from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
   import restartIcon from '@phosphor-icons/core/assets/regular/arrows-clockwise.svg?raw';
@@ -22,24 +23,34 @@
   import { layoutKey } from '../../lib/services/remote-layouts';
   import type { Activity, Device, RemoteSlotMap } from '../../lib/services/types';
   import { CommandSender } from '../devices/command-sender.svelte';
+  import SleepTimerMenu from '../shell/SleepTimerMenu.svelte';
   import ActivityStates from './ActivityStates.svelte';
   import EditRemotes from './EditRemotes.svelte';
   import FixIt from './FixIt.svelte';
   import { activityKeys, readRemoteMaps } from './mapped-keys';
   import RemoteControls from './RemoteControls.svelte';
   import SwitchActivitySheet from './SwitchActivitySheet.svelte';
-  import { expandedWindow } from './wide-window.svelte';
+  import { activityBarWindow, expandedWindow } from './wide-window.svelte';
 
   /**
    * The running activity's remote (docs/UI_DESIGN.md 7.3): its name, which opens Switch
-   * activity, its devices and Power, then the remote engine for its devices. On an Expanded
-   * window the activity bar above already shows the running activity, the others and Power Off:
-   * the header is then only a heading for screen readers, and Fix it goes next to More keys.
+   * activity, its devices, the sleep timer and Power, then the remote engine for its devices.
+   * Under the activity bar, which already shows the running activity, the others, the timer and
+   * Power Off, the header is the activity's name and the buttons that change or complete the remote,
+   * as icons: on a phone, short of room, these are after the keys, with their text.
    */
   interface Props {
     control: Pick<
       ActivityControl,
-      'activities' | 'currentId' | 'startActivity' | 'powerOff' | 'dismissFailure' | 'restart'
+      | 'activities'
+      | 'currentId'
+      | 'startActivity'
+      | 'powerOff'
+      | 'dismissFailure'
+      | 'hub'
+      | 'setSleepTimer'
+      | 'sleepTimerSupported'
+      | 'restart'
     >;
     activity: Activity;
     /** Every device of the Hub: an on-screen button may send to one outside the activity. */
@@ -53,11 +64,10 @@
     /** Reads the activity's layout; the keys send with it too. */
     http?: Pick<HubHttpClient, 'get' | 'post'>;
     sender?: CommandSender;
-    /**
-     * From 840 px (section 6.1): no header of its own, as the activity bar has it, and the grid of
-     * keys beside the block.
-     */
+    /** From 840 px (section 6.1): the grid of keys beside the block. */
     expanded?: { readonly current: boolean };
+    /** Under the activity bar (section 6.2): a header without what the bar has. */
+    barred?: { readonly current: boolean };
     /**
      * Editing the remote and sending the whole start sequence again are for admins (API.md 11.5).
      */
@@ -74,12 +84,14 @@
     http = appHubHttp,
     sender = new CommandSender(http),
     expanded = expandedWindow(),
+    barred = activityBarWindow(),
     canEdit = false,
   }: Props = $props();
 
   const chevronPaths = phosphorPaths(chevronIcon);
   const powerPaths = phosphorPaths(powerIcon);
   const editPaths = phosphorPaths(editIcon);
+  const morePaths = phosphorPaths(moreIcon);
   const fixPaths = phosphorPaths(fixIcon);
   const restartPaths = phosphorPaths(restartIcon);
   const uid = $props.id();
@@ -95,6 +107,8 @@
   const visibleDevices = $derived(keys.own.filter((d) => !d.hideInDevicesTab));
   let switchOpen = $state(false);
   let fixOpen = $state(false);
+  let moreOpen = $state(false);
+  const editHref = $derived('#' + fillPattern('/remote/edit/:id', { id: activity.id }));
   const canFix = $derived(hub.snapshot?.hub.capabilities.includes('activity_help_fix') ?? false);
   // Restart: the activity's start sequence again, without its stop (docs/API.md 4.3b). Starting
   // and stopping are for every role, and so is this.
@@ -108,8 +122,30 @@
 </script>
 
 <div class="running">
-  {#if expanded.current}
-    <h1 class="unseen" tabindex="-1">{activity.name}</h1>
+  {#if barred.current}
+    <header class="head barred">
+      <h1 class="name" tabindex="-1">{activity.name}</h1>
+      <div class="actions">
+        <IconButton
+          aria-label={t('remote.more_keys')}
+          title={t('remote.more_keys')}
+          aria-haspopup="dialog"
+          icon={moreGlyph}
+          onclick={() => (moreOpen = true)}
+        />
+        {#if canEdit}
+          <IconButton
+            aria-label={t('remote_edit.title')}
+            title={t('remote_edit.title')}
+            icon={editGlyph}
+            href={editHref}
+          />
+          <EditRemotes status={hub.rfStatus} activityId={activity.id} iconOnly />
+        {/if}
+        {#if canRestart}{@render restart()}{/if}
+        {#if canFix}{@render fix()}{/if}
+      </div>
+    </header>
   {:else}
     <header class="head">
       <div class="titles">
@@ -133,8 +169,8 @@
         </p>
       </div>
       <div class="actions">
-        {#if canRestart}{@render restart()}{/if}
         {#if canFix}{@render fix()}{/if}
+        {#if control.sleepTimerSupported}<SleepTimerMenu {control} look="round" />{/if}
         <IconButton
           class="power"
           aria-label={t('terms.turn_off')}
@@ -160,6 +196,8 @@
     {sender}
     wide={expanded}
     {moreActions}
+    moreButton={!barred.current}
+    bind:moreOpen
   />
   {#if visibleDevices.length}
     <div class="access" role="group" aria-label={t('nav.devices')}>
@@ -170,7 +208,9 @@
       {/each}
     </div>
   {/if}
-  {#if !expanded.current}{@render editRemotes()}{/if}
+  {#if canEdit && !barred.current}
+    <EditRemotes status={hub.rfStatus} activityId={activity.id} />
+  {/if}
 </div>
 
 <SwitchActivitySheet
@@ -200,18 +240,21 @@
 />
 
 {#snippet moreActions()}
-  {#if expanded.current}{@render editRemotes()}{/if}
-  {#if canEdit}
+  {#if canRestart}
     <Button
       variant="tonal"
       size="small"
-      href={'#' + fillPattern('/remote/edit/:id', { id: activity.id })}
+      aria-haspopup="dialog"
+      onclick={() => (restartOpen = true)}
     >
+      <Icon paths={restartPaths} size={20} />{t('activity.restart')}
+    </Button>
+  {/if}
+  {#if canEdit}
+    <Button variant="tonal" size="small" href={editHref}>
       <Icon paths={editPaths} size={20} />{t('remote_edit.title')}
     </Button>
   {/if}
-  {#if canRestart && expanded.current}{@render restart()}{/if}
-  {#if canFix && expanded.current}{@render fix()}{/if}
 {/snippet}
 
 {#snippet restart()}
@@ -222,10 +265,6 @@
     icon={restartGlyph}
     onclick={() => (restartOpen = true)}
   />
-{/snippet}
-
-{#snippet editRemotes()}
-  {#if canEdit}<EditRemotes status={hub.rfStatus} activityId={activity.id} />{/if}
 {/snippet}
 
 {#snippet fix()}
@@ -239,6 +278,8 @@
 {/snippet}
 
 {#snippet powerGlyph()}<Icon paths={powerPaths} />{/snippet}
+{#snippet moreGlyph()}<Icon paths={morePaths} />{/snippet}
+{#snippet editGlyph()}<Icon paths={editPaths} />{/snippet}
 {#snippet fixGlyph()}<Icon paths={fixPaths} />{/snippet}
 {#snippet restartGlyph()}<Icon paths={restartPaths} />{/snippet}
 
@@ -284,6 +325,16 @@
     gap: var(--space-2);
   }
 
+  /* With large text, a name short of room has a line of its own over the buttons. */
+  .head.barred {
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .barred .actions {
+    margin-inline-start: auto;
+  }
+
   .titles {
     display: flex;
     flex-direction: column;
@@ -291,25 +342,20 @@
     min-width: 0;
   }
 
-  /* Out of sight, still the page's heading: it takes the focus when the screen opens. */
-  .unseen {
-    position: absolute;
-    width: 1px;
-    height: 1px;
+  .name {
+    flex: 1 1 8em;
+    min-width: 0;
     margin: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    font-size: var(--size-sheet-title);
+    font-weight: 500;
+    line-height: 1.25;
   }
 
   .title {
     margin: 0;
     font-size: var(--size-remote-title);
     font-weight: 500;
-  }
-
-  .title:focus {
-    outline: none;
   }
 
   .switch {

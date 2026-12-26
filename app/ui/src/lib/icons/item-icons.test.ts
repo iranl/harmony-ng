@@ -8,6 +8,7 @@ import magicWand from '@phosphor-icons/core/assets/regular/magic-wand.svg?raw';
 import power from '@phosphor-icons/core/assets/regular/power.svg?raw';
 import speakerHifi from '@phosphor-icons/core/assets/regular/speaker-hifi.svg?raw';
 import television from '@phosphor-icons/core/assets/regular/television.svg?raw';
+import thermometer from '@phosphor-icons/core/assets/regular/thermometer-simple.svg?raw';
 import { describe, expect, it } from 'vitest';
 import { activityIconPaths, deviceIconPaths, ICON_KEYWORDS, iconKeyword } from './item-icons';
 import { phosphorPaths } from './phosphor';
@@ -75,6 +76,7 @@ describe('deviceIconPaths', () => {
     ['media_player', speakerHifi],
     ['cover', garage],
     ['scene', magicWand],
+    ['climate', thermometer],
   ])('draws a Home Assistant device of group %s from its group', (group, svg) => {
     expect(ha(group)).toEqual(phosphorPaths(svg));
   });
@@ -87,7 +89,7 @@ describe('deviceIconPaths', () => {
 
   it('keeps a stored icon, and the name rules for another group or device type', () => {
     expect(ha('switch', 'Gate', 'tv')).toEqual(phosphorPaths(television));
-    expect(ha('climate', 'Living TV')).toEqual(phosphorPaths(television));
+    expect(ha('humidifier', 'Living TV')).toEqual(phosphorPaths(television));
     expect(ha('constructor', 'Kitchen')).toEqual(phosphorPaths(devices));
     expect(deviceIconPaths({ type: 'IR', group: 'light', name: 'Living TV' })).toEqual(
       phosphorPaths(television),

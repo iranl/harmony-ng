@@ -190,6 +190,10 @@ typedef struct {
     uint32_t warmup_ms;   /* the device's own warm-up at the end of the steps, 0 when none */
     size_t power_steps;   /* the first steps that are the device's power commands and their waits
                            * (before the warm-up and the close of the Bluetooth link) */
+    int toggles;          /* one of them is a power toggle, or a macro with one in it */
+    int discrete;         /* one of them is a discrete power command that way */
+    int state_other;      /* the device state, one that counts, says the device is the other way */
+    uint32_t power_on_delay; /* the device's warm-up, also for a power off */
     /* the job that runs the request: a new one ("started"), or, when the device already goes that
      * way in the running job or a job it took over, the running job (running = 1, nothing new is
      * sent). 0: no job. */

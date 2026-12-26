@@ -966,10 +966,11 @@ int ws_server_tick(void) {
     return dropped;
 }
 
-int ws_send_pong(int client_fd) {
+int ws_send_pong(int client_fd, const char *data, size_t len) {
     if (client_fd < 0) return -1;
-    uint8_t frame[2] = {0x8A, 0x00};
-    return ws_queue_frame(client_fd, frame, 2, NULL, 0);
+    if (len > 125) len = 125; /* the most a control frame holds */
+    uint8_t header[2] = {0x8A, (uint8_t)len};
+    return ws_queue_frame(client_fd, header, 2, data, len);
 }
 
 #ifdef TEST_HARNESS

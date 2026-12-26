@@ -31,7 +31,9 @@ echo $$ > "$PID_FILE"
 trap 'rm -f "$PID_FILE"' EXIT INT TERM
 
 TARGET="$1"
-DURATION="${2:-60}"
+LIMIT="${2:-0}"   # seconds hub_btstack keeps trying; 0: no limit, watched here for 60 s
+DURATION="$LIMIT"
+[ "$DURATION" -gt 0 ] || DURATION=60
 DELAY="${3:-0}"
 if [ "$DELAY" -gt 0 ]; then
     log "BT reconnect: waiting ${DELAY}s before starting supervision"
@@ -83,7 +85,7 @@ log "BT reconnect supervision started for $TARGET (window=${DURATION}s, attempts
 # Trigger BTstack connection once
 if pidof hub_btstack >/dev/null 2>&1; then
     # written whole, then renamed: hub_btstack polls this file and must never read it half written
-    echo "connect_host $TARGET $DURATION" > "$CMD_FILE.new.$$" && mv -f "$CMD_FILE.new.$$" "$CMD_FILE"
+    echo "connect_host $TARGET $LIMIT" > "$CMD_FILE.new.$$" && mv -f "$CMD_FILE.new.$$" "$CMD_FILE"
 fi
 
 ATTEMPT=1

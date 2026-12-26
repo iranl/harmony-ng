@@ -1,0 +1,38 @@
+# main loop every 40 ms
+      0 file /data/harmony/current_activity: -1
+      0 file /tmp/current_activity: -1
+      0 file /tmp/activity_state: idle
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+      0 > on code
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
+      0   -> 0 steps=2 duration=1800 warmup=1500 reason= state= job=1 running=0 busy=:
+      0   status -1 target=-1 state=0 busy=0 sending=1 queued=
+      0 bt btkeyboard HID:0C:0030 to 00:11:22:33:44:66 origin=api
+   1890 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+   2530 > off code
+   2530 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
+   2530   -> 0 steps=2 duration=400 warmup=0 reason= state= job=2 running=0 busy=:
+   2530   status -1 target=-1 state=0 busy=0 sending=1 queued=
+   2530 bt btkeyboard HID:0C:0032 to 00:11:22:33:44:66 origin=api
+   2900 bt disconnect code
+   3020 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+   3020 end in -1
+# main loop every 1 ms
+      0 file /data/harmony/current_activity: -1
+      0 file /tmp/current_activity: -1
+      0 file /tmp/activity_state: idle
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+      0 > on code
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
+      0   -> 0 steps=2 duration=1800 warmup=1500 reason= state= job=1 running=0 busy=:
+      0   status -1 target=-1 state=0 busy=0 sending=1 queued=
+      0 bt btkeyboard HID:0C:0030 to 00:11:22:33:44:66 origin=api
+   1850 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+   2500 > off code
+   2500 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
+   2500   -> 0 steps=2 duration=400 warmup=0 reason= state= job=2 running=0 busy=:
+   2500   status -1 target=-1 state=0 busy=0 sending=1 queued=
+   2500 bt btkeyboard HID:0C:0032 to 00:11:22:33:44:66 origin=api
+   2850 bt disconnect code
+   2950 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+   2950 end in -1

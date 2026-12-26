@@ -269,7 +269,8 @@ int main(void) {
     assert(s_post_count == 0);
     s_now_ms = 5520;
     enqueue_remote_screen_button(1, "100", 0, 0, "hold");
-    assert(wait_posts(1) >= 1);
+    /* both, the press and the hold: a release drops a hold that is still in the queue */
+    assert(wait_posts(2) == 2);
     assert(strstr(s_posts[0].body, "\"command\":\"LightsDim\"") != NULL);
     enqueue_remote_screen_button(1, "100", 0, 0, "release");
     assert(wait_posts(3) == 3); /* press, hold, release */
@@ -290,10 +291,32 @@ int main(void) {
     assert(wait_posts(2) >= 2);
     assert(strstr(s_posts[0].body, "\"button\":\"Menu\"") != NULL);
     assert(strstr(s_posts[0].body, "screenButton") == NULL);
+
+    /* no frame comes after the press, or after the release: the worker, idle before, looks at the
+     * time itself and sends the long press, and the short one once no second press came */
+    usleep(50 * 1000);
+    clear_posts();
+    s_now_ms = 7000;
+    enqueue_remote_screen_button(1, "100", 0, 0, "press");
+    usleep(30 * 1000);
+    s_now_ms = 7520;
+    assert(wait_posts(1) == 1 && strstr(s_posts[0].body, "\"command\":\"LightsDim\"") != NULL);
+    enqueue_remote_screen_button(1, "100", 0, 0, "release");
+    assert(wait_posts(2) == 2);
+    usleep(50 * 1000);
+    clear_posts();
+    s_now_ms = 8000;
+    enqueue_remote_screen_button(1, "100", 0, 0, "press");
+    enqueue_remote_screen_button(1, "100", 0, 0, "release");
+    usleep(30 * 1000);
+    assert(s_post_count == 0);
+    s_now_ms = 8300;
+    assert(wait_posts(1) == 1 && strstr(s_posts[0].body, "\"command\":\"LightsToggle\"") != NULL);
+
     g_running = false;
     enqueue_remote_button(1, "", "release", NULL);
     pthread_join(th, NULL);
-    assert(s_long_n == 2 && strcmp(s_long_button, "(screen)") == 0);
+    assert(s_long_n == 3 && strcmp(s_long_button, "(screen)") == 0);
     printf("[+] 4. On-screen button PRESS/HOLD/RELEASE -> longPress verified.\n");
 
     /* 5. Screenless Companion PowerOffActivity & activity key longPress */

@@ -313,6 +313,18 @@ void render_load(const render_options_t *o) {
             }
             p[16] = 2000 & 0xFF; p[17] = 2000 >> 8;
             p[18] = 6535 & 0xFF; p[19] = 6535 >> 8;
+            /* a thermostat on its second mode, or its first when it is off (list "Off" first in the
+               config), and the first fan speed, near the middle of its range; its room at 22.4 */
+            p[20] = p[5];
+            p[22] = 224;
+            for (int c = 0; c < 256; c++) {
+                remote_ha_range_t r;
+                if (!remote_ha_range(i, c, &r)) continue;
+                int steps = (int)((r.high - r.low) / r.step + 1e-6);
+                level = (unsigned)(steps * 2 / 5 * r.step / (r.high - r.low) * 1000 + 0.5);
+                p[6] = (uint8_t)(level & 0xFF);
+                p[7] = (uint8_t)(level >> 8);
+            }
             remote_ha_state_frame(p);
             k++;
         }

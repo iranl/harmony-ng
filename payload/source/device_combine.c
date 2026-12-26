@@ -283,14 +283,27 @@ static const cJSON *step_command(const cJSON *st, const cJSON *src) {
     return found;
 }
 
+/* 1 when dev's own power sequence (on or off) has a command of dev that does only that
+ * (orchestrator_queue.c seq_is_discrete) */
+static int seq_is_discrete(const cJSON *dev, int on) {
+    const cJSON *st;
+    cJSON_ArrayForEach(st, cJSON_GetObjectItemCaseSensitive(dev, on ? "powerOnSequence" : "powerOffSequence")) {
+        const cJSON *c = step_command(st, dev);
+        const char *pc = c ? power_class(c) : NULL;
+        if (pc && strcmp(pc, on ? "power_on" : "power_off") == 0) return 1;
+    }
+    return 0;
+}
+
 /* The power class of a step's command on its device src; a command that is in both power sequences
- * is a toggle (orchestrator_queue.c cmd_is_power). NULL: no power. */
+ * is a toggle, unless both are discrete (orchestrator_queue.c cmd_is_power). NULL: no power. */
 static const char *step_power_class(const cJSON *st, const cJSON *src) {
     const char *name = str_of(st, "command");
     if (!name) return NULL;
     const cJSON *found = step_command(st, src);
     const char *pc = found ? power_class(found) : NULL;
-    if (!pc && in_power_seq(src, name, 1) && in_power_seq(src, name, 0)) pc = "power_toggle";
+    if (!pc && in_power_seq(src, name, 1) && in_power_seq(src, name, 0) &&
+        !(seq_is_discrete(src, 1) && seq_is_discrete(src, 0))) pc = "power_toggle";
     return pc;
 }
 

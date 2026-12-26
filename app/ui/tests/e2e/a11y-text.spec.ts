@@ -3,9 +3,9 @@ import { pseudoCatalog } from '../../src/lib/i18n/pseudo.ts';
 import { a11yHub } from './support/a11y-hub.ts';
 
 /**
- * docs/UI_DESIGN.md 4 and 13: at 360 px, with the long pseudo-locale (30 % longer, short labels up
- * to three times) and the browser text at 100 and 200 %, no screen scrolls sideways, cuts a text
- * or puts one past the screen's edge.
+ * docs/UI_DESIGN.md 4 and 13: at 360 and 600 px, with the long pseudo-locale (30 % longer, short
+ * labels up to three times) and the browser text at 100 and 200 %, no screen scrolls sideways, cuts
+ * a text or puts one past the screen's edge.
  */
 /** The running remote in its split layout, the preference the app keeps for it. */
 const splitRemote = '/remote, split layout';
@@ -21,6 +21,7 @@ const screens = [
   '/devices/2001/commands',
   '/devices/2001/settings',
   '/devices/new',
+  '/devices/new/type/commands/2006',
   '/devices/tools/ir-lab',
   '/settings',
   '/settings/app',
@@ -71,11 +72,18 @@ function textsThatDoNotFit(): string[] {
   return found;
 }
 
-test.use({ locale: 'de-DE', viewport: { width: 360, height: 800 } });
+test.use({ locale: 'de-DE' });
 
-for (const textSize of ['100%', '200%']) {
+// A phone, then the narrowest window with the rail, which leaves the page 464 px.
+for (const [width, textSize] of [
+  [360, '100%'],
+  [360, '200%'],
+  [600, '100%'],
+  [600, '200%'],
+] as const) {
   for (const screen of screens) {
-    test(`${screen} fits 360 px with long texts at ${textSize}`, async ({ page }) => {
+    test(`${screen} fits ${width} px with long texts at ${textSize}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
       // The German catalogue is replaced by the pseudo-locale, which the app does not ship.
       await page.route('**/assets/de-*.js', (route) =>
         route.fulfill({

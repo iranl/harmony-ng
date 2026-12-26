@@ -162,11 +162,20 @@ static int g_job_again; /* it only sends a device's input command again (early_s
 static int g_job_prev_had;
 static int g_job_prev_on;
 static uint64_t g_job_prev_ready;
+static int g_job_prev_discrete;
+static int g_job_prev_old;
+static int g_job_prev_asked;
+/* how the running job's device counts once its commands are out: as asked, but for a toggle to a device
+ * that already counted that way (orch_power_device_ex()) */
+static int g_job_leaves;
+static uint32_t g_job_up; /* the warm-up its power command begins when the device is on after it, 0: none */
+static int g_job_toggles; /* a power toggle is among its commands (orch_device_power_info_t) */
 /* The devices the Hub knows to be on or off, whatever the current activity says: those the running
  * device-power job and the jobs it took over have powered, and those the running transition (or
  * its waiting tail) switches. On (ready_ms: the end of its warm-up, 0 without one) or off (ready_ms:
  * its power off went out during the warm-up, which ends then; a device can ignore it while it
- * starts, so it is sent once more, orch_step_t.off_again, and ready_ms stays until that is out).
+ * starts, so it is sent once more, orch_step_t.off_again, and ready_ms stays until that is out; it
+ * also stays after one that is confirmed, which is not sent again: the builder looks at that).
  * A job is in its warm-up while a device's warm-up is not over and only warm-up delays are left. A
  * request for another device takes over a job in its warm-up; the switch that takes a job over
  * counts these devices as on or off, so their power steps are not sent again. Only a job that sends
@@ -175,11 +184,19 @@ static uint64_t g_job_prev_ready;
  * to be switched on is off, one to be switched off is on), and the other way once its power
  * command went out; link: its Bluetooth link is still to be closed. So a transition that takes over
  * is built from the devices that are on. Cleared when nothing is left to send, unless the transition
- * ended on the way (g_left_act). learned: found out after the plan that runs was built, by a refusal
- * (power_undo()) or a Help answer: a toggle of that plan can be one too many (toggle_left_out()).
+ * ended on the way or a device-power job ended (g_left_act). learned: found out after the plan that
+ * runs was built, by a refusal (power_undo()) or a Help answer: a toggle of that plan can be one too
+ * many (toggle_left_out()).
  * by_state: known from the device state alone, no command of the Hub made it so (orch_warm_t).
  * job_state: a device-power job left out its warm-up because the state said on, which can be late: a
  * switch does not take that for granted (warm_hint()).
+ * old: from before the running job, or the job ended by itself (not a cancelled one). discrete: a device-power job switched it
+ * without a toggle. Both: hours can have passed, and the command does no harm, so a switch sends it
+ * again (warm_hint()).
+ * asked: the way (ORCH_ASKED()) a device-power job asked it to go, 0: not known from one. on is the other
+ * way after a job whose toggle went to a device that an earlier job had switched that way already. up_ms: the
+ * end of the warm-up that the last job (job, its id) began if the device is on after it, also while it counts
+ * as off: the refusal of an older toggle can still say that it is on (power_undo()).
  * Room for every device (ORCH_WARM_MAX): a device is listed once and none is dropped. Queue lock. */
 static struct {
     char id[32];
@@ -190,7 +207,13 @@ static struct {
     uint8_t learned;
     uint8_t by_state;
     uint8_t job_state;
+    uint8_t old;
+    uint8_t discrete;
+    uint8_t asked;
+    uint32_t job;
+    uint64_t up_ms;
 } g_warm[ORCH_WARM_MAX];
+#define ORCH_ASKED(on) ((uint8_t)((on) ? 1 : 2))
 static size_t g_warm_n;
 /* The Hub's last power command to each device: when it went out (CLOCK_MONOTONIC). Kept across
  * transitions, in RAM. Only the steps of activities, Help and device-power jobs; which device state
@@ -206,9 +229,11 @@ static size_t g_power_cmd_n;
  * over, sent (ORCH_STOP_ALL: its Switched marker was reached, the rest is the tail) */
 static int g_stop_done;
 /* The last transition ended on the way, by a failed step or a cancel: where it went, "" when none did.
+ * Also after a device-power job, cancelled or not: the activity it ran in.
  * What it switched stays known (g_warm, g_stop_done), and the next request is built as a takeover
  * from it: no power toggle twice, and a power off reaches what is on. g_left_tail: it was only its
- * tail, or Help: the Hub is in that activity, and asking for it again has nothing to do. Queue lock. */
+ * tail, or Help, or such a job: the Hub is in that activity, and asking for it again has nothing to do.
+ * Queue lock. */
 static char g_left_act[32];
 static int g_left_tail;
 static uint64_t g_left_ms; /* when */
@@ -223,6 +248,7 @@ static int job_in_warmup(uint32_t *left_ms);
 static void job_power_failed(void);
 static int tail_waiting(void);
 static int job_commands_out(void);
+static void job_count(const char *dev, uint32_t job, uint64_t up_ms);
 static void job_warm_exact(void);
 static int at_boundary(void);
 static int warm_find(const char *id);
@@ -234,6 +260,7 @@ static void job_hand_over(const char *activity_id);
 static void step_power_sent(const orch_step_t *step, unsigned token, uint32_t job);
 static void power_known(const char *dev);
 static void warm_end(void);
+static void warm_old(void);
 static void if_start_drop(void);
 static void if_forget(void);
 static int early_waits(uint64_t *next);
@@ -521,16 +548,12 @@ static char s_last_persisted_act[64] = "";
 
 static void save_current_activity(const char *act_id) {
     if (!act_id || !act_id[0]) return;
-    /* Mirror to /tmp in RAM for atomic zero-contention reads */
-    FILE *ft = fopen("/tmp/current_activity", "w");
-    if (ft) {
-        fprintf(ft, "%s\n", act_id);
-        fclose(ft);
-    }
-    if (strcmp(s_last_persisted_act, act_id) == 0) return;
-
     char line[72];
     snprintf(line, sizeof(line), "%s\n", act_id);
+    /* Mirror to /tmp in RAM for atomic zero-contention reads, whole as in write_activity_mirror() */
+    (void)atomic_file_write_str("/tmp/current_activity", line);
+    if (strcmp(s_last_persisted_act, act_id) == 0) return;
+
     if (atomic_file_write_str(PRIMARY_CURRENT_ACT_FILE, line) != 0) return; /* retried at the next save */
     strncpy(s_last_persisted_act, act_id, sizeof(s_last_persisted_act) - 1);
 }
@@ -1567,8 +1590,21 @@ static orch_flight_t *flight_add(const orch_step_t *step, unsigned token, int ta
 
 /* The running device-power job's device as it was known before the job. Queue lock held. */
 static void job_unlist(void) {
-    if (g_job_prev_had) warm_set(g_device_job, g_job_prev_on, g_job_prev_ready);
-    else warm_remove(g_device_job);
+    if (g_job_prev_had) {
+        int i = warm_set(g_device_job, g_job_prev_on, g_job_prev_ready);
+        if (i >= 0) g_warm[i].discrete = (uint8_t)g_job_prev_discrete;
+        if (i >= 0) g_warm[i].old = (uint8_t)g_job_prev_old;
+        if (i >= 0) g_warm[i].asked = (uint8_t)g_job_prev_asked;
+    } else {
+        warm_remove(g_device_job);
+    }
+}
+
+/* The running device-power job's commands are out and it ends, or another job takes it over: how it
+ * switched its device. Not after a power command that failed (job_unlist()). Queue lock held. */
+static void job_note_kind(void) {
+    int i = g_job_failed ? -1 : warm_find(g_device_job);
+    if (i >= 0) g_warm[i].discrete = !g_job_toggles;
 }
 
 /* A power command of the running device-power job did not reach its device: it is not counted as
@@ -1599,7 +1635,9 @@ static void power_known(const char *dev) {
 /* A power command that went out did not reach its device after all: what is known of the device is
  * put right. A discrete command sent since (or what power_known() was told) decided how it is: then
  * nothing changes. A toggle that did nothing leaves it the other way round than it was counted, also
- * when more toggles went out since. Queue lock held. */
+ * when more toggles went out since. The plan of a transition that runs was built from a toggle of a
+ * device-power job: it goes on, and what the Hub knows is kept past its end, where the activity would
+ * say it wrong (the next power off would switch the device on). Queue lock held. */
 static void power_undo(const orch_flight_t *f) {
     int i = f->power_noted ? warm_find(f->power_dev) : -1;
     if (i < 0) return;
@@ -1607,8 +1645,18 @@ static void power_undo(const orch_flight_t *f) {
     if (p < g_power_cmd_n && (int)(g_power_cmd[p].fixed - f->token) > 0) return;
     int on = f->power_dir == ORCH_DIR_ON;
     if (f->power_was < 0 && g_warm[i].on == on) warm_remove(f->power_dev); /* the activity says it, as before */
-    else if (f->power_toggle || (f->power_was >= 0 && f->power_was != on))
-        warm_learn(f->power_dev, !g_warm[i].on, f->was_ready_ms);
+    else if (f->power_toggle || (f->power_was >= 0 && f->power_was != on)) {
+        /* a job after it sent its own toggle: that one began a warm-up */
+        const int later = g_warm[i].up_ms && g_warm[i].job != f->job;
+        warm_learn(f->power_dev, !g_warm[i].on, !later ? f->was_ready_ms : g_warm[i].on ? 0 : g_warm[i].up_ms);
+        /* the running job counted from it: its own toggle leads the other way too */
+        if (g_device_job[0] && strcmp(g_device_job, f->power_dev) == 0 && g_job_leaves != g_device_job_on) {
+            g_job_leaves = g_device_job_on;
+            g_job_prev_on = !g_job_prev_on;
+            g_job_prev_asked = 0;
+        }
+    }
+    if (f->job && f->power_toggle && orch_is_busy()) left_set(g_target_act, 1);
 }
 
 /* A command that went out to select this input failed. It may have arrived all the same, so the device is on
@@ -2328,7 +2376,7 @@ static int early_start(void) {
         orch_enqueue_steps(e->steps, e->n);
         g_job_request_id[0] = '\0';
         snprintf(g_device_job, sizeof(g_device_job), "%s", e->dev);
-        g_device_job_on = g_job_again = 1;
+        g_device_job_on = g_job_leaves = g_job_again = 1;
         g_job_id = ++g_job_seq;
         if (g_job_id == 0) g_job_id = ++g_job_seq;
         g_job_warm_idx = SIZE_MAX;
@@ -3025,6 +3073,13 @@ static int sequence_end(void) {
         else
             ORCH_LOG("Orch: device %s powered %s, %d step(s) not sent", g_device_job, g_device_job_on ? "on" : "off",
                      g_failed_steps);
+        if (!g_job_again) {
+            /* what it switched stays known until the next switch, as after a cancel: no activity
+             * says that the device is on, and a second toggle would switch it back */
+            job_note_kind();
+            warm_old();
+            if (!g_left_act[0] && g_warm_n) left_set(g_current_act, 1);
+        }
         g_job_again = 0;
         if (g_failed_steps > 0) {
             HUB_LOG_WARN("Orch: %d power step(s) of device %s could not be sent", g_failed_steps, g_device_job);
@@ -3229,6 +3284,7 @@ static void main_step_end(size_t i, const step_end_t *end) {
     }
     if (!failed || step->on_fail != STEP_ON_FAIL_ABORT) return;
     if (g_device_job[0]) {
+        if (!g_job_sent) job_power_failed(); /* its power command does not go out: the device stays as it was */
         HUB_LOG_WARN("Orch: the other steps of device %s are not sent: '%s' failed", g_device_job, step->description);
         g_current_step = g_queue_len;
         g_step_state = ORCH_STEP_DUE;
@@ -3362,7 +3418,7 @@ static void main_step_send(size_t i) {
     g_current_step = i + 1;
     /* the job's own warm-up begins: its device is ready when the warm-up ends (the commands
      * before it may have taken longer than their gaps) */
-    if (g_device_job[0] && i == g_job_warm_idx) warm_set(g_device_job, 1, get_now_ms() + g_job_warm_ms);
+    if (g_device_job[0] && i == g_job_warm_idx) job_count(g_device_job, g_job_id, get_now_ms() + g_job_warm_ms);
     int state = out.complete == STEP_COMPLETE_VERIFIED && !end.left_out && !step_has_failed(&out, &end);
     uint64_t now = get_now_ms();
     g_wait.until = now + ORCH_ACK_MAX_MS;
@@ -4152,18 +4208,44 @@ static int warm_set(const char *id, int on, uint64_t ready_ms) {
     g_warm[i].learned = 0;
     g_warm[i].by_state = 0;
     g_warm[i].job_state = 0;
+    g_warm[i].old = 0;
+    g_warm[i].discrete = 0;
+    g_warm[i].asked = 0;
+    g_warm[i].job = 0;
+    g_warm[i].up_ms = 0;
     return i;
 }
 
-/* How the device is was found out just now: a plan that was built before did not know it */
+/* No running job switched any of the devices listed now */
+static void warm_old(void) {
+    for (size_t i = 0; i < g_warm_n; i++) g_warm[i].old = 1;
+}
+
+/* How the device is was found out just now: a plan that was built before did not know it. A device-power
+ * job that asked for it stands. */
 static void warm_learn(const char *id, int on, uint64_t ready_ms) {
-    int i = warm_set(id, on, ready_ms);
-    if (i >= 0) g_warm[i].learned = 1;
+    int i = warm_find(id);
+    int asked = i >= 0 && g_warm[i].asked == ORCH_ASKED(on);
+    i = warm_set(id, on, ready_ms);
+    if (i < 0) return;
+    g_warm[i].learned = 1;
+    if (asked) g_warm[i].asked = ORCH_ASKED(on);
+}
+
+/* The device of a device-power job (the running one, or one that a cancel has just ended), as the job
+ * leaves it. up_ms: the end of its warm-up if it is on after it. Queue lock held. */
+static void job_count(const char *dev, uint32_t job, uint64_t up_ms) {
+    int i = warm_set(dev, g_job_leaves, g_job_leaves ? up_ms : 0);
+    if (i < 0) return;
+    g_warm[i].asked = ORCH_ASKED(g_device_job_on);
+    g_warm[i].job = job;
+    g_warm[i].up_ms = up_ms;
 }
 
 /* Nothing is left to send: from here on the activity says which devices are on, as before; not after
- * a transition that ended on the way. A device-power job no longer counts then, so neither does a
- * refusal of its command, nor that of a command that did not change what the activity says. */
+ * a transition that ended on the way, nor after a device-power job (g_left_act). Else a job no longer
+ * counts, so neither does a refusal of its command, nor that of a command that did not change what the
+ * activity says. */
 static void warm_end(void) {
     if (g_queue_len || g_bg_len || g_device_job[0] || orch_is_busy() || g_queued_act[0] || g_left_act[0]) return;
     g_warm_n = 0;
@@ -4199,9 +4281,10 @@ static void step_power_sent(const orch_step_t *step, unsigned token, uint32_t jo
         }
     }
     if (job) {
-        /* a running job's device is listed from its start; a cancel took it off while this went out */
-        if (!job_runs(job) && step->power_dir != ORCH_DIR_LINK)
-            warm_set(step->power_dev, on, on && g_job_warm_ms ? now + g_job_warm_ms : 0);
+        /* a running job's device is listed from its start; a cancel took it off while this went out. A power
+         * off that leaves it on has no warm-up step: its warm-up begins here */
+        if (step->power_dir != ORCH_DIR_LINK && (!job_runs(job) || (!on && g_job_up && !g_job_failed)))
+            job_count(step->power_dev, job, g_job_up ? now + g_job_up : 0);
         return;
     }
     int i = warm_find(step->power_dev);
@@ -4238,7 +4321,8 @@ static uint32_t job_left_ms(void) {
 /* The running device-power job has sent its commands and only waits the warm-up of a device it
  * (or a job it took over) powered on: the step that runs is a warm-up step and every step after it
  * is a delay, and a device's warm-up is not over. A job that waits out its own sequence's delay (a
- * power off ending with a Delay) is not in a warm-up, also while another device warms up.
+ * power off ending with a Delay) is not in a warm-up, also while another device warms up. The warm-up of
+ * a job whose toggle was one too many (g_job_leaves) gives way as any other.
  * *left_ms: the time the job still runs. Queue lock held. */
 static int job_in_warmup(uint32_t *left_ms) {
     if (!g_device_job[0] || g_current_step == 0 || g_current_step > g_queue_len) return 0;
@@ -4247,7 +4331,8 @@ static int job_in_warmup(uint32_t *left_ms) {
     for (size_t i = g_current_step - 1; i < g_queue_len; i++) {
         if (g_queue[i].type != STEP_ACT_DELAY) return 0;
     }
-    if (!warm_last_ready(get_now_ms(), NULL)) return 0;
+    int one_too_many = g_job_warm_ms && !g_job_leaves && !g_job_failed;
+    if (!one_too_many && !warm_last_ready(get_now_ms(), NULL)) return 0;
     *left_ms = job_left_ms();
     return 1;
 }
@@ -4281,23 +4366,27 @@ static void job_warm_exact(void) {
     uint64_t now = get_now_ms(), ready = now + g_job_warm_ms;
     if (delay_runs() && g_next_deadline_ms > now) ready += g_next_deadline_ms - now;
     for (size_t i = g_current_step; i < g_job_warm_idx; i++) ready += g_queue[i].delay_ms ? g_queue[i].delay_ms : 50;
-    warm_set(g_device_job, 1, ready);
+    job_count(g_device_job, g_job_id, ready);
 }
 
 /* The devices known to be on, with the rest of their warm-up, or off, for the builder. Not one that a
  * device-power job took for on by its state: the switch looks at the state itself, sends its power on
- * again (it does no harm) and, when the state was late, its input too (early_look()). Queue lock held. */
+ * again (it does no harm) and, when the state was late, its input too (early_look()). Nor one that a job
+ * which has ended switched on without a toggle: it may be off by now, and is sent its power on again; its
+ * power off after such a job too (again). Queue lock held. */
 static size_t warm_hint(orch_warm_t *hint) {
     uint64_t now = get_now_ms();
     size_t n = 0;
     for (size_t i = 0; i < g_warm_n && n < ORCH_WARM_MAX; i++) {
-        if (g_warm[i].on && g_warm[i].job_state) continue;
+        const int again = g_warm[i].old && g_warm[i].discrete;
+        if (g_warm[i].on && (g_warm[i].job_state || again)) continue;
         memset(&hint[n], 0, sizeof(hint[n]));
         snprintf(hint[n].device_id, sizeof(hint[n].device_id), "%.31s", g_warm[i].id);
         hint[n].seq = g_warm[i].seq;
         hint[n].link = g_warm[i].link;
         hint[n].off = !g_warm[i].on;
         hint[n].by_state = g_warm[i].by_state;
+        hint[n].again = (uint8_t)again;
         /* off with a ready_ms that has passed: its second power off has not gone out, it is due now */
         hint[n].rest_ms = g_warm[i].ready_ms > now ? (uint32_t)(g_warm[i].ready_ms - now) : !g_warm[i].on && g_warm[i].ready_ms;
         n++;
@@ -4366,7 +4455,8 @@ int orch_power_device_ex(const char *device_id, int on, int dry_run, orch_device
     /* The device of the running job, or one that job (or a job it took over) powered: the state
      * can still show what was before the job's commands (a probe lags 10 to 20 s), so it leaves
      * nothing out here; the rules below decide (running, 409, takeover). */
-    int in_job = g_device_job[0] && (strcmp(g_device_job, device_id) == 0 || warm_find(device_id) >= 0);
+    int listed = warm_find(device_id);
+    int in_job = g_device_job[0] && (strcmp(g_device_job, device_id) == 0 || (listed >= 0 && !g_warm[listed].old));
     int rc = orch_build_device_power(device_id, on, steps, ORCH_MAX_STEPS, &n, info, use_state && !in_job);
     if (rc == 0) info->step_count = n;
     /* the job's Home Assistant steps go out with the request's origin and route (12.4), and the
@@ -4393,15 +4483,16 @@ int orch_power_device_ex(const char *device_id, int on, int dry_run, orch_device
     if (rc == 0 && !dry_run && n > 0) {
         pthread_mutex_lock(&g_act_lock);
         uint64_t now = get_now_ms();
-        int wi = g_device_job[0] ? warm_find(device_id) : -1;
-        int full = wi < 0 && g_warm_n >= ORCH_WARM_MAX;
+        int wi = g_device_job[0] && listed >= 0 && !g_warm[listed].old ? listed : -1;
+        int full = listed < 0 && g_warm_n >= ORCH_WARM_MAX;
         /* the running job's own device, which the job does not count (it sends none of the
          * device's power steps: an always-on device's link close) */
         int own_same = wi < 0 && g_device_job[0] && strcmp(g_device_job, device_id) == 0 && g_device_job_on == on &&
                        !g_job_failed;
-        if ((wi >= 0 && g_warm[wi].on == on) || own_same) {
-            /* The device already goes that way in the running job, or a job it took over powered
-             * it that way (a power command that could not be sent does not count): nothing is
+        int same = wi >= 0 && (g_warm[wi].asked ? g_warm[wi].asked == ORCH_ASKED(on) : g_warm[wi].on == on);
+        if (same || own_same) {
+            /* The device was already asked to go that way by the running job, or a job it took over
+             * powered it that way (a power command that could not be sent does not count): nothing is
              * sent again, a second toggle would switch it back. The answer names that job. */
             info->running = 1;
             info->job_id = g_job_id;
@@ -4456,6 +4547,8 @@ int orch_power_device_ex(const char *device_id, int on, int dry_run, orch_device
             }
         }
         if (rc == 0 && !info->running) {
+            if (prev_job[0]) job_note_kind();
+            else warm_old();
             g_failed_steps = 0;
             orch_enqueue_steps(steps, n);
             utf8_copy(g_job_request_id, sizeof(g_job_request_id), g_ha_ctx ? g_ha_ctx->request_id : NULL);
@@ -4477,13 +4570,26 @@ int orch_power_device_ex(const char *device_id, int on, int dry_run, orch_device
             g_job_prev_had = pi >= 0;
             g_job_prev_on = pi >= 0 ? g_warm[pi].on : 0;
             g_job_prev_ready = pi >= 0 ? g_warm[pi].ready_ms : 0;
+            g_job_prev_discrete = pi >= 0 && g_warm[pi].discrete;
+            g_job_prev_old = pi >= 0 && g_warm[pi].old;
+            g_job_prev_asked = pi >= 0 ? g_warm[pi].asked : 0;
+            g_job_toggles = info->toggles;
+            /* A toggle to a device that an earlier job has already switched that way turns it the other way
+             * round, and so it counts. Not when its state says that it is not that way, nor when the user
+             * does (use_state 0: Help). */
+            int flips = pi >= 0 && g_warm[pi].asked && g_warm[pi].on == on && info->toggles && !info->discrete &&
+                        use_state && !info->state_other;
+            g_job_leaves = flips ? !on : on;
             /* the device goes this way in the job; a power on's ready time is planned from the gaps
              * and set again when its warm-up begins. Only when the job sends some of the device's
              * power steps: a job that only closes the Bluetooth link (an always-on device) does
              * not count it as off, and a switch still sends its power off. */
-            if (info->power_steps > 0) power_known(device_id); /* whatever becomes of the commands before it */
             if (info->power_steps > 0) {
-                pi = warm_set(device_id, on, on && info->warmup_ms ? get_now_ms() + own_duration : 0);
+                /* whatever becomes of the commands before it; one that flips counts from them */
+                if (!flips) power_known(device_id);
+                g_job_up = on ? info->warmup_ms : flips ? info->power_on_delay : 0;
+                job_count(device_id, g_job_id, g_job_up ? get_now_ms() + own_duration + (on ? 0 : g_job_up) : 0);
+                pi = warm_find(device_id);
                 if (pi >= 0) g_warm[pi].job_state = strcmp(info->reason, "already_on") == 0;
             }
             if (on && info->warmup_ms) {
@@ -4492,6 +4598,8 @@ int orch_power_device_ex(const char *device_id, int on, int dry_run, orch_device
             }
             ORCH_LOG("Orch: power %s device %s, %zu step(s), %u ms (job %u)", on ? "on" : "off", device_id, n,
                      info->duration_ms, g_job_id);
+            if (flips) ORCH_LOG("Orch: device %s was %s already, its toggle switches it %s", device_id,
+                                on ? "on" : "off", on ? "off" : "on");
             pthread_mutex_lock(&g_act_lock);
             set_state(g_state); /* same activity and state: the event carries sending true */
             pthread_mutex_unlock(&g_act_lock);
@@ -4564,7 +4672,7 @@ int orch_help_answer(const char *device_id, const char *command, int on) {
     queue_lock();
     /* the user has just looked: whatever was sent before, and what becomes of it, is older */
     int i = warm_find(device_id);
-    if (i >= 0) warm_learn(device_id, on, g_warm[i].ready_ms);
+    if (i >= 0) warm_learn(device_id, on, on ? g_warm[i].ready_ms : 0); /* off: no warm-up runs */
     power_known(device_id);
     if (on) {
         queue_unlock_wake();

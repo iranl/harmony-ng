@@ -349,7 +349,7 @@ bool resolve_device_icon(uint16_t icon_id, const char *icon_key, const char *dev
 }
 
 /* A Home Assistant device the user gave no icon: the icon of its kind (light, switch, cover,
-   fan, media player, scenes), the theme's own where it has one, else the stock image (5.3) */
+   fan, media player, scenes, thermostat), the theme's own where it has one, else the stock image (5.3) */
 bool resolve_ha_type_icon(const char *group, char *out_path, size_t max_len) {
     if (!group || !group[0] || !out_path || max_len == 0) return false;
     static const struct { const char *group, *keyword, *stock; } kinds[] = {
@@ -360,6 +360,7 @@ bool resolve_ha_type_icon(const char *group, char *out_path, size_t max_len) {
         { "fan",           "fan",   "/opt/luadraws/appscommon/asset/juniperHomeAutomation/9CCF9A96-B984-4AEB-9227-9B565FF74E06_on.png" },
         { "media_player",  "music", "/opt/luadraws/appscommon/asset/juniperactivity/72D0AAB4-2ED8-4644-84D2-0031BDAE356E_small.png" },
         { "scene",         "power", "/opt/luadraws/appscommon/asset/juniperHomeAutomation/power_on.png" },
+        { "climate",       NULL,    "/opt/luadraws/appscommon/asset/juniperHomeAutomation/thermostat_on.png" },
     };
     /* the icon chosen on the Hub for this kind wins (RF_MSG_HA_BRIDGE) */
     int idx = rf_ha_icon_index(group);
@@ -727,6 +728,12 @@ void save_rf_config(void) {
         if (g_rf_buttons[i].confirm) {
             cJSON_AddNumberToObject(b, "confirm", g_rf_buttons[i].confirm);
         }
+        if (g_rf_buttons[i].has_long) {
+            cJSON_AddNumberToObject(b, "long", g_rf_buttons[i].has_long);
+        }
+        if (g_rf_buttons[i].has_double) {
+            cJSON_AddNumberToObject(b, "double", g_rf_buttons[i].has_double);
+        }
         cJSON_AddItemToArray(btns, b);
     }
 
@@ -960,9 +967,13 @@ void load_rf_config(void) {
                 cJSON *jw = cJSON_GetObjectItem(b, "width");
                 cJSON *jio = cJSON_GetObjectItem(b, "icon_only");
                 cJSON *jcf = cJSON_GetObjectItem(b, "confirm");
+                cJSON *jlg = cJSON_GetObjectItem(b, "long"); /* neither in a file saved before they were kept */
+                cJSON *jdb = cJSON_GetObjectItem(b, "double");
                 g_rf_buttons[g_rf_button_count].width = (jw && cJSON_IsNumber(jw)) ? (uint8_t)(jw->valueint & RF_BTN_WIDTH_MASK) : 0;
                 g_rf_buttons[g_rf_button_count].icon_only = (jio && (cJSON_IsTrue(jio) || (cJSON_IsNumber(jio) && jio->valueint != 0))) ? 1 : 0;
                 g_rf_buttons[g_rf_button_count].confirm = (jcf && (cJSON_IsTrue(jcf) || (cJSON_IsNumber(jcf) && jcf->valueint != 0))) ? 1 : 0;
+                g_rf_buttons[g_rf_button_count].has_long = (jlg && cJSON_IsNumber(jlg) && jlg->valueint != 0) ? 1 : 0;
+                g_rf_buttons[g_rf_button_count].has_double = (jdb && cJSON_IsNumber(jdb) && jdb->valueint != 0) ? 1 : 0;
                 add_act_trigger(&g_rf_buttons[g_rf_button_count]);
                 g_rf_button_count++;
             }

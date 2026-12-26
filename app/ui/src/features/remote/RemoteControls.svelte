@@ -53,6 +53,9 @@
     numberDevice?: string | null;
     /** Buttons next to More keys. */
     moreActions?: Snippet;
+    /** Whether More keys has its button after the last key: else its opener sets `moreOpen`. */
+    moreButton?: boolean;
+    moreOpen?: boolean;
   }
 
   let {
@@ -67,6 +70,8 @@
     bound = true,
     numberDevice,
     moreActions,
+    moreButton = true,
+    moreOpen = $bindable(false),
   }: Props = $props();
 
   const uid = $props.id();
@@ -112,7 +117,6 @@
   void loadLayout();
 
   let preview = $state<string | null>(null);
-  let moreOpen = $state(false);
 </script>
 
 {#if modes.length > 1}
@@ -144,17 +148,19 @@
       <Keypad {remote} {split} wide={wide.current} {sender} onpreview={(text) => (preview = text)}>
         {#snippet status()}<SendStatus {sender} {preview} />{/snippet}
         {#snippet actions()}
-          <div class="actions">
-            <Button
-              variant="tonal"
-              size="small"
-              aria-haspopup="dialog"
-              onclick={() => (moreOpen = true)}
-            >
-              {t('remote.more_keys')}
-            </Button>
-            {@render moreActions?.()}
-          </div>
+          {#if moreButton}
+            <div class="actions">
+              <Button
+                variant="tonal"
+                size="small"
+                aria-haspopup="dialog"
+                onclick={() => (moreOpen = true)}
+              >
+                {t('remote.more_keys')}
+              </Button>
+              {@render moreActions?.()}
+            </div>
+          {/if}
         {/snippet}
       </Keypad>
     {/if}

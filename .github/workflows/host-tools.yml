@@ -1,7 +1,8 @@
 name: Host Tools
 
 # The tools that run on the user's computer (install, deploy, backup, recovery, migration,
-# firmware and build tools). Runs only when one of them or their tests change.
+# firmware and build tools). Runs only when one of them or their tests change. Not for the documents:
+# the tests that read them, the links in the release bundles too, run in the job "docs-tests" of ci.yml.
 on:
   push:
     branches: [ main ]
@@ -14,12 +15,9 @@ on:
       - 'tests/run_host_tools.sh'
       - 'tests/suite.d/*host-tools*'
       - '.github/workflows/host-tools.yml'
-      # tests/test_release_bundle_docs.py packs the bundles with these, and their documents link
-      # to files all over docs/
+      # tests/test_release_bundle_docs.py packs the bundles with these
       - '.github/workflows/release.yml'
       - 'LICENSE'
-      - 'README.md'
-      - 'docs/**'
       # tests/test_release_checklist.py
       - '.github/ISSUE_TEMPLATE/release_test.yml'
   pull_request:
@@ -33,12 +31,9 @@ on:
       - 'tests/run_host_tools.sh'
       - 'tests/suite.d/*host-tools*'
       - '.github/workflows/host-tools.yml'
-      # tests/test_release_bundle_docs.py packs the bundles with these, and their documents link
-      # to files all over docs/
+      # tests/test_release_bundle_docs.py packs the bundles with these
       - '.github/workflows/release.yml'
       - 'LICENSE'
-      - 'README.md'
-      - 'docs/**'
       # tests/test_release_checklist.py
       - '.github/ISSUE_TEMPLATE/release_test.yml'
 

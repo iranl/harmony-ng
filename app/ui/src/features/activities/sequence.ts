@@ -88,7 +88,6 @@ export function readSequence(stored: StoredSequence | null | undefined): Activit
 
 /**
  * The steps with those in the branches of their If steps (docs/API.md 4.6c), each If before them.
- * The app shows an If step as one line and keeps it as it came: it has no editor for it.
  */
 export function allSteps(steps: readonly ActivityStep[]): ActivityStep[] {
   return steps.flatMap((step) =>

@@ -127,6 +127,7 @@ static void test_light_colour(void) {
         WHITE ",\"range\":[2000,4000,6535]", WHITE ",\"range\":[0,6535]", WHITE ",\"range\":[2000,65536]",
         WHITE ",\"range\":[2000.5,6535]", WHITE ",\"range\":[\"2000\",6535]", WHITE ",\"range\":2000",
         WHITE ",\"range\":{\"min\":2000,\"max\":6535}",
+        WHITE ",\"range\":[2000,6535],\"step\":100", WHITE ",\"range\":[2000,6535],\"unit\":\"K\"",
         "\"kind\":\"slider\",\"range\":[2000,6535]", /* the default field is level */
         "\"kind\":\"slider\",\"stateField\":\"level\",\"range\":[2000,6535]",
         "\"kind\":\"button\",\"stateField\":\"color_temp\",\"range\":[2000,6535]", NULL
@@ -153,6 +154,81 @@ static void test_light_colour(void) {
     ha_merge_result_free(&res);
     CHECK(merge(root, colour_light(WHITE), NULL, &ids, &res) == 0 && res.changed);
     CHECK(!cJSON_GetObjectItem(ha_find_command(cJSON_GetArrayItem(cJSON_GetObjectItem(root, "devices"), 2), "color_temp"), "range"));
+    ha_merge_result_free(&res);
+    cJSON_Delete(ids.retired);
+    cJSON_Delete(root);
+}
+
+/* A thermostat with a target of the given fields and a mode */
+static const char *thermostat(const char *target, const char *mode) {
+    static char buf[2048];
+    snprintf(buf, sizeof(buf),
+             "{\"instance\":\"" INST "\",\"name\":\"Home\",\"devices\":["
+             "{\"key\":\"c\",\"name\":\"Heating\",\"group\":\"climate\",\"area\":null,\"state\":true,\"commands\":["
+             "{\"key\":\"temperature\",\"name\":\"Temperature\",\"label\":\"Temperature\",\"class\":\"action\",%s},"
+             "{\"key\":\"mode\",\"name\":\"Mode\",\"label\":\"Mode\",\"class\":\"action\",%s}]}]}", target, mode);
+    return buf;
+}
+#define TARGET "\"kind\":\"slider\",\"stateField\":\"level\""
+#define MODE "\"kind\":\"select\",\"stateField\":\"mode\",\"options\":[\"Off\",\"Heat\"]"
+#define DEGREES ",\"range\":[15,32],\"step\":0.5,\"unit\":\"\u00b0C\""
+
+/* 12.2: a thermostat's target with its range, step and unit, and its mode */
+static void test_thermostat(void) {
+    static const char *const good[] = {
+        TARGET, TARGET DEGREES, TARGET ",\"range\":null,\"step\":null,\"unit\":null",
+        TARGET ",\"range\":[-23,-15],\"step\":1,\"unit\":\"C\"", TARGET ",\"range\":[-999,9999],\"step\":10.998,\"unit\":\"F\"",
+        TARGET ",\"range\":[7.5,35.5],\"step\":0.1,\"unit\":\"123456789012345\"", TARGET ",\"range\":[7,8],\"step\":1,\"unit\":\"F\"", NULL
+    };
+    for (int i = 0; good[i]; i++) {
+        if (check_rc(thermostat(good[i], MODE)) != 0) printf("    refused: %s\n", good[i]);
+        CHECK(check_rc(thermostat(good[i], MODE)) == 0);
+    }
+#define STEP_UNIT ",\"step\":0.5,\"unit\":\"C\""
+    static const char *const bad[] = {
+        TARGET ",\"range\":[15,32]", TARGET ",\"range\":[15,32],\"step\":0.5", TARGET ",\"range\":[15,32],\"unit\":\"C\"",
+        TARGET STEP_UNIT, TARGET ",\"step\":0.5", TARGET ",\"unit\":\"C\"",
+        TARGET ",\"range\":[32,15]" STEP_UNIT, TARGET ",\"range\":[15,15]" STEP_UNIT, TARGET ",\"range\":[15]" STEP_UNIT,
+        TARGET ",\"range\":[15,20,32]" STEP_UNIT, TARGET ",\"range\":[\"15\",32]" STEP_UNIT, TARGET ",\"range\":15" STEP_UNIT,
+        TARGET ",\"range\":[-1000,32]" STEP_UNIT, TARGET ",\"range\":[9900,10000]" STEP_UNIT,
+        TARGET ",\"range\":{\"min\":15,\"max\":32}" STEP_UNIT,
+        TARGET ",\"range\":[15,32],\"step\":0,\"unit\":\"C\"", TARGET ",\"range\":[15,32],\"step\":-1,\"unit\":\"C\"",
+        TARGET ",\"range\":[15,32],\"step\":0.016,\"unit\":\"C\"", /* under a thousandth: 0.017 */
+        TARGET ",\"range\":[15,32],\"step\":18,\"unit\":\"C\"", TARGET ",\"range\":[15,32],\"step\":\"1\",\"unit\":\"C\"",
+        TARGET ",\"range\":[15,32],\"step\":1,\"unit\":\"\"", TARGET ",\"range\":[15,32],\"step\":1,\"unit\":\"<C\"",
+        TARGET ",\"range\":[15,32],\"step\":1,\"unit\":\"1234567890123456\"", TARGET ",\"range\":[15,32],\"step\":1,\"unit\":1",
+        "\"kind\":\"slider\"" DEGREES, /* the default field is level, but it has to say so */
+        "\"kind\":\"slider\",\"stateField\":\"volume\"" DEGREES, "\"kind\":\"button\",\"stateField\":\"level\"" DEGREES,
+        "\"kind\":\"slider\",\"stateField\":\"mode\"", "\"kind\":\"button\",\"stateField\":\"fan_mode\"", NULL
+    };
+    for (int i = 0; bad[i]; i++) {
+        if (check_rc(thermostat(bad[i], MODE)) != 400) printf("    taken: %s\n", bad[i]);
+        CHECK(check_rc(thermostat(bad[i], MODE)) == 400);
+    }
+    CHECK(check_rc(thermostat(TARGET, "\"kind\":\"select\",\"stateField\":\"fan_mode\",\"options\":[\"Low\"]")) == 0);
+    CHECK(check_rc(thermostat(TARGET, MODE ",\"step\":1")) == 400);
+
+    cJSON *root = J(k_plain);
+    ha_ids_t ids = {0, cJSON_CreateArray(), NULL};
+    ha_merge_result_t res;
+    CHECK(merge(root, thermostat(TARGET DEGREES, MODE), NULL, &ids, &res) == 0 && res.changed);
+    const cJSON *d = ha_find_device(root, dev_id_for(res.devices, "c"));
+    const cJSON *t = ha_find_command(d, "temperature"), *r = cJSON_GetObjectItem(t, "range");
+    CHECK(cJSON_GetArraySize(r) == 2 && cJSON_GetArrayItem(r, 0)->valuedouble == 15 && cJSON_GetArrayItem(r, 1)->valuedouble == 32);
+    CHECK(cJSON_GetNumberValue(cJSON_GetObjectItem(t, "step")) == 0.5 &&
+          strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(t, "unit")), "°C") == 0);
+    CHECK(strcmp(cJSON_GetObjectItem(ha_find_command(d, "mode"), "stateField")->valuestring, "mode") == 0);
+    ha_merge_result_free(&res);
+    CHECK(merge(root, thermostat(TARGET DEGREES, MODE), NULL, &ids, &res) == 0 && !res.changed);
+    ha_merge_result_free(&res);
+    /* another step or unit is a change, and none of the three removes them */
+    CHECK(merge(root, thermostat(TARGET ",\"range\":[15,32],\"step\":1,\"unit\":\"\u00b0C\"", MODE), NULL, &ids, &res) == 0 && res.changed);
+    ha_merge_result_free(&res);
+    CHECK(merge(root, thermostat(TARGET ",\"range\":[15,32],\"step\":1,\"unit\":\"C\"", MODE), NULL, &ids, &res) == 0 && res.changed);
+    ha_merge_result_free(&res);
+    CHECK(merge(root, thermostat(TARGET, MODE), NULL, &ids, &res) == 0 && res.changed);
+    t = ha_find_command(cJSON_GetArrayItem(cJSON_GetObjectItem(root, "devices"), 2), "temperature");
+    CHECK(t && !cJSON_GetObjectItem(t, "range") && !cJSON_GetObjectItem(t, "step") && !cJSON_GetObjectItem(t, "unit"));
     ha_merge_result_free(&res);
     cJSON_Delete(ids.retired);
     cJSON_Delete(root);
@@ -1009,6 +1085,9 @@ static void test_import_take(void) {
             "{\"devices\":[{\"id\":\"21\",\"name\":\"Strip\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"l\"},"
             "\"commands\":[{\"name\":\"W\",\"label\":\"W\",\"kind\":\"slider\",\"stateField\":\"color_temp\",\"range\":[6535,2000],"
             "\"ha\":{\"key\":\"w\"}}]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"Heating\",\"type\":\"HomeAssistant\",\"group\":\"climate\",\"ha\":{\"key\":\"c\"},"
+            "\"commands\":[{\"name\":\"T\",\"label\":\"T\",\"kind\":\"slider\",\"stateField\":\"level\",\"range\":[15,32],\"step\":1,"
+            "\"ha\":{\"key\":\"t\"}}]}]}",
             "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
             "\"powerOnSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\",\"command\":\"On\"}],"
             "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}",
@@ -1034,10 +1113,25 @@ static void test_import_take(void) {
         }
     }
 
+    /* a target's range without its step and unit, from a backup of a Hub that did not know them, goes;
+     * a white has the range alone */
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Heating\",\"type\":\"HomeAssistant\",\"group\":\"climate\",\"ha\":{\"key\":\"c\"},"
+            "\"commands\":[{\"name\":\"T\",\"label\":\"T\",\"kind\":\"slider\",\"stateField\":\"level\",\"range\":[15,32],\"ha\":{\"key\":\"t\"}},"
+            "{\"name\":\"U\",\"label\":\"U\",\"kind\":\"slider\",\"stateField\":\"level\",\"range\":[15,32],\"step\":0.5,\"unit\":\"C\",\"ha\":{\"key\":\"u\"}},"
+            "{\"name\":\"W\",\"label\":\"W\",\"kind\":\"slider\",\"stateField\":\"color_temp\",\"range\":[2000,6535],\"ha\":{\"key\":\"w\"}}]}]}");
+    CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 0);
+    {
+        const cJSON *heating = ha_find_device(imp, "21");
+        CHECK(ha_find_command(heating, "t") && !cJSON_GetObjectItem(ha_find_command(heating, "t"), "range"));
+        CHECK(cJSON_GetObjectItem(ha_find_command(heating, "u"), "range") && cJSON_GetObjectItem(ha_find_command(heating, "u"), "step"));
+        CHECK(cJSON_GetObjectItem(ha_find_command(heating, "w"), "range"));
+    }
+    cJSON_Delete(imp);
+
     /* ids that are not numbers are taken too (taken_max stays 0); a command without ha.key is
      * dropped, one with it is kept out of the export */
     imp = J("{\"devices\":[{\"id\":\"ha_a\",\"name\":\"A\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"a\"},"
-            "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"options\":null,\"range\":null,\"ha\":{\"key\":\"on\"}},{\"name\":\"Loose\"}]},"
+            "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"options\":null,\"range\":null,\"step\":null,\"unit\":null,\"ha\":{\"key\":\"on\"}},{\"name\":\"Loose\"}]},"
             "{\"id\":\"ha_b\",\"name\":\"B\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"b\"},\"commands\":[]}]}");
     taken = -1;
     CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 0);
@@ -1107,6 +1201,7 @@ static void test_instance_case(void) {
 int main(void) {
     test_format_rules();
     test_light_colour();
+    test_thermostat();
     test_merge_new_and_unchanged();
     test_kept_names();
     test_clashes();

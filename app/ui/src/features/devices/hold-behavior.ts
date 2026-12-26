@@ -147,7 +147,7 @@ export function effectiveHoldBehavior(
     return { mode: 'auto', repeats: false };
   }
 
-  const isInput = device.inputs?.some((entry) => entry.command.toLowerCase() === lower) ?? false;
+  const isInput = device.inputs?.some((entry) => entry.command?.toLowerCase() === lower) ?? false;
   if (isInput) return { mode: 'auto', repeats: false };
 
   return { mode: 'auto', repeats: true };

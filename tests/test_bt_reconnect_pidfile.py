@@ -72,6 +72,18 @@ class BtReconnectPidFile(unittest.TestCase):
         earlier.wait(timeout=5)
         self.assertFalse(alive(earlier))
 
+    def test_seconds_reach_hub_btstack(self):
+        """connect_host gets the seconds given, and 0 (no limit) without them"""
+        bin_dir = self.script.parent / "bin"
+        bin_dir.mkdir()
+        for name, body in (("pidof", "exit 0"), ("sleep", "exit 0")):
+            (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n")
+            (bin_dir / name).chmod(0o755)
+        env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}")
+        for args, line in ((["45", "0"], "45"), (["0", "0"], "0"), ([], "0")):
+            subprocess.run(["sh", str(self.script), "00:11:22:33:44:55", *args], env=env, capture_output=True, timeout=30)
+            self.assertEqual((self.root / "tmp" / "hub_btstack_cmd").read_text(), f"connect_host 00:11:22:33:44:55 {line}\n")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
