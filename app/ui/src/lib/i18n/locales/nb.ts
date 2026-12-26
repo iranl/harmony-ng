@@ -2164,6 +2164,7 @@ const nb: Catalog = {
     everything_off_detail: 'Start en aktivitet fra listen.',
     next: 'Neste: {name}',
     running: 'Kjører',
+    running_beside: 'Kjører ved siden av',
     no_devices: 'Ingen enheter',
     steps: 'Trinn: {start} på, {stop} av',
     steps_power_off: 'Trinn: {off} når alt slås av, {leave} når du går ut av «Slå av»',
@@ -2730,6 +2731,10 @@ const nb: Catalog = {
     led_night_start: 'Av fra',
     led_night_end: 'På igjen kl.',
     led_night_same: 'Velg et sluttidspunkt som er ulikt starttidspunktet.',
+    activities: 'Aktiviteter',
+    parallel: 'To aktiviteter samtidig',
+    parallel_hint:
+      'Aktiviteter uten felles enhet kan kjøre side om side, for eksempel én i hvert rom. Av avslutter den valgte; Av en gang til avslutter begge.',
     source: 'Oppdateringskilde',
     source_address: 'Adresse',
     source_hint: 'Tom: den offisielle kilden. Et speil er en http://- eller https://-adresse.',

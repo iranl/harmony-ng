@@ -282,6 +282,8 @@
               {activity}
               {devices}
               running={activity.id === currentId && stateCode !== 0}
+              beside={activity.id !== currentId &&
+                (hub.activityState?.running?.includes(activity.id) ?? false)}
               {busy}
               {canEdit}
               wide={wide.current}

@@ -41,6 +41,7 @@ static void usage(void) {
         "  --view NAME       activities|menu|hint|link|charging|commands|devices|device|settings|pairing|unpair|not-paired|switching|switching-step|switching-failed|switching-ask|power-off|ota|sync|numpad|favorites|gestures|\n                    help-loading|help-list|help-list-sent|help-list-silent|help-no-list|help-wait|help-question|help-done|sleep|sleep-on|\n                    ha-groups|ha-areas|ha-group|ha-device|ha-slider|ha-options (render; help and sleep views need --active)\n"
         "  --select N        selected list row (render)\n"
         "  --active ID       running activity ID\n"
+        "  --beside ID       the activity that runs beside it\n"
         "  --theme NAME      theme in /data/themes under the root (default classic)\n"
         "  --layout L        home layout: list, grid or carousel (default: the theme's)\n"
         "  --font-size SIZE  normal|large|xlarge (default normal)\n"
@@ -269,6 +270,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--view")) { TAKE(); o.view = v; }
         else if (!strcmp(a, "--select")) { TAKE(); o.select = atoi(v); }
         else if (!strcmp(a, "--active")) { TAKE(); o.active = v; }
+        else if (!strcmp(a, "--beside")) { TAKE(); o.beside = v; }
         else if (!strcmp(a, "--theme")) { TAKE(); o.theme = v; }
         else if (!strcmp(a, "--layout")) { TAKE(); o.layout = v; }
         else if (!strcmp(a, "--font-size")) { TAKE(); o.font_size = v; }

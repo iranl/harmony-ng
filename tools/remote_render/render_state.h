@@ -13,6 +13,7 @@ typedef struct {
     const char *layout;  /* home layout: list, grid or carousel; the theme's when unset or "theme" */
     const char *icons;   /* activity icon directory on the remote's filesystem, or "classic" */
     const char *active;  /* running activity ID */
+    const char *beside;  /* ID of the activity that runs beside it */
     const char *font_size; /* normal|large|xlarge */
     int select;
     int battery;

@@ -2204,6 +2204,11 @@ void enqueue_remote_power_off_resend(void) {
     enqueue_activity_kind("-1", "resend_off");
 }
 
+/* Every running activity ends (docs/API.md 4.4c) */
+void enqueue_remote_power_off_all(void) {
+    enqueue_activity_kind("-1", "all_off");
+}
+
 static struct {
     uint16_t current_key;
     bool current_is_kb;
@@ -2504,6 +2509,7 @@ void *dispatch_worker(void *arg) {
         } else if (ev.kind == RF_EV_ACTIVITY) {
             if (strcmp(ev.param2, "restart") == 0) dispatch_activity_restart_to_daemon(ev.param1);
             else if (strcmp(ev.param2, "resend_off") == 0) dispatch_power_off_resend_to_daemon();
+            else if (strcmp(ev.param2, "all_off") == 0) http_post_local(DAEMON_PORT, "/api/poweroff", "{\"all\":true}");
             else dispatch_activity_to_daemon(ev.param1);
         } else if (ev.kind == RF_EV_SCREEN_BTN) {
             if (strcmp(ev.param2, "tap") == 0) {

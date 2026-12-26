@@ -941,6 +941,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         if (os.queued[0]) cJSON_AddStringToObject(aj, "queued", os.queued);
         else cJSON_AddNullToObject(aj, "queued");
         cJSON_AddBoolToObject(aj, "sending", os.sending ? 1 : 0);
+        orch_running_json(&os, aj);
         orch_problem_json(&os.problem, aj);
         send_cjson_resp(client_fd, 200, aj);
         cJSON_Delete(aj);
@@ -1187,11 +1188,13 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
 
     /* Route: POST /api/poweroff or POST /api/activity-stop */
     if ((strcmp(clean_path, "/api/poweroff") == 0 || strcmp(clean_path, "/api/activity-stop") == 0) && strcmp(method, "POST") == 0) {
-        int dry_run = 0, resend_off = 0;
+        int dry_run = 0, resend_off = 0, all = 0;
         cJSON *req_j = body ? cJSON_Parse(body) : NULL;
         if (req_j) {
             /* while off: send the discrete power offs again (#534), only when asked */
             resend_off = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req_j, "resendOff"));
+            /* every running activity, not the current one alone (4.4c) */
+            all = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req_j, "all"));
             cJSON *jd = cJSON_GetObjectItemCaseSensitive(req_j, "dry_run");
             if (jd) {
                 if (cJSON_IsTrue(jd)) dry_run = 1;
@@ -1204,7 +1207,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         if (dry_run) {
             send_switch_plan(client_fd, ORCH_POWEROFF_ID, "busy");
         } else {
-            int rc = orch_power_off_ex(0, resend_off, NULL, 0);
+            int rc = all ? orch_power_off_all() : orch_power_off_ex(0, resend_off, NULL, 0);
             if (rc == 0 || rc == 1) {
                 cJSON *suc = cJSON_CreateObject();
                 cJSON_AddBoolToObject(suc, "ok", 1);

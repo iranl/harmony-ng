@@ -1222,6 +1222,7 @@ int config_store_get_settings(struct hub_settings *settings) {
     settings->legacy_enabled = 0;
     settings->update_repo[0] = '\0';
     settings->auto_update_check = 1;
+    settings->parallel_activities = 0;
     settings->custom_icon_max_bytes = 0;
     settings->custom_icon_max_count = 0;
     settings->custom_icon_max_total_bytes = 0;
@@ -1282,6 +1283,8 @@ int config_store_get_settings(struct hub_settings *settings) {
         if (cJSON_IsBool(item)) settings->legacy_enabled = cJSON_IsTrue(item) ? 1 : 0;
         else if (cJSON_IsNumber(item)) settings->legacy_enabled = item->valueint ? 1 : 0;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "parallel_activities");
+    if (cJSON_IsBool(item)) settings->parallel_activities = cJSON_IsTrue(item) ? 1 : 0;
     item = cJSON_GetObjectItemCaseSensitive(root, "auto_update_check");
     if (item) {
         if (cJSON_IsBool(item)) settings->auto_update_check = cJSON_IsTrue(item) ? 1 : 0;
@@ -1334,6 +1337,7 @@ int config_store_save_settings(const struct hub_settings *settings) {
     cJSON_AddBoolToObject(root, "mdns_enabled", settings->mdns_enabled ? 1 : 0);
     cJSON_AddBoolToObject(root, "legacy_enabled", settings->legacy_enabled ? 1 : 0);
     cJSON_AddStringToObject(root, "update_repo", settings->update_repo);
+    cJSON_AddBoolToObject(root, "parallel_activities", settings->parallel_activities ? 1 : 0);
     cJSON_AddBoolToObject(root, "auto_update_check", settings->auto_update_check ? 1 : 0);
     if (settings->custom_icon_max_bytes > 0) {
         cJSON_AddNumberToObject(root, "custom_icon_max_bytes", settings->custom_icon_max_bytes);

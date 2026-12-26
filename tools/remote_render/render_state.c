@@ -268,6 +268,7 @@ void render_load(const render_options_t *o) {
     snprintf(g_battery_info.powersource, sizeof(g_battery_info.powersource), "%s", o->usb ? "usb" : "battery");
     g_active_activity_id[0] = '\0';
     g_active_activity_name[0] = '\0';
+    snprintf(g_beside_activity_id, sizeof(g_beside_activity_id), "%s", o->beside ? o->beside : "");
     if (o->active) {
         snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", o->active);
         for (int i = 0; i < g_activity_count; i++) {

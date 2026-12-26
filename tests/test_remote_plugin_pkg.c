@@ -262,11 +262,11 @@ int main(void) {
     }
     /* 0x46 (icons of device entries), 0x47 (the pulse of a long press) and 0x4A-0x4C (the step of a switch, Help's fixes) are taken,
        the numbers between and after them are not */
-    for (int t = RF_MSG_DEVICE_CMD_ICONS; t <= RF_MSG_FIX_STATUS + 1; t++) {
+    for (int t = RF_MSG_DEVICE_CMD_ICONS; t <= RF_MSG_BESIDE + 1; t++) {
         uint8_t hub[30] = { 0x12, 1, 0x40, (uint8_t)t };
         uint8_t rem[32] = { RF_REPORT_ID, 1, 0x12, 1, 0x40, (uint8_t)t };
         int taken = t == RF_MSG_DEVICE_CMD_ICONS || t == RF_MSG_KEY_FEEDBACK || t == RF_MSG_STEP_STATE ||
-                     t == RF_MSG_FIX_REQUEST || t == RF_MSG_FIX_STATUS;
+                     t == RF_MSG_FIX_REQUEST || t == RF_MSG_FIX_STATUS || t == RF_MSG_BESIDE;
         CHECK(!rf_is_valid_frame(hub, sizeof(hub)) == !taken);
         CHECK(!rf_is_valid_frame(rem, sizeof(rem)) == !taken);
     }

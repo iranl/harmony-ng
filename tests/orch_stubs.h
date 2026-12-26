@@ -232,6 +232,7 @@ void orch_build_set_warm(orch_warm_t *warm, size_t n) {
     }
 }
 void orch_build_set_early(const orch_warm_t *early, size_t n) { (void)early; (void)n; }
+void orch_build_set_beside(const char *ends, int stays) { (void)ends; (void)stays; }
 size_t orch_build_warm_count(void) { return s_built_warm; }
 int orch_build_cut(void) { return 0; }
 void orch_build_set_takeover(const orch_takeover_t *t) {

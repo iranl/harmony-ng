@@ -2138,6 +2138,7 @@ const en = {
     everything_off_detail: 'Start an activity from the list.',
     next: 'Next: {name}',
     running: 'Running',
+    running_beside: 'Runs beside',
     no_devices: 'No devices',
     steps: 'Steps: {start} on, {stop} off',
     steps_power_off: 'Steps: {off} when everything turns off, {leave} when leaving Power Off',
@@ -2695,6 +2696,10 @@ const en = {
     led_night_start: 'Off from',
     led_night_end: 'On again at',
     led_night_same: 'Pick an end time other than the start time.',
+    activities: 'Activities',
+    parallel: 'Two activities at once',
+    parallel_hint:
+      'Activities that share no device can run side by side, such as one in each room. Off ends the selected one; Off again ends both.',
     source: 'Update source',
     source_address: 'Address',
     source_hint: 'Empty: the official source. A mirror is an http:// or https:// address.',

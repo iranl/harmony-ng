@@ -58,6 +58,7 @@ export function activityStateFromRest(state: ActivityCurrentState): ActivityStat
     busy: Boolean(state.busy),
     sending: Boolean(state.sending),
     queued: state.queued ?? null,
+    ...(state.running ? { running: state.running } : {}),
   };
 }
 

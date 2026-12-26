@@ -51,7 +51,8 @@ static const char *sandbox_path(const char *path) {
 /* A file the orchestrator writes that is not named here stays, and so does the folder: 0 then */
 static int sandbox_remove(void) {
     static const char *const names[] = {"/tmp/activity_target", "/tmp/activity_state", "/tmp/current_activity",
-                                        "/tmp/activity_switches", "/data/harmony/current_activity"};
+                                        "/tmp/activity_switches", "/data/harmony/current_activity",
+                                        "/tmp/activity_beside", "/data/harmony/activity_beside"};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) unlink(sandbox_path(names[i]));
     return rmdir(s_sandbox) == 0;
 }

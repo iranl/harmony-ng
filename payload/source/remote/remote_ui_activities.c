@@ -117,6 +117,25 @@ void trigger_activity_switch_external(const char *id, const char *name) {
     g_screen_dirty = true;
 }
 
+/* Runs, selected or beside the selected one */
+static bool activity_runs(int idx) {
+    return !strcmp(g_activities[idx].id, g_active_activity_id) ||
+           (g_beside_activity_id[0] && !strcmp(g_activities[idx].id, g_beside_activity_id));
+}
+/* The colour of a running activity: green the selected one, red the one beside it */
+static uint16_t activity_tint(int idx) {
+    return !strcmp(g_activities[idx].id, g_active_activity_id) ? RGB_GREEN : RGB_RED;
+}
+
+/* Off once more while the first power off runs, with a second activity beside: both end
+ * (RF_ACT_REQ_ALL_OFF) */
+void trigger_power_off_all(void) {
+    if (!g_beside_activity_id[0] || !g_rf_link_connected) return;
+    printf("[*] Off again: asking the Hub to end both activities\n");
+    rf_send_activity_request("-1", RF_ACT_REQ_ALL_OFF);
+    g_beside_activity_id[0] = '\0'; /* once; the Hub says it again if it goes on */
+}
+
 /* Off while no activity runs (#534), confirmed: the stop goes to the Hub with RF_ACT_REQ_RESEND_OFF,
  * and the Hub sends the discrete power offs again (no switch: the remote stays on its page, no
  * progress bar of its own; an older Hub does nothing) */
@@ -219,7 +238,8 @@ void request_activity_switch_with_confirm(int act_idx) {
         return;
     }
 
-    if (!g_confirm_activity) {
+    /* one that runs beside is only selected: nothing to confirm */
+    if (!g_confirm_activity || (g_beside_activity_id[0] && strcmp(g_beside_activity_id, sel->id) == 0)) {
         trigger_activity_switch(sel->id, sel->name);
         return;
     }
@@ -499,7 +519,7 @@ static bool render_textured_grid_activity(int idx, int x, int y, int w, int h,
 static void render_grid_tile(int idx, int x, int y, int w, int h, const font_aa_t *detail) {
     bool focused = ui_key_focus() && idx == g_selected_activity;
     bool pressed = ui_pressed(x, y, w + ACT_CARD_GAP, h + ACT_CARD_GAP);
-    bool active = !strcmp(g_activities[idx].id, g_active_activity_id);
+    bool active = activity_runs(idx);
     bool confirm = g_confirm_pending_idx == idx;
     if (g_theme.textured_grid &&
         render_textured_grid_activity(idx, x, y, w, h, active,
@@ -508,7 +528,7 @@ static void render_grid_tile(int idx, int x, int y, int w, int h, const font_aa_
     const char *name = g_activities[idx].name;
     const char *status = confirm ? activity_confirm_prompt()
                                 : active ? tr(STR_ACTIVE) : NULL;
-    uint16_t tint = confirm ? RGB_YELLOW : RGB_GREEN;
+    uint16_t tint = confirm ? RGB_YELLOW : activity_tint(idx);
     if (confirm) ui_confirm_key(x, y, w, h);
     else ui_cell(x, y, w, h, focused, pressed);
     int room = w - 10;
@@ -539,16 +559,16 @@ static void render_activity_page(int page_start, int y_off) {
         } else {
             bool focused = ui_key_focus() && idx == g_selected_activity;
             bool pressed = ui_pressed(0, y, FB_WIDTH, h + ACT_CARD_GAP);
-            bool active = !strcmp(g_activities[idx].id, g_active_activity_id);
+            bool active = activity_runs(idx);
             bool confirm = g_confirm_pending_idx == idx;
             const char *name = g_activities[idx].name;
             const char *status = confirm ? activity_confirm_prompt()
                                         : active ? tr(STR_ACTIVE) : NULL;
-            uint16_t tint = confirm ? RGB_YELLOW : RGB_GREEN;
+            uint16_t tint = confirm ? RGB_YELLOW : activity_tint(idx);
             bool more = i + 1 < page_size && idx + 1 < total;
             if (g_has_wallpaper) fb_fill_rect(0, y, FB_WIDTH, h, RGB_CARD);
             if (status || focused || pressed) {
-                uint16_t ink = confirm ? RGB_YELLOW : pressed || focused ? RGB_TEAL : RGB_GREEN;
+                uint16_t ink = confirm ? RGB_YELLOW : pressed || focused ? RGB_TEAL : activity_tint(idx);
                 if (g_theme.glass_controls) ui_highlight(0, y, FB_WIDTH, h, ink, pressed);
                 else fb_light(20, y + h/2, 292, 43, ink, pressed ? 15 : 8);
                 fb_fill_rect(1, y + 8, 3, h - 16, ink);
@@ -605,11 +625,11 @@ static void render_carousel_page(int idx, int x_off) {
         snprintf(fallback.name, sizeof(fallback.name), "%s", g_activities[idx].name);
         act = &fallback;
     }
-    bool active = strcmp(g_activities[idx].id, g_active_activity_id) == 0;
+    bool active = activity_runs(idx);
     bool confirm = g_confirm_pending_idx == idx;
     draw_activity_card(act, x_off, home_page_bottom(),
                        confirm ? activity_confirm_prompt() : active ? tr(STR_ACTIVE) : NULL,
-                       confirm ? RGB_YELLOW : RGB_GREEN);
+                       confirm ? RGB_YELLOW : activity_tint(idx));
 }
 
 /* Use the same moving mark on the carousel. A smaller end dot

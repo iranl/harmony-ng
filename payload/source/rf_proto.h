@@ -43,6 +43,7 @@
  * id: a restart, or a re-send of the power offs, does nothing there (#534). */
 #define RF_ACT_REQ_FLAGS_OFF       12
 #define RF_ACT_REQ_RESTART         0x01  /* run the running activity's start sequence again: no stop, no switch */
+#define RF_ACT_REQ_ALL_OFF         0x04  /* with "-1": every running activity ends (RF_MSG_BESIDE) */
 #define RF_ACT_REQ_RESEND_OFF      0x02  /* with "-1" while the Hub is off: send the discrete power offs again (confirmed) */
 #define RF_MSG_DEVICE_CMD_REQUEST  0x16  /* Send device command */
 #define RF_MSG_SYNC_REQUEST        0x17  /* Ask Hub for current state */
@@ -261,6 +262,10 @@ static inline int rf_ha_icon_index(const char *group) {
 #define RF_STEP_DEV_LEN            8
 #define RF_STEP_CMD_LEN            12
 
+/* The activity that runs beside the current one (docs/API.md 4.4c), Hub -> Remote, not ACK'd:
+ * payload[0..11] = its id, NUL-padded, empty: none. Goes out before each RF_MSG_ACTIVITY_SYNC, only to a remote
+ * that reports RF_CAP9_BESIDE; a Hub on which none ever ran sends a few empty ones after its start. */
+#define RF_MSG_BESIDE              0x4D
 /* The single fixes of Help (GET /api/activity/help, POST /api/activity/help/fix).
  * RF_MSG_FIX_REQUEST, Remote -> Hub: payload[0] = RF_FIX_*, [1..12] = the running activity's id,
  * [13..20] = device id (0 for a list), [21] = the request's number. A request sent again (no answer
@@ -606,6 +611,8 @@ static inline const char *rf_nav_legacy_key_name(int role) {
 #define RF_CAP9_HA_CLIMATE         0x20  /* knows a thermostat (5.3): a slider with a range and a step
                                             (RF_HA_TEXT_RANGE), the state fields mode and fan mode and the
                                             room's temperature; an update to it brings a push */
+#define RF_CAP9_BESIDE             0x40  /* marks the activity of RF_MSG_BESIDE in its list, asks with
+                                            RF_ACT_REQ_ALL_OFF */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */
@@ -674,7 +681,7 @@ static inline uint8_t rf_key_counter_next(uint8_t c) {
 #define RF_IS_HUB_SUBID(b) ((b) == RF_SUBID_HUB || (b) == RF_SUBID_HUB_ALT)
 
 /* Helper: validate received frame. A new message type must be added here (the last ones are
-   RF_MSG_STEP_STATE, RF_MSG_FIX_REQUEST and RF_MSG_FIX_STATUS), or the remote drops it before any handler sees it. */
+   RF_MSG_STEP_STATE, RF_MSG_FIX_STATUS and RF_MSG_BESIDE), or the remote drops it before any handler sees it. */
 static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
     if (len >= 32 && raw[0] == RF_REPORT_ID && RF_IS_HUB_SUBID(raw[2])) {
         if ((raw[4] & 0xE0) == 0x40 || (raw[4] & 0xE0) == 0x60) {
@@ -684,7 +691,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_PLUGIN_DATA) || /* blobs, IR_PLAY (0x43), plugins */
                    (t == RF_MSG_DEVICE_CMD_ICONS) || (t == RF_MSG_KEY_FEEDBACK) ||
-                   (t >= RF_MSG_STEP_STATE && t <= RF_MSG_FIX_STATUS) ||
+                   (t >= RF_MSG_STEP_STATE && t <= RF_MSG_BESIDE) ||
                    (t >= RF_MSG_HA_DEVICE && t <= RF_MSG_HA_STATE) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
@@ -698,7 +705,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_PLUGIN_DATA) || /* blobs, IR_PLAY (0x43), plugins */
                    (t == RF_MSG_DEVICE_CMD_ICONS) || (t == RF_MSG_KEY_FEEDBACK) ||
-                   (t >= RF_MSG_STEP_STATE && t <= RF_MSG_FIX_STATUS) ||
+                   (t >= RF_MSG_STEP_STATE && t <= RF_MSG_BESIDE) ||
                    (t >= RF_MSG_HA_DEVICE && t <= RF_MSG_HA_STATE) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }

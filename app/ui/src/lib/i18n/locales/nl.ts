@@ -2190,6 +2190,7 @@ const nl: Catalog = {
     everything_off_detail: 'Start een activiteit uit de lijst.',
     next: 'Hierna: {name}',
     running: 'Actief',
+    running_beside: 'Loopt ernaast',
     no_devices: 'Geen apparaten',
     steps: 'Stappen: {start} bij aan, {stop} bij uit',
     steps_power_off: 'Stappen: {off} als alles uitgaat, {leave} bij het verlaten van Power Off',
@@ -2770,6 +2771,10 @@ const nl: Catalog = {
     led_night_start: 'Uit vanaf',
     led_night_end: 'Weer aan om',
     led_night_same: 'Kies een eindtijd die anders is dan de begintijd.',
+    activities: 'Activiteiten',
+    parallel: 'Twee activiteiten tegelijk',
+    parallel_hint:
+      'Activiteiten zonder gedeeld apparaat kunnen naast elkaar lopen, bijvoorbeeld een in elke kamer. Uit stopt de gekozen activiteit; nog eens Uit stopt beide.',
     source: 'Updatebron',
     source_address: 'Adres',
     source_hint: 'Leeg: de officiële bron. Een mirror is een http://- of https://-adres.',

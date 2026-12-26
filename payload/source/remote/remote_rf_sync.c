@@ -942,6 +942,16 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             break;
         }
 
+        case RF_MSG_BESIDE: {
+            char id[13] = {0};
+            memcpy(id, f->payload, 12);
+            if (strcmp(id, g_beside_activity_id) != 0) {
+                memcpy(g_beside_activity_id, id, sizeof(g_beside_activity_id));
+                g_screen_dirty = true;
+            }
+            break;
+        }
+
         case RF_MSG_STEP_STATE:
             ui_steps_on_frame(f);
             break;

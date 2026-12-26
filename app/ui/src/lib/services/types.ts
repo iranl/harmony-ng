@@ -38,6 +38,8 @@ export interface ActivityCurrentState {
   sending: boolean;
   /** Id of the request waiting behind the running transition, `null` when none. */
   queued: string | null;
+  /** The activities that run, the current one first (docs/API.md 4.4c); absent while only one can. */
+  running?: string[];
   /** The step that waits for the user's answer (docs/API.md 4.3a). */
   ask?: ActivityStepProblem;
   /** The step that ended the last transition, until the next one or a cancel. */
@@ -703,6 +705,8 @@ export interface HubSettings {
   legacy_enabled: boolean;
   update_repo: string;
   update_repo_default: string;
+  /** Two activities that share no device can run side by side; absent from an older Hub. */
+  parallel_activities?: boolean;
   /** The Hub checks for a new release by itself every day; absent from an older Hub. */
   auto_update_check?: boolean;
 }

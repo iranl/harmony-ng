@@ -66,6 +66,13 @@ typedef struct {
 #define ORCH_STOP_ALL 0x7fff
 void orch_build_set_takeover(const orch_takeover_t *t);
 
+/* Activities side by side (orch_set_parallel()). ends: another running activity that ends with this
+ * plan (NULL: none); its devices count as on, and those the target does not use are switched off,
+ * without that activity's own stop sequence. stays: an activity goes on running beside the plan, so a
+ * configured PowerOff activity's sequences, which are for the whole Hub, stay out of it. Set and
+ * cleared (NULL, 0) as the list above; ends only with orch_build_set_takeover(). */
+void orch_build_set_beside(const char *ends, int stays);
+
 /* What a save refuses in an activity's sequence with If steps because of the devices it names (docs/API.md
  * 4.6c): a power command in a branch, a condition no device can meet, more steps than a plan holds with every
  * macro's. The sequence has passed config_sequence_problem(). 0, or -1 with the step and the reason in why. */

@@ -2170,6 +2170,7 @@ const es: Catalog = {
     everything_off_detail: 'Inicia una actividad desde la lista.',
     next: 'A continuación: {name}',
     running: 'En curso',
+    running_beside: 'En marcha en paralelo',
     no_devices: 'Sin dispositivos',
     steps: 'Pasos: {start} al encender, {stop} al apagar',
     steps_power_off: 'Pasos: {off} cuando todo se apaga, {leave} al salir de Power Off',
@@ -2745,6 +2746,10 @@ const es: Catalog = {
     led_night_start: 'Apagada desde',
     led_night_end: 'Encendida de nuevo a las',
     led_night_same: 'Elige una hora de fin distinta de la de inicio.',
+    activities: 'Actividades',
+    parallel: 'Dos actividades a la vez',
+    parallel_hint:
+      'Las actividades que no comparten dispositivos pueden funcionar a la vez, por ejemplo una en cada habitación. Apagar termina la seleccionada; otra vez, las dos.',
     source: 'Origen de las actualizaciones',
     source_address: 'Dirección',
     source_hint: 'Vacío: el origen oficial. Un espejo es una dirección http:// o https://.',

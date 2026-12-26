@@ -70,6 +70,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
     return -1;
 }
 void orch_build_set_early(const orch_warm_t *early, size_t n) { (void)early; (void)n; }
+void orch_build_set_beside(const char *ends, int stays) { (void)ends; (void)stays; }
 void orch_build_set_warm(orch_warm_t *warm, size_t n) { (void)warm; (void)n; }
 size_t orch_build_warm_count(void) { return 0; }
 int orch_build_cut(void) { return 0; }
