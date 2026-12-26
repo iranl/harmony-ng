@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { emptyButtonMap } from './button-map';
+  import { emptyButtonMap, startableActivities } from './button-map';
   import Banner from '../../../lib/components/Banner.svelte';
   import Button from '../../../lib/components/Button.svelte';
   import Dialog from '../../../lib/components/Dialog.svelte';
@@ -30,6 +30,11 @@
   import type { InventoryStore } from '../../../lib/services/inventory.svelte';
   import type { loadRemoteRenderer } from '../../../lib/services/remote-renderer';
   import {
+    getRemoteLayouts,
+    layoutKey,
+    type RemoteLayouts,
+  } from '../../../lib/services/remote-layouts';
+  import {
     getRemoteConfig,
     getRfStatus,
     pushRemoteConfig,
@@ -50,6 +55,9 @@
     RfStatus,
   } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
+  import { copyToRemote, type KeyCopy } from '../../remote/key-copy';
+  import { activityKeys, readEveryRemote, type PairedRemote } from '../../remote/mapped-keys';
+  import { webLayout } from '../../remote/web-layout';
   import { expandedWindow } from '../../remote/wide-window.svelte';
   import { OFF_ID } from './binding-source';
   import CopySlotSheet from './CopySlotSheet.svelte';
@@ -366,6 +374,51 @@
     if (busy) return;
     copyError = null;
     copying = true;
+    if (webActivity) void readWeb();
+  }
+
+  /** The activity whose web remote can be copied here; Off has none. */
+  const webActivity = $derived(
+    startableActivities(activities).find(({ id }) => String(id) === activityId),
+  );
+  /** What the web remote's keys are found with, read as the sheet opens; null until then. */
+  let web = $state.raw<{ layouts: RemoteLayouts['layouts']; remotes: PairedRemote[] } | null>(null);
+  let webError = $state<string | null>(null);
+  let webReads = 0;
+
+  async function readWeb(): Promise<void> {
+    const run = ++webReads;
+    web = webError = null;
+    try {
+      const [{ layouts }, remotes] = await Promise.all([
+        getRemoteLayouts(http),
+        readEveryRemote(http),
+      ]);
+      if (run === webReads) web = { layouts, remotes };
+    } catch (error) {
+      if (run === webReads) {
+        webError = t('remote_map.copy_web_failed', { error: errorMessage(error) });
+      }
+    }
+  }
+
+  /** The web remote's keys on this map as edited, which is also the one its keys follow. */
+  function webCopy(): KeyCopy<RemoteSlotMap> | null {
+    const { devices } = inventory;
+    if (!web || !webActivity || !devices || !draft || !remote) return null;
+    const target = { slot: remote, map: draft };
+    const maps = web.remotes.map((each) => (each.slot.slot === slot ? target.map : each.map));
+    const keys = activityKeys(webActivity, devices, maps);
+    const layout = webLayout(web.layouts, layoutKey('activity', activityId), keys);
+    return copyToRemote(target, activityId, layout, keys);
+  }
+
+  function copyWeb(): void {
+    const copy = webCopy();
+    if (!copy) return;
+    draft = copy.result;
+    copying = false;
+    snackbar.show(t('remote_map.keys_copied', { count: copy.changed.length }));
   }
 
   async function copy(from: number, what: SlotCopy): Promise<void> {
@@ -434,7 +487,7 @@
             disabled={!draft || saving || busy !== null}
             onclick={openCopy}
           >
-            {t('remote_map.copy')}
+            {t('remote_map.copy_from')}
           </Button>
         {/if}
         <Button
@@ -468,7 +521,7 @@
       <Banner
         tone="warning"
         message={suggestCopy ? t('remote_map.setup_empty') : t('remote_map.setup_here')}
-        action={suggestCopy ? { label: t('remote_map.copy'), onclick: openCopy } : undefined}
+        action={suggestCopy ? { label: t('remote_map.copy_from'), onclick: openCopy } : undefined}
       />
     {/if}
     {#if dirty && pushable}
@@ -573,6 +626,10 @@
       {dirty}
       busy={busy === 'copy'}
       error={copyError}
+      keysError={webError}
+      web={webActivity?.name}
+      keyCopy={webCopy}
+      onkeys={copyWeb}
       onsubmit={(from, what) => void copy(from, what)}
       onclose={() => (copying = false)}
     />

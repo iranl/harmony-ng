@@ -1038,7 +1038,6 @@ const nl: Catalog = {
     changed_elsewhere:
       'De toetsindeling is op de Hub gewijzigd. Laad haar opnieuw om de wijziging te zien; je niet-opgeslagen wijzigingen gaan dan verloren.',
     reload: 'Opnieuw laden',
-    copy: 'Kopiëren van een plek',
     copy_title: 'Kopiëren naar plek {slot}',
     copy_message:
       'De Hub vervangt de opgeslagen toetsindeling van deze plek door die van de andere.',
@@ -1059,6 +1058,27 @@ const nl: Catalog = {
     copy_empty:
       'Niets gekopieerd. De bron heeft geen knoptoewijzingen die deze afstandsbediening kan gebruiken.',
     copy_failed: 'De Hub heeft de plek niet gekopieerd: {error}',
+    copy_web: 'Webafstandsbediening · {activity}',
+    copy_web_title: 'Kopiëren naar de webafstandsbediening',
+    copy_keys_message:
+      'Kopieert de apparaatopdrachten van de toetsen die beide afstandsbedieningen hebben, alleen in deze activiteit. Er gaat niets naar de Hub voordat u opslaat.',
+    copy_keys_none: 'Niets te kopiëren: er zou geen toets veranderen.',
+    copy_keys_changed: {
+      one: '{count} toets verandert: {keys}',
+      other: '{count} toetsen veranderen: {keys}',
+    },
+    copy_keys_same: {
+      one: '{count} toets verstuurt al hetzelfde: {keys}',
+      other: '{count} toetsen versturen al hetzelfde: {keys}',
+    },
+    copy_skipped_source: 'Overgeslagen, geen apparaatopdracht in de bron: {keys}',
+    copy_skipped_kept: 'Overgeslagen, op deze afstandsbediening voor iets anders gebruikt: {keys}',
+    copy_skipped_absent: 'Overgeslagen, niet getoond op de webafstandsbediening: {keys}',
+    keys_copied: {
+      one: '{count} toets gekopieerd. Sla op om hem te bewaren.',
+      other: '{count} toetsen gekopieerd. Sla op om ze te bewaren.',
+    },
+    copy_web_failed: 'De webafstandsbediening kon niet worden gelezen: {error}',
     picture_label: 'Toetsen van de afstandsbediening',
     live_hint: 'Druk op een toets van de afstandsbediening om hem hier te vinden.',
     live_last: 'Laatst ingedrukt op de afstandsbediening: {key}',

@@ -214,6 +214,8 @@ export interface WebRemote {
   /** The three places below the arrows; none with the block hidden. */
   below: (RemoteKey | null)[];
   sections: ShownSection[];
+  /** The key shown for one of the app's roles; null when the remote has none. */
+  placed: (role: KeyRole) => RemoteKey | null;
   /** The key a keyboard key presses: the one shown for the role, else the app's own. */
   key: (role: KeyRole) => RemoteKey | null;
 }
@@ -240,13 +242,15 @@ export function webRemote(
     title: sectionTitle(section),
     keys: shown(section.keys),
   }));
-  const placed = [...Object.values(block ?? {}), ...below, ...sections.flatMap(({ keys }) => keys)];
+  const all = [...Object.values(block ?? {}), ...below, ...sections.flatMap(({ keys }) => keys)];
+  const placed = (role: KeyRole) => all.find((key) => key?.role === role) ?? null;
   return {
     block,
     below,
     sections,
+    placed,
     key: (role) =>
-      placed.find((key) => key?.role === role) ??
+      placed(role) ??
       ((BLOCK_KEYS as readonly KeyRole[]).includes(role) ? null : roleKey(role, bindings)),
   };
 }

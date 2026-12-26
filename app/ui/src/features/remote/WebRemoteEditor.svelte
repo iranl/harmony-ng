@@ -31,18 +31,20 @@
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
   import { LayoutsTooLargeError, type RemoteLayout } from '../../lib/services/remote-layouts';
   import { followStoredLayouts } from '../../lib/services/stored-layouts.svelte';
-  import type { RemoteSlotMap } from '../../lib/services/types';
   import { errorMessage } from '../../lib/util/errors';
   import { CommandSender } from '../devices/command-sender.svelte';
   import InventoryGate from '../devices/InventoryGate.svelte';
+  import { emptyButtonMap } from '../settings/remotes/button-map';
+  import CopySlotSheet from '../settings/remotes/CopySlotSheet.svelte';
   import BelowKeys from './BelowKeys.svelte';
   import Dpad from './Dpad.svelte';
+  import { copyToWeb, type KeyCopy } from './key-copy';
   import { KeyDrag } from './key-drag.svelte';
   import KeyFace, { type KeyShape } from './KeyFace.svelte';
   import KeyGrid from './KeyGrid.svelte';
   import KeyPanel from './KeyPanel.svelte';
   import type { RemoteKey } from './keys';
-  import { activityKeys, readRemoteMaps } from './mapped-keys';
+  import { activityKeys, readRemotes, type PairedRemote } from './mapped-keys';
   import RemoteFrame from './RemoteFrame.svelte';
   import VolumeKeys from './VolumeKeys.svelte';
   import {
@@ -57,7 +59,7 @@
     type Slot,
   } from './web-edit';
   import { recordKey, toStore, WebEditor } from './web-editor.svelte';
-  import { webRemote } from './web-layout';
+  import { webRemote, type WebLayout } from './web-layout';
   import { expandedWindow, panelWindow } from './wide-window.svelte';
 
   /**
@@ -92,11 +94,12 @@
 
   // svelte-ignore state_referenced_locally
   inventory.follow();
-  let maps = $state.raw<RemoteSlotMap[] | null>(null);
-  async function loadMaps(): Promise<void> {
-    maps = await readRemoteMaps(http);
+  let remotes = $state.raw<PairedRemote[] | null>(null);
+  const maps = $derived(remotes?.map(({ map }) => map));
+  async function loadRemotes(): Promise<void> {
+    remotes = await readRemotes(http);
   }
-  void loadMaps();
+  void loadRemotes();
   // svelte-ignore state_referenced_locally
   const stored = followStoredLayouts({ http, hub, edited: () => Object.keys(editor.changed) });
 
@@ -203,6 +206,23 @@
     const place: Place = { kind: 'section', section: editor.layout.sections.length };
     editor.change(withNewSection(editor.layout), place);
     void select(place);
+  }
+
+  /** The paired remotes with keys to copy from. */
+  const sources = $derived((remotes ?? []).filter(({ map }) => !emptyButtonMap(map)));
+  let copying = $state(false);
+
+  function keyCopy(from: number | null): KeyCopy<WebLayout> | null {
+    const source = sources.find(({ slot }) => slot.slot === from);
+    return source && keys ? copyToWeb(editor.layout, keys, source, editor.activityId) : null;
+  }
+
+  function copyKeys(from: number | null): void {
+    const copy = keyCopy(from);
+    if (!copy) return;
+    editor.change(copy.result);
+    copying = false;
+    snackbar.show(t('remote_map.keys_copied', { count: copy.changed.length }));
   }
 
   function step(redo: boolean): void {
@@ -336,6 +356,11 @@
                 <Button size="small" variant="tonal" onclick={addSection}>
                   {t('remote_edit.add_section')}
                 </Button>
+                {#if sources.length > 0}
+                  <Button size="small" variant="tonal" onclick={() => (copying = true)}>
+                    {t('remote_map.copy_from')}
+                  </Button>
+                {/if}
                 <Button size="small" variant="text" onclick={() => editor.reset()}>
                   {t('remote_edit.reset')}
                 </Button>
@@ -374,6 +399,16 @@
   >
     {@render panel()}
   </Sheet>
+{/if}
+
+{#if copying}
+  <CopySlotSheet
+    slot={null}
+    slots={sources.map(({ slot }) => slot)}
+    {keyCopy}
+    onkeys={copyKeys}
+    onclose={() => (copying = false)}
+  />
 {/if}
 
 <Dialog

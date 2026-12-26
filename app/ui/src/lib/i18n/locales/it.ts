@@ -1037,7 +1037,6 @@ const it: Catalog = {
     changed_elsewhere:
       "La mappa dei tasti è cambiata sull'Hub. Ricaricala per vedere la modifica; le modifiche non salvate andranno perse.",
     reload: 'Ricarica',
-    copy: 'Copia da uno slot',
     copy_title: 'Copia nello slot {slot}',
     copy_message:
       "L'Hub sostituisce la mappa dei tasti salvata di questo slot con quella dell'altro.",
@@ -1057,6 +1056,27 @@ const it: Catalog = {
     copy_empty:
       'Nessuna copia. La sorgente non contiene assegnazioni di tasti utilizzabili da questo telecomando.',
     copy_failed: "L'Hub non ha copiato lo slot: {error}",
+    copy_web: 'Telecomando web · {activity}',
+    copy_web_title: 'Copia nel telecomando web',
+    copy_keys_message:
+      'Copia i comandi dei dispositivi per i tasti che entrambi i telecomandi hanno, solo in questa attività. Nulla viene inviato all’Hub prima del salvataggio.',
+    copy_keys_none: 'Niente da copiare: nessun tasto cambierebbe.',
+    copy_keys_changed: {
+      one: '{count} tasto cambierà: {keys}',
+      other: '{count} tasti cambieranno: {keys}',
+    },
+    copy_keys_same: {
+      one: '{count} tasto invia già lo stesso comando: {keys}',
+      other: '{count} tasti inviano già lo stesso comando: {keys}',
+    },
+    copy_skipped_source: 'Saltati, nessun comando di dispositivo nella sorgente: {keys}',
+    copy_skipped_kept: 'Saltati, usati per altro su questo telecomando: {keys}',
+    copy_skipped_absent: 'Saltati, non mostrati sul telecomando web: {keys}',
+    keys_copied: {
+      one: '{count} tasto copiato. Salva per conservarlo.',
+      other: '{count} tasti copiati. Salva per conservarli.',
+    },
+    copy_web_failed: 'Impossibile leggere il telecomando web: {error}',
     picture_label: 'Tasti del telecomando',
     live_hint: 'Premi un tasto del telecomando per trovarlo qui.',
     live_last: 'Ultimo tasto premuto sul telecomando: {key}',

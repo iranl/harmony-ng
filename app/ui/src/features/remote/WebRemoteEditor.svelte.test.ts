@@ -14,6 +14,7 @@ import {
   radioActivity,
   receiver,
   remoteDevicesFixture,
+  tv,
 } from '../../test/fixtures/remote';
 import { activityHarness } from '../../test/harness/activity-hub.svelte';
 import { holdNextCall } from '../../test/mock-hub-http';
@@ -31,11 +32,14 @@ async function setup({
   devices = remoteDevicesFixture,
   width = 1440,
   id = movieActivity.id,
+  maps = {},
 }: {
   layouts?: Record<string, unknown>;
   devices?: Device[];
   width?: number;
   id?: string;
+  /** The button maps of the paired remotes, by slot. */
+  maps?: Record<string, unknown>;
 } = {}) {
   vi.stubGlobal('matchMedia', (query: string) =>
     Object.assign(new EventTarget(), {
@@ -48,7 +52,16 @@ async function setup({
   harness.http.get.mockImplementation(async (path: string) => {
     if (path === '/api/inventory') return { devices: structuredClone(devices) };
     if (path === '/api/ui-remote-layout') return structuredClone(file);
-    if (path === '/api/rf/status') return { slots: [] };
+    if (path === '/api/rf/status') {
+      const slots = Object.keys(maps).map((slot) => ({
+        slot: Number(slot),
+        active: true,
+        model: 'elite',
+        model_name: 'Harmony Elite',
+      }));
+      return { slots };
+    }
+    if (path.startsWith('/api/rf-mapping')) return structuredClone(maps[path.split('=')[1]!]);
     return { activities: [movieActivity, radioActivity], currentId: '-1', state: 0 };
   });
   harness.http.post.mockImplementation(async (path: string, body?: unknown) => {
@@ -135,6 +148,52 @@ describe('the web remote’s editor', () => {
       label: 'Light',
       variant: 'accent',
     });
+  });
+
+  it('copies the keys of a paired remote as one change, to undo and to save', async () => {
+    const bind = (command: string) => ({ action: 'device_cmd', deviceId: tv.id, command });
+    const { user, show, saves, stored } = await setup({
+      maps: {
+        '1': { activities: { '1101': { VolumeMute: bind('Red'), Back: bind('Yellow') } } },
+        '3': { activities: { '1101': { VolumeMute: bind('Blue'), Back: bind('Green') } } },
+        // Nothing to copy from.
+        '4': { activities: {} },
+      },
+    });
+    expect(nameAt('key-mute')).toBe('Mute, Living Room TV, Red');
+    await user.click(button('Copy from'));
+    const sheet = within(screen.getByRole('dialog', { name: 'Copy to the web remote' }));
+    expect(sheet.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Slot 1 · Harmony Elite',
+      'Slot 3 · Harmony Elite',
+    ]);
+    // The first one is followed already.
+    expect(sheet.getByRole('alert')).toHaveTextContent('Nothing to copy');
+    await user.click(sheet.getByRole('button', { name: 'Copy' }));
+    expect(show).not.toHaveBeenCalled();
+
+    await user.selectOptions(sheet.getByLabelText('Copy from'), '3');
+    expect(sheet.getByText(/will change/)).toHaveTextContent('2 keys will change: Mute, Back');
+    await user.click(sheet.getByRole('button', { name: 'Copy' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(nameAt('key-mute')).toBe('Blue, Living Room TV, Blue');
+    expect(nameAt('slot-below-1')).toBe('Green, Living Room TV, Green');
+    expect(saves()).toEqual([]);
+
+    await user.click(button('Undo'));
+    expect(nameAt('key-mute')).toBe('Mute, Living Room TV, Red');
+    expect(button('Undo')).toBeDisabled();
+    await user.click(button('Redo'));
+    await user.click(button('Save'));
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    const { block } = stored()[MOVIE] as unknown as WebLayout;
+    expect(block.keys).toEqual({ mute: { deviceId: tv.id, command: 'Blue' } });
+    expect(block.below[1]).toEqual({ key: 'back', deviceId: tv.id, command: 'Green' });
+  });
+
+  it('offers no copy without a paired remote that has a map', async () => {
+    await setup({ maps: { '1': { activities: {} } } });
+    expect(screen.queryByRole('button', { name: 'Copy from' })).toBeNull();
   });
 
   it('undoes and redoes each change, a typed label as one, and says what came back', async () => {

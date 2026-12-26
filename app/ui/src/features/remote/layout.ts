@@ -48,7 +48,7 @@ export const tintOf = (variant: unknown): KeyColour | undefined => TINTS.get(var
 /**
  * A saved button as a key, or null when its device or its command is no longer on the Hub. Names
  * match as the legacy engine matched them; among one name on several transports of a combined
- * device, the command the button names by id.
+ * device, the command the button names by id, else by transport.
  */
 export function savedKey(button: LayoutButton, devices: readonly Device[]): RemoteKey | null {
   const device = devices.find(({ id }) => id === String(button.deviceId));
@@ -59,6 +59,7 @@ export function savedKey(button: LayoutButton, devices: readonly Device[]): Remo
     .filter((command) => commandKeyName(command.name) === name);
   const command =
     named.find(({ id }) => button.commandId !== undefined && String(id) === button.commandId) ??
+    named.find(({ transport }) => !!transport && transport === button.transport) ??
     named[0];
   if (!command) return null;
   const label = button.label || command.name;

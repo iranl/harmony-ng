@@ -311,7 +311,8 @@ below. A key of the grid, or of the three places below the arrows, can be dragge
 either, with a finger once held for 300 ms; the panel moves it without dragging. The three places
 always show there, an empty one with its "+", unless the block is hidden, which hides them too. The
 panel says what the key sends and where that comes from ("changed here", "Buttons step", "found by
-name"). Ctrl/Cmd+Z in the label field undoes the whole label, as one change of the remote.
+name"). Ctrl/Cmd+Z in the label field undoes the whole label, as one change of the remote. "Copy from", after the sections, takes the
+commands of a paired remote's keys (`BUTTON_EDITING_DESIGN.md` 4.5).
 
 A key says what it sends. It may get a label of its own. Without one, it keeps its name and icon
 while it sends one of its own commands (any device's `Menu` on Menu); given another command (a
@@ -471,7 +472,9 @@ paired remote, the Bluetooth remote's included, which keeps the activity. Under 
 the remote with its keys, then its settings (brightness, timeout, night window, theme, language,
 standby), with one Save bar for both. Below 840 px keys and settings are two tabs.
 `#/settings/remotes/<slot>` opens the page on the settings. Another remote or another page asks
-about unsaved changes; Back leaves the remotes, whatever tabs were opened.
+about unsaved changes; Back leaves the remotes, whatever tabs were opened. "Copy from" takes another
+slot's map, settings or both, which the Hub copies at once, or the keys of the activity's web remote,
+which fill the page until Save (`BUTTON_EDITING_DESIGN.md` 4.5).
 
 ### 7.7 First run and sign-in
 

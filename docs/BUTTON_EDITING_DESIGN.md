@@ -1,12 +1,11 @@
 # Editing the buttons in place
 
-Design document, version 0.3 (2026-12-26). Status: **steps 1 to 7 of section 5 are on `main`**; the
-three keys below the arrows (step 9) are in #1205, and the copy (step 8) is not built. It covers
-two requests: change a button where it is, on the remote itself (discussion #997), and reach the
-physical remotes' buttons quickly (discussions #997 and #848). What the app and the Hub do today is
-always introduced by "today"; sections 1, 4.1 and 4.2 describe them before step 1. The layout of the
-pages belongs to `UI_DESIGN.md` (version 0.3); this document answers its open question on editing in
-place (section 19).
+Design document, version 0.3 (2026-12-26). Status: **steps 1 to 7 and 9 of section 5 are on
+`main`**; the copy (step 8), the last one, is in this pull request. It covers two requests:
+change a button where it is, on the remote itself (discussion #997), and reach the physical remotes'
+buttons quickly (discussions #997 and #848). What the app and the Hub do today is always introduced by
+"today"; sections 1, 4.1 and 4.2 describe them before step 1. The layout of the pages belongs to
+`UI_DESIGN.md` (version 0.3); this document answers its open question on editing in place (section 19).
 
 Version 0.2 follows montezumeflex's proposal in #997, which alexdelprete and iranl agreed to there:
 two buttons on the Remote screen instead of one picker for every remote, one page for the physical
@@ -412,6 +411,27 @@ that says what moves:
 Back and Exit are copied wherever they are, in the three places or in a section. Any other button in
 the three places is one of the web remote's own, and is left alone.
 
+"Copy from" is on a remote's page, where the web remote of the activity shown is one more source, and
+in the web remote's editor, where the sources are the paired remotes whose map binds something. In
+detail:
+
+- **What a key sends is copied,** also when the command is not set on the key itself: a remote's key
+  may take it from the Off entry, a web key from the map it follows or the guess by name.
+- **A key that already sends the same is not written,** so a web key that follows a remote is not
+  copied back to it. The sheet counts these keys apart.
+- **On the web remote,** a key keeps its place, name, colour and hold, as when another command is
+  picked for it. A key it does not show is skipped: one that was removed, or one of the block or the
+  three places while they are hidden.
+- **On a physical remote,** only the activity shown changes. A key bound to something else than a
+  device command stays, also when that comes from the Off entry, and so does a navigation key, which is
+  never sent. A key that took its press from the Off entry keeps the long and double press it had there.
+- **A command that is gone** is not copied, and is replaced on the target. On a combined device the
+  very command is named, by its id and transport.
+- **Off has no web remote,** so its page offers the other remotes only.
+- **It fills the editor:** Undo in the web remote's, Revert on the remote's page, and nothing reaches
+  the Hub before Save. Pushing to a touch remote stays a step of its own. From one physical remote to
+  another the Hub still copies the whole map at once, as before.
+
 Often no copy is needed: a web key without a command of its own already follows the first paired
 remote that maps it. The panel says where a key's command comes from, as the current list does.
 
@@ -429,15 +449,15 @@ In order, each useful alone. Sizes are estimates, compressed, for the app with i
 | 5 | The block and the grid with its sections, made by default; reads the new record (`API.md`); the release notes and the test of 4.3 | +2 KiB | #1082 |
 | 6 | "Edit web remote": select, panel, sections, empty slots, hide the block, move without dragging, undo, Save closes; the list goes away | +5 KiB | #1085 |
 | 7 | Dragging, with mouse and touch | +2 KiB | #1092 |
-| 8 | Copying between the web remote and a physical one | +2 KiB | no |
+| 8 | Copying between the web remote and a physical one | +3.4 KiB | this pull request |
 | 9 | The volume keys above the arrows and the three places below them: default, record (`API.md`, `openapi.yaml`), editor, dragging; `UI_DESIGN.md` 7.3; the release notes | +0.7 KiB | #1205 |
 
-Step 9 does not need step 8 and goes first. It changes no Hub code. Its tests start from each row of
+Step 9 does not need step 8 and went first. It changes no Hub code. Its tests start from each row of
 the table in 4.3 and check that no key is lost, shown twice or moved from its slot. One more has the
 app's key in a section and in `below`.
 
-The app measures 798.5 KiB of its 850 KiB budget on `main` (615b31a25, 2026-12-26), and 799.2 KiB with
-step 9. Step 8, about 2 KiB, fits. Each pull request states its measured size.
+The app measures 801.6 KiB of its 850 KiB budget on `main` (30d5286e4, 2026-12-26), step 9 included,
+and 805.0 KiB with step 8. Each pull request states its measured size.
 
 The legacy interface gets none of this. Tests cover each step with a mouse, with touch, with the
 keyboard alone, and with axe in the light and dark themes.

@@ -1028,7 +1028,6 @@ const en = {
     changed_elsewhere:
       'The key map changed on the Hub. Reload it to see the change; your unsaved changes are then lost.',
     reload: 'Reload',
-    copy: 'Copy from a slot',
     copy_title: 'Copy to slot {slot}',
     copy_message: "The Hub replaces this slot's stored key map with the other slot's.",
     copy_drops_changes:
@@ -1046,6 +1045,27 @@ const en = {
       'Key mappings of slot {from} copied to slot {to}; slot {from} has no stored settings.',
     copy_empty: 'Nothing copied. The source has no button mappings this remote can use.',
     copy_failed: 'The Hub did not copy the slot: {error}',
+    copy_web: 'Web remote · {activity}',
+    copy_web_title: 'Copy to the web remote',
+    copy_keys_message:
+      'Copies the device commands of the keys both remotes have, in this activity only. Nothing reaches the Hub before you save.',
+    copy_keys_none: 'Nothing to copy: no key would change.',
+    copy_keys_changed: {
+      one: '{count} key will change: {keys}',
+      other: '{count} keys will change: {keys}',
+    },
+    copy_keys_same: {
+      one: '{count} key already sends the same: {keys}',
+      other: '{count} keys already send the same: {keys}',
+    },
+    copy_skipped_source: 'Skipped, no device command on the source: {keys}',
+    copy_skipped_kept: 'Skipped, used for something else on this remote: {keys}',
+    copy_skipped_absent: 'Skipped, not shown on the web remote: {keys}',
+    keys_copied: {
+      one: '{count} key copied. Save to keep it.',
+      other: '{count} keys copied. Save to keep them.',
+    },
+    copy_web_failed: 'The web remote could not be read: {error}',
     picture_label: 'Remote keys',
     live_hint: 'Press a key on the remote to find it here.',
     live_last: 'Last pressed on the remote: {key}',

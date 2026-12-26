@@ -2,7 +2,7 @@ import { getButtonMap } from '../../lib/services/button-maps';
 import type { HubHttpClient } from '../../lib/services/http';
 import { getRfStatus } from '../../lib/services/rf';
 import { isRemote, rfSlots } from '../../lib/services/rf-status';
-import type { Activity, Device, RemoteSlotMap } from '../../lib/services/types';
+import type { Activity, Device, RemoteSlotMap, RfSlot } from '../../lib/services/types';
 import { activityAt, roleDevices, sendsCommand } from '../activities/editor/control-roles';
 import { resolveBinding } from '../settings/remotes/binding-source';
 import { activityDevices, bindKeys, type KeyBindings, type KeyRole } from './keys';
@@ -49,24 +49,37 @@ export interface MappedKeys {
 
 type MapHttp = Pick<HubHttpClient, 'get' | 'post'>;
 
+/** A paired remote with its button map. */
+export interface PairedRemote {
+  readonly slot: RfSlot;
+  readonly map: RemoteSlotMap;
+}
+
+/** The read of each paired remote's button map, in slot order. */
+const mapReads = async (http: MapHttp): Promise<Promise<PairedRemote>[]> =>
+  rfSlots(await getRfStatus(http))
+    .filter(isRemote)
+    .map(async (slot) => ({ slot, map: await getButtonMap(http, slot.slot) }));
+
+/** The paired remotes with their button maps, in slot order; rejects when one cannot be read. */
+export const readEveryRemote = async (http: MapHttp): Promise<PairedRemote[]> =>
+  Promise.all(await mapReads(http));
+
 /**
- * The button maps of the paired remotes, in slot order. A map that cannot be read is left out,
- * and none is read when the RF status cannot be: the keypad then keeps its guess.
+ * The paired remotes with their button maps, in slot order. One whose map cannot be read is left
+ * out, and none is read when the RF status cannot be: the keypad then keeps its guess.
  */
-export async function readRemoteMaps(http: MapHttp): Promise<RemoteSlotMap[]> {
+export async function readRemotes(http: MapHttp): Promise<PairedRemote[]> {
   try {
-    const slots = rfSlots(await getRfStatus(http)).filter(isRemote);
-    const maps = await Promise.all(
-      slots.map((slot) => getButtonMap(http, slot.slot).catch(() => null)),
-    );
-    return maps.filter((map) => map !== null);
+    const reads = await Promise.allSettled(await mapReads(http));
+    return reads.flatMap((read) => (read.status === 'fulfilled' ? [read.value] : []));
   } catch {
     return [];
   }
 }
 
 /** The key's device command in the map, found as the Hub finds it; null for anything else. */
-function mappedKey(
+export function mappedKey(
   map: RemoteSlotMap,
   activityId: string,
   key: string,

@@ -1053,7 +1053,6 @@ const de: Catalog = {
     changed_elsewhere:
       'Die Tastenbelegung wurde auf dem Hub geändert. Neu laden, um die Änderung zu sehen; nicht gespeicherte Änderungen gehen dabei verloren.',
     reload: 'Neu laden',
-    copy: 'Von einem Platz kopieren',
     copy_title: 'In Platz {slot} kopieren',
     copy_message:
       'Der Hub ersetzt die gespeicherte Tastenbelegung dieses Platzes durch die des anderen.',
@@ -1074,6 +1073,27 @@ const de: Catalog = {
     copy_empty:
       'Nichts kopiert. Die Quelle enthält keine für diese Fernbedienung nutzbaren Tastenbelegungen.',
     copy_failed: 'Der Hub hat den Platz nicht kopiert: {error}',
+    copy_web: 'Web-Fernbedienung · {activity}',
+    copy_web_title: 'In die Web-Fernbedienung kopieren',
+    copy_keys_message:
+      'Kopiert die Gerätebefehle der Tasten, die beide Fernbedienungen haben, nur in dieser Aktivität. Vor dem Speichern wird nichts an den Hub gesendet.',
+    copy_keys_none: 'Nichts zu kopieren: Keine Taste würde sich ändern.',
+    copy_keys_changed: {
+      one: '{count} Taste wird geändert: {keys}',
+      other: '{count} Tasten werden geändert: {keys}',
+    },
+    copy_keys_same: {
+      one: '{count} Taste sendet bereits dasselbe: {keys}',
+      other: '{count} Tasten senden bereits dasselbe: {keys}',
+    },
+    copy_skipped_source: 'Übersprungen, kein Gerätebefehl in der Quelle: {keys}',
+    copy_skipped_kept: 'Übersprungen, auf dieser Fernbedienung anders verwendet: {keys}',
+    copy_skipped_absent: 'Übersprungen, auf der Web-Fernbedienung nicht angezeigt: {keys}',
+    keys_copied: {
+      one: '{count} Taste kopiert. Zum Behalten speichern.',
+      other: '{count} Tasten kopiert. Zum Behalten speichern.',
+    },
+    copy_web_failed: 'Die Web-Fernbedienung konnte nicht gelesen werden: {error}',
     picture_label: 'Tasten der Fernbedienung',
     live_hint: 'Drücke eine Taste auf der Fernbedienung, um sie hier zu finden.',
     live_last: 'Zuletzt auf der Fernbedienung gedrückt: {key}',
