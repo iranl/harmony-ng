@@ -354,7 +354,7 @@ static int svc_devices_list(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, siz
 static int svc_devices_command(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, size_t es) {
     (void)c;
     /* cmdAction: tap (default), press, hold, release, as the WebSocket send_command */
-    static const char *const f[] = { "deviceId", "command", "cmdAction", "repeat", "hold", "value", NULL };
+    static const char *const f[] = { "deviceId", "command", "cmdAction", "repeat", "hold", "value", "by", NULL };
     if (!cJSON_GetObjectItemCaseSensitive(a, "deviceId") || !arg_str(a, "command")) {
         snprintf(e, es, "args.deviceId and args.command required");
         return 400;

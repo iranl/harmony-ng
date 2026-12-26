@@ -10,12 +10,13 @@
   import { choiceOf, pickedFields } from '../../devices/command-choice';
   import CommandField from '../../devices/CommandField.svelte';
   import HaValueField from '../../devices/HaValueField.svelte';
-  import { haValueSpec } from '../../devices/ha-value';
+  import { haValueSpec, heldWith } from '../../devices/ha-value';
   import { storedIconName } from '../../../lib/icons/icon-name.svelte';
   import { deviceIconPaths } from '../../../lib/icons/item-icons';
   import {
     commandsOf,
     deviceById,
+    keptValue,
     SLEEP_TIMER_MAX_MINUTES,
     summarizeBinding,
     type Names,
@@ -120,7 +121,6 @@
       ? (commands[Number(form.commandIndex)] ?? null)
       : null,
   );
-  const holdInfo = $derived(effectiveHoldBehavior(selectedDevice, selectedCommand));
   const placeholder = $derived(
     form.action === 'sleep_timer'
       ? t('remotes.action_sleep_timer')
@@ -138,6 +138,9 @@
       form.commandIndex === '' ? null : commands[Number(form.commandIndex)],
       devices,
     ),
+  );
+  const holdInfo = $derived(
+    heldWith(effectiveHoldBehavior(selectedDevice, selectedCommand), valueSpec, form.value),
   );
 
   function submit(): void {
@@ -188,7 +191,18 @@
       current={choiceOf(form)}
       onpick={(match) => Object.assign(form, pickedFields(match))}
     />
-    <HaValueField spec={valueSpec} bind:value={form.value} />
+    <HaValueField
+      spec={valueSpec}
+      stored={keptValue(
+        // A device page's button that names no device is the page's.
+        at.scope === 'device' && !button.targetDevice
+          ? { deviceId: at.deviceId, ...button }
+          : button,
+        form.deviceId,
+        selectedCommand?.name ?? '',
+      )}
+      bind:value={form.value}
+    />
   {/if}
   <div class="icon">
     <span>

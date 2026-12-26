@@ -315,7 +315,7 @@ so an app cannot reach users, tokens, network settings or updates.
 | `activity.stop` | `activity` | | |
 | `devices.list` | `devices.read` | `device` (optional) | `devices`: `id`, `name`; with `device`, that one with `commands` |
 | `devices.state` | `devices.read` | `deviceId` | as `device_state` |
-| `devices.command` | `devices` | `deviceId`, `command`, `cmdAction`, `repeat`, `hold`, `value` | as `send_command`, on the device's own transport |
+| `devices.command` | `devices` | `deviceId`, `command`, `cmdAction`, `repeat`, `hold`, `value`, `by` | as `send_command`, on the device's own transport |
 | `ir.raw` | `ir.raw` | `timings`, `frequency`, `port`, `repeats` | `count`, `duration_ms` |
 | `bt.status` | `bt` | | `pairing`, `profile`, `pin`, `hosts`, `connected`, `powered` |
 | `bt.key`, `bt.text`, `bt.mouse` | `bt` | as the WebSocket actions | |

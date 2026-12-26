@@ -232,16 +232,25 @@ export function sendDeviceCommand(
     live = true,
     action = 'tap',
     value,
+    by,
   }: {
     live?: boolean;
     action?: KeyAction;
     /** A fixed value the command takes (docs/API.md 5.1, 12.4). */
     value?: number | string;
+    /** Instead of `value`: how much a Home Assistant slider changes by. */
+    by?: number;
   } = {},
 ): Promise<unknown> {
   const named = typeof command.transport === 'string' && command.transport !== '';
   const slot = named || !live ? commandSlot(command) : {};
-  const body = { deviceId, command: command.name, ...slot, ...(value !== undefined && { value }) };
+  const body = {
+    deviceId,
+    command: command.name,
+    ...slot,
+    ...(value !== undefined && { value }),
+    ...(by !== undefined && { by }),
+  };
   if (!live) return http.post('/api/ir-send', body, { timeoutMs: QUEUED_SEND_TIMEOUT_MS });
   // A tap is the route's default: its body stays as it was.
   const key = { ...body, ...(action !== 'tap' && { action }), live: true };

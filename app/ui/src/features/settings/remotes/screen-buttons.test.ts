@@ -228,6 +228,8 @@ describe('the button editor', () => {
     expect(screenButtonFromForm(form, stored, devices, 'Sleep')?.value).toBe(40);
     const other = { ...form, deviceId: receiver.id, commandIndex: '3' };
     expect(screenButtonFromForm(other, stored, devices, 'Sleep')).not.toHaveProperty('value');
+    const step: ScreenButton = { label: 'Dim', deviceId: lamp.id, command: 'Toggle', by: -5 };
+    expect(screenButtonFromForm(other, step, devices, 'Sleep')).not.toHaveProperty('by');
   });
 
   it('keeps the value of a device page’s button that names no device, the page’s', () => {
@@ -564,5 +566,18 @@ describe('a map as the Hub answers it', () => {
   it('gives a device page its commands back without touching its keys', () => {
     const next = withScreenButtons(map, { scope: 'device', deviceId: '1' }, null);
     expect(next.devices?.['1']).toEqual({ Select: { deviceId: '1', command: 'Ok' } });
+  });
+
+  it('starts a new one on a command its picker offers', () => {
+    const lamp: Device = {
+      id: '30',
+      name: 'Lamp',
+      type: 'HomeAssistant',
+      commands: [
+        { name: 'BrightnessUp', ha: { key: 'bright_up' } },
+        { name: 'Brightness', kind: 'slider', by: true, ha: { key: 'brightness' } },
+      ],
+    };
+    expect(screenButtonForm({ type: 'command' }, [lamp], '30').commandIndex).toBe('1');
   });
 });

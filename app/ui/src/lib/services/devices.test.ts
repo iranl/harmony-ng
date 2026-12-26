@@ -115,6 +115,21 @@ describe('sendDeviceCommand', () => {
     ]);
   });
 
+  it('sends the step a slider changes by, also as the key is held', async () => {
+    const http = { post: vi.fn(async () => ({ ok: true })) };
+    const client = http as unknown as HubHttpClient;
+
+    await sendDeviceCommand(client, '23', { name: 'Brightness' }, { action: 'press', by: -5 });
+
+    expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
+      deviceId: '23',
+      command: 'Brightness',
+      by: -5,
+      action: 'press',
+      live: true,
+    });
+  });
+
   it('keeps to the name for the command of a single-transport device', async () => {
     const http = { post: vi.fn(async () => ({ ok: true })) };
     const client = http as unknown as HubHttpClient;

@@ -1156,9 +1156,12 @@ static void bt_send_binding(bt_input_t *in, const char *btn, const cJSON *btn_ob
             cJSON_AddBoolToObject(jb, "live", 1);
             cJSON_AddStringToObject(jb, "origin", "bt_remote");
             cJSON_AddStringToObject(jb, "button", btn);
-            /* the binding's fixed value of a Home Assistant slider or select (12.4) */
+            /* the binding's fixed value of a Home Assistant slider or select (12.4), or how much it
+             * changes a slider */
             cJSON *jv = cJSON_GetObjectItemCaseSensitive(btn_obj, "value");
             if (jv && (cJSON_IsNumber(jv) || cJSON_IsString(jv))) cJSON_AddItemToObject(jb, "value", cJSON_Duplicate(jv, 1));
+            const cJSON *jby = cJSON_GetObjectItemCaseSensitive(btn_obj, "by");
+            if (cJSON_IsNumber(jby)) cJSON_AddNumberToObject(jb, "by", jby->valuedouble);
             body = cJSON_PrintUnformatted(jb);
             cJSON_Delete(jb);
         }
@@ -1310,6 +1313,9 @@ static void bd_press_device(cJSON *binding, const char *target, const char *cmd)
         cJSON *v = cJSON_GetObjectItemCaseSensitive(binding, fields[i]);
         if (v && (!cJSON_IsString(v) || !cJSON_AddStringToObject(req, fields[i], v->valuestring))) goto fail;
     }
+    /* a slider's step (docs/API.md 12.4): with the hold and the release too, which name the key by it */
+    const cJSON *by = cJSON_GetObjectItemCaseSensitive(binding, "by");
+    if (cJSON_IsNumber(by) && !cJSON_AddNumberToObject(req, "by", by->valuedouble)) goto fail;
     if (!cJSON_PrintPreallocated(req, check, sizeof(check), 0)) goto fail;
     bd_held = req;
     bd_send_device(1);

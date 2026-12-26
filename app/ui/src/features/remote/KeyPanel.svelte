@@ -8,9 +8,9 @@
   import { commandIndex, commandOf, commandSlot } from '../../lib/services/devices';
   import CommandPicker from '../devices/CommandPicker.svelte';
   import type { CommandSender } from '../devices/command-sender.svelte';
-  import { haValueSpec } from '../devices/ha-value';
+  import { haValueSpec, nameWithStep } from '../devices/ha-value';
   import SendStatus from '../devices/SendStatus.svelte';
-  import { holdRepeats, KEY_COLOURS, roleLabel, type RemoteKey } from './keys';
+  import { bindingRepeats, KEY_COLOURS, roleLabel, type RemoteKey } from './keys';
   import KeyValue from './KeyValue.svelte';
   import type { ActivityKeys } from './mapped-keys';
   import {
@@ -92,7 +92,7 @@
   /** Where the command comes from, in the order the remote looks (docs/UI_DESIGN.md 7.3). */
   const source = $derived.by(() => {
     if (!binding) return t(cell?.command ? 'remote_edit.key_gone' : 'remote_edit.key_none');
-    const from = `${binding.device.name} › ${binding.command.name}`;
+    const from = `${binding.device.name} › ${nameWithStep(binding.command.name, valueSpec, binding.by)}`;
     if (!shown?.role || !cell) return from;
     if (cell.command) return `${from} · ${t('remote_edit.key_saved')}`;
     return `${from} · ${t(
@@ -154,8 +154,8 @@
 
   function tryIt(): void {
     if (!binding || !shown) return;
-    const { device, command, value } = binding;
-    void sender.send(device, command, { label: shown.label, value });
+    const { device, command, value, by } = binding;
+    void sender.send(device, command, { label: shown.label, value, by });
   }
 </script>
 
@@ -219,9 +219,9 @@
       {#key placeId(place)}
         <KeyValue
           spec={valueSpec}
-          value={cell.value}
+          stored={{ value: cell.value, by: cell.by }}
           revision={editor.changed}
-          onvalue={(value) => set({ value }, 'value')}
+          onvalue={(fixed) => set({ value: undefined, by: undefined, ...fixed }, 'value')}
         />
       {/key}
       <TextField
@@ -254,7 +254,7 @@
             {
               value: '',
               label: t(
-                binding && holdRepeats(binding.command, shown?.label)
+                binding && bindingRepeats(binding, shown?.label, keys.devices)
                   ? 'remote_edit.hold_auto_repeat'
                   : 'remote_edit.hold_auto_single',
               ),

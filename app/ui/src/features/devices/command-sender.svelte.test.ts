@@ -24,6 +24,15 @@ describe('CommandSender', () => {
     expect(snackbar.show).not.toHaveBeenCalled();
   });
 
+  it('sends a step in place of a value, on the holds and the release too', async () => {
+    const { http, sender } = setup();
+    for (const action of ['press', 'hold', 'release'] as const) {
+      await sender.send(tv, { name: 'Brightness' }, { action, by: -5 });
+      const sent = { deviceId: '2001', command: 'Brightness', action, by: -5, live: true };
+      expect(http.post.mock.lastCall?.slice(0, 2)).toEqual(['/api/ir-send', sent]);
+    }
+  });
+
   it('gives the Hub reason of a command it could not send yet, with Retry', async () => {
     const { http, snackbar, sender } = setup();
     await sender.send(tv, powerOn);

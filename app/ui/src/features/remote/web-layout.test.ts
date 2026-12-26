@@ -354,6 +354,49 @@ describe('the web remote’s layout', () => {
     });
   });
 
+  it('sends the step of a thermostat of a Combined device once, however long the key is held', () => {
+    const heating: Device = {
+      id: '23',
+      name: 'Heating',
+      type: 'HomeAssistant',
+      commands: [
+        {
+          name: 'Temperature',
+          kind: 'slider',
+          by: true,
+          range: [15, 32],
+          step: 0.5,
+          unit: '°C',
+          ha: { key: 'temperature' },
+        },
+        { name: 'Brightness', kind: 'slider', by: true, ha: { key: 'brightness' } },
+      ],
+    };
+    const room: Device = {
+      id: '24',
+      name: 'Room',
+      type: 'Combined',
+      commands: [
+        { name: 'Warmer', transport: 'ha', ha: { device: '23', key: 'temperature' } },
+        { name: 'Light', transport: 'ha', ha: { device: '23', key: 'brightness' } },
+      ],
+    };
+    const from = { ...source, devices: [...remoteDevicesFixture, heating, room] };
+    const keys = ['Warmer', 'Light'].map((command) => ({
+      key: 'volumeUp',
+      deviceId: '24',
+      command,
+      by: 1,
+    }));
+    const shownKeys = usableSections(
+      remoteOf({ web_activity_1: { sections: [{ keys }] } }, from).sections,
+    ).flatMap((section) => section.keys);
+    expect(shownKeys.map((key) => [key?.label, key?.binding?.by, key?.repeats])).toEqual([
+      ['Warmer +1 °C', 1, false],
+      ['Light +1 %', 1, true],
+    ]);
+  });
+
   it('does not fail on a record it cannot read', () => {
     const records = [
       null,

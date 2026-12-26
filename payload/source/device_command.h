@@ -37,6 +37,7 @@ void dcmd_begin(const char *device, const char *device_name, const char *command
 void dcmd_set_transport(const char *transport, const char *plugin);
 void dcmd_set_number(double value);
 void dcmd_set_text(const char *value);
+void dcmd_set_by(double by); /* a slider changed by this much (12.4), instead of a value */
 /* What the command does, as far as the Hub knows: "on", "off" or "toggle", and the input it selects
  * (NULL or "": not known). For the plugins' command_sent only. */
 void dcmd_set_does(const char *power, const char *input);

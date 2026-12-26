@@ -46,10 +46,10 @@ static const cJSON *entry_command(const cJSON *dev, const char *dev_id, const cJ
     return NULL;
 }
 
-/* A binding's fixed value (docs/API.md 12.4): the press sends it, whatever the command's kind */
+/* A binding's fixed value or "by" (docs/API.md 12.4): the press sends it, whatever the command's kind */
 static int has_fixed_value(const cJSON *item) {
     const cJSON *v = cJSON_GetObjectItemCaseSensitive(item, "value");
-    return cJSON_IsNumber(v) || cJSON_IsString(v);
+    return cJSON_IsNumber(v) || cJSON_IsString(v) || cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(item, "by"));
 }
 
 static uint8_t kind_of(const cJSON *cmd) {

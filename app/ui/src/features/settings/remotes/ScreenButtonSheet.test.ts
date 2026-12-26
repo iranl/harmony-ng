@@ -29,12 +29,12 @@ const hall: Device = {
   commands: [{ name: 'Scene', kind: 'select', options: ['60', 'Movie'], ha: { key: 'scene' } }],
 };
 
-function open(button: ScreenButton, onsave = vi.fn()) {
+function open(button: ScreenButton, onsave = vi.fn(), devices = [lounge, hall]) {
   render(ScreenButtonSheet, {
     button,
     isNew: false,
     at: { scope: 'activity', activityId: '1' },
-    names: { activities: [], devices: [lounge, hall] },
+    names: { activities: [], devices },
     deviceId: '21',
     error: null,
     onsave,
@@ -169,5 +169,58 @@ describe('ScreenButtonSheet: command icons and device pages (#741)', () => {
     await userEvent.click(screen.getByRole('switch', { name: 'Icon only' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(onsave).toHaveBeenCalledWith(expect.objectContaining({ iconOnly: true }));
+  });
+
+  it.each([
+    [{ range: [15, 32] as [number, number], step: 0.5, unit: '°C' }, /once per press/],
+    [{}, /repeats while held/],
+  ])('says whether a button with a step goes on while held: %j', (offer, text) => {
+    const heater: Device = {
+      id: '21',
+      name: 'Heater',
+      type: 'HomeAssistant',
+      commands: [{ name: 'Level', kind: 'slider', by: true, ha: { key: 'level' }, ...offer }],
+    };
+    const button = { type: 'command', label: 'Up', deviceId: '21', command: 'Level', by: 1 };
+    open(button, vi.fn(), [heater]);
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  // A device page's button may name no device: it is the page's.
+  it.each<[string, ScreenButtonsAt, ScreenButton]>([
+    ['an activity', { scope: 'activity', activityId: '1' }, { deviceId: '21' }],
+    ['a device page', { scope: 'device', deviceId: '21' }, {}],
+  ])('has nothing against the stored step of %s, above the present range', async (_, at, own) => {
+    const heater: Device = {
+      id: '21',
+      name: 'Heater',
+      type: 'HomeAssistant',
+      commands: [
+        {
+          name: 'Level',
+          kind: 'slider',
+          by: true,
+          range: [15, 25],
+          step: 0.5,
+          ha: { key: 'level' },
+        },
+      ],
+    };
+    render(ScreenButtonSheet, {
+      button: { type: 'command', label: 'Up', command: 'Level', by: 12, ...own },
+      isNew: false,
+      at,
+      names: { activities: [], devices: [heater] },
+      deviceId: '21',
+      error: null,
+      onsave: vi.fn(),
+      onclose: vi.fn(),
+    });
+    const field = screen.getByRole('spinbutton');
+    expect(field).toHaveValue(12);
+    expect(screen.queryByText(/saved without a value/)).toBeNull();
+    await userEvent.clear(field);
+    await userEvent.type(field, '13');
+    expect(screen.getByText(/saved without a value/)).toBeInTheDocument();
   });
 });

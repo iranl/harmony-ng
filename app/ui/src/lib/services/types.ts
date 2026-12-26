@@ -274,6 +274,8 @@ export interface BtKeyBinding {
   targetActivity?: string;
   /** The fixed value of a Home Assistant slider or select (docs/API.md 12.4). */
   value?: number | string;
+  /** Instead of `value`: how much the slider changes, in its own unit (12.4). */
+  by?: number;
   /** The layer a `layer_toggle` turns over; none for the activity's own. */
   layer?: string;
   /** The command a `layer_toggle` sends when its layer comes on, and when it goes off. */
@@ -765,8 +767,8 @@ export interface RemoteBindingAction {
   targetActivity?: string;
   minutes?: number;
   layer?: string;
-  on?: { deviceId?: string; command?: string; value?: number | string };
-  off?: { deviceId?: string; command?: string; value?: number | string };
+  on?: { deviceId?: string; command?: string; value?: number | string; by?: number };
+  off?: { deviceId?: string; command?: string; value?: number | string; by?: number };
   script?: string;
   /**
    * The fixed value of a Home Assistant slider or select (docs/API.md 12.4), set by the editors'
@@ -775,6 +777,8 @@ export interface RemoteBindingAction {
    * transports is the same command).
    */
   value?: number | string;
+  /** Instead of `value`: how much the slider changes, in its own unit (12.4). */
+  by?: number;
 }
 
 export interface RemoteKeyBinding extends RemoteBindingAction {
@@ -864,6 +868,8 @@ export interface DeviceCommand {
   range?: number[];
   step?: number;
   unit?: string;
+  /** A slider that a key may change by a step (12.2). */
+  by?: boolean;
   /**
    * A Home Assistant device's command: its `key`. A Combined device's `ha` command (3.10): the
    * `HomeAssistant` device and command key it points at.

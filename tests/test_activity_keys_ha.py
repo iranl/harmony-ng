@@ -33,7 +33,8 @@ RF_PORT = 9654
 BASE = "harmony/hakeys"
 LIGHT = {"key": "light.keys", "name": "Keys light", "group": "light", "state": True, "commands": [
     T.cmd("on", "PowerOn", cls="power_on"),
-    T.cmd("fail", "Broken")]}
+    T.cmd("fail", "Broken"),
+    T.cmd("level", "Level", "slider", stateField="level", by=True)]}
 ha_dev = {"id": ""}   # the device id the catalog gave the light
 rf_keyruns = [0]      # the key-run requests hub_rf got
 failed = 0
@@ -54,12 +55,16 @@ def key_answer(body):
     if "label" in body:
         if body["label"].lower() == "lamp":
             return {"ok": True, "kind": "command", "deviceId": ha_dev["id"], "command": "PowerOn"}
+        if body["label"].lower() == "dim":
+            return {"ok": True, "kind": "command", "deviceId": ha_dev["id"], "command": "Level", "by": -5}
         return {"ok": False, "reason": "unknown_favorite"}
     b = body.get("button")
     if b == "Red":
         return {"ok": True, "kind": "command", "deviceId": ha_dev["id"], "command": "PowerOn"}
     if b == "Blue":
         return {"ok": True, "kind": "command", "deviceId": ha_dev["id"], "command": "Broken"}
+    if b == "Green":
+        return {"ok": True, "kind": "command", "deviceId": ha_dev["id"], "command": "Level", "by": 5}
     return {"ok": False, "reason": "unbound"}
 
 
@@ -165,6 +170,19 @@ def main():
         check(a and a.get("action") == "favorite" and a.get("ok") is True and a.get("label") == "lamp"
               and a.get("deviceId") == ha_dev["id"],
               "WebSocket: a favorite on the light acked as favorite", str(a))
+        time.sleep(0.3)
+        # a key and a favorite that change the light's level by a step (12.4 "Steps")
+        for ask, by in (({"action": "activity_key", "button": "Green"}, 5), ({"action": "favorite", "label": "dim"}, -5)):
+            m = br.mark()
+            a, _ = ws.ask(ask)
+            got = br.since(m)
+            check(a and a.get("ok") is True and [(x.get("commandKey"), x.get("by"), "value" in x) for x in got]
+                  == [("level", by, False)], "WebSocket: %s sends its by" % ask["action"], "%s %s" % (a, got))
+        for more in ({"command": ["Level", "Level"]}, {"repeat": 3}, {"hold_secs": 1}):
+            m = br.mark()
+            a, _ = ws.ask(dict({"action": "send_command", "deviceId": ha_dev["id"], "command": "Level", "by": 5}, **more))
+            check(a and a.get("ok") is False and "by takes a single command" in json.dumps(a) and not br.since(m),
+                  "WebSocket: a by with %s is refused" % sorted(more)[0], str(a))
         ws.close()
         time.sleep(0.3)
 

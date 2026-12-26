@@ -60,9 +60,15 @@ static void test_cuts(void) {
     CHECK(strlen(text("requestId")) == 63); /* 64 bytes at most, 21 whole characters */
     CHECK(strlen(text("reason")) == 126);   /* 127 at most */
     CHECK(strcmp(text("value"), "HDMI 1") == 0);
+    CHECK(!cJSON_GetObjectItemCaseSensitive(g_ev, "by"));
     char *s = cJSON_PrintUnformatted(g_ev);
     CHECK(s && strlen(s) < 1024);
     free(s);
+    /* a slider changed by a step (12.4) */
+    dcmd_begin("3", "TV", "Brightness", "c_1", HW_BTN_ACTION_TAP);
+    dcmd_set_by(-2.5);
+    dcmd_end(DCMD_SENT, NULL);
+    CHECK(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(g_ev, "by")) == -2.5 && !text("value")[0]);
 }
 
 static void test_held(void) {
@@ -358,9 +364,17 @@ static void test_sent(void) {
     dcmd_done(ev, DCMD_FAILED, "plugin busy");
     CHECK(g_nsent == 5 && dcmd_sent_begin(NULL) == NULL);
 
+    /* a slider changed by a step (docs/API.md 12.4): the plugin sees by how much */
+    CHECK(!cJSON_HasObjectItem(g_sent, "by"));
+    dcmd_begin("3", "Lamp", "Brightness", NULL, HW_BTN_ACTION_TAP);
+    dcmd_set_by(-5);
+    dcmd_end(DCMD_SENT, NULL);
+    CHECK(g_nsent == 6 && cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(g_sent, "by")) == -5 &&
+          !cJSON_HasObjectItem(g_sent, "value"));
+
     g_wanted = 0; /* no plugin asks for it */
     send_one("Mute", HW_BTN_ACTION_TAP);
-    CHECK(g_nsent == 5);
+    CHECK(g_nsent == 6);
     dcmd_set_sent_listener(NULL, NULL);
     send_one("Mute", HW_BTN_ACTION_TAP);
     cJSON_Delete(g_sent);

@@ -201,6 +201,17 @@ const de: Catalog = {
       'Eine Zahl von {low} bis {high}. Bis dahin wird ohne Wert gespeichert, und der Hub sendet nichts.',
     not_an_option:
       '{value} wird gerade nicht angeboten. Der Wert bleibt gespeichert, und der Hub sendet nichts, bis das Gerät ihn wieder anbietet.',
+    way: 'Was ein Tastendruck tut',
+    set: 'Setzen auf',
+    increase: 'Erhöhen um',
+    decrease: 'Verringern um',
+    amount: 'Betrag ({unit})',
+    amount_hint:
+      'In Schritten von {step}, bis {max} {unit}, ausgehend vom Wert, den das Gerät dann hat.',
+    by_range:
+      'Eine Zahl bis {max} {unit}, größer als 0. Bis dahin wird ohne Wert gespeichert, und der Hub sendet nichts.',
+    no_by:
+      'Home Assistant bietet für diesen Befehl gerade keine Schritte an. Der Hub sendet nichts, bis es das tut.',
   },
   device_new: {
     add: 'Gerät hinzufügen',

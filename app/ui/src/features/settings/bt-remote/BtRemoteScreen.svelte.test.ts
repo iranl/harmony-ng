@@ -50,6 +50,7 @@ function setup(
   fail?: string,
   failPost?: string,
   params: Record<string, string> = {},
+  more: Device[] = [],
 ) {
   const hub: Hub = { status: paired, map: storedMap, rf: noRf, ...start };
   const http = mockHubHttp(
@@ -75,7 +76,7 @@ function setup(
     params,
     http,
     hub: events,
-    inventory: { devices, follow: () => {} },
+    inventory: { devices: [...devices, ...more], follow: () => {} },
     snackbar,
     pollMs: 60_000,
     hubUrl: 'http://192.168.1.1:8089',
@@ -441,6 +442,20 @@ describe('BtRemoteScreen', () => {
     ]);
     expect(http.get.mock.calls.filter(([path]) => path === '/api/remote-mapping')).toHaveLength(3);
     expect(save).toBeDisabled();
+  });
+
+  it('names a key with the step it changes a slider by', async () => {
+    const dim = { action: 'device_cmd', deviceId: '3009', command: 'Brightness', by: -5 };
+    const lamp: Device = {
+      id: '3009',
+      name: 'Lamp',
+      type: 'HomeAssistant',
+      commands: [{ name: 'Brightness', kind: 'slider', by: true, ha: { key: 'brightness' } }],
+    };
+    const map = { activities: { '-1': { vol_down: dim, vol_up: { ...dim, by: 5 } } } };
+    setup({ map }, undefined, undefined, {}, [lamp]);
+    await waitFor(() => expect(key('Volume up: Brightness +5 % on Lamp')).toBeInTheDocument());
+    expect(key('Volume down: Brightness -5 % on Lamp')).toBeInTheDocument();
   });
 
   it("keeps a key's fixed value when it is applied again, not on another command", async () => {

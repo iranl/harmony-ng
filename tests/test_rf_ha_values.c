@@ -154,13 +154,16 @@ int main(void) {
                "\"longPressMs\":400},"
                "\"Guide\":{\"action\":\"layer_toggle\",\"on\":{\"deviceId\":\"23\",\"command\":\"Input\",\"value\":\"HDMI 1\"},"
                "\"off\":{\"deviceId\":\"23\",\"command\":\"Input\",\"value\":\"HDMI 2\"}},"
+               "\"Blue\":{\"action\":\"layer_toggle\",\"on\":{\"deviceId\":\"23\",\"command\":\"Level\",\"by\":5},"
+               "\"off\":{\"deviceId\":\"23\",\"command\":\"Level\",\"by\":-5}},"
                "\"numpadDevice\":\"23\","
                "\"Mute\":{\"type\":\"command\",\"deviceId\":\"DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD\",\"command\":\"CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC\","
                "\"commandId\":\"IIIIIIIIIIIIIIIIIIIIIIIIIIIIIII\",\"transport\":\"ttttttttttttttt\",\"plugin\":\"ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\","
                "\"value\":\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\"}"
                "}},"
                "\"devices\":{\"23\":{\"OK\":{\"command\":\"Input\",\"value\":\"HDMI 3\"},"
-               "\"Number1\":{\"command\":\"Input\",\"value\":\"HDMI 4\"}}}}");
+               "\"Number1\":{\"command\":\"Input\",\"value\":\"HDMI 4\"},"
+               "\"Red\":{\"command\":\"Level\",\"by\":-2.5}}}}");
     rf_keymap_invalidate_map(1);
     rf_keymap_invalidate_map(2);
 
@@ -268,6 +271,20 @@ int main(void) {
     cJSON_Delete(k7);
     dispatch_remote_button(1, "Guide", "release", NULL);
 
+    /* ... or with its by, as it turns the layer off and on again */
+    for (int i = 0; i < 2; i++) {
+        clear_posts();
+        s_now_ms = 20300 + i * 300;
+        dispatch_remote_button(1, "Blue", "press", NULL);
+        wait_posts(1);
+        cJSON *kl = s_post_count > 0 ? cJSON_Parse(s_posts[0].body) : NULL;
+        CHECK(strcmp(jstr(kl, "command"), "Level") == 0 && !cJSON_GetObjectItemCaseSensitive(kl, "value") &&
+              cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(kl, "by")) == (i ? 5 : -5),
+              "layer toggle %s: its command's by (%s)", i ? "on" : "off", s_post_count > 0 ? s_posts[0].body : "nothing");
+        cJSON_Delete(kl);
+        dispatch_remote_button(1, "Blue", "release", NULL);
+    }
+
     /* 7. A number key of the activity's number pad device sends that device page's value */
     clear_posts();
     s_now_ms = 21000;
@@ -313,6 +330,41 @@ int main(void) {
     for (int i = 0; i < s_post_count; i++) on_sock += strcmp(s_posts[i].path, "/key_sock") == 0;
     CHECK(!on_sock && s_post_count >= 2, "the long key's release goes over HTTP too (%d posts, %d on the key channel)",
           s_post_count, on_sock);
+
+    /* 10. "by" instead of a value: on the press, every hold and the release, which end the held key
+     * of that "by" (ha_command.c), and in the HTTP fallback */
+    clear_posts();
+    s_now_ms = 24000;
+    dispatch_remote_button(1, "Red", "press", "23");
+    s_now_ms = 24300;
+    dispatch_remote_button(1, "Red", "hold", "23");
+    wait_posts(2);
+    dispatch_remote_button(1, "Red", "release", "23");
+    wait_posts(3);
+    for (int i = 0; i < 3; i++) {
+        cJSON *k = s_post_count > i ? cJSON_Parse(s_posts[i].body) : NULL;
+        CHECK(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(k, "by")) == -2.5 &&
+              !cJSON_GetObjectItemCaseSensitive(k, "value"), "key channel, event %d: by -2.5, no value (%s)", i,
+              s_post_count > i ? s_posts[i].body : "nothing");
+        cJSON_Delete(k);
+    }
+    key_channel(0);
+    clear_posts();
+    s_now_ms = 25000;
+    dispatch_remote_button(1, "Red", "press", "23");
+    cJSON *b11 = post_json("/api/ir-send");
+    CHECK(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(b11, "by")) == -2.5 &&
+          !cJSON_GetObjectItemCaseSensitive(b11, "value") && strcmp(jstr(b11, "action"), "press") == 0,
+          "hard key fallback body: by -2.5 (%s)", s_post_count ? s_posts[0].body : "nothing");
+    cJSON_Delete(b11);
+    dispatch_remote_button(1, "Red", "release", "23");
+    clear_posts();
+    enqueue_remote_device_cmd_slot(1, "23", "Level", NULL, NULL, NULL, "{\"by\":5}");
+    wait_posts(1);
+    cJSON *b12 = post_json("/api/ir-send");
+    CHECK(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(b12, "by")) == 5 && jint(b12, "slot") == 1,
+          "favourite fallback body: by 5 (%s)", s_post_count ? s_posts[0].body : "nothing");
+    cJSON_Delete(b12);
 
     g_running = false;
     enqueue_remote_button(1, "", "release", NULL);

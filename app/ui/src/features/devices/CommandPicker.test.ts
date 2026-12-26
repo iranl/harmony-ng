@@ -174,3 +174,29 @@ describe('CommandField', () => {
     expect(trigger()).toHaveAccessibleName('Command Choose a command');
   });
 });
+
+describe('the buttons a slider replaces', () => {
+  const lamp = {
+    id: '6',
+    name: 'Lamp',
+    type: 'HomeAssistant',
+    commands: [
+      { name: 'BrightnessUp', kind: 'button', ha: { key: 'bright_up' } },
+      { name: 'BrightnessDown', kind: 'button', ha: { key: 'bright_down' } },
+      { name: 'Brightness', kind: 'slider', by: true, ha: { key: 'brightness' } },
+    ],
+  } as Device;
+
+  it('are left out, also of a search', async () => {
+    open({ devices: [lamp], current: { deviceId: '6', slot: 2 } });
+    expect(options()).toHaveLength(1);
+    await userEvent.type(search(), 'bright');
+    expect(options()).toHaveLength(1);
+  });
+
+  it('stay for a key that has one', () => {
+    open({ devices: [lamp], current: { deviceId: '6', slot: 0 } });
+    expect(options()).toHaveLength(2);
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('BrightnessUp');
+  });
+});

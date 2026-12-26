@@ -10,7 +10,7 @@ import type {
 import { isRecord } from '../../../lib/util/guards';
 import { FAVORITES_OPTIONS, withActivityKey } from './binding-source';
 import { commandTitle, haKind, REMOTE_COMMANDS_MAX } from '../../devices/devices';
-import { bindingValueSpec, valueText } from '../../devices/ha-value';
+import { bindingValueSpec, boundText, firstOffered } from '../../devices/ha-value';
 import { actionKindOf, commandsOf, deviceById, fixedValue, withMinutes } from './button-map';
 
 /**
@@ -226,15 +226,15 @@ export function screenButtonForm(
 ): ScreenButtonForm {
   // The Hub reads `targetDevice` when a button has no `deviceId` (rf_keymap.c).
   const target = button.deviceId ?? button.targetDevice ?? deviceId;
-  const commands = commandsOf(deviceById(devices, target));
-  const index = button.command ? commandIndex(commands, button) : commands.length > 0 ? 0 : -1;
+  const device = deviceById(devices, target);
+  const index = button.command ? commandIndex(commandsOf(device), button) : firstOffered(device);
   return {
     label: button.label ?? '',
     action: keepsAction(button) ? 'kept' : isSleepTimer(button) ? 'sleep_timer' : 'command',
     deviceId: target,
     commandIndex: index >= 0 ? String(index) : '',
     value: button.command
-      ? valueText(bindingValueSpec(deviceById(devices, target), button, devices), button.value)
+      ? boundText(bindingValueSpec(deviceById(devices, target), button, devices), button)
       : '',
     sleepMinutes: button.minutes === undefined ? '' : String(button.minutes),
     width: widthOf(button),
@@ -255,6 +255,7 @@ const TARGET_FIELDS = [
   'plugin',
   'minutes',
   'value',
+  'by',
   'activityId',
   'targetActivity',
   'layer',

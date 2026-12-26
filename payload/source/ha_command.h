@@ -104,6 +104,7 @@ typedef struct ha_send_ctx {
     int step;                /* the same: the number of the step's activity_progress frame, 0 none */
     const char *request_id;  /* HA_ORIGIN_API, _MQTT: the request's text "id" */
     const cJSON *value;      /* the caller's "value" as it was given (a slider number, a select option) */
+    const cJSON *by;         /* the caller's "by": a slider is changed by this much, instead of value */
     int value_not_int;       /* the caller's "value" is not an integer: only a Home Assistant command takes it */
     int mqtt_login;          /* route HA_ORIGIN_MQTT: the Hub logs in to the broker with a user name and a password */
     int seq_step;            /* a step of an activity's sequence or of a device-power job: no pulse of a
@@ -142,6 +143,7 @@ static inline void ha_ctx_init(ha_send_ctx_t *c, int origin) {
     c->step = 0;
     c->request_id = NULL;
     c->value = NULL;
+    c->by = NULL;
     c->value_not_int = 0;
     c->mqtt_login = 0;
     c->seq_step = 0;
@@ -228,6 +230,9 @@ typedef struct {
     int has_value;           /* slider: num; select: str */
     double num;
     char str[32];
+    int has_by;              /* a slider changed by "by", in its own unit, instead of set to num */
+    double by;
+    int by_repeats;          /* a held key goes on with it (not a slider with a unit: a thermostat's target) */
 } ha_cmd_t;
 
 typedef struct {
@@ -261,10 +266,10 @@ int ha_command_bridge_connected(void);
 /*
  * Hands a command to the bridge for action (HW_BTN_ACTION_*), with the context of the calling
  * thread (origin, slot, wait). A tap and a press send one ha_command; a hold sends another only
- * for a "step" command, at most every 300 ms and only once the previous one of that held key has
- * its result (or its 2 s are over); a release sends nothing. Returns 0 (handed over, or nothing
- * to send), HA_CMD_NO_BRIDGE (no bridge: nothing sent), HA_CMD_TOO_MANY_WAITING (a fifth REST
- * waiter: nothing sent). Sets g_ha_ctx->waiting when the caller waits for the result.
+ * for a "step" command or a press with by_repeats, at most every 300 ms and only once the previous
+ * one of that held key has its result (or its 2 s are over); a release sends nothing. Returns 0
+ * (handed over, or nothing to send), HA_CMD_NO_BRIDGE (no bridge: nothing sent),
+ * HA_CMD_TOO_MANY_WAITING (a fifth REST waiter: nothing sent). Sets g_ha_ctx->waiting when the caller waits for the result.
  */
 #define HA_CMD_NO_BRIDGE (-1)
 #define HA_CMD_TOO_MANY_WAITING (-2)

@@ -197,6 +197,7 @@ int main(void) {
         "{\"activities\":{"
         "\"10\":{\"VolumeUp\":{\"deviceId\":\"1\",\"command\":\"VolUp\",\"commandId\":\"c1\",\"transport\":\"ip\","
                               "\"plugin\":\"p1\",\"value\":5},"
+                "\"VolumeDown\":{\"deviceId\":\"1\",\"command\":\"Level\",\"by\":-5},"
                 "\"Red\":{\"action\":\"activity_start\",\"activityId\":\"20\"},"
                 "\"Yellow\":{\"action\":\"sleep_timer\",\"minutes\":30},"
                 "\"ZoomToTheWidestPictureModeOfTheScreenNow\":" BTN("1", "Zoom") ","
@@ -218,6 +219,13 @@ int main(void) {
            strcmp(str(o, "transport"), "ip") == 0 && strcmp(str(o, "plugin"), "p1") == 0 && cJSON_IsNumber(v) &&
            v->valueint == 5 && s_posts == 0,
            "key-run: the command with commandId, transport, plugin and value, nothing sent", raw);
+    cJSON_Delete(o);
+
+    o = post("/api/rf/key-run", "{\"slot\":1,\"button\":\"VolumeDown\"}", &st, raw, sizeof(raw));
+    expect(st == 200 && o && is_ok(o) && strcmp(str(o, "command"), "Level") == 0 &&
+           cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "by")) == -5 &&
+           !cJSON_GetObjectItemCaseSensitive(o, "value"),
+           "key-run: a slider's by, no value", raw);
     cJSON_Delete(o);
 
     o = post("/api/rf/key-run", "{\"slot\":1,\"button\":\"Red\"}", &st, raw, sizeof(raw));
@@ -267,21 +275,22 @@ int main(void) {
     o = post("/api/rf/key-list", "{\"slot\":1}", &st, raw, sizeof(raw));
     cJSON *keys = o ? cJSON_GetObjectItemCaseSensitive(o, "keys") : NULL;
     expect(st == 200 && o && is_ok(o) && strcmp(str(o, "activity"), "10") == 0 &&
-           cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(o, "layer")) && cJSON_GetArraySize(keys) == 5 &&
+           cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(o, "layer")) && cJSON_GetArraySize(keys) == 6 &&
            strcmp(cJSON_GetArrayItem(keys, 0)->valuestring, "PowerOffActivity") == 0 &&
-           strcmp(cJSON_GetArrayItem(keys, 4)->valuestring, "ZoomToTheWidestPictureModeOfTheScreenNow") == 0,
-           "key-list: activity, layer null, the 5 keys sorted (PowerOffActivity, Red, VolumeUp, Yellow, Zoom...)", raw);
+           strcmp(cJSON_GetArrayItem(keys, 5)->valuestring, "ZoomToTheWidestPictureModeOfTheScreenNow") == 0,
+           "key-list: activity, layer null, the 6 keys sorted (PowerOffActivity, Red, VolumeDown, VolumeUp, Yellow, Zoom...)", raw);
     cJSON_Delete(o);
     o = post("/api/rf/key-list", "{\"slot\":1,\"detail\":true}", &st, raw, sizeof(raw));
     cJSON *bnd = o ? cJSON_GetObjectItemCaseSensitive(o, "bindings") : NULL;
     cJSON *bv = cJSON_GetObjectItemCaseSensitive(bnd, "VolumeUp");
     v = cJSON_GetObjectItemCaseSensitive(bv, "value");
-    expect(st == 200 && o && is_ok(o) && cJSON_GetArraySize(bnd) == 5 && strcmp(str(bv, "kind"), "command") == 0 &&
+    expect(st == 200 && o && is_ok(o) && cJSON_GetArraySize(bnd) == 6 && strcmp(str(bv, "kind"), "command") == 0 &&
            strcmp(str(bv, "deviceId"), "1") == 0 && strcmp(str(bv, "commandId"), "c1") == 0 && cJSON_IsNumber(v) &&
+           cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(bnd, "VolumeDown"), "by")) == -5 &&
            strcmp(str(cJSON_GetObjectItemCaseSensitive(bnd, "Red"), "activity"), "20") == 0 &&
            strcmp(str(cJSON_GetObjectItemCaseSensitive(bnd, "PowerOffActivity"), "kind"), "activity_stop") == 0 &&
            s_posts == 0,
-           "key-list with detail: a binding for each of the 5 keys, as key-run answers them", raw);
+           "key-list with detail: a binding for each of the 6 keys, as key-run answers them", raw);
     cJSON_Delete(o);
     o = post("/api/rf/key-list", "{\"slot\":1,\"activity\":\"20\",\"detail\":true}", &st, raw, sizeof(raw));
     keys = o ? cJSON_GetObjectItemCaseSensitive(o, "keys") : NULL;

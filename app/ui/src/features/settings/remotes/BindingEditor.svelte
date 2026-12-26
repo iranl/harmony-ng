@@ -11,7 +11,7 @@
   import { choiceOf, pickedFields } from '../../devices/command-choice';
   import CommandField from '../../devices/CommandField.svelte';
   import HaValueField from '../../devices/HaValueField.svelte';
-  import { haValueSpec } from '../../devices/ha-value';
+  import { firstOffered, haValueSpec, heldWith } from '../../devices/ha-value';
   import type { Activity, Device, RemoteKeyBinding } from '../../../lib/services/types';
   import {
     buildAction,
@@ -19,6 +19,7 @@
     copyOf,
     deviceById,
     formFor,
+    keptValue,
     NOTHING,
     sameAction,
     sameForm,
@@ -136,9 +137,9 @@
 
   function formAt(of: RemoteKeyBinding, at: StageKey) {
     const fields = formFor(of, at, devices, activities);
-    return fixedDevice === null || stageTarget(of, at)?.command
-      ? fields
-      : { ...fields, deviceId: fixedDevice };
+    if (fixedDevice === null || stageTarget(of, at)?.command) return fields;
+    const first = firstOffered(deviceById(devices, fixedDevice));
+    return { ...fields, deviceId: fixedDevice, commandIndex: first < 0 ? '' : String(first) };
   }
 
   /** The draft with the stage on screen as the form says; an untouched stage stays as stored. */
@@ -198,7 +199,9 @@
       ? (commands[Number(form.commandIndex)] ?? null)
       : null,
   );
-  const holdInfo = $derived(effectiveHoldBehavior(selectedDevice, selectedCommand));
+  const holdInfo = $derived(
+    heldWith(effectiveHoldBehavior(selectedDevice, selectedCommand), valueSpec, form.value),
+  );
   const longMsNum = $derived(
     Number.isFinite(Number(form.longMs)) && Number(form.longMs) > 0 ? Number(form.longMs) : 500,
   );
@@ -218,7 +221,15 @@
     onpick={({ device, command }) => setLayerCommand(which, String(device.id), command.name)}
     onnone={() => setLayerCommand(which, '', '')}
   />
-  <HaValueField {spec} bind:value={form[`layer${which}Value`]} />
+  <HaValueField
+    {spec}
+    stored={keptValue(
+      stageTarget(draft, stage)?.[which === 'On' ? 'on' : 'off'],
+      current.deviceId,
+      form[`layer${which}Command`],
+    )}
+    bind:value={form[`layer${which}Value`]}
+  />
 {/snippet}
 
 <Sheet open title={`${t('remotes.edit_key')}: ${title}`} closeLabel={t('actions.close')} {onclose}>
@@ -245,7 +256,15 @@
         current={choiceOf(form)}
         onpick={(match) => Object.assign(form, pickedFields(match))}
       />
-      <HaValueField spec={valueSpec} bind:value={form.value} />
+      <HaValueField
+        spec={valueSpec}
+        stored={keptValue(
+          stageTarget(draft, stage),
+          form.deviceId,
+          commands[Number(form.commandIndex)]?.name ?? '',
+        )}
+        bind:value={form.value}
+      />
       {#if selectedCommand && holdInfo}
         <p class="hold-hint">
           {t(

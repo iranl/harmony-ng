@@ -96,7 +96,7 @@ describe('the changes of the web remote’s editor', () => {
 
   it('changes a command without its value, and keeps the look and unknown fields', () => {
     const cell = { label: 'Lamp', variant: 'accent', deviceId: tv.id, command: 'Dim', value: 0.5 };
-    const own = { ...cell, later: true } as WebKey;
+    const own = { ...cell, by: -5, later: true } as WebKey;
     const command = { device: lamp, command: { name: 'Toggle', id: 7 }, slot: 0 };
 
     expect(withCommand(own, command as never)).toEqual({

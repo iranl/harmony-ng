@@ -403,14 +403,14 @@ describe('the web remote’s editor', () => {
     const undo = () => button('Undo');
 
     /** The panel of a button that sends Brightness. */
-    async function open(fields: WebKey = {}) {
+    async function open(fields: WebKey = {}, light = lounge) {
       const brightness = { deviceId: '21', command: 'Brightness' };
       const keys = [
         { ...brightness, ...fields },
         { ...brightness, value: 0.2 },
       ];
       const harness = await setup({
-        devices: [...remoteDevicesFixture, lounge, hall],
+        devices: [...remoteDevicesFixture, light, hall],
         layouts: { [MOVIE]: { sections: [{ keys }] } },
       });
       await harness.user.click(at('slot-0-0'));
@@ -434,6 +434,29 @@ describe('the web remote’s editor', () => {
       await user.click(screen.getByRole('option', { name: 'Scene' }));
       expect(screen.getByRole('combobox', { name: 'Value' })).toHaveValue('');
       expect(await saved()).toEqual({ deviceId: '22', command: 'Scene' });
+    });
+
+    const lamp: Device = {
+      ...lounge,
+      commands: [{ name: 'Brightness', kind: 'slider', by: true, ha: { key: 'brightness' } }],
+    };
+
+    it('replaces a step again, without keeping both', async () => {
+      const { user, saved } = await open({ by: 10 }, lamp);
+      await user.selectOptions(screen.getByLabelText('What a press does'), 'Set to');
+      await user.type(level(), '40');
+      expect(await saved()).toEqual({ deviceId: '21', command: 'Brightness', value: 0.4 });
+    });
+
+    it('is replaced by a step where the slider takes one', async () => {
+      const { user, saved, sends } = await open({ value: 0.3 }, lamp);
+      expect(screen.getByRole('option', { name: /one press/ })).toBeInTheDocument();
+      await user.selectOptions(screen.getByLabelText('What a press does'), 'Increase by');
+      await user.type(screen.getByRole('spinbutton', { name: 'Amount (%)' }), '10');
+      expect(screen.getByRole('option', { name: /repeats/ })).toBeInTheDocument();
+      await user.click(button('Try it'));
+      expect(sends()).toEqual([expect.objectContaining({ command: 'Brightness', by: 10 })]);
+      expect(await saved()).toEqual({ deviceId: '21', command: 'Brightness', by: 10 });
     });
 
     it('stays as it is stored when only the label changes', async () => {

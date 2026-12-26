@@ -25,6 +25,21 @@ void enqueue_remote_device_cmd_id(const char *dev_id, const char *cmd, const cha
 #define RF_VALUE_MAX 72
 #include "ha_catalog.h"
 _Static_assert(RF_VALUE_MAX >= 2 * HA_OPTION_MAX + 3, "RF_VALUE_MAX must hold an escaped select option");
+/* A binding's fixed value as that JSON text, or its "by" (12.4) as the object {"by": -1}; "" when it
+ * has neither */
+void rf_binding_value(const cJSON *b, char *out, size_t len);
+/* Adds that text to a message as its "value" or "by"; nothing for NULL or "" */
+static inline void rf_value_to_json(cJSON *o, const char *value) {
+    cJSON *v = value && value[0] ? cJSON_Parse(value) : NULL;
+    if (!v) return;
+    if (cJSON_IsObject(v)) {
+        const cJSON *by = cJSON_GetObjectItemCaseSensitive(v, "by");
+        if (cJSON_IsNumber(by)) cJSON_AddNumberToObject(o, "by", by->valuedouble);
+        cJSON_Delete(v);
+    } else {
+        cJSON_AddItemToObject(o, "value", v);
+    }
+}
 /* A screen button, favorite or device page command of slot, with its binding's fixed value (JSON
  * text, NULL: none) */
 void enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,

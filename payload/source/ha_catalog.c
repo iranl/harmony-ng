@@ -458,6 +458,16 @@ static int check_range(const char *who, const cJSON *c, const char *kind, const 
     return 0;
 }
 
+/* "by" of a slider (12.2): it can be changed by a step. Not a colour, which has no up and down */
+static int check_by(const char *who, const cJSON *c, const char *kind, const char *sf, char *err, size_t err_len) {
+    const cJSON *by = cJSON_GetObjectItemCaseSensitive(c, "by");
+    if (!given(by)) return 0;
+    if (!cJSON_IsBool(by)) FAIL("%s: by: true or false", who);
+    if (cJSON_IsTrue(by) && (strcmp(kind, "slider") != 0 || (sf && strcmp(sf, "hue") == 0)))
+        FAIL("%s: by: only for a slider, not with stateField hue", who);
+    return 0;
+}
+
 /* Catalog command metadata rules (12.2): shared between ha_catalog_check() and import_take() */
 static int check_cmd_fields(const char *who, const cJSON *c, char *err, size_t err_len) {
     if (!text_ok(cJSON_GetObjectItemCaseSensitive(c, "label"), HA_TEXT_MAX))
@@ -494,7 +504,8 @@ static int check_cmd_fields(const char *who, const cJSON *c, char *err, size_t e
     if (sf && (strcmp(sf->valuestring, "mode") == 0 || strcmp(sf->valuestring, "fan_mode") == 0) &&
         strcmp(kind, "select") != 0)
         FAIL("%s: stateField: %s only for kind select", who, sf->valuestring);
-    return check_range(who, c, kind, sf ? sf->valuestring : NULL, err, err_len);
+    int rc = check_range(who, c, kind, sf ? sf->valuestring : NULL, err, err_len);
+    return rc ? rc : check_by(who, c, kind, sf ? sf->valuestring : NULL, err, err_len);
 }
 
 static int check_commands(const char *dkey, const cJSON *cmds, char *err, size_t err_len) {
@@ -639,6 +650,7 @@ static cJSON *merged_command(const cJSON *c, const cJSON *sc) {
     set_item(m, "step", cJSON_IsNumber(step) ? cJSON_Duplicate(step, 1) : NULL);
     const cJSON *unit = cJSON_GetObjectItemCaseSensitive(c, "unit");
     set_item(m, "unit", cJSON_IsString(unit) ? cJSON_CreateString(unit->valuestring) : NULL);
+    set_item(m, "by", cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(c, "by")) ? cJSON_CreateTrue() : NULL);
     /* fields of a command of another kind of device do not belong here */
     cJSON_DeleteItemFromObjectCaseSensitive(m, "keyCode");
     cJSON_DeleteItemFromObjectCaseSensitive(m, "raw");
@@ -1328,7 +1340,7 @@ static int import_take(cJSON *devs, cJSON *ha_in, long *taken_max, char *err, si
             const char *ck = ha_key_of(c);
             if (ck) {
                 set_str(c, "transport", "ha");
-                static const char *const optional[] = {"options", "range", "step", "unit"};
+                static const char *const optional[] = {"options", "range", "step", "unit", "by"};
                 for (size_t k = 0; k < sizeof(optional) / sizeof(optional[0]); k++)
                     if (cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(c, optional[k])))
                         cJSON_DeleteItemFromObjectCaseSensitive(c, optional[k]);

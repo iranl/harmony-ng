@@ -8,6 +8,7 @@
   import { t } from '../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import type { Device } from '../../lib/services/types';
+  import { replacedBySlider } from './ha-value';
   import { choiceBadge, isChosen, type CommandChoice } from './command-choice';
   import {
     commandDetails,
@@ -22,7 +23,9 @@
   /**
    * One command among those of several devices (docs/UI_DESIGN.md 8): the chips choose the device
    * whose commands are listed, the search looks in every device, that one first, and a press
-   * picks. The focus stays in the search field, whose arrow keys and Enter work the list.
+   * picks. A Home Assistant button that the device's slider replaces on a key is left out, unless
+   * it is the current one. The focus stays in the search field, whose arrow keys and Enter work
+   * the list.
    */
   interface Props {
     /** The devices to pick from, in the order of their chips. */
@@ -65,13 +68,18 @@
   const isShown = (device: Device) => String(device.id) === deviceId;
   const searching = $derived(query.trim() !== '');
 
+  const offeredCommands = (device: Device) =>
+    deviceCommands(device).filter(
+      (match) => isChosen(match, current) || !replacedBySlider(device, match.command),
+    );
+
   const matches = $derived.by(() => {
     const shown = devices.filter(isShown);
-    if (!searching) return shown.flatMap(deviceCommands);
+    if (!searching) return shown.flatMap(offeredCommands);
     // Each word is in the command or in its device's name: "tv mute" finds the TV's Mute.
     const words = query.trim().split(/\s+/).map(matcher);
     return [...shown, ...devices.filter((device) => !isShown(device))]
-      .flatMap(deviceCommands)
+      .flatMap(offeredCommands)
       .filter(({ device, command }) =>
         words.every(
           (word) => word(device.name) || commandMatches(word, device, command, inventory),

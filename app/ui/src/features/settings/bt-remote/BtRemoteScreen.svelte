@@ -41,6 +41,7 @@
     RfStatus,
   } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
+  import { bindingValueSpec, nameWithStep } from '../../devices/ha-value';
   import { BT_REMOTE, LivePress } from '../remotes/live-press.svelte';
   import { BT_KEYS } from './bt-layouts';
   import { keyName, type BtKey } from './b25-keys';
@@ -226,11 +227,17 @@
         return null;
       case 'none':
         return t('b25.action_nothing');
-      case 'device_cmd':
+      case 'device_cmd': {
+        const id = bindingDevice(binding) ?? '';
+        const command = String(binding?.command ?? '');
+        const device = devices.find((each) => each.id === id);
+        const spec = binding ? bindingValueSpec(device, { ...binding, command }, devices) : null;
+        const by = spec?.kind === 'slider' ? binding?.by : undefined;
         return t('b25.action_device', {
-          command: String(binding?.command ?? ''),
-          device: deviceName(bindingDevice(binding) ?? ''),
+          command: nameWithStep(command, spec, by),
+          device: deviceName(id),
         });
+      }
       case 'activity_start':
         return t('b25.action_start', { activity: activityName(bindingActivity(binding) ?? '') });
       case 'activity_stop':

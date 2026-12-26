@@ -200,6 +200,17 @@ const fr: Catalog = {
       'Un nombre de {low} à {high}. D’ici là, la valeur n’est pas enregistrée et le Hub n’envoie rien.',
     not_an_option:
       '{value} n’est pas proposé pour le moment. La valeur reste enregistrée et le Hub n’envoie rien tant que l’appareil ne la propose pas à nouveau.',
+    way: 'Effet d’un appui',
+    set: 'Régler sur',
+    increase: 'Augmenter de',
+    decrease: 'Diminuer de',
+    amount: 'Quantité ({unit})',
+    amount_hint:
+      'Par pas de {step}, jusqu’à {max} {unit}, à partir de la valeur de l’appareil à ce moment-là.',
+    by_range:
+      'Un nombre jusqu’à {max} {unit}, supérieur à 0. D’ici là, la valeur n’est pas enregistrée et le Hub n’envoie rien.',
+    no_by:
+      'Home Assistant ne propose pas de pas pour cette commande pour le moment. Le Hub n’envoie rien d’ici là.',
   },
   device_new: {
     add: 'Ajouter un appareil',

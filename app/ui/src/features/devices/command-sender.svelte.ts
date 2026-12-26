@@ -14,6 +14,8 @@ export interface SendOptions {
   label?: string;
   /** A saved button's fixed value for its command (docs/API.md 12.4). */
   value?: number | string;
+  /** Instead of `value`: how much a saved button changes its slider by (12.4). */
+  by?: number;
   /** What the command is shown as (a Home Assistant command's label): the line and log say it. */
   title?: string;
 }
@@ -63,21 +65,21 @@ export class CommandSender extends StatusSender {
   }
 
   async send(device: Device, command: DeviceCommand, options: SendOptions = {}): Promise<void> {
-    const { action = 'tap', label, value } = options;
+    const { action = 'tap', label, value, by } = options;
     // The holds of a held key belong to its press, which the line and the log show. A lost hold
     // costs a beat: an infrared code stops after 600 ms without one (docs/API.md 5.1).
     if (action === 'hold') {
-      await sendDeviceCommand(this.http, device.id, command, { action, value }).catch(
+      await sendDeviceCommand(this.http, device.id, command, { action, value, by }).catch(
         () => undefined,
       );
       return;
     }
-    if (action === 'release') return this.release(device, command, label);
+    if (action === 'release') return this.release(device, command, label, by);
     const name = options.title || command.name;
     const press = ++this.presses;
     const entry = this.record({ label, device: device.name, command: name });
     try {
-      await sendDeviceCommand(this.http, device.id, command, { action, value });
+      await sendDeviceCommand(this.http, device.id, command, { action, value, by });
       entry.pending = false;
       if (press === this.presses) {
         this.status = label
@@ -118,10 +120,16 @@ export class CommandSender extends StatusSender {
   /**
    * Lets a held key go. A Bluetooth key stays down until its release, the Hub letting it go only
    * after 10 s (hub_btstack `HOST_KEY_HOLD_MAX_MS`): a release that never left goes again once,
-   * and one that still fails is logged and said, as the key may still be down.
+   * and one that still fails is logged and said, as the key may still be down. A key that changes
+   * a slider names its step: two of them on one slider are two keys (docs/API.md 12.4).
    */
-  private async release(device: Device, command: DeviceCommand, label?: string): Promise<void> {
-    const send = () => sendDeviceCommand(this.http, device.id, command, { action: 'release' });
+  private async release(
+    device: Device,
+    command: DeviceCommand,
+    label?: string,
+    by?: number,
+  ): Promise<void> {
+    const send = () => sendDeviceCommand(this.http, device.id, command, { action: 'release', by });
     try {
       await send().catch((error: unknown) => {
         if (error instanceof HubError && error.kind === 'network') return send();

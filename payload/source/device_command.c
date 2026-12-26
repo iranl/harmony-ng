@@ -20,6 +20,7 @@ struct dcmd {
     char plugin[64];
     int action;
     cJSON *value;
+    double by; /* 0: none */
     int origin;
     int slot;
     int step;
@@ -250,6 +251,10 @@ void dcmd_set_text(const char *value) {
     set_value(cJSON_CreateString(value));
 }
 
+void dcmd_set_by(double by) {
+    if (t_event) t_event->by = by;
+}
+
 void dcmd_set_does(const char *power, const char *input) {
     if (!t_event) return;
     utf8_copy(t_event->power, sizeof(t_event->power), power);
@@ -329,6 +334,7 @@ cJSON *dcmd_sent_begin(dcmd_t *ev) {
     add_text(o, "plugin", ev->plugin);
     cJSON_AddStringToObject(o, "action", action_name(ev));
     if (ev->value) cJSON_AddItemToObject(o, "value", cJSON_Duplicate(ev->value, 1));
+    if (ev->by != 0) cJSON_AddNumberToObject(o, "by", ev->by);
     cJSON_AddStringToObject(o, "origin", ha_origin_name(ev->origin));
     if (ev->action != HW_BTN_ACTION_RELEASE) {
         add_text(o, "power", ev->power);
@@ -364,6 +370,7 @@ static void event_emit(dcmd_t *ev, const char *result, const char *why) {
             cJSON_AddItemToObject(o, "value", ev->value);
             ev->value = NULL;
         }
+        if (ev->by != 0) cJSON_AddNumberToObject(o, "by", ev->by);
         cJSON_AddStringToObject(o, "origin", ha_origin_name(ev->origin));
         if (ev->slot > 0) cJSON_AddNumberToObject(o, "slot", ev->slot);
         add_text(o, "button", ev->button);

@@ -107,16 +107,27 @@ typedef struct {
 } held_key_t;
 static held_key_t s_held[MAX_PAIRED_REMOTES + 1][HELD_KEYS_PER_SLOT];
 
-/* the JSON text of a binding's fixed value (a Home Assistant slider or select command, docs/API.md
- * 12.4): a number or a string, "" when there is none */
-static void binding_value(const cJSON *b, char *out, size_t len) {
+void rf_binding_value(const cJSON *b, char *out, size_t len) {
     if (!out || !len) return;
     out[0] = '\0';
-    const cJSON *v = b ? cJSON_GetObjectItemCaseSensitive(b, "value") : NULL;
-    if (!v || !(cJSON_IsNumber(v) || cJSON_IsString(v))) return;
-    char *t = cJSON_PrintUnformatted(v);
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(b, "value"), *by = cJSON_GetObjectItemCaseSensitive(b, "by");
+    char *t = NULL;
+    if (cJSON_IsNumber(v) || cJSON_IsString(v)) {
+        t = cJSON_PrintUnformatted(v);
+    } else if (cJSON_IsNumber(by)) {
+        cJSON *o = cJSON_CreateObject();
+        if (cJSON_AddNumberToObject(o, "by", by->valuedouble)) t = cJSON_PrintUnformatted(o);
+        cJSON_Delete(o);
+    }
     if (t && strlen(t) < len) snprintf(out, len, "%s", t);
     free(t);
+}
+
+/* The same for a body written as text: ,"value":<value> or ,"by":<number>, "" for none */
+static const char *value_field(char *out, size_t len, const char *value) {
+    if (value[0] == '{') snprintf(out, len, ",%.*s", (int)strlen(value) - 2, value + 1);
+    else snprintf(out, len, "%s%s", value[0] ? ",\"value\":" : "", value);
+    return out;
 }
 
 
@@ -568,7 +579,7 @@ static bool get_remote_list_button_ref(uint8_t slot, const char *act_or_dev, con
                             if (out_plug && plug_sz && jplug && cJSON_IsString(jplug) && jplug->valuestring) {
                                 snprintf(out_plug, plug_sz, "%s", jplug->valuestring);
                             }
-                            binding_value(item, out_value, value_sz);
+                            rf_binding_value(item, out_value, value_sz);
                             handled = true;
                         }
                     }
@@ -699,7 +710,7 @@ int get_remote_device_screen_button_ref(uint8_t slot, const char *dev_id, int bt
                     if (out_plug && plug_sz && jplug && cJSON_IsString(jplug) && jplug->valuestring) {
                         snprintf(out_plug, plug_sz, "%s", jplug->valuestring);
                     }
-                    binding_value(matched, out_value, value_sz);
+                    rf_binding_value(matched, out_value, value_sz);
                     res = 1;
                 }
             }
@@ -925,7 +936,7 @@ static bool lookup_device_fallback_cmd_ref(cJSON *map, const char *dev_id, const
             if (out_cid && out_cid_len && j_cid && cJSON_IsString(j_cid)) snprintf(out_cid, out_cid_len, "%s", j_cid->valuestring);
             if (out_tr && out_tr_len && j_tr && cJSON_IsString(j_tr)) snprintf(out_tr, out_tr_len, "%s", j_tr->valuestring);
             if (out_plug && out_plug_len && j_plug && cJSON_IsString(j_plug)) snprintf(out_plug, out_plug_len, "%s", j_plug->valuestring);
-            binding_value(b_cfg, out_value, out_value_len);
+            rf_binding_value(b_cfg, out_value, out_value_len);
             return true;
         }
     }
@@ -1177,7 +1188,7 @@ static int apply_layer_toggle_unlocked(uint8_t slot, cJSON *btn_cfg, const char 
     if (j_sdev && cJSON_IsString(j_sdev)) snprintf(dev_id_buf, dev_len, "%s", j_sdev->valuestring);
     if (j_scmd && cJSON_IsString(j_scmd)) snprintf(cmd_buf, cmd_len, "%s", j_scmd->valuestring);
     if (!dev_id_buf[0] || !cmd_buf[0]) dev_id_buf[0] = cmd_buf[0] = '\0';
-    else if (send && cJSON_IsObject(send)) binding_value(send, value_buf, value_len);
+    else if (send && cJSON_IsObject(send)) rf_binding_value(send, value_buf, value_len);
 
     if (this_on) {
         s_layer_act[slot][0] = '\0';
@@ -1360,7 +1371,7 @@ static void run_remote_button_stage_at(uint8_t slot, const char *button_name, co
         if (j_tr && cJSON_IsString(j_tr)) strncpy(tr_buf, j_tr->valuestring, sizeof(tr_buf) - 1);
         cJSON *j_plug = cJSON_GetObjectItemCaseSensitive(btn_cfg, "plugin");
         if (j_plug && cJSON_IsString(j_plug)) strncpy(plug_buf, j_plug->valuestring, sizeof(plug_buf) - 1);
-        binding_value(btn_cfg, value_buf, sizeof(value_buf));
+        rf_binding_value(btn_cfg, value_buf, sizeof(value_buf));
 
         cJSON *j_target_act = cJSON_GetObjectItemCaseSensitive(btn_cfg, "activityId");
         if (!j_target_act) j_target_act = cJSON_GetObjectItemCaseSensitive(btn_cfg, "targetActivity");
@@ -1520,9 +1531,8 @@ static int send_key_event_ex(uint8_t slot, const char *button, const char *actio
         if (cmd_id && cmd_id[0]) cJSON_AddStringToObject(o, "commandId", cmd_id);
         if (tr && tr[0]) cJSON_AddStringToObject(o, "transport", tr);
         if (plug && plug[0]) cJSON_AddStringToObject(o, "plugin", plug);
-        /* the binding's fixed value of a Home Assistant slider or select (12.4) */
-        cJSON *v = (value && value[0]) ? cJSON_Parse(value) : NULL;
-        if (v) cJSON_AddItemToObject(o, "value", v);
+        /* the binding's fixed value of a Home Assistant slider or select, or its "by" (12.4) */
+        rf_value_to_json(o, value);
     }
     char *msg = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
@@ -1592,7 +1602,7 @@ static void dispatch_hard_stage(uint8_t slot, const char *button_name, const cha
                           mapped_tr, mapped_plug, mapped_value, ts_ms, btn_event, press_type, -1) == 0) return;
 
     char body[1024];
-    char e_dev[128], e_cmd[128], e_act[32], e_btn[96], e_cid[64], e_tr[32], e_plug[96];
+    char e_dev[128], e_cmd[128], e_act[32], e_btn[96], e_cid[64], e_tr[32], e_plug[96], e_value[RF_VALUE_MAX + 16];
     json_esc(e_dev, sizeof(e_dev), mapped_dev);
     json_esc(e_cmd, sizeof(e_cmd), mapped_cmd);
     json_esc(e_act, sizeof(e_act), action);
@@ -1603,12 +1613,12 @@ static void dispatch_hard_stage(uint8_t slot, const char *button_name, const cha
     if (mapped_dev[0] && (mapped_cmd[0] || mapped_cid[0])) {
         /* origin, slot and button: the command came from this remote (12.4, 14.2) */
         snprintf(body, sizeof(body),
-                 "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s%s,\"action\":\"%s\",\"origin\":\"remote\",\"slot\":%d,\"button\":\"%s\"}",
+                 "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s,\"action\":\"%s\",\"origin\":\"remote\",\"slot\":%d,\"button\":\"%s\"}",
                  e_dev, e_cmd,
                  mapped_cid[0] ? ",\"commandId\":\"" : "", mapped_cid[0] ? e_cid : "", mapped_cid[0] ? "\"" : "",
                  mapped_tr[0] ? ",\"transport\":\"" : "", mapped_tr[0] ? e_tr : "", mapped_tr[0] ? "\"" : "",
                  mapped_plug[0] ? ",\"plugin\":\"" : "", mapped_plug[0] ? e_plug : "", mapped_plug[0] ? "\"" : "",
-                 mapped_value[0] ? ",\"value\":" : "", mapped_value,
+                 value_field(e_value, sizeof(e_value), mapped_value),
                  e_act, slot, e_btn);
         http_post_local(WEBUI_PORT, "/api/ir-send", body);
     }
@@ -1718,7 +1728,7 @@ static void dispatch_screen_stage(uint8_t slot, const char *act_or_dev, int btn_
             if (cJSON_IsString(jplug)) snprintf(plug_buf, sizeof(plug_buf), "%s", jplug->valuestring);
             if (cJSON_IsString(jtact)) snprintf(target_act_id_buf, sizeof(target_act_id_buf), "%s", jtact->valuestring);
             else if (dev_id_buf[0]) snprintf(target_act_id_buf, sizeof(target_act_id_buf), "%s", dev_id_buf);
-            binding_value(b, value_buf, sizeof(value_buf));
+            rf_binding_value(b, value_buf, sizeof(value_buf));
             sleep_minutes = rf_sleep_binding_minutes(b);
         }
     }
@@ -1743,16 +1753,16 @@ emit_screen:
         snprintf(api->value, sizeof(api->value), "%s", value_buf);
     } else if (sends) {
         if (send_screen_event(slot, action, dev_id_buf, cmd_buf, cmd_id_buf, tr_buf, plug_buf, value_buf, ts_ms, btn_idx) != 0) {
-            char body[1088], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96], e_act[32];
+            char body[1088], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96], e_act[32], e_value[RF_VALUE_MAX + 16];
             snprintf(body, sizeof(body),
-                     "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s%s,\"action\":\"%s\",\"live\":true,"
+                     "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s,\"action\":\"%s\",\"live\":true,"
                      "\"origin\":\"remote\",\"slot\":%d,\"button\":\"%s\"}",
                      json_esc(e_dev, sizeof(e_dev), dev_id_buf),
                      json_esc(e_cmd, sizeof(e_cmd), cmd_buf),
                      cmd_id_buf[0] ? ",\"commandId\":\"" : "", cmd_id_buf[0] ? json_esc(e_cid, sizeof(e_cid), cmd_id_buf) : "", cmd_id_buf[0] ? "\"" : "",
                      tr_buf[0] ? ",\"transport\":\"" : "", tr_buf[0] ? json_esc(e_tr, sizeof(e_tr), tr_buf) : "", tr_buf[0] ? "\"" : "",
                      plug_buf[0] ? ",\"plugin\":\"" : "", plug_buf[0] ? json_esc(e_plug, sizeof(e_plug), plug_buf) : "", plug_buf[0] ? "\"" : "",
-                     value_buf[0] ? ",\"value\":" : "", value_buf,
+                     value_field(e_value, sizeof(e_value), value_buf),
                      json_esc(e_act, sizeof(e_act), action), slot, e_cmd);
             http_post_local(WEBUI_PORT, "/api/ir-send", body);
         }
@@ -2491,15 +2501,15 @@ void *dispatch_worker(void *arg) {
             const char *dev_act = ev.action[0] ? ev.action : "tap";
             if (send_screen_event(ev.slot, dev_act, ev.param1, ev.param2, ev.param3,
                                   ev.tr, ev.plug, ev.value, ev.ts_ms, ev.btn_idx) == 0) continue;
-            char body[1088], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96];
+            char body[1088], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96], e_value[RF_VALUE_MAX + 16];
             snprintf(body, sizeof(body),
-                     "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s%s,\"live\":true,\"origin\":\"remote\",\"slot\":%d,\"button\":\"%s\"}",
+                     "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s,\"live\":true,\"origin\":\"remote\",\"slot\":%d,\"button\":\"%s\"}",
                      json_esc(e_dev, sizeof(e_dev), ev.param1),
                      json_esc(e_cmd, sizeof(e_cmd), ev.param2),
                      ev.param3[0] ? ",\"commandId\":\"" : "", ev.param3[0] ? json_esc(e_cid, sizeof(e_cid), ev.param3) : "", ev.param3[0] ? "\"" : "",
                      ev.tr[0] ? ",\"transport\":\"" : "", ev.tr[0] ? json_esc(e_tr, sizeof(e_tr), ev.tr) : "", ev.tr[0] ? "\"" : "",
                      ev.plug[0] ? ",\"plugin\":\"" : "", ev.plug[0] ? json_esc(e_plug, sizeof(e_plug), ev.plug) : "", ev.plug[0] ? "\"" : "",
-                     ev.value[0] ? ",\"value\":" : "", ev.value, ev.slot, e_cmd);
+                     value_field(e_value, sizeof(e_value), ev.value), ev.slot, e_cmd);
             http_post_local(WEBUI_PORT, "/api/ir-send", body);
         } else if (ev.kind == RF_EV_ACTIVITY) {
             if (strcmp(ev.param2, "restart") == 0) dispatch_activity_restart_to_daemon(ev.param1);
@@ -3005,8 +3015,7 @@ static void api_detail_command(cJSON *o, const char *dev, const char *cmd, const
     if (cmd_id && cmd_id[0]) cJSON_AddStringToObject(o, "commandId", cmd_id);
     if (tr && tr[0]) cJSON_AddStringToObject(o, "transport", tr);
     if (plug && plug[0]) cJSON_AddStringToObject(o, "plugin", plug);
-    cJSON *v = (value && value[0]) ? cJSON_Parse(value) : NULL;
-    if (v) cJSON_AddItemToObject(o, "value", v);
+    rf_value_to_json(o, value);
 }
 
 static const char *api_str_of(const cJSON *b, const char *name, const char *alt) {
@@ -3028,7 +3037,7 @@ static cJSON *api_binding_detail(const cJSON *b, int running, const cJSON *map, 
     const char *dev = api_str_of(b, "deviceId", "targetDevice");
     char value[RF_VALUE_MAX];
     if (!a[0] || strcmp(a, "device_cmd") == 0 || strcmp(a, "command") == 0) {
-        binding_value(b, value, sizeof(value));
+        rf_binding_value(b, value, sizeof(value));
         api_detail_command(o, dev, api_str_of(b, "command", NULL), api_str_of(b, "commandId", NULL),
                            api_str_of(b, "transport", NULL), api_str_of(b, "plugin", NULL), value);
     } else if (strcmp(a, "activity_start") == 0 || strcmp(a, "change_activity") == 0) {
@@ -3051,9 +3060,8 @@ static cJSON *api_binding_detail(const cJSON *b, int running, const cJSON *map, 
         if (sdev[0] && scmd[0]) {
             cJSON_AddStringToObject(o, "deviceId", sdev);
             cJSON_AddStringToObject(o, "command", scmd);
-            binding_value(send, value, sizeof(value));
-            cJSON *v = value[0] ? cJSON_Parse(value) : NULL;
-            if (v) cJSON_AddItemToObject(o, "value", v);
+            rf_binding_value(send, value, sizeof(value));
+            rf_value_to_json(o, value);
         }
     } else if (strcmp(a, "sleep_timer") == 0) {
         cJSON_AddStringToObject(o, "kind", rf_key_kind_str(RF_KEY_SLEEP_TIMER));
