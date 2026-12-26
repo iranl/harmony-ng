@@ -84,7 +84,7 @@ The number is the section of API.md.
 | 3.9 HTTP and TCP devices | `test_net_device_command.py`, `test_net_tcp_close_delay.py`, `test_net_resolve_once.c`, `test_net_queue_full.py`, `test_net_live_sends.py`, `test_tls_fetch.py` | asserted | |
 | 3.10 Combined devices | `test_combined_device.py` | asserted | |
 | 3.11 Combine devices: the new device, renamed commands, every reference moved, a failed map write puts all back | `test_device_combine.c`, `test_device_combine_hub.py` | partly | refused while an activity runs; a map saved by an editor meanwhile |
-| 3.12 Linked devices | | none | specification only, no code yet |
+| 3.12 Linked devices | `test_plugin_events.py`, `test_device_combine.c` | asserted | |
 | 4.1, 4.2, 4.3 Activities, state, start | `test_activity_queue.py`, `test_activity_double_start.py`, `test_activity_switch_timing.py`, `test_activity_restore.py`, `test_orchestrator_tail.py`, `test_orch_trace.c`, `test_activity_sim_devices.py`, `test_orch_machine.c`, `test_orch_states.c`, `test_orch_thread.c`, `test_orch_takeover.c` | asserted | |
 | 4.3a A step that failed: ask, abort, the answer | `test_orch_contract.c`, `test_step_contract.py`, `test_cmd_actions.py` (MQTT) | asserted | |
 | 4.3b Restart the running activity | `test_orch_machine.c`, `test_route_roles.py`, `test_remote_numpad.c` | asserted | `POST /api/activity-restart` over HTTP (the orchestrator and the role are tested, the route's 409 and 400 answers only by reading) |
@@ -165,6 +165,7 @@ Not in API.md:
 | Configuration files on a full flash or cut | `test_config_safe_writes.py`, `test_config_unreadable.py`, `test_atomic_file.c`, `test_config_snap.c` | asserted | |
 | Macros, command classes, timed holds | `test_hw_macro_and_classes.c`, `test_hw_hold.c`, `test_orch_holds.c`, `test_step_hold.py` | asserted | |
 | Plugins: install, signature, run, stop | `test_plugin_mgr.c`, `test_plugin_datagrams.py`, `test_plugin_device_save.py`, `test_plugin_pair_listen.py` | asserted | |
+| Plugins: events from the Hub (`plugin_events`) | `test_plugin_events.py`, `test_plugin_events.c`, `test_device_command.c`, `test_device_state.c`, `test_ha_command.c`, `test_hub_events.c`, `test_plugin_mgr.c` | asserted | |
 
 ## 2. Remotes
 

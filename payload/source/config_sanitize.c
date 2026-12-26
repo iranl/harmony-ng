@@ -991,7 +991,7 @@ static cJSON *sanitize_ha_device(const cJSON *src, const char *id, int *changed,
     static const char *const dev_keys[] = {
         "name", "type", "source", "group", "area", "stateSource", "ha", "icon", "hideOnRemote",
         "hideInDevicesTab", "isPowerAlwaysOn", "powerOnDelay", "interDeviceDelay", "interKeyDelay",
-        "powerOnSequence", "powerOffSequence", NULL
+        "powerOnSequence", "powerOffSequence", "linkedDevices", NULL
     };
     static const char *const cmd_keys[] = {
         "name", "label", "transport", "kind", "options", "class", "stateField", "range", "step", "unit", "by", "ha", NULL
@@ -1224,6 +1224,170 @@ int device_state_source(const cJSON *dev, state_probe_t *target, char *why, size
         if (target) *target = t;
     }
     return src;
+}
+
+/* ---- Linked devices (docs/API.md 3.12) ---- */
+
+/* An id as text: a string or a whole number; 0 for anything else */
+static int link_id_text(const cJSON *j, char *out, size_t out_sz) {
+    out[0] = '\0';
+    if (cJSON_IsString(j) && j->valuestring && strlen(j->valuestring) < out_sz) snprintf(out, out_sz, "%s", j->valuestring);
+    else if (cJSON_IsNumber(j)) json_number_text(j, out, out_sz);
+    return out[0] != '\0';
+}
+
+/* A load compares every link with every device: no copy for the usual id, a string */
+static int link_id_is(const cJSON *j, const char *id) {
+    char text[64];
+    if (cJSON_IsString(j) && j->valuestring) return id[0] && strcmp(j->valuestring, id) == 0;
+    return link_id_text(j, text, sizeof(text)) && strcmp(text, id) == 0;
+}
+
+static cJSON *link_device(const cJSON *devs, const char *id) {
+    cJSON *d = NULL;
+    cJSON_ArrayForEach(d, devs) {
+        if (link_id_is(cJSON_GetObjectItemCaseSensitive(d, "id"), id)) return d;
+    }
+    return NULL;
+}
+
+static cJSON *link_find(const cJSON *list, const char *id) {
+    cJSON *e = NULL;
+    if (!cJSON_IsArray(list)) return NULL;
+    cJSON_ArrayForEach(e, list) {
+        if (link_id_is(e, id)) return e;
+    }
+    return NULL;
+}
+
+int device_links_has(const cJSON *dev, const char *id) {
+    return id && link_find(cJSON_GetObjectItemCaseSensitive(dev, "linkedDevices"), id) != NULL;
+}
+
+static void link_add(cJSON *dev, const char *id) {
+    cJSON *list = cJSON_GetObjectItemCaseSensitive(dev, "linkedDevices");
+    if (!cJSON_IsArray(list)) {
+        cJSON_DeleteItemFromObjectCaseSensitive(dev, "linkedDevices");
+        list = cJSON_AddArrayToObject(dev, "linkedDevices");
+    }
+    cJSON_AddItemToArray(list, cJSON_CreateString(id));
+}
+
+/* No empty list stays: a device without links has no field */
+static void link_remove(cJSON *dev, const char *id) {
+    cJSON *list = cJSON_GetObjectItemCaseSensitive(dev, "linkedDevices"), *e;
+    while ((e = link_find(list, id)) != NULL) cJSON_Delete(cJSON_DetachItemViaPointer(list, e));
+    if (list && cJSON_GetArraySize(list) == 0) cJSON_DeleteItemFromObjectCaseSensitive(dev, "linkedDevices");
+}
+
+void device_links_drop(cJSON *devs, const char *id) {
+    cJSON *d = NULL;
+    cJSON_ArrayForEach(d, devs) link_remove(d, id);
+}
+
+int device_links_set(cJSON *devs, cJSON *dev, const cJSON *list, char *err, size_t err_sz) {
+    char own[64], id[64];
+    const cJSON *e = NULL;
+    link_id_text(cJSON_GetObjectItemCaseSensitive(dev, "id"), own, sizeof(own));
+    if (list && !cJSON_IsNull(list) && !cJSON_IsArray(list)) {
+        snprintf(err, err_sz, "linkedDevices must be a list of device ids, or null");
+        return -1;
+    }
+    cJSON *want = cJSON_CreateArray();
+    if (!want) {
+        snprintf(err, err_sz, "out of memory");
+        return -1;
+    }
+    err[0] = '\0';
+    cJSON_ArrayForEach(e, list) {
+        const cJSON *other = NULL;
+        if (!link_id_text(e, id, sizeof(id))) snprintf(err, err_sz, "linkedDevices must be a list of device ids");
+        else if (strcmp(id, own) == 0) snprintf(err, err_sz, "linkedDevices: a device cannot be linked to itself");
+        else if (!(other = link_device(devs, id))) snprintf(err, err_sz, "linkedDevices: no device %.32s", id);
+        else if (link_find(want, id)) snprintf(err, err_sz, "linkedDevices: device %.32s is named twice", id);
+        else if (cJSON_GetArraySize(want) >= DEVICE_LINKS_MAX) {
+            snprintf(err, err_sz, "linkedDevices: a device has at most %d links", DEVICE_LINKS_MAX);
+        } else if (!device_links_has(other, own) &&
+                   cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(other, "linkedDevices")) >= DEVICE_LINKS_MAX) {
+            snprintf(err, err_sz, "linkedDevices: device %.32s has %d links already", id, DEVICE_LINKS_MAX);
+        }
+        if (err[0]) {
+            cJSON_Delete(want);
+            return -1;
+        }
+        cJSON_AddItemToArray(want, cJSON_CreateString(id));
+    }
+    cJSON *d = NULL;
+    cJSON_ArrayForEach(d, devs) {
+        if (d == dev || !link_id_text(cJSON_GetObjectItemCaseSensitive(d, "id"), id, sizeof(id))) continue;
+        if (!link_find(want, id)) link_remove(d, own);
+        else if (!device_links_has(d, own)) link_add(d, own);
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(dev, "linkedDevices");
+    if (cJSON_GetArraySize(want) > 0) cJSON_AddItemToObject(dev, "linkedDevices", want);
+    else cJSON_Delete(want);
+    return 0;
+}
+
+/* The loader's form: links that can be kept, on both devices. A hand-edited file or a backup may name a
+ * device that is not there, or hold a link on one of the two only. */
+void device_links_clean(cJSON *devs) {
+    cJSON *d = NULL;
+    const cJSON *e = NULL;
+    char own[64], id[64];
+    cJSON_ArrayForEach(d, devs) {
+        cJSON *was = cJSON_DetachItemFromObjectCaseSensitive(d, "linkedDevices");
+        if (!was) continue;
+        link_id_text(cJSON_GetObjectItemCaseSensitive(d, "id"), own, sizeof(own));
+        if (!cJSON_IsArray(was) && !cJSON_IsNull(was))
+            fprintf(stderr, "[!] Config: device %s: linkedDevices is not a list, left out\n", own);
+        const cJSON *list = cJSON_IsArray(was) ? was : NULL;
+        int n = 0;
+        cJSON_ArrayForEach(e, list) {
+            const char *why = !link_id_text(e, id, sizeof(id)) ? "not a device id" :
+                              strcmp(id, own) == 0 ? "the device itself" :
+                              !link_device(devs, id) ? "no such device" : NULL;
+            if (!why && device_links_has(d, id)) continue; /* twice: once is enough */
+            if (!why && n >= DEVICE_LINKS_MAX) why = "too many links";
+            if (why) {
+                fprintf(stderr, "[!] Config: device %s: link to \"%.32s\" left out (%s)\n", own, id, why);
+                continue;
+            }
+            link_add(d, id);
+            n++;
+        }
+        cJSON_Delete(was);
+    }
+    cJSON_ArrayForEach(d, devs) {
+        link_id_text(cJSON_GetObjectItemCaseSensitive(d, "id"), own, sizeof(own));
+        cJSON *list = cJSON_GetObjectItemCaseSensitive(d, "linkedDevices");
+        for (cJSON *l = list ? list->child : NULL, *next; l; l = next) {
+            next = l->next;
+            cJSON *other = link_device(devs, l->valuestring);
+            if (!other || device_links_has(other, own)) continue;
+            if (cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(other, "linkedDevices")) < DEVICE_LINKS_MAX) {
+                link_add(other, own);
+                continue;
+            }
+            fprintf(stderr, "[!] Config: device %s: link to \"%.32s\" left out (that device has too many)\n", own, l->valuestring);
+            cJSON_Delete(cJSON_DetachItemViaPointer(list, l));
+        }
+        if (list && cJSON_GetArraySize(list) == 0) cJSON_DeleteItemFromObjectCaseSensitive(d, "linkedDevices");
+    }
+}
+
+void device_links_agreed(cJSON *devs, cJSON *dev) {
+    char own[64], id[64];
+    cJSON *d = NULL;
+    link_id_text(cJSON_GetObjectItemCaseSensitive(dev, "id"), own, sizeof(own));
+    cJSON_ArrayForEach(d, devs) {
+        if (d == dev || !link_id_text(cJSON_GetObjectItemCaseSensitive(d, "id"), id, sizeof(id))) continue;
+        int there = device_links_has(d, own), here = device_links_has(dev, id);
+        if (there == here) continue;
+        printf("[*] Config: the link of device %s and device %s is left out: only one of them names it\n", own, id);
+        if (there) link_remove(d, own);
+        else link_remove(dev, id);
+    }
 }
 
 static int sanitize_devices_json_impl(cJSON *root, int for_import);
@@ -1867,8 +2031,12 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
             if (ins) cJSON_AddItemToObject(cdev, "inputs", ins);
         }
 
+        const cJSON *jld = cJSON_GetObjectItemCaseSensitive(src_d, "linkedDevices");
+        if (jld) cJSON_AddItemToObject(cdev, "linkedDevices", cJSON_Duplicate(jld, 1)); /* checked below */
+
         cJSON_AddItemToArray(clean_devs, cdev);
     }
+    device_links_clean(clean_devs); /* needs every device */
 
     /* Replace elements in devs with clean_devs */
     while (cJSON_GetArraySize(devs) > 0) {

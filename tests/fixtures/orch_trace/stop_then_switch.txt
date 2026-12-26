@@ -8,7 +8,7 @@
       0 file /tmp/activity_target: -1
       0 file /tmp/activity_switches: 1
       0 btstack stop_reconnect
-      0 event activity_state {"activity":"movie","state":3,"stateName":"stopping","busy":true,"sending":true,"queued":null}
+      0 event activity_state {"activity":"movie","state":3,"stateName":"stopping","busy":true,"sending":true,"queued":null,"target":"-1"}
       0 progress -1 state=3 0/6 error=0 failed=-1 "Starting switch..."
       0   -> 0
       0   status movie target=-1 state=3 busy=1 sending=1 queued=
@@ -20,7 +20,7 @@
     324 file /tmp/activity_state: starting
     324 file /tmp/activity_target: radio
     324 file /tmp/activity_switches: 2
-    324 event activity_state {"activity":"movie","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+    324 event activity_state {"activity":"movie","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"radio"}
     324 progress radio state=1 0/9 error=0 failed=-1 "Starting switch..."
     324   -> 0
     324   status movie target=radio state=1 busy=1 sending=1 queued=
@@ -71,7 +71,7 @@
       0 file /tmp/activity_target: -1
       0 file /tmp/activity_switches: 1
       0 btstack stop_reconnect
-      0 event activity_state {"activity":"movie","state":3,"stateName":"stopping","busy":true,"sending":true,"queued":null}
+      0 event activity_state {"activity":"movie","state":3,"stateName":"stopping","busy":true,"sending":true,"queued":null,"target":"-1"}
       0 progress -1 state=3 0/6 error=0 failed=-1 "Starting switch..."
       0   -> 0
       0   status movie target=-1 state=3 busy=1 sending=1 queued=
@@ -83,7 +83,7 @@
     300 file /tmp/activity_state: starting
     300 file /tmp/activity_target: radio
     300 file /tmp/activity_switches: 2
-    300 event activity_state {"activity":"movie","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+    300 event activity_state {"activity":"movie","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null,"target":"radio"}
     300 progress radio state=1 0/9 error=0 failed=-1 "Starting switch..."
     300   -> 0
     300   status movie target=radio state=1 busy=1 sending=1 queued=

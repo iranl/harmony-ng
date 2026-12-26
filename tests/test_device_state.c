@@ -1638,6 +1638,28 @@ static void test_plugin_reports(void) {
     ds_tick_locked(now + 4000 + DS_REPORT_STALE_MS);
     CHECK(find_entry("21")->power == DS_P_UNKNOWN && !find_entry("21")->available,
           "plugin device expires to unknown after 90 s");
+
+    /* the note for the plugins' events: whose own report is all that changed */
+    static const char *const words[] = { "on", "off" };
+    now += 10 * DS_REPORT_STALE_MS;
+    load("{\"devices\":[{\"id\":\"23\",\"plugin\":\"roku-ecp\",\"stateSource\":\"plugin\"}]}", now);
+    for (int i = 0; i < 2; i++) {
+        char body[200];
+        snprintf(body, sizeof(body), "{\"reporter\":\"roku-ecp\",\"session\":101,\"seq\":%d,"
+                 "\"states\":[{\"device\":\"23\",\"available\":true,\"power\":\"%s\"}]}", i + 1, words[i]);
+        r = cJSON_Parse(body);
+        CHECK(ds_report(r, DEVICE_STATE_SENDER_PLUGIN, now + i * 2000, &ans) == 200, "report %d", i + 1);
+        cJSON_Delete(ans);
+        cJSON_Delete(r);
+        take(now + i * 2000, WALL);
+        if (i == 0) CHECK(strstr(s_ev, "\"power\":\"on\"") && !strstr(s_ev, HUB_EVENT_NOTE),
+                          "the Hub's change and the report in one event: no note (%s)", s_ev);
+        else CHECK(strstr(s_ev, "\"power\":\"off\"") && strstr(s_ev, "\"" HUB_EVENT_NOTE "\":{\"own\":{\"23\":\"roku-ecp\"}}"),
+                   "only the report: the note names the plugin (%s)", s_ev);
+    }
+    ds_tick_locked(now + 2000 + DS_REPORT_STALE_MS);
+    take(now + 2000 + DS_REPORT_STALE_MS, WALL);
+    CHECK(strstr(s_ev, "unknown") && !strstr(s_ev, HUB_EVENT_NOTE), "90 s without a report: the Hub's change (%s)", s_ev);
 }
 
 /* 13.4 "commands": the state of single commands of a device (a room's lights behind one Home

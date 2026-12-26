@@ -284,6 +284,7 @@ build_daemon() {
         payload/source/remote_plugin_catalog.c \
         payload/source/remote_plugin_gateway.c \
         payload/source/plugin_mgr.c \
+        payload/source/plugin_events.c \
         payload/source/plugin_ipc.c \
         payload/source/config_store.c \
         payload/source/bt_migrate.c \

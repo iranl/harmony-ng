@@ -367,6 +367,8 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
             n_devs += device_combine_rewrite(d, remap, new_id) > 0;
         }
     }
+    const cJSON *gone;
+    cJSON_ArrayForEach(gone, remap) device_links_drop(after, gone->string); /* the save links the new one back */
     add_before_ha(after, cJSON_Duplicate(dev, 1));
     if (maps_prepare(maps, remap, new_id, err, sizeof(err)) != 0) {
         cJSON_Delete(after_root);
