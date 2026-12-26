@@ -5,9 +5,9 @@ use crate::{
     identity::{self, Finder, Identity, Seen},
     policy::Config,
     prompts, resources,
-    server::{Harmony, Shared},
+    server::{CommandsBatchParams, Harmony, Shared, TestSequenceParams},
 };
-use rmcp::model::GetPromptRequestParams;
+use rmcp::{model::GetPromptRequestParams, schemars};
 use serde_json::{json, Value};
 use std::{
     cell::RefCell,
@@ -2143,4 +2143,17 @@ fn virtual_layouts_are_saved_as_the_file_the_apps_read() {
         .unwrap();
         assert_eq!(api.sent.take().unwrap(), file);
     }
+}
+
+#[test]
+fn gemini_gets_an_object_schema_for_json_arrays() {
+    let steps = serde_json::to_value(schemars::schema_for!(TestSequenceParams)).unwrap();
+    assert_eq!(steps["properties"]["steps"]["type"], "array");
+    assert_eq!(steps["properties"]["steps"]["items"]["type"], "object");
+    assert_ne!(steps["properties"]["steps"]["items"], true);
+
+    let commands = serde_json::to_value(schemars::schema_for!(CommandsBatchParams)).unwrap();
+    assert_eq!(commands["properties"]["commands"]["type"], "array");
+    assert_eq!(commands["properties"]["commands"]["items"]["type"], "object");
+    assert_ne!(commands["properties"]["commands"]["items"], true);
 }
