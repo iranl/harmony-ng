@@ -436,10 +436,8 @@ Step 9 does not need step 8 and can go first. It changes no Hub code. Its tests 
 the table in 4.3 and check that no key is lost, shown twice or moved from its slot. One more has the
 app's key in a section and in `below`.
 
-The app measures 782.7 KiB of its 800 KiB budget on `main` (ad457ac80, 2026-12-25), and 797.6 KiB with
-the open #1130, #1140 and #1142 merged into it. Step 9 then fits, with about 1.4 KiB left. Step 8, at
-2 KiB, does not fit after it without a larger budget or savings elsewhere. Each pull request states
-its measured size.
+The app measures 798.5 KiB of its 850 KiB budget on `main` (615b31a25, 2026-12-26). Steps 8 and 9, about
+3 KiB together, both fit. Each pull request states its measured size.
 
 The legacy interface gets none of this. Tests cover each step with a mouse, with touch, with the
 keyboard alone, and with axe in the light and dark themes.
