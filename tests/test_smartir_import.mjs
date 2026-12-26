@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { allowJsonImports } from './webui_fake_dom.mjs';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -225,6 +226,7 @@ for (const relPath of ['android-app/src/irdb.js']) {
 }
 
 // 7. Batch save in pieces under 64 KB
+await allowJsonImports();
 const { postBatchPieces } = await import('../android-app/src/api/api_system_remotes.js');
 const cmds = Array.from({ length: 144 }, (_, i) => ({ name: `Cool Auto ${i}`, raw: 'F9470' + 'P2336S119B'.repeat(100), repeats: 3 }));
 const bodies = [];
