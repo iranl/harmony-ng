@@ -11,7 +11,7 @@ void hub_mqtt_subscribe_own_topics(const char *base, const char *discovery_prefi
     mqtt_subscribe(t, on_state_report, NULL);
     snprintf(t, sizeof(t), "%s/ir/raw", base);
     mqtt_subscribe(t, on_cmd, NULL);
-    static const char *const aliases[] = { "activity/set", "send_command", "command/#", "sync", "remote/+/sleep", "remote/sleep", "sleep_timer/set", NULL };
+    static const char *const aliases[] = { "activity/set", "send_command", "command/#", "sync", "remote/+/sleep", "remote/sleep", "sleep_timer/set", "led/set", NULL };
     for (int i = 0; aliases[i]; i++) {
         snprintf(t, sizeof(t), "%s/%s", base, aliases[i]);
         mqtt_subscribe(t, on_alias, NULL);

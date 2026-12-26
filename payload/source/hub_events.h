@@ -33,6 +33,7 @@ typedef enum {
     HUB_EV_HA_BRIDGE,     /* the Home Assistant bridge connected or left, a catalog changed something, a forget */
     HUB_EV_DEVICE_STATE,  /* device state entries changed or left the list (docs/API.md 13.5) */
     HUB_EV_DEVICE_COMMAND, /* a command sent to a device, with its origin and result (docs/API.md 14) */
+    HUB_EV_IR_LEARNED,    /* a screen remote learned an IR code: it is in the inbox (GET /api/ir-learned) */
     HUB_EV_COUNT
 } hub_event_type_t;
 
@@ -41,9 +42,14 @@ typedef struct {
     uint32_t seq;        /* monotonically increasing per daemon run, starts at 1 */
     time_t ts;
     cJSON *payload;      /* object; owned by the bus, valid during dispatch only */
+    const cJSON *hub;    /* the emitter's note to the sinks (HUB_EVENT_NOTE), or NULL; same lifetime */
 } hub_event_t;
 
 typedef void (*hub_event_sink_fn)(const hub_event_t *ev, void *user);
+
+/* A child of this name in an emitter's payload is for the sinks in this daemon only: it is taken out
+ * before the payload becomes the message, so no client ever sees it. */
+#define HUB_EVENT_NOTE "_hub"
 
 #define HUB_EVENTS_MAX_SINKS 8
 /* the main loop empties it between two steps of an activity, which can take a second */
@@ -57,6 +63,8 @@ int  hub_events_subscribe(hub_event_sink_fn fn, void *user);
 void hub_events_emit(hub_event_type_t type, cJSON *payload);
 /* Pops every queued event and calls the sinks. Main loop only. */
 void hub_events_dispatch(void);
+/* Events queued and not dispatched yet. Any thread. */
+unsigned hub_events_waiting(void);
 const char *hub_event_type_name(hub_event_type_t type);         /* "activity_state", ... */
 uint32_t hub_events_last_seq(void);
 /* Last dispatched payload of a type (with "type", "seq", "ts"), or NULL. Main loop only. */

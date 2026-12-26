@@ -64,6 +64,7 @@ const template = {
 async function fakeHub(page: Page) {
   const devices: Device[] = [{ id: '1', name: 'TV', type: 'IR', commands: [] }];
   const saves: Record<string, unknown>[] = [];
+  const commands: Record<string, unknown>[] = [];
   await page.routeWebSocket('**/ws', () => undefined);
   await page.route('**/health', (route) =>
     route.fulfill({ json: { service: 'hub_daemon', status: 'ok' } }),
@@ -101,13 +102,30 @@ async function fakeHub(page: Page) {
     devices.push({ ...body, id, commands: body.commands ?? [] });
     return route.fulfill({ json: { ok: true, deviceId: id, id } });
   });
+  await page.route('**/api/command-save', (route) => {
+    const body = route.request().postDataJSON() as { deviceId: string; name: string; raw: string };
+    commands.push(body);
+    const { deviceId, name, raw } = body;
+    devices.find(({ id }) => id === deviceId)?.commands.push({ name, raw, keyCode: raw });
+    return route.fulfill({ json: { ok: true, commandId: `c_${commands.length}` } });
+  });
   await page.route('https://cdn.jsdelivr.net/gh/Harmony-NG/harmony-ng-plugins@main/**', (route) => {
     const file = new URL(route.request().url()).pathname.replace(/^.*@main\//, '');
     if (file === 'devices/index.json') return route.fulfill({ json: templateIndex });
     if (file === 'devices/demo-avr.json') return route.fulfill({ json: template });
     return route.fulfill({ status: 404, body: 'not found' });
   });
-  return { saves };
+  return { saves, commands };
+}
+
+/** Fills a device of a type in, up to its creation. */
+async function createDevice(page: Page, kind: RegExp): Promise<void> {
+  await page.getByRole('button', { name: kind }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Living TV');
+  await page.getByRole('textbox', { name: 'Manufacturer' }).fill('LG');
+  await page.getByRole('textbox', { name: 'Model' }).fill('C2');
+  await page.getByRole('button', { name: 'Next: Icon' }).click();
+  await page.getByRole('button', { name: 'Create device' }).click();
 }
 
 const layouts = [
@@ -119,7 +137,9 @@ for (const layout of layouts) {
   test.describe(`${layout.name} new device`, () => {
     test.use({ viewport: { width: layout.width, height: layout.height } });
 
-    test('creates an infrared device from the Devices tab and opens it', async ({ page }) => {
+    test('creates an infrared device from the Devices tab, then adds commands to it', async ({
+      page,
+    }) => {
       const hub = await fakeHub(page);
       await page.goto('/#/devices');
 
@@ -136,8 +156,31 @@ for (const layout of layouts) {
       await page.getByText('TV / display').click();
       await page.getByRole('button', { name: 'Create device' }).click();
 
-      await expect(page).toHaveURL(/#\/devices\/2$/);
-      await expect(page.getByRole('heading', { name: 'Living TV' })).toBeVisible();
+      // The device exists: the last step has its own address, and a reload stays on it.
+      await expect(page).toHaveURL(/#\/devices\/new\/type\/commands\/2$/);
+      await expect(page.getByRole('heading', { name: 'Add to Living TV' })).toBeFocused();
+      await page.reload();
+      await expect(page.getByText('Step 4 of 4')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Icon', exact: true })).toBeDisabled();
+
+      await page.getByRole('button', { name: /^Paste a code/ }).click();
+      await expect(page).toHaveURL(/#\/devices\/2\/commands\/add\/ir\/paste$/);
+      for (const [name, code] of [
+        ['PowerOn', 'G:NEC1:(4)()(8):3'],
+        ['Mute', 'G:NEC1:(4)()(9):3'],
+      ]) {
+        await page.getByRole('textbox', { name: 'Command name' }).fill(name);
+        await page.getByRole('textbox', { name: 'Code' }).fill(code);
+        await page.getByRole('button', { name: 'Save' }).click();
+        await expect(page.getByText(`${name} added.`)).toBeVisible();
+      }
+      await page.getByRole('button', { name: 'Done' }).click();
+      await expect(page).toHaveURL(/#\/devices\/2\/commands$/);
+      await expect(page.getByRole('button', { name: /^Mute/ })).toBeVisible();
+      expect(hub.commands.map(({ deviceId, name }) => [deviceId, name])).toEqual([
+        ['2', 'PowerOn'],
+        ['2', 'Mute'],
+      ]);
       expect(hub.saves).toEqual([
         { name: 'Living TV', manufacturer: 'LG', model: 'C2', icon: 'tv', type: 'IR' },
       ]);
@@ -146,6 +189,29 @@ for (const layout of layouts) {
       await page.getByRole('banner').getByRole('button', { name: 'Back' }).click();
       await expect(page).toHaveURL(/#\/devices$/);
       await expect(page.getByRole('link', { name: /^Living TV/ })).toBeVisible();
+    });
+
+    test('leaves the commands for later, on the Commands tab', async ({ page }) => {
+      await fakeHub(page);
+      await page.goto('/#/devices');
+      await page.getByRole('button', { name: 'Add device' }).click();
+      await createDevice(page, /^HTTP/);
+
+      await expect(page.getByRole('button', { name: /^Add HTTP commands/ })).toBeVisible();
+      await page.getByRole('button', { name: 'Later' }).click();
+      await expect(page).toHaveURL(/#\/devices\/2\/commands$/);
+      await expect(page.getByRole('link', { name: 'Add command' })).toBeVisible();
+      await page.goBack();
+      await expect(page).toHaveURL(/#\/devices$/);
+    });
+
+    test('keeps three steps for a type that brings its commands', async ({ page }) => {
+      const hub = await fakeHub(page);
+      await page.goto('/#/devices/new');
+      await createDevice(page, /^MQTT/);
+
+      await expect(page).toHaveURL(/#\/devices\/2$/);
+      expect(hub.saves).toHaveLength(1);
     });
 
     test('creates a device from a template', async ({ page }) => {

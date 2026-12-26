@@ -7,12 +7,14 @@
 pub mod bundle_copy;
 pub mod contract;
 pub mod locate;
+pub mod recovery;
+mod recovery_texts;
 pub mod runner;
 pub mod session;
 mod tree;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Serialize;
 use tauri::ipc::Channel;
@@ -20,7 +22,8 @@ use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
 use contract::{HubEvent, Reply, ReplyError};
 use locate::{
-    bundle_root, bundled_python, find_python, remote_script, script_beside_app, PythonError,
+    bundle_root, bundled_python, diagnose_script, find_python, remote_script, script_beside_app,
+    PythonError,
 };
 use runner::{
     Installer, Launch, Output, ProcessInstaller, Run, StartOptions, StopMode, DISCOVER_TIMEOUT,
@@ -115,19 +118,41 @@ impl From<ReplyError> for CommandError {
 #[derive(Default)]
 struct AppState {
     run: Mutex<Option<Arc<dyn Run>>>,
+    /// The last install, whose log goes into the report of the diagnostics run after it.
+    install: Mutex<Option<Arc<dyn Run>>>,
 }
 
 impl AppState {
     /// Calls `action` on the run with the lock released: [`Run::shutdown`] can wait minutes, and
     /// the close handler and the other commands run on the main thread meanwhile.
     fn with_run<T>(&self, action: impl FnOnce(&(dyn Run + 'static)) -> T) -> Option<T> {
-        let run = self.run.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let run = lock(&self.run).clone();
         run.as_deref().map(action)
+    }
+
+    /// The last run's log, under `summary`. A summary makes it the report of the diagnostics: the log
+    /// of the install before them comes last. None before any run.
+    fn report(&self, summary: Vec<String>) -> Option<Vec<String>> {
+        let run = lock(&self.run).clone()?;
+        let install = lock(&self.install)
+            .clone()
+            .filter(|install| !summary.is_empty() && !Arc::ptr_eq(install, &run));
+        let mut lines = summary;
+        lines.extend(run.log());
+        if let Some(install) = install {
+            lines.extend([String::new(), "Log of the last install".into()]);
+            lines.extend(install.log());
+        }
+        Some(lines)
     }
 
     fn is_running(&self) -> bool {
         self.with_run(Run::is_running).unwrap_or(false)
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The Python that runs `script`, which must be a file.
@@ -148,7 +173,12 @@ fn installer(script: PathBuf, options: &StartOptions) -> Result<Box<dyn Installe
     let bundle = bundle_root(&script).map(Path::to_path_buf);
     let script = match options {
         StartOptions::Hub { .. } => script,
-        StartOptions::Remote => remote_beside(&script, bundle.as_deref())?,
+        StartOptions::Remote { .. } => remote_beside(&script, bundle.as_deref())?,
+        StartOptions::Diagnose { .. } => {
+            diagnose_script(&script).map_err(|path| CommandError::ScriptMissing {
+                path: path.display().to_string(),
+            })?
+        }
     };
     Ok(Box::new(ProcessInstaller::new(Launch::python(
         &python,
@@ -189,13 +219,46 @@ fn start(
     options: StartOptions,
     on_output: Channel<Output>,
 ) -> Result<(), CommandError> {
-    let mut current = state.run.lock().unwrap_or_else(|e| e.into_inner());
+    let mut current = lock(&state.run);
     if current.as_deref().is_some_and(Run::is_running) {
         return Err(CommandError::Busy);
     }
     let run = installer(script, &options)?
         .start(Box::new(move |output| {
             // The window may be gone while the run ends: nothing is left to tell.
+            let _ = on_output.send(output);
+        }))
+        .map_err(|error| CommandError::Spawn {
+            detail: error.to_string(),
+        })?;
+    let run: Arc<dyn Run> = Arc::from(run);
+    if !matches!(options, StartOptions::Diagnose { .. }) {
+        *lock(&state.install) = Some(Arc::clone(&run));
+    }
+    *current = Some(run);
+    Ok(())
+}
+
+/// Repairs a Hub in USB recovery (U-Boot-NG in fastboot) with the Linux 6.18 system of the release
+/// of the install_hub.py `script`; its outputs are those of [`start`].
+#[tauri::command(async)]
+fn start_recovery(
+    state: State<'_, AppState>,
+    script: PathBuf,
+    on_output: Channel<Output>,
+) -> Result<(), CommandError> {
+    let mut current = state.run.lock().unwrap_or_else(|e| e.into_inner());
+    if current.as_deref().is_some_and(Run::is_running) {
+        return Err(CommandError::Busy);
+    }
+    let installer = recovery::RecoveryInstaller::new(
+        recovery::images_beside(&script),
+        Arc::new(recovery::RealHardware),
+        recovery::Timing::REAL,
+    )
+    .with_remote_images(recovery::remote_images_beside(&script));
+    let run = installer
+        .start(Box::new(move |output| {
             let _ = on_output.send(output);
         }))
         .map_err(|error| CommandError::Spawn {
@@ -242,9 +305,25 @@ fn cancel(state: State<'_, AppState>) {
     state.with_run(Run::cancel);
 }
 
+/// Skips the backup the run is taking: its tool asks first when no other is on the computer.
 #[tauri::command]
-fn export_log(state: State<'_, AppState>, path: PathBuf) -> Result<(), CommandError> {
-    let lines = state.with_run(Run::log).ok_or(CommandError::NoLog)?;
+fn skip_backup(state: State<'_, AppState>) -> Result<(), CommandError> {
+    state
+        .with_run(Run::skip_backup)
+        .unwrap_or(Ok(()))
+        .map_err(|error| CommandError::Write {
+            detail: error.to_string(),
+        })
+}
+
+/// Writes the last run's log to `path` (see [`AppState::report`]).
+#[tauri::command]
+fn export_log(
+    state: State<'_, AppState>,
+    path: PathBuf,
+    summary: Vec<String>,
+) -> Result<(), CommandError> {
+    let lines = state.report(summary).ok_or(CommandError::NoLog)?;
     let mut text = lines.join("\n");
     text.push('\n');
     std::fs::write(&path, text).map_err(|error| CommandError::Write {
@@ -312,7 +391,16 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
-            setup, start, discover, usb_state, answer, cancel, export_log, quit
+            setup,
+            start,
+            start_recovery,
+            discover,
+            usb_state,
+            answer,
+            cancel,
+            skip_backup,
+            export_log,
+            quit
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
@@ -351,6 +439,9 @@ mod tests {
             Ok(())
         }
         fn cancel(&self) {}
+        fn skip_backup(&self) -> std::io::Result<()> {
+            Ok(())
+        }
         fn shutdown(&self) {
             self.started.send(()).unwrap();
             let _ = self.end.lock().unwrap().recv();
@@ -387,6 +478,48 @@ mod tests {
         assert_eq!(
             status(Err(PythonError::TooOld((3, 12)))),
             serde_json::json!({ "status": "too_old", "version": "3.12" })
+        );
+    }
+
+    /// An ended run with one log line.
+    struct Ended(&'static str);
+
+    impl Run for Ended {
+        fn answer(&self, _: &Reply) -> Result<(), ReplyError> {
+            Err(ReplyError::NotRunning)
+        }
+        fn cancel(&self) {}
+        fn skip_backup(&self) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn shutdown(&self) {}
+        fn is_running(&self) -> bool {
+            false
+        }
+        fn log(&self) -> Vec<String> {
+            vec![self.0.into()]
+        }
+    }
+
+    #[test]
+    fn a_report_keeps_the_log_of_the_install_before_it() {
+        let state = AppState::default();
+        assert_eq!(state.report(Vec::new()), None);
+        let install: Arc<dyn Run> = Arc::new(Ended("install"));
+        *lock(&state.install) = Some(Arc::clone(&install));
+        *lock(&state.run) = Some(install);
+        assert_eq!(state.report(Vec::new()).unwrap(), ["install"]);
+
+        *lock(&state.run) = Some(Arc::new(Ended("diagnostics")));
+        assert_eq!(
+            state.report(vec!["[ok] hub.ssh".into()]).unwrap(),
+            [
+                "[ok] hub.ssh",
+                "diagnostics",
+                "",
+                "Log of the last install",
+                "install"
+            ]
         );
     }
 

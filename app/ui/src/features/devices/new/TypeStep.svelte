@@ -1,26 +1,20 @@
 <script lang="ts">
-  import bluetooth from '@phosphor-icons/core/assets/regular/bluetooth.svg?raw';
-  import broadcast from '@phosphor-icons/core/assets/regular/broadcast.svg?raw';
   import files from '@phosphor-icons/core/assets/regular/files.svg?raw';
-  import globe from '@phosphor-icons/core/assets/regular/globe.svg?raw';
   import house from '@phosphor-icons/core/assets/regular/house.svg?raw';
-  import plugsConnected from '@phosphor-icons/core/assets/regular/plugs-connected.svg?raw';
-  import puzzlePiece from '@phosphor-icons/core/assets/regular/puzzle-piece.svg?raw';
-  import shareNetwork from '@phosphor-icons/core/assets/regular/share-network.svg?raw';
-  import stack from '@phosphor-icons/core/assets/regular/stack.svg?raw';
   import Banner from '../../../lib/components/Banner.svelte';
   import Icon from '../../../lib/components/Icon.svelte';
   import IconTile from '../../../lib/components/IconTile.svelte';
   import ListGroup from '../../../lib/components/ListGroup.svelte';
   import ListRow from '../../../lib/components/ListRow.svelte';
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
-  import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
+  import { t } from '../../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../../lib/icons/phosphor';
   import type { HaBridgeStatus } from '../../../lib/services/ha-bridge';
   import type { InstalledPlugin, MarketplacePlugin } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
   import { BASIC_KINDS, pluginTypeName, type DeviceKind } from './draft';
   import FindPlugins from './FindPlugins.svelte';
+  import { KINDS, PLUGIN_ICON } from './kinds';
   import type { PluginTypes } from './plugin-types.svelte';
 
   /**
@@ -58,43 +52,8 @@
     ontemplate,
   }: Props = $props();
 
-  const KINDS: Record<
-    (typeof BASIC_KINDS)[number],
-    { paths: readonly string[]; title: MessageKey; help: MessageKey }
-  > = {
-    IR: {
-      paths: phosphorPaths(broadcast),
-      title: 'device_new.kind_ir',
-      help: 'device_new.kind_ir_help',
-    },
-    BT: {
-      paths: phosphorPaths(bluetooth),
-      title: 'device_new.kind_bt',
-      help: 'device_new.kind_bt_help',
-    },
-    MQTT: {
-      paths: phosphorPaths(shareNetwork),
-      title: 'device_new.kind_mqtt',
-      help: 'device_new.kind_mqtt_help',
-    },
-    HTTP: {
-      paths: phosphorPaths(globe),
-      title: 'device_new.kind_http',
-      help: 'device_new.kind_http_help',
-    },
-    TCP: {
-      paths: phosphorPaths(plugsConnected),
-      title: 'device_new.kind_tcp',
-      help: 'device_new.kind_tcp_help',
-    },
-    Combined: {
-      paths: phosphorPaths(stack),
-      title: 'device_new.kind_combined',
-      help: 'device_new.kind_combined_help',
-    },
-  };
   const paths = {
-    plugin: phosphorPaths(puzzlePiece),
+    plugin: PLUGIN_ICON,
     template: phosphorPaths(files),
     ha: phosphorPaths(house),
   };

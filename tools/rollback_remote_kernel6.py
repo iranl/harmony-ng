@@ -27,6 +27,12 @@ it keeps Harmony-NG and SSH on the stock kernel.
 
 A remote that already runs stock, from "kernel2" after a 6.18 write to "kernel" was cut, is accepted
 too: then only "kernel" is written back (its content is not a stock kernel).
+
+Under U-Boot-NG ("kernel" holds U-Boot-NG, the 6.18 kernel is in "linux": install_remote_kernel6.py
+--uboot-ng) U-Boot-NG stays, and with it USB recovery: the stock kernel replaces the 6.18 kernel in
+"linux", which U-Boot-NG then starts, and the stock system gets its cache back (kernel6/layout.sh
+back: the cache volume as large as the free space allows, and empty). A remote that runs stock
+under U-Boot-NG already is refused, as one that runs its stock kernel from "kernel".
 """
 
 from __future__ import annotations
@@ -161,6 +167,33 @@ def install_runtime(r: Remote, files: dict[str, bytes]) -> None:
     print("  v4 programs installed (" + ", ".join(files) + ")")
 
 
+def restore_stock_layout(r: Remote, k6: str, bb: str, stock: bool, ng: bool = False) -> None:
+    """After the stock kernel is back: the volumes that go with it (layout.sh back). Under U-Boot-NG
+    the stock system's cache back, U-Boot-NG and "linux" stay; else the stock volumes again. Only
+    warns when it fails: the stock system starts either way, with less cache."""
+    print("=== The stock system's cache back (U-Boot-NG and \"linux\" stay) ===" if ng else
+          "=== The stock volumes again (cache back, \"linux\" removed) ===")
+    if stock:
+        r.run(MKNODS_CMD, check=False)   # /dev/ubi0 for ubimkvol and ubirmvol
+    else:
+        # "root" back to its stock size (layout.sh growroot, in back) only while nothing has it open:
+        # remote_ui (the stock assets from it) stops first; the remote restarts right after
+        r.run("killall -9 remote_watchdog.sh elite_watchdog.sh codex_watchdog.sh remote_ui 2>/dev/null; "
+              "umount /opt/luadraws/appscommon/asset /mnt/stock_root 2>/dev/null; true", check=False)
+    try:
+        out = r.run(f"[ -f {k6}/layout.sh ] && LAYOUT_BB='{bb}' sh {k6}/layout.sh back 2>&1; echo \"rc=$?\"",
+                    check=False)
+    finally:
+        if stock:
+            r.run(UNMKNODS_CMD, check=False)
+    for ln in out.splitlines():
+        if ln.startswith("layout: "):
+            print(f"  {ln.removeprefix('layout: ')}")
+    if "rc=0" not in out:
+        print(f"  [!] the stock volumes were not restored ({out.strip()}): the stock system starts anyway. Run "
+              f"this tool's step again later: LAYOUT_BB='{bb}' sh {k6}/layout.sh back")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Put a Harmony screen remote on the 6.18 system back on its stock kernel")
     ap.add_argument("host", nargs="?", default=DEFAULT_HOST, help=f"remote IP (default {DEFAULT_HOST}, USB)")
@@ -200,17 +233,24 @@ def main() -> None:
     if stock:
         r.run(MKNODS_CMD, check=False)
     try:
+        # under U-Boot-NG the stock kernel goes to "linux", which U-Boot-NG starts: it stays in "kernel"
+        ng = "linux" in vols and r.run(
+            f"{bb}dd if={vols['kernel'][0]} bs=64 count=1 2>/dev/null | {bb}dd bs=1 skip=32 count=9 2>/dev/null; true",
+            check=False).strip() == "U-Boot-NG"
+        target = "linux" if ng else "kernel"
+        if ng:
+            print("  U-Boot-NG starts this remote: it stays, the stock kernel goes to \"linux\"")
         with tempfile.TemporaryDirectory() as tmp:
             if stock:
                 local = pathlib.Path(tmp) / "kernel.img"
                 try:
-                    r.pull(vols["kernel"][0], local)
+                    r.pull(vols[target][0], local)
                     cut = not is_stock_kernel(local.read_bytes())
                 except SystemExit:
                     cut = True   # unreadable: an update that was cut leaves the volume so
                 if not cut:
                     raise SystemExit("Error: the remote runs the stock kernel already. Nothing was changed.")
-                print("  the remote runs stock from \"kernel2\"; \"kernel\" holds no stock kernel: writing it back")
+                print(f"  the remote runs stock from \"kernel2\"; \"{target}\" holds no stock kernel: writing it back")
             if img is None:
                 local = pathlib.Path(tmp) / "stock.img"
                 if a.kernel2:
@@ -241,7 +281,7 @@ def main() -> None:
                 # the v4-time64 build, which may not run on 2.6.37 (it makes only nodes still
                 # missing and lists them for UNMKNODS_CMD)
                 r.run(MKNODS_CMD, check=False)
-        dev = vols["kernel"][0]
+        dev = vols[target][0]
         r.push(img, "/tmp/stock.uImage")
         out = r.run(f"{bb}ubiupdatevol {dev} /tmp/stock.uImage 2>&1; echo \"rc=$?\"", check=False)
         back = r.run(f"{bb}dd if={dev} bs={len(img)} count=1 2>/dev/null | {bb}md5sum", check=False).split()[:1]
@@ -250,9 +290,15 @@ def main() -> None:
         if stock:
             r.run(UNMKNODS_CMD, check=False)
     if "rc=0" not in out or back != [hashlib.md5(img).hexdigest()]:
+        if ng:
+            raise SystemExit(f"Error: the kernel write to \"linux\" failed ({out.strip()}). Run this again now. If "
+                             "the remote restarts first, U-Boot-NG starts USB recovery (the fastboot band): repair "
+                             "it with the installer app.")
         raise SystemExit(f"Error: the kernel write failed ({out.strip()}). Run this again now (a restart boots "
                          "\"kernel2\" when \"kernel\" is cut; the serial console's U-Boot can boot it too: "
                          "ubi read c0700000 kernel2; bootm).")
+    if "linux" in vols:
+        restore_stock_layout(r, K6, bb, stock, ng)
     print("=== Restarting ===")
     r.run(f"{bb}sync; ({bb}setsid {bb}sh -c 'sleep 2; {bb}reboot' >/dev/null 2>&1 </dev/null &)", check=False,
           timeout=30)

@@ -39,13 +39,14 @@ def udevadm_verify() -> str | None:
 
 class UdevRule(unittest.TestCase):
     def test_the_file_holds_the_rule_the_tools_print(self):
-        self.assertEqual(rule_lines(), [harmony_hid.LINUX_UDEV_RULE])
+        self.assertEqual(rule_lines(), [harmony_hid.LINUX_UDEV_RULE, harmony_hid.LINUX_UDEV_RULE_FASTBOOT])
         self.assertNotIn("GROUP", RULE_FILE.read_text(encoding="utf-8"))  # a missing group drops the line
 
     def test_the_guide_points_at_the_file(self):
         guide = (REPO_DIR / "docs" / "FIRST_INSTALL_HUB.md").read_text(encoding="utf-8")
         self.assertIn("tools/udev/60-harmony.rules", guide)
         self.assertIn(harmony_hid.LINUX_UDEV_RULE, guide)
+        self.assertIn(harmony_hid.LINUX_UDEV_RULE_FASTBOOT, guide)
         self.assertIn(harmony_hid.LINUX_UDEV_RULE_PLUGDEV, guide)   # the alternative without a desktop login
 
     def test_both_bundles_ship_it(self):

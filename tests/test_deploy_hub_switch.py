@@ -18,6 +18,7 @@ import io
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -34,7 +35,7 @@ FINISH = (REPO_DIR / "payload" / "scripts" / "finish_install.sh").read_text()
 REAL_RUN = subprocess.run
 # How the commands start that run for real; no other one may (the stop command kills by name)
 RUN_FOR_REAL = ("s='/", "[ -e /data/harmony/install_switch ]", "f=/data/harmony/finish_install.sh;",
-                "md5sum /data/", "mkdir -p /data/harmony/bin", "rm -f '/data/")
+                "md5sum /data/", "mkdir -p /data/harmony/bin", "rm -f '/data/", deploy_hub.END_TRIAL)
 # A mv that kills the whole switch once rename number $CUT is done
 CUT_MV = """#!/bin/sh
 /bin/mv "$@" || exit 1
@@ -153,8 +154,10 @@ class DeploySwitch(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, r.returncode, r.stdout.replace(str(self.root), ""), r.stderr)
         if cmd.startswith("cat /rom/etc/harmony/platform"):
             return reply("v4-time64\n")
-        answers = {"uname -m": "mips\n", "uname -r": "6.18.65-harmony\n", deploy_hub.df_cmd("/data/harmony"): self.df,
-                   "cat /proc/mtd 2>/dev/null": self.mtd}
+        answers = {"uname -m": "mips\n", "uname -r": "6.18.65-harmony\n", "cat /proc/mtd 2>/dev/null": self.mtd}
+        for folder in ("/data", "/data/harmony"):
+            if cmd == deploy_hub.df_cmd(folder):   # nothing for a folder that is not there
+                return reply(self.df if self.hub(folder).is_dir() else "")
         return reply("1 2 3" if cmd.startswith("pidof") else answers.get(cmd, ""))
 
     def fake_run(self, cmd, *_args, **_kwargs) -> subprocess.CompletedProcess[str]:
@@ -239,6 +242,19 @@ class DeploySwitch(unittest.TestCase):
         self.assertTrue(ok, out)
         self.assertEqual(self.scp, [])
 
+    def test_the_trial_of_an_update_ends_before_the_uploads(self):
+        """Its watcher would go back to the previous version while the services are stopped"""
+        trial = self.hub("/data/harmony/update_prev")
+        for name in ("list", "files/data/harmony/bin/hub_rf"):
+            self.write(trial / name, "")
+        self.assertTrue(self.deploy(dry_run=True)[0])
+        self.assertTrue((trial / "list").exists())
+        self.cut_scp = 1
+        self.assertFalse(self.deploy()[0])
+        self.assertFalse(trial.exists())
+        stop = next(i for i, c in enumerate(self.ssh) if "init.sh stop" in c)
+        self.assertEqual(self.ssh[stop + 1], deploy_hub.END_TRIAL)
+
     @on_each_hub
     def test_upload_cut(self, older):
         for n in (1, len(self.new) // 2, len(self.new)):   # the first, a middle and the last file
@@ -322,6 +338,14 @@ class DeploySwitch(unittest.TestCase):
         self.df = "330 10000"
         self.assert_deploys()
 
+    def test_no_room_for_a_first_deploy(self):
+        shutil.rmtree(self.hub("/data/harmony"))
+        self.df = "320 10000"
+        ok, out = self.deploy()
+        self.assertFalse(ok, out)
+        self.assertIn("320 KB are free", out)
+        self.assertEqual(self.scp, [])
+
     def test_room_unknown_is_not_checked(self):
         self.df = ""
         ok, out = self.deploy()
@@ -361,7 +385,7 @@ class DeploySwitch(unittest.TestCase):
 
     def test_file_that_cannot_be_renamed(self):
         """The services do not start on a mix; the Hub's restart finishes the switch"""
-        self.write(self.root / "stub" / "mv", '#!/bin/sh\ncase "$*" in *hub_rf*) exit 1 ;; esac\nexec /bin/mv "$@"\n', 0o755)
+        self.write(self.root / "stub" / "mv", '#!/bin/sh\ncase "$*" in *hub_rf*) echo "mv: hub_rf: no" >&2; exit 1 ;; esac\nexec /bin/mv "$@"\n', 0o755)
         ok, out = self.deploy()
         self.assertFalse(ok, out)
         self.assertIsNone(self.at_restart)
@@ -369,6 +393,7 @@ class DeploySwitch(unittest.TestCase):
         # while it still cannot be renamed, a new deploy stops before it touches anything
         ok, out = self.deploy()
         self.assertFalse(ok, out)
+        self.assertIn("mv: hub_rf: no", out)
         self.assertEqual((self.scp, any("init.sh stop" in c for c in self.ssh)), ([], False))
         self.assertEqual(self.start(), "new")
         self.assertEqual((self.installed(), self.leftovers()), ("new", []))

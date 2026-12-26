@@ -37,6 +37,7 @@
 #define TEST_DEVICE_STATE 1
 #include "../payload/source/device_state.c"
 #include <math.h>
+#include <sys/stat.h>
 
 int g_log_level = LOG_LVL_DEFAULT;
 
@@ -384,9 +385,11 @@ static void test_bt_link(void) {
     bt(A, 1, NULL, 160000, 1, 160000);
     bt(A, 0, "timeout", 161000, 1, 161000);
     CHECK(ent("2")->power == DS_P_OFF && ent("2")->available, "the Hub's attempt timed out: off at once");
+    CHECK(device_state_link(A) == 0, "its link is down (the link_up of a condition, 4.6c)");
     bt(A, 1, NULL, 162000, 1, 162000);
     bt(A, 0, "hub", 163000, 1, 163000);
     CHECK(ent("2")->power == DS_P_UNKNOWN && !ent("2")->available, "closed by the Hub itself: unknown, not available");
+    CHECK(device_state_link(A) == 0, "but the link is known to be down");
     bt(A, 1, NULL, 164000, 1, 164000);
     bt(A, 0, "host", 165000, 1, 165000);
     bt(A, 0, "failed", 166000, 1, 166000);
@@ -395,7 +398,11 @@ static void test_bt_link(void) {
     ds_tick_locked(175000);
     pthread_mutex_unlock(&g_lock);
     CHECK(ent("2")->power == DS_P_OFF, "and the host close before it still ends in off after 10 s");
+    bt(A, 1, NULL, 175500, 1, 175500);
+    CHECK(device_state_link(A) == 1 && device_state_link("00:1a:2b:3c:4d:5e") == 1 && device_state_link("00:11:22:33:44:55") == 0,
+          "up, in any spelling of the address, for a host of no state source too");
     bt(A, 1, NULL, 176000, 0, 176000);
+    CHECK(device_state_link(A) == -1, "hub_btstack not running: the link is unknown");
     CHECK(ent("2")->power == DS_P_UNKNOWN && !ent("2")->available, "hub_btstack not running: unknown");
     bt("00:11:22:33:44:55", 1, NULL, 177000, 1, 177000);
     CHECK(ent("2")->power == DS_P_UNKNOWN, "a host hub_btstack does not know: unknown");
@@ -452,6 +459,22 @@ static void test_probe(void) {
     ds_probe_result_locked(g, 1, 261000);
     ds_probe_result_locked(g, 0, 271000);
     CHECK(e->power == DS_P_ON, "failures not in a row never give off");
+    /* what the machine compares with its last power command: a round counts from its start */
+    device_view_t v;
+    CHECK((device_state_view("3", &v), v.power) == 1 && v.read_ms == 261000 && v.known_source && !v.link,
+          "on since the last success, not the failure after it");
+    g_round_ms = 279500;
+    ds_probe_result_locked(g, 0, 281500);
+    CHECK((device_state_view("3", &v), v.power) == 0 && v.read_ms == 271000,
+          "off since the first of the two failed rounds");
+    g_round_ms = 289500;
+    ds_probe_result_locked(g, 0, 291500);
+    CHECK((device_state_view("3", &v), v.power) == 0 && v.read_ms == 279500, "then since the round before the last one");
+    g_round_ms = 299500;
+    ds_probe_result_locked(g, 1, 301500);
+    CHECK((device_state_view("3", &v), v.power) == 1 && v.read_ms == 299500, "on since the start of its round");
+    g_round_ms = 0;
+    CHECK((device_state_view("99", &v), v.power) == -1 && v.shown_power == -1 && !v.known_source && !v.available, "a device without a state source: not known");
     ds_resolve_result_locked(g, -1, 0, 280000, 580000);
     CHECK(e->addr_ok && e->addr == htonl(0xC000020A), "a failed lookup keeps the last address");
     clear_log();
@@ -530,11 +553,13 @@ static void test_entries_and_events(void) {
     o = one("5", 300000, WALL);
     CHECK(cJSON_IsNull(cJSON_GetObjectItem(o, "volume")) && cJSON_IsNull(cJSON_GetObjectItem(o, "muted")) &&
           cJSON_IsNull(cJSON_GetObjectItem(o, "playing")) && cJSON_IsNull(cJSON_GetObjectItem(o, "app")) &&
-          cJSON_IsNull(cJSON_GetObjectItem(o, "level")) && cJSON_IsNull(cJSON_GetObjectItem(o, "title")) &&
+          cJSON_IsNull(cJSON_GetObjectItem(o, "level")) && cJSON_IsNull(cJSON_GetObjectItem(o, "color_temp")) &&
+          cJSON_IsNull(cJSON_GetObjectItem(o, "hue")) && cJSON_IsNull(cJSON_GetObjectItem(o, "mode")) &&
+          cJSON_IsNull(cJSON_GetObjectItem(o, "fan_mode")) && cJSON_IsNull(cJSON_GetObjectItem(o, "temperature")) && cJSON_IsNull(cJSON_GetObjectItem(o, "title")) &&
           cJSON_IsNull(cJSON_GetObjectItem(o, "artist")) && cJSON_IsNull(cJSON_GetObjectItem(o, "album")) &&
           cJSON_IsNull(cJSON_GetObjectItem(o, "elapsed")) && cJSON_IsNull(cJSON_GetObjectItem(o, "duration")) &&
           cJSON_GetNumberValue(cJSON_GetObjectItem(o, "since")) == WALL,
-          "ha entry: the ten display fields as null; since in Hub clock seconds");
+          "ha entry: the display fields as null; since in Hub clock seconds");
     cJSON_Delete(o);
     unsigned g = ent("3")->gen;
     ds_probe_result_locked(g, 1, 300500);
@@ -937,6 +962,55 @@ static void test_report_rules(void) {
     CHECK(ent("1")->rep.set == 0 && ent("1")->power == DS_P_UNKNOWN, "a device that leaves the ha source drops what was reported");
 }
 
+static void test_report_light_colour(void) {
+    printf("[-] 13.4 a light's white and colour\n");
+    reset_reporter();
+    load(DEVS4, 5990000);
+    take(5990000, WALL);
+#define LIGHT(fields) "[{\"device\": \"2\", \"available\": true, \"power\": \"on\", \"level\": 0.5" fields "}]"
+    CHECK(rep(300, 1, LIGHT(", \"color_temp\": 0.25"), 6000000) == 200 && strcmp(field_str("2", "color_temp"), "0.25") == 0 &&
+          strcmp(field_str("2", "hue"), "null") == 0, "a light in white: its hue is null");
+    const char *ev = take(6000000, WALL);
+    CHECK(strstr(ev, "\"color_temp\":0.25") && strstr(ev, "\"hue\":null"), "both are in the event (%s)", ev);
+    long long since = ent("2")->since_ms;
+    CHECK(rep(300, 2, LIGHT(", \"color_temp\": 0.25"), 6002000) == 200 && !ent("2")->dirty, "the same white: no event");
+    CHECK(rep(300, 3, LIGHT(", \"color_temp\": 0.5"), 6004000) == 200 && ent("2")->dirty, "another white: an event");
+    take(6004000, WALL);
+    CHECK(rep(300, 4, LIGHT(", \"color_temp\": null, \"hue\": 1"), 6006000) == 200 && ent("2")->dirty &&
+          strcmp(field_str("2", "color_temp"), "null") == 0 && strcmp(field_str("2", "hue"), "1") == 0, "in colour: its white is null");
+    take(6006000, WALL);
+    CHECK(rep(300, 5, LIGHT(", \"hue\": 0.3"), 6008000) == 200 && ent("2")->dirty && ent("2")->since_ms == since,
+          "another colour: an event, since stays");
+}
+
+static void test_report_climate(void) {
+    printf("[-] 13.4 a thermostat's mode, fan speed and room\n");
+    reset_reporter();
+    load(DEVS4, 6010000);
+    take(6010000, WALL);
+#define THERMOSTAT(fields) "[{\"device\": \"2\", \"available\": true, \"power\": \"on\", \"level\": 0.5" fields "}]"
+    CHECK(rep(300, 1, THERMOSTAT(", \"mode\": \"Heat/Cool\", \"fan_mode\": \"1234567890123456789012345678901\", \"temperature\": 21.3"), 6020000) == 200 &&
+          strcmp(field_str("2", "mode"), "Heat/Cool") == 0 && strcmp(field_str("2", "temperature"), "21.3") == 0 &&
+          strcmp(field_str("2", "fan_mode"), "1234567890123456789012345678901") == 0, "all three are kept (%s)", s_ans);
+    const char *ev = take(6020000, WALL);
+    CHECK(strstr(ev, "\"mode\":\"Heat/Cool\"") && strstr(ev, "\"temperature\":21.3"), "and in the event (%s)", ev);
+    long long since = ent("2")->since_ms;
+    CHECK(rep(300, 2, THERMOSTAT(", \"mode\": \"Cool\", \"fan_mode\": \"Low\", \"temperature\": 21.3"), 6022000) == 200 && ent("2")->dirty,
+          "another mode: an event");
+    take(6022000, WALL);
+    CHECK(rep(300, 3, THERMOSTAT(", \"mode\": \"Cool\", \"fan_mode\": \"Low\", \"temperature\": 21.3"), 6024000) == 200 && !ent("2")->dirty,
+          "the same again: none");
+    CHECK(rep(300, 4, THERMOSTAT(", \"mode\": \"Cool\", \"fan_mode\": \"High\", \"temperature\": 21.3"), 6026000) == 200 && ent("2")->dirty,
+          "another fan speed: an event");
+    take(6026000, WALL);
+    CHECK(rep(300, 5, THERMOSTAT(", \"mode\": \"Cool\", \"fan_mode\": \"High\", \"temperature\": -999"), 6028000) == 200 && ent("2")->dirty &&
+          ent("2")->since_ms == since, "another room temperature: an event, since stays");
+    take(6028000, WALL);
+    CHECK(rep(300, 6, THERMOSTAT(", \"mode\": null"), 6030000) == 200 && ent("2")->dirty && strcmp(field_str("2", "mode"), "null") == 0 &&
+          strcmp(field_str("2", "fan_mode"), "null") == 0 && strcmp(field_str("2", "temperature"), "null") == 0, "null or left out: not known");
+    take(6030000, WALL);
+}
+
 static void test_report_stale_before_tick(void) {
     printf("[-] 13.4 rule 3 also holds for a report that comes before the next tick\n");
     reset_reporter();
@@ -1142,6 +1216,15 @@ static void test_report_rejections(void) {
         { "\"available\": true, \"power\": \"on\", \"volume\": -0.01", "volume must be from 0 to 1, or null" },
         { "\"available\": true, \"power\": \"on\", \"volume\": \"0.5\"", "volume must be from 0 to 1, or null" },
         { "\"available\": true, \"power\": \"on\", \"level\": 1.5", "level must be from 0 to 1, or null" },
+        { "\"available\": true, \"power\": \"on\", \"color_temp\": 2700", "color_temp must be from 0 to 1, or null" },
+        { "\"available\": true, \"power\": \"on\", \"hue\": -0.1", "hue must be from 0 to 1, or null" },
+        { "\"available\": true, \"power\": \"on\", \"mode\": \"\"", "mode must be a string of 1 to 31 bytes, or null" },
+        { "\"available\": true, \"power\": \"on\", \"mode\": 1", "mode must be a string of 1 to 31 bytes, or null" },
+        { "\"available\": true, \"power\": \"on\", \"fan_mode\": \"12345678901234567890123456789012\"", "fan_mode must be a string of 1 to 31 bytes, or null" },
+        { "\"available\": true, \"power\": \"on\", \"fan_mode\": \"a\\nb\"", "fan_mode must be UTF-8 text without control characters" },
+        { "\"available\": true, \"power\": \"on\", \"temperature\": \"21\"", "temperature must be from -999 to 9999, or null" },
+        { "\"available\": true, \"power\": \"on\", \"temperature\": -999.1", "temperature must be from -999 to 9999, or null" },
+        { "\"available\": true, \"power\": \"on\", \"temperature\": 9999.1", "temperature must be from -999 to 9999, or null" },
         { "\"available\": true, \"power\": \"on\", \"muted\": \"yes\"", "muted must be true, false or null" },
         { "\"available\": true, \"power\": \"on\", \"playing\": \"stopped\"", "playing must be playing, paused, idle or null" },
         { "\"available\": true, \"power\": \"on\", \"app\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"", "app must be a string of at most 32 bytes, or null" },
@@ -1555,6 +1638,396 @@ static void test_plugin_reports(void) {
     ds_tick_locked(now + 4000 + DS_REPORT_STALE_MS);
     CHECK(find_entry("21")->power == DS_P_UNKNOWN && !find_entry("21")->available,
           "plugin device expires to unknown after 90 s");
+
+    /* the note for the plugins' events: whose own report is all that changed */
+    static const char *const words[] = { "on", "off" };
+    now += 10 * DS_REPORT_STALE_MS;
+    load("{\"devices\":[{\"id\":\"23\",\"plugin\":\"roku-ecp\",\"stateSource\":\"plugin\"}]}", now);
+    for (int i = 0; i < 2; i++) {
+        char body[200];
+        snprintf(body, sizeof(body), "{\"reporter\":\"roku-ecp\",\"session\":101,\"seq\":%d,"
+                 "\"states\":[{\"device\":\"23\",\"available\":true,\"power\":\"%s\"}]}", i + 1, words[i]);
+        r = cJSON_Parse(body);
+        CHECK(ds_report(r, DEVICE_STATE_SENDER_PLUGIN, now + i * 2000, &ans) == 200, "report %d", i + 1);
+        cJSON_Delete(ans);
+        cJSON_Delete(r);
+        take(now + i * 2000, WALL);
+        if (i == 0) CHECK(strstr(s_ev, "\"power\":\"on\"") && !strstr(s_ev, HUB_EVENT_NOTE),
+                          "the Hub's change and the report in one event: no note (%s)", s_ev);
+        else CHECK(strstr(s_ev, "\"power\":\"off\"") && strstr(s_ev, "\"" HUB_EVENT_NOTE "\":{\"own\":{\"23\":\"roku-ecp\"}}"),
+                   "only the report: the note names the plugin (%s)", s_ev);
+    }
+    ds_tick_locked(now + 2000 + DS_REPORT_STALE_MS);
+    take(now + 2000 + DS_REPORT_STALE_MS, WALL);
+    CHECK(strstr(s_ev, "unknown") && !strstr(s_ev, HUB_EVENT_NOTE), "90 s without a report: the Hub's change (%s)", s_ev);
+}
+
+/* 13.4 "commands": the state of single commands of a device (a room's lights behind one Home
+ * Assistant device), kept with the entry, listed with it and written for hub_rf */
+static int ncmd_all(void) {
+    int n = 0;
+    for (int i = 0; i < g_n; i++) n += g_ent[i].cmds ? g_ent[i].cmds->n : 0;
+    return n;
+}
+
+static const ds_cmd_t *cmd_of(const char *dev, const char *name) {
+    ds_entry_t *e = ent(dev);
+    for (int i = 0; e && e->cmds && i < e->cmds->n; i++)
+        if (strcmp(e->cmds->c[i].name, name) == 0) return &e->cmds->c[i];
+    return NULL;
+}
+static int cmd_power(const char *dev, const char *name) { const ds_cmd_t *c = cmd_of(dev, name); return c ? c->power : -1; }
+static int cmd_level(const char *dev, const char *name) { const ds_cmd_t *c = cmd_of(dev, name); return c ? c->level : -2; }
+
+static void test_report_commands(void) {
+    printf("[-] 13.4 commands: the state of single commands of a device\n");
+    reset_reporter();
+    load(DEVS4, 2000000);
+    int c = rep(1, 1, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": "
+                      "{\"Sufit 1\": \"on\", \"Sufit 2\": \"off\", \"Kinkiet\": {\"power\": \"on\", \"level\": 0.45},"
+                      " \"Lampa\": {\"power\": \"unknown\", \"level\": 0.5}}}]", 2000000);
+    CHECK(c == 200 && strstr(s_ans, "\"accepted\":1"), "a report with commands is accepted (%d %s)", c, s_ans);
+    CHECK(ncmd_all() == 4, "four command states kept (%d)", ncmd_all());
+    CHECK(cmd_power("1", "Sufit 1") == DS_P_ON && cmd_power("1", "Sufit 2") == DS_P_OFF, "on and off as strings");
+    CHECK(cmd_power("1", "Kinkiet") == DS_P_ON && cmd_level("1", "Kinkiet") == 45, "an object with power and level (45 %%)");
+    CHECK(cmd_power("1", "Lampa") == DS_P_UNKNOWN && cmd_level("1", "Lampa") == -1, "unknown keeps no level");
+    CHECK(g_cmd_dirty && ent("1")->dirty, "the state file and the next event are due");
+
+    cJSON *o = one("1", 2000000, WALL);
+    const cJSON *jc = cJSON_GetObjectItem(o, "commands");
+    const cJSON *jk = cJSON_GetObjectItem(jc, "Kinkiet");
+    CHECK(cJSON_IsObject(jc) && cJSON_GetArraySize(jc) == 4, "the entry lists them under commands");
+    CHECK(jk && strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(jk, "power")), "on") == 0 &&
+          fabs(cJSON_GetObjectItem(jk, "level")->valuedouble - 0.45) < 1e-9, "with power and level 0..1");
+    cJSON_Delete(o);
+    o = one("2", 2000000, WALL);
+    CHECK(!cJSON_GetObjectItem(o, "commands"), "a device without command states has no commands field");
+    cJSON_Delete(o);
+
+    char *text = ds_cmd_file_text_locked();
+    CHECK(text && strstr(text, "1\t2\t-1\tSufit 1\n") && strstr(text, "1\t1\t-1\tSufit 2\n") &&
+          strstr(text, "1\t2\t45\tKinkiet\n") && strstr(text, "1\t0\t-1\tLampa\n"),
+          "the state file: device, power code, level, name (%s)", text ? text : "(null)");
+    free(text);
+    g_cmd_dirty = 0;
+
+    c = rep(1, 2, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": "
+                  "{\"Sufit 1\": \"on\", \"Sufit 2\": \"off\", \"Kinkiet\": {\"power\": \"on\", \"level\": 0.45},"
+                  " \"Lampa\": {\"power\": \"unknown\"}}}]", 2001000);
+    CHECK(c == 200 && !g_cmd_dirty, "the same states again: nothing to write");
+    c = rep(1, 3, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": "
+                  "{\"Sufit 1\": \"off\", \"Sufit 2\": \"off\", \"Kinkiet\": {\"power\": \"on\", \"level\": 0.45},"
+                  " \"Lampa\": {\"power\": \"unknown\"}}}]", 2002000);
+    CHECK(c == 200 && g_cmd_dirty && cmd_power("1", "Sufit 1") == DS_P_OFF, "one light off: the file is due again");
+    c = rep(1, 4, "[{\"device\": \"1\", \"available\": false, \"power\": \"on\", \"commands\": {\"Sufit 1\": \"on\"}}]", 2003000);
+    CHECK(c == 200 && ncmd_all() == 1 && cmd_power("1", "Sufit 1") == DS_P_UNKNOWN,
+          "rule 1 and 2: the new list replaces the old, an unavailable device's commands are unknown");
+    c = rep(1, 5, "[{\"device\": \"2\", \"available\": true, \"power\": \"off\"}]", 2004000);
+    CHECK(c == 200 && ncmd_all() == 0, "a device left out loses its command states (%d)", ncmd_all());
+
+    /* a bad "commands" never rejects the entry: the bad names are left out and listed */
+    static const struct { const char *cmds; const char *err; const char *names; int kept; } bad[] = {
+        { "[1]", "commands must be an object", "\"commands\":[]", 0 },
+        { "{\"\": \"on\", \"G\": \"on\"}", "a command name must be 1 to 63 bytes", "\"commands\":[\"\"]", 1 },
+        { "{\"A\": \"dim\", \"G\": \"on\"}", "a command's power must be on, off or unknown", "\"commands\":[\"A\"]", 1 },
+        { "{\"A\": {\"level\": 0.5}, \"G\": \"on\"}", "a command's power must be on, off or unknown", "\"commands\":[\"A\"]", 1 },
+        { "{\"A\": {\"power\": \"on\", \"level\": 2}, \"G\": \"on\"}", "a command's level must be from 0 to 1", "\"commands\":[\"A\"]", 1 },
+        { "{\"G\": \"on\", \"g\": \"off\"}", "a command is named twice", "\"commands\":[\"g\"]", 1 },
+        { "{\"A\\u0001\": \"on\", \"G\": \"on\"}", "UTF-8 text without control characters", "\"commands\":[]", 1 },
+        { "{\"A\": \"dim\", \"B\": 1}", "a command's power must be on, off or unknown", "\"commands\":[\"A\",\"B\"]", 0 },
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        char states[512];
+        snprintf(states, sizeof(states), "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": %s},"
+                 " {\"device\": \"2\", \"available\": true, \"power\": \"on\", \"commands\": {\"B\": \"on\"}}]", bad[i].cmds);
+        c = rep(1, 10 + (long long)i, states, 2010000 + (long long)i * 1000);
+        CHECK(c == 200 && strstr(s_ans, "\"commands_dropped\":[{\"device\":\"1\"") && strstr(s_ans, bad[i].err) &&
+              strstr(s_ans, bad[i].names) && strstr(s_ans, "\"accepted\":2") && strstr(s_ans, "\"rejected\":[]") &&
+              ncmd_all() == 1 + bad[i].kept && (cmd_power("1", "G") == DS_P_ON) == bad[i].kept &&
+              ent("1")->power == DS_P_ON && cmd_power("2", "B") == DS_P_ON,
+              "%s: the entry applies without the bad names, which are listed (%s)", bad[i].cmds, s_ans);
+    }
+
+    char big[4096];
+    size_t len = (size_t)snprintf(big, sizeof(big), "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": {");
+    for (int i = 0; i < DS_CMD_PER_DEV + 1; i++)
+        len += (size_t)snprintf(big + len, sizeof(big) - len, "%s\"c%d\": \"on\"", i ? ", " : "", i);
+    snprintf(big + len, sizeof(big) - len, "}}]");
+    c = rep(1, 30, big, 2030000);
+    CHECK(c == 200 && strstr(s_ans, "more than 24") && strstr(s_ans, "\"commands\":[\"c24\"]") && ncmd_all() == 24,
+          "more than 24 commands: the first 24 are kept (%s)", s_ans);
+
+    /* names up to 63 bytes; a longer one is listed cut to 63, between characters */
+    char n63[64], n64[80], states[512];
+    memset(n63, 'n', 63);
+    n63[63] = '\0';
+    memset(n64, 'm', 62);
+    strcpy(n64 + 62, "\xC4\x85"); /* 62 + 2 bytes */
+    snprintf(states, sizeof(states), "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": "
+             "{\"%s\": \"on\", \"%s\": \"on\"}}]", n63, n64);
+    c = rep(1, 32, states, 2032000);
+    n64[62] = '\0';
+    char listed[96];
+    snprintf(listed, sizeof(listed), "\"commands\":[\"%s\"]", n64);
+    CHECK(c == 200 && ncmd_all() == 1 && cmd_power("1", n63) == DS_P_ON && strstr(s_ans, listed),
+          "a name of 63 bytes is kept, one of 64 is left out (%s)", s_ans);
+    c = rep(1, 33, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": null}]", 2033000);
+    CHECK(c == 200 && strstr(s_ans, "\"accepted\":1") && !strstr(s_ans, "commands_dropped") && ncmd_all() == 0,
+          "commands null: none, and nothing dropped (%s)", s_ans);
+    c = rep(1, 34, "[{\"device\": \"1\", \"available\": false, \"power\": \"on\", \"commands\": "
+                   "{\"Kinkiet\": {\"power\": \"on\", \"level\": 0.45}}}]", 2034000);
+    CHECK(c == 200 && cmd_power("1", "Kinkiet") == DS_P_UNKNOWN && cmd_level("1", "Kinkiet") == -1,
+          "an unavailable device's command has no level either");
+
+    /* a change of one command alone sends the event */
+    rep(1, 35, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": {\"Sufit 1\": \"on\"}}]", 2035000);
+    ent("1")->last_emit_ms = ent("2")->last_emit_ms = 0; /* kept from earlier cases' clocks */
+    pthread_mutex_lock(&g_lock);
+    cJSON_Delete(ds_take_event_locked(2037000, WALL));
+    cJSON *none = ds_take_event_locked(2039000, WALL);
+    pthread_mutex_unlock(&g_lock);
+    CHECK(!none, "everything sent: no event");
+    cJSON_Delete(none);
+    rep(1, 36, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": {\"Sufit 1\": \"off\"}}]", 2040000);
+    pthread_mutex_lock(&g_lock);
+    cJSON *ev = ds_take_event_locked(2042000, WALL);
+    pthread_mutex_unlock(&g_lock);
+    char *evt = ev ? cJSON_PrintUnformatted(ev) : NULL;
+    CHECK(evt && strstr(evt, "\"device\":\"1\"") && strstr(evt, "\"Sufit 1\":{\"power\":\"off\""),
+          "only a command changed: the event carries the device (%s)", evt ? evt : "(none)");
+    free(evt);
+    cJSON_Delete(ev);
+
+    /* a saved device list: the states stay with a device that keeps its source, go with one that
+     * leaves or changes it, and the file is due then */
+    rep(1, 37, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": {\"Sufit 1\": \"on\"}},"
+               " {\"device\": \"2\", \"available\": true, \"power\": \"on\", \"commands\": {\"B\": \"on\"}}]", 2043000);
+    g_cmd_dirty = 0;
+    load(DEVS4, 2044000);
+    CHECK(ncmd_all() == 2 && g_cmd_dirty, "a rebuild of the same list keeps them, and writes the file again (%d)", ncmd_all());
+    load("{\"devices\": [{\"id\": \"1\", \"stateSource\": \"ha\"}]}", 2045000);
+    CHECK(ncmd_all() == 1 && cmd_power("1", "Sufit 1") == DS_P_ON && g_cmd_dirty,
+          "device 2 removed: its commands go and the file is due");
+    text = ds_cmd_file_text_locked();
+    CHECK(text && strcmp(text, "1\t2\t-1\tSufit 1\n") == 0, "the file then has device 1 only (%s)", text ? text : "(null)");
+    free(text);
+    g_cmd_dirty = 0;
+    load("{\"devices\": [{\"id\": \"1\"}]}", 2046000);
+    CHECK(ncmd_all() == 0 && g_cmd_dirty, "a device without a state source any more: the same");
+    reset_reporter();
+    load(DEVS4, 2047000);
+
+    c = rep(1, 48, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": {\"Sufit 1\": \"on\"}}]", 2048000);
+    CHECK(c == 200 && ncmd_all() == 1, "one command state again");
+    g_cmd_dirty = 0;
+    ds_tick_locked(2048000 + DS_REPORT_STALE_MS);
+    CHECK(ncmd_all() == 0 && g_cmd_dirty, "90 s of silence: the command states go with the session");
+    g_cmd_dirty = 0;
+    reset_reporter();
+}
+
+/* The file hub_rf reads, written by the tick. The tick takes the monotonic clock, so the reports
+ * here carry it too (a made-up time would be 90 s old on a machine up for long enough). */
+static const char *file_text(const char *path) {
+    static char buf[512];
+    FILE *f = fopen(path, "r");
+    size_t n = f ? fread(buf, 1, sizeof(buf) - 1, f) : 0;
+    buf[n] = '\0';
+    if (f) fclose(f);
+    return buf;
+}
+
+static void test_command_file(void) {
+    printf("[-] 13.4 commands: the file for hub_rf\n");
+    char dir[] = "/tmp/test_cmd_state_XXXXXX", path[64], sub[80];
+    if (!mkdtemp(dir)) { CHECK(0, "mkdtemp"); return; }
+    snprintf(path, sizeof(path), "%s/state", dir);
+    reset_reporter();
+    load(DEVS4, mono_ms());
+    device_state_set_cmd_file(path);
+    rep(1, 1, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": {\"Kinkiet\": {\"power\": \"on\", \"level\": 0.45}}}]", mono_ms());
+    device_state_tick();
+    CHECK(strcmp(file_text(path), "1\t2\t45\tKinkiet\n") == 0 && !g_cmd_dirty, "the tick writes it and clears the flag (%s)", file_text(path));
+
+    /* a failed write is tried again at the next tick */
+    snprintf(sub, sizeof(sub), "%s/later/state", dir);
+    device_state_set_cmd_file(sub);
+    device_state_tick();
+    CHECK(g_cmd_dirty, "a write that failed leaves it due");
+    char later[80];
+    snprintf(later, sizeof(later), "%s/later", dir);
+    mkdir(later, 0755);
+    device_state_tick();
+    CHECK(strcmp(file_text(sub), "1\t2\t45\tKinkiet\n") == 0 && !g_cmd_dirty, "and the next tick writes it");
+
+    unlink(sub);
+    rmdir(later);
+    unlink(path);
+    rmdir(dir);
+    device_state_set_cmd_file(NULL);
+    g_cmd_dirty = 0;
+    reset_reporter();
+}
+
+static int s_changed;
+static void on_changed(void) { s_changed++; }
+static int view_is(const char *id, int power, const char *input) {
+    device_view_t v;
+    device_state_view(id, &v);
+    return v.power == power && strcmp(v.input, input) == 0;
+}
+
+/* The state as the activity machine reads it (docs/ACTIVITY_FSM_DESIGN.md 5.3): the rule itself is
+ * tested in test_state_rule.c, here that every way a value and a command come in feeds it */
+static void test_view(void) {
+    printf("[-] what the activity machine may use\n");
+    long long t = mono_ms();
+    device_view_t v;
+    reset_reporter();
+    load("{\"devices\": [{\"id\": \"20\", \"name\": \"TV\", \"stateSource\": \"ha\", \"inputs\": [{\"name\": \"HDMI 1\"}, {\"name\": \"HDMI 2\"}]},"
+         "{\"id\": \"21\", \"stateSource\": \"bt_link\", \"bdaddr\": \"00:11:22:33:44:55\"},"
+         "{\"id\": \"22\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"192.0.2.10\", \"port\": 8009}},"
+         "{\"id\": \"23\", \"stateSource\": \"ha\"}]}", t);
+    device_state_set_change_listener(on_changed);
+    s_changed = 0;
+    CHECK(rep(9100, 1, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 1\"},"
+                       "{\"device\": \"23\", \"available\": true, \"power\": \"on\"}]", t - 5000) == 200 && s_changed == 1,
+          "a report: the listener runs once");
+    CHECK(view_is("20", 1, "HDMI 1") && view_is("23", 1, ""), "its values are used");
+    unsigned seq = device_state_command("20", NULL, SR_CMD_INPUT, sr_input_key("HDMI 2"), 0);
+    CHECK(seq && view_is("20", 1, ""), "after an input command the input from before it is unknown");
+    device_state_view("20", &v);
+    CHECK(v.shown_power == 1 && strcmp(v.shown_input, "HDMI 1") == 0, "what the source shows stays readable");
+    cJSON *o = one("20", t, WALL);
+    CHECK(strcmp(cJSON_GetObjectItem(o, "input")->valuestring, "HDMI 1") == 0 &&
+          strcmp(cJSON_GetObjectItem(o, "power")->valuestring, "on") == 0, "the entry of the API and the events too");
+    cJSON_Delete(o);
+    s_changed = 0;
+    device_state_command_failed(seq);
+    CHECK(view_is("20", 1, "HDMI 1") && s_changed == 1, "the command did not go out: it counts again, the listener runs");
+    device_state_command("20", "23", SR_CMD_OFF, 0, 0);
+    CHECK(view_is("20", -1, "") && view_is("23", -1, ""),
+          "a power command of a Combined device through its HomeAssistant device: both are unknown");
+    long long cmd = ent("20")->rule.power.ms;
+    rep(9100, 2, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 1\"},"
+                 "{\"device\": \"23\", \"available\": true, \"power\": \"off\"}]", cmd + 2000);
+    device_state_view("20", &v);
+    CHECK(v.available, "the source sees the device, whatever counts of its state");
+    CHECK(v.power == -1 && !v.input[0] && v.shown_power == 1 && v.until_ms == cmd + STATE_RULE_ASIDE_MS,
+          "a report after it that contradicts it is set aside for its time");
+    CHECK(view_is("23", 0, ""), "one that agrees counts");
+    rep(9100, 3, "[{\"device\": \"23\", \"available\": true, \"power\": \"off\"},{\"device\": \"20\", \"available\": true, \"power\": \"off\"}]", cmd + 3000);
+    rep(9100, 4, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 1\"}]", cmd + 4000);
+    CHECK(view_is("20", 1, "HDMI 1"), "an off nobody read, then an on: it counts");
+    device_state_command("20", NULL, SR_CMD_OFF, 0, 0);
+    cmd = ent("20")->rule.power.ms;
+    pthread_mutex_lock(&g_lock);
+    ds_reload_locked(s_root, t);
+    pthread_mutex_unlock(&g_lock);
+    rep(9100, 5, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\"}]", cmd + 5000);
+    CHECK(view_is("20", -1, ""), "a save of devices.json forgets no command");
+    device_state_set_change_listener(NULL);
+
+    /* a device without a state source of its own, a toggle: neither what the Hub thinks it did nor what
+     * another device says is its state */
+    rep(9100, 6, "[{\"device\": \"23\", \"available\": true, \"power\": \"off\"}]", cmd + 6000);
+    device_state_command("98", "23", SR_CMD_TOGGLE, 0, 0);
+    device_state_command("98", NULL, SR_CMD_ON, 0, 0);
+    device_state_command("98", NULL, SR_CMD_TOGGLE, 0, 0);
+    rep(9100, 7, "[{\"device\": \"23\", \"available\": true, \"power\": \"on\"}]", cmd + 8000);
+    device_state_view("98", &v);
+    CHECK(view_is("23", 1, "") && v.power == -1 && v.shown_power == -1 && !v.known_source && !v.until_ms && !v.on_ms,
+          "a toggle device without a state source of its own has no state");
+
+    device_state_command("22", NULL, SR_CMD_OFF, 0, 0);
+    cmd = ent("22")->rule.power.ms;
+    unsigned g = ent("22")->gen;
+    ds_resolve_result_locked(g, 0, htonl(0xC000020A), cmd, cmd + 300000);
+    s_changed = 0;
+    device_state_set_change_listener(on_changed);
+    ds_probe_result_locked(g, 1, cmd + 1000);
+    CHECK(view_is("22", -1, "") && s_changed == 1, "a probe that still answers after a power off: set aside");
+    ds_probe_result_locked(g, 0, cmd + 11000);
+    ds_probe_result_locked(g, 0, cmd + 21000);
+    CHECK(view_is("22", 0, ""), "two failures: off");
+    ds_probe_result_locked(g, 1, cmd + 31000);
+    CHECK(view_is("22", 1, ""), "and on again");
+    device_state_command("22", NULL, SR_CMD_OFF, 0, 0);
+    cmd = ent("22")->rule.power.ms;
+    cJSON_SetNumberValue(cJSON_GetObjectItem(cJSON_GetObjectItem(cJSON_GetArrayItem(cJSON_GetObjectItem(s_root, "devices"), 2),
+                                                                 "stateProbe"), "port"), 8010);
+    pthread_mutex_lock(&g_lock);
+    ds_reload_locked(s_root, cmd);
+    pthread_mutex_unlock(&g_lock);
+    g = ent("22")->gen;
+    ds_resolve_result_locked(g, 0, htonl(0xC000020A), cmd, cmd + 300000);
+    ds_probe_result_locked(g, 1, cmd + 1000);
+    CHECK(ent("22")->power == DS_P_ON && view_is("22", -1, ""), "a new probe target: the command to the device still counts");
+
+    bt("00:11:22:33:44:55", 1, NULL, t - 60000, 1, t);
+    CHECK(view_is("21", 1, ""), "a Bluetooth link up: on");
+    device_state_command("21", NULL, SR_CMD_ON, 0, 0);
+    CHECK(view_is("21", 1, ""), "live: a wake key changes nothing");
+    device_state_command("21", NULL, SR_CMD_OFF, 0, 0);
+    CHECK(view_is("21", -1, ""), "still up after Sleep: set aside");
+    s_changed = 0;
+    bt("00:11:22:33:44:55", 0, "hub", t, 1, t);
+    CHECK(view_is("21", 0, "") && s_changed == 1, "closed by the Hub after a power off: off");
+    device_state_view("21", &v);
+    CHECK(v.shown_power == -1 && v.link, "which its source does not know");
+    bt("00:11:22:33:44:55", 1, NULL, t, 1, t);
+    device_state_command("21", NULL, SR_CMD_ON, 0, 0);
+    device_state_view("21", &v);
+    CHECK(v.on_ms == 0 && v.power_ms == ent("21")->rule.power.ms && v.power_ms && !v.power_late,
+          "a power on to a device that is on did not switch it on");
+    bt("00:11:22:33:44:55", 0, "host", t + 1000, 1, t + 1000);
+    s_changed = 0;
+    pthread_mutex_lock(&g_lock);
+    ds_tick_locked(t + 10900);
+    int early = s_changed;
+    ds_tick_locked(t + 11000);
+    pthread_mutex_unlock(&g_lock);
+    device_state_view("21", &v);
+    CHECK(!early && s_changed == 1 && v.shown_power == 0,
+          "closed by the host: off when the 10 s are over, and whoever waits for it is told then");
+    device_state_command("21", NULL, SR_CMD_OFF, 0, 0);
+    device_state_view("21", &v);
+    CHECK(v.on_ms == 0, "none after a power off");
+
+    /* the keys of a macro: a state between them is not older than the macro */
+    rep(9100, 16, "[{\"device\": \"20\", \"available\": true, \"power\": \"off\"}]", cmd + 200000);
+    unsigned first = device_state_command("20", NULL, SR_CMD_ON, 0, 0);
+    rep(9100, 17, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\"}]", cmd + 202000);
+    CHECK(first && device_state_command("20", NULL, SR_CMD_ON, 0, first) == 0 && view_is("20", 1, ""),
+          "a second power on of the same macro has no number and outdates nothing");
+    device_state_set_change_listener(NULL);
+    CHECK(device_state_command("99", NULL, SR_CMD_OFF, 0, 0) == 0 && device_state_command("99", NULL, SR_CMD_INPUT, 7, 0) == 0 &&
+          device_state_command("20", NULL, SR_CMD_NONE, 0, 0) == 0,
+          "a device without a state source, a command that switches nothing: no number");
+
+    /* the last power on of any device */
+    CHECK(device_state_last_on_ms() == ent("20")->rule.power.last_ms, "the last power on, the last key of a macro");
+    g_last_on.ms = 5;
+    CHECK(device_state_command("99", NULL, SR_CMD_OFF, 0, 0) == 0 && device_state_last_on_ms() == 5, "a power off is none");
+    rep(9100, 18, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\"}]", cmd + 300000);
+    device_state_command("20", NULL, SR_CMD_TOGGLE, 0, 0);
+    CHECK(device_state_last_on_ms() == 5, "nor a toggle of a device that is on");
+    seq = device_state_command("99", NULL, SR_CMD_TOGGLE, 0, 0);
+    CHECK(seq && device_state_last_on_ms() > 5, "a toggle of a device without a state source may be one");
+    device_state_command_failed(seq);
+    CHECK(device_state_last_on_ms() == 5, "not when it did not go out");
+    seq = device_state_command("99", NULL, SR_CMD_ON, 0, 0);
+    device_state_command("20", NULL, SR_CMD_ON, 0, 0);
+    g_last_on.ms_was = 5;
+    device_state_command_failed(seq);
+    CHECK(device_state_last_on_ms() > 5, "a later one is not forgotten then");
+    rep(9100, 19, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 1\"}]", cmd + 400000);
+    g_last_on.ms = 5;
+    device_state_command("20", NULL, SR_CMD_ON, 0, 0);
+    CHECK(device_state_last_on_ms() == 5, "a power on to a device that is on is none");
+    device_state_command("20", NULL, SR_CMD_INPUT, 7, 0);
+    device_state_view("20", &v);
+    CHECK(v.input_ms == ent("20")->rule.input.ms && v.input_ms && v.power_ms, "when the last commands went out");
 }
 
 int main(void) {
@@ -1578,14 +2051,19 @@ int main(void) {
     test_report_rejections();
     test_report_reload_race();
     test_reader_during_rebuild();
+    test_report_light_colour();
+    test_report_climate();
     test_report_stale_before_tick();
     test_report_long_ids();
     test_report_text();
     test_report_order_and_bounds();
     test_plugin_reports();
     test_report_media();
+    test_command_file();
     test_input_follow_list();
     test_input_dropped();
+    test_report_commands();
+    test_view();
     cJSON_Delete(s_root);
     if (s_fail) return 1;
     printf("[+] test_device_state: table, bt_link, probe, events, save checks and reports\n");

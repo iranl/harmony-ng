@@ -24,7 +24,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from fake_install_hub import Cancelled, Failed, debug, error, idle, send, step  # noqa: E402
 import fake_install_hub as hub  # noqa: E402
 
-SCENARIOS = ("ok", "update", "no_answer", "driver", "kernel6_fail", "interrupted", "unpaired")
+SCENARIOS = ("ok", "update", "no_answer", "driver", "kernel6_fail", "interrupted", "unpaired", "slow_backup")
 VERSION = "4.1.0"
 IP = "192.168.2.1"
 BACKUP = "/home/user/harmony-ng-backups/remote/remote_backup_20261218_101500.tar"
@@ -61,7 +61,7 @@ def root_and_backup():
 
 def switch():
     if not ask("switch", "The remote restarts on the Linux 6.18 system. Keep it charged and on its USB cable until it "
-               "is back (about 20 minutes with its backup). Continue?", "prompt.remote_switch", False):
+               "is back (10 to 40 minutes with its backup). Continue?", "prompt.remote_switch", False):
         raise Cancelled("switch")
     step("kernel6", "start", "Installing what the switch needs on the original kernel", "kernel6.remote_preparing")
     debug("tool", "$ deploy_remote.py --ip 192.168.2.1")
@@ -91,8 +91,37 @@ def deploy_verify(paired=True):
     return paired
 
 
-def play(scenario):
+def slow_backup(skip_file):
+    """A backup over a slow USB link, until it is skipped; there is no other one"""
+    detect_stock()
+    message = "Opening the remote (SSH access, backup of its original files)", "root.remote_rooting"
+    step("root", "start", *message)
+    debug("tool", "$ setup_remote.py --key /home/user/.ssh/harmony_owner_ed25519")
+    step("root", "progress", *message, speed={"up_kbps": 24, "down_kbps": 21, "slow": True})
+    send("log", level="warn", message="The USB link is slow (21 KB/s).")
+    step("root", "progress", *message, skippable=True)
+    done = 0
+    while not (skip_file and os.path.exists(skip_file)):
+        done += 21 * 1024
+        step("root", "progress", *message, skippable=True, done_bytes=done)
+        idle(1 if hub.DELAY else 0.05)
+    os.remove(skip_file)
+    if not hub.ask("tool_confirm", "confirm", "[!] This remote's original files (/data, /opt/luadraws, /etc) are backed "
+                   "up only now, before Harmony-NG changes them, and no backup on this computer can be told to be this "
+                   "remote's: without one there is no way back to them. Go on without a backup? [y/N]", None,
+                   default=False):
+        raise Cancelled("tool_confirm")
+    step("root", "progress", *message)
+    step("root", "done", f"Root SSH works at {IP}", "root.done", {"ip": IP})
+    step("backup", "skipped", "Skipped: no backup for a way back is on this computer", "backup.skipped_none")
+
+
+def play(scenario, skip_file=None):
     """(backup, paired) of a run that ends well"""
+    if scenario == "slow_backup":
+        slow_backup(skip_file)
+        switch()
+        return None, deploy_verify()
     if scenario in ("ok", "unpaired"):
         detect_stock()
         root_and_backup()
@@ -157,13 +186,15 @@ def main():
     parser.add_argument("--json", action="store_true", required=True)
     parser.add_argument("--usb-state", action="store_true")
     parser.add_argument("--scenario", choices=SCENARIOS, default=os.environ.get("FAKE_INSTALL_REMOTE_SCENARIO", "ok"))
+    parser.add_argument("--skip-file")
+    parser.add_argument("--no-backup", action="store_true")
     args = parser.parse_args()
     if args.usb_state:
         send("usb", hub=os.environ.get("FAKE_INSTALL_REMOTE_HUB") == "1")
         return 0
     print(f"fake install_remote: scenario {args.scenario}", file=sys.stderr)
     try:
-        backup, paired = play(args.scenario)
+        backup, paired = play(args.scenario, args.skip_file)
     except Failed as failed:
         step(hub.current, "failed", failed.error["message"], failed.error.get("key"), failed.error.get("params"))
         send("result", status="failed", error=failed.error)
@@ -178,7 +209,7 @@ def main():
              error=error("interrupted", "Interrupted.", "error.interrupted", *resume_hint()))
         return 2
     send("result", status="ok", remote={"address": IP, "version": VERSION, "paired": paired},
-         **({"backup": backup} if backup else {}))
+         **({"backup": backup} if backup else {}), **({"rollback": "none"} if args.scenario == "slow_backup" else {}))
     return 0
 
 

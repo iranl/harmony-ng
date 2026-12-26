@@ -401,6 +401,23 @@ describe('simulateTransition', () => {
     expect(deferred(plan)).toEqual([['start', '2999', 'Up', 250, 0, 100]]);
   });
 
+  it('has one entry without a time for an If step, and turns on the devices of its branches', () => {
+    const condition = {
+      type: 'If',
+      when: { deviceId: '1', is: 'on' },
+      then: [{ type: 'Command', deviceId: String(devices[0]!.id), command: 'Play' }],
+      else: [],
+    };
+    const to = activity({ startSequence: [condition, { type: 'Switched' }, condition] });
+    const plan = simulateTransition('-1', '1100', [to], devices);
+    expect(plan?.timeline.filter(({ kind }) => kind === 'if')).toMatchObject([
+      { phase: 'enter', delay: 0, hold: 0, start: plan?.switchedAt },
+    ]);
+    expect(plan?.deferred).toMatchObject([{ kind: 'if', at: plan?.switchedAt, delay: 0 }]);
+    expect(plan?.endAt).toBe(plan?.switchedAt);
+    expect(powered(plan)).toContainEqual(['power-on', String(devices[0]!.id)]);
+  });
+
   it('starts a deferred stop tail at the handover and ends at the last deferred step', () => {
     const plan = simulateTransition('1003', '1004', [movie, empty], devices);
     expect(rows(plan)).toEqual([
@@ -409,5 +426,27 @@ describe('simulateTransition', () => {
     ]);
     expect(deferred(plan)).toEqual([['stop', '2003', 'PowerToggle', 250, 0, 200]]);
     expect(totals(plan)).toEqual([1, 0, 450]);
+  });
+
+  it('knows the device’s own power steps, where a toggle in a sequence is sent again', () => {
+    const wake = { type: 'Command', deviceId: '9', command: 'Wake', on_fail: 'retry' };
+    const macroSteps = [{ type: 'command' as const, command: 'PowerToggle' }];
+    const box: Device = {
+      id: '9',
+      name: 'Box',
+      type: 'IR',
+      stateSource: 'probe',
+      commands: ['PowerToggle', { name: 'Wake', transport: 'macro', macroSteps }],
+      powerOnSequence: [wake],
+    };
+    const play = activity({ devices: ['9'], startSequence: [wake] });
+    const plan = simulateTransition('1004', '1100', [empty, play], [box]);
+    const rules = (plan?.timeline ?? []).flatMap((entry) =>
+      entry.kind === 'command' ? [[entry.phase, entry.rules]] : [],
+    );
+    expect(rules).toEqual([
+      ['power-on', ['retry']],
+      ['enter', undefined],
+    ]);
   });
 });

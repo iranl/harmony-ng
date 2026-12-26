@@ -105,21 +105,30 @@
   {/if}
   {#if deviceType}<p class="text">{t('plugins.device_type', { type: deviceType })}</p>{/if}
 
-  <SwitchRow
-    label={t('plugins.enabled')}
-    description={t('plugins.enabled_hint')}
-    checked={plugin.enabled}
-    disabled={busy}
-    onchange={(on) => lifecycle(on ? 'enable' : 'disable')}
-  />
+  {#snippet controls()}
+    <SwitchRow
+      label={t('plugins.enabled')}
+      description={t('plugins.enabled_hint')}
+      checked={plugin.enabled}
+      disabled={busy}
+      onchange={(on) => lifecycle(on ? 'enable' : 'disable')}
+    />
+  {/snippet}
 
-  {#snippet actions()}
+  {#snippet actions(nameId)}
     {#if plugin.running}
-      <Button size="small" variant="tonal" disabled={busy} onclick={() => lifecycle('stop')}>
+      <Button
+        context={nameId}
+        size="small"
+        variant="tonal"
+        disabled={busy}
+        onclick={() => lifecycle('stop')}
+      >
         {t('plugins.stop')}
       </Button>
     {:else}
       <Button
+        context={nameId}
         size="small"
         variant="tonal"
         disabled={busy || !plugin.enabled}
@@ -129,6 +138,7 @@
       </Button>
     {/if}
     <Button
+      context={nameId}
       size="small"
       variant="tonal"
       disabled={busy || !plugin.enabled}
@@ -137,6 +147,7 @@
       {t('plugins.restart')}
     </Button>
     <Button
+      context={nameId}
       size="small"
       variant="tonal"
       disabled={busy || !canInstall}
@@ -147,6 +158,7 @@
     </Button>
     {#if pairing}
       <Button
+        context={nameId}
         size="small"
         variant="tonal"
         disabled={busy || !plugin.enabled}
@@ -159,6 +171,7 @@
       <a class="link" href={deviceHref}>{t('plugins.add_device')}</a>
     {/if}
     <Button
+      context={nameId}
       size="small"
       variant="text"
       disabled={busy}

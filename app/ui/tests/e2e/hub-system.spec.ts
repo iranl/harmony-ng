@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type Request, type WebSocketRoute } from '@playwright/test';
 import { pendingPushEvent } from './support/rf-status.ts';
 import { expectSnackbarAbove, scrollToEnd } from './support/snackbar.ts';
@@ -251,6 +252,33 @@ test.describe('Software update', () => {
     await expect(page.getByText('Version 4.2.0 is available.')).toBeVisible();
   });
 
+  for (const { locale, width, see, hide } of [
+    { locale: 'en-US', width: 360, see: 'See updates', hide: 'Hide until the next version' },
+    { locale: 'en-US', width: 390, see: 'See updates', hide: 'Hide until the next version' },
+    {
+      locale: 'fr-FR',
+      width: 430,
+      see: 'Voir les mises à jour',
+      hide: 'Masquer jusqu’à la prochaine version',
+    },
+  ]) {
+    test.describe(`in ${locale}, at ${width} px`, () => {
+      test.use({ locale, viewport: { width, height: 740 } });
+
+      test('keeps the close button of the offer beside its action', async ({ page }) => {
+        const { hub } = await fakeHub(page);
+        hub.update = { ...hub.update, update_available: true, remote_version: '4.1.0' };
+        await page.goto('/');
+        await expect(page.getByRole('status').filter({ hasText: '4.1.0' })).toBeVisible();
+
+        const action = (await page.getByRole('button', { name: see }).boundingBox())!;
+        const close = (await page.getByRole('button', { name: hide }).boundingBox())!;
+        expect(close.x).toBeGreaterThanOrEqual(action.x + action.width);
+        expect(close.y + close.height / 2).toBeCloseTo(action.y + action.height / 2, 0);
+      });
+    });
+  }
+
   test('installs from the Updates screen, blocks the app through the restart and the lost connection, then says the new version', async ({
     page,
   }) => {
@@ -296,6 +324,52 @@ test.describe('Software update', () => {
     await expect(overlay).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Reload the app' })).toBeVisible();
   });
+});
+
+test.describe('An update the Hub went back from', () => {
+  for (const width of [390, 1280]) {
+    test(`says what happened, and lets it be tried again, at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const { hub } = await fakeHub(page);
+      hub.update = {
+        ...hub.update,
+        update_available: true,
+        remote_version: 'v4.1.0',
+        update_rolled_back: { version: '4.1.0', to: '4.0.0', reason: 'hub_rf' },
+      };
+      await page.goto('/');
+      const message = 'Version 4.1.0 did not work: back to 4.0.0.';
+      const banner = page.getByRole('status').filter({ hasText: message });
+      await expect(banner).toBeVisible();
+      await expect(page.getByText('Version 4.1.0 is available.')).toHaveCount(0);
+
+      await page.getByRole('button', { name: 'See updates' }).click();
+      const notice = page.getByRole('region', { name: message });
+      await expect(notice).toContainText('talks to the Harmony remotes did not work');
+      await expect(notice).toContainText('Pair again any Bluetooth device or remote');
+      await expect(page.getByRole('button', { name: 'Update all' })).toBeDisabled();
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect(violations).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+
+      await page.getByRole('button', { name: 'Hide until the next version' }).click();
+      await expect(banner).toHaveCount(0);
+      await page.reload();
+      await expect(notice).toBeVisible();
+      await expect(banner).toHaveCount(0);
+
+      const row = page.getByRole('list', { name: '1 · Hub' }).getByRole('listitem');
+      await expect(row).toContainText('4.0.0 → 4.1.0 · Did not work last time');
+      await row.getByRole('button', { name: 'Retry' }).click();
+      const confirm = page.getByRole('dialog', { name: 'Install the update?' });
+      await confirm.getByRole('button', { name: 'Install' }).click();
+      await expect(page.getByRole('alertdialog', { name: 'Updating the Hub' })).toBeVisible();
+      expect(hub.posts).toEqual([{ path: '/api/update-apply', body: {} }]);
+    });
+  }
 });
 
 test.describe('System page', () => {

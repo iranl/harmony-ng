@@ -30,6 +30,7 @@
   import DeleteDevice from './DeleteDevice.svelte';
   import DetailsSection from './DetailsSection.svelte';
   import {
+    anyRemoteSendsIr,
     CONTROL_PORTS,
     DELAY_MS,
     deviceForm,
@@ -39,6 +40,7 @@
     PRESS_REPEATS,
     type DeviceForm,
   } from './device-form';
+  import { hasStepRules } from '../../activities/step-rules';
   import PluginSettingsSection from './PluginSettingsSection.svelte';
   import PowerSection from './PowerSection.svelte';
   import StateSection from './StateSection.svelte';
@@ -53,7 +55,7 @@
    */
   interface Props extends ScreenProps {
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
-    hub?: Pick<HubStore, 'btStatus'> & Partial<Pick<HubStore, 'snapshot'>>;
+    hub?: Pick<HubStore, 'btStatus'> & Partial<Pick<HubStore, 'snapshot' | 'rfStatus'>>;
     http?: Pick<HubHttpClient, 'get' | 'post'>;
     snackbar?: Pick<SnackbarService, 'show'>;
   }
@@ -201,7 +203,12 @@
         onconvert={() => (converting = true)}
       />
 
-      <PowerSection device={base} bind:form inventory={inventory.devices ?? []} />
+      <PowerSection
+        device={base}
+        bind:form
+        inventory={inventory.devices ?? []}
+        rules={hasStepRules(hub)}
+      />
 
       <section aria-labelledby="ds-timing">
         <SectionLabel label={t('device_settings.timing')} id="ds-timing" />
@@ -215,8 +222,6 @@
               <Stepper
                 label={t('device_settings.press_repeats')}
                 hint={t('device_settings.press_repeats_hint')}
-                decrementLabel={t('device_settings.less')}
-                incrementLabel={t('device_settings.more')}
                 min={PRESS_REPEATS.min}
                 max={PRESS_REPEATS.max}
                 bind:value={form.pressMinRepeats}
@@ -265,6 +270,7 @@
                 hint={t('device_settings.port_hint')}
                 outputs={hub.snapshot?.hub.ir_outputs ?? 3}
                 options={portOptions}
+                remote={anyRemoteSendsIr(hub.rfStatus?.slots)}
                 value={form.controlPort}
                 onchange={(value) => form && (form.controlPort = value)}
               />
@@ -316,8 +322,6 @@
       <Stepper
         label={t(`device_settings.${key}`)}
         hint={t(`device_settings.${key}_hint`)}
-        decrementLabel={t('device_settings.less')}
-        incrementLabel={t('device_settings.more')}
         min={DELAY_MS.min}
         max={DELAY_MS.max}
         step={10}

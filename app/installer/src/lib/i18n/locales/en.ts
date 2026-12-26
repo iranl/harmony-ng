@@ -5,6 +5,9 @@
 
 const en = {
   start: {
+    repair: 'A Hub that no longer starts',
+    repair_hint:
+      'A Hub with USB recovery (U-Boot-NG): write its system again, over USB or, for a Hub Pro 2400, over the network.',
     title: 'What do you want to install?',
     intro:
       'Harmony-NG replaces the software of the Logitech Harmony Hub and of its screen remotes. The original files are saved and checked before Harmony-NG is installed.',
@@ -26,6 +29,9 @@ const en = {
     fresh: 'Second-hand Hub: start with no devices or activities',
     fresh_hint:
       'Leaves the previous owner’s Logitech setup out of Harmony-NG. Choose it before the first install: it cannot be undone from this app.',
+    uboot_ng: 'Also install USB recovery (U-Boot-NG)',
+    uboot_ng_hint:
+      'Adds a boot loader that lets a Hub that no longer starts be repaired over USB, with no serial cable. Harmony Hub only, not the Pro 2400. Optional: the Hub runs the same without it. With it, the Pair button held at power-on starts USB recovery instead of the factory reset.',
     stopped: 'The install was stopped.',
     network: 'Hubs on your network',
     searching: 'Looking for Hubs on your network…',
@@ -83,6 +89,7 @@ const en = {
     waited: '{elapsed} of at most {limit}',
   },
   run: {
+    title_recovery: 'Repairing the Hub',
     title: 'Installing Harmony-NG',
     writing: 'The Hub is being written: keep it plugged in.',
     stopping:
@@ -100,6 +107,8 @@ const en = {
       'The Linux 6.18 system is being written: keep the remote on its USB cable. This part is never cut short.',
     stopping_uncut:
       'Stopping once the Linux 6.18 system is written: keep the device plugged in until then.',
+    slow_link:
+      'The USB link is slow ({rate} KB/s): a backup can take an hour. Plug the cable into a port of the computer itself, not a hub, dock or monitor, or try another data cable.',
   },
   prompt: {
     submit: 'Continue',
@@ -126,6 +135,11 @@ const en = {
     confirm_uncut: 'Stop after this part',
   },
   done: {
+    recovery_title: 'The Hub is repaired',
+    recovery_hint:
+      'The Hub runs the Linux 6.18 system of this release, with its settings. A Hub whose install or rollback was cut short needs that tool run again. Its web UI can take a minute to answer.',
+    recovery_remote_title: 'The remote is repaired',
+    recovery_remote_hint: 'The remote runs Harmony-NG again, with its settings.',
     title: 'Harmony-NG is installed',
     address: 'Hub address',
     open_web_ui: 'Open the web UI',
@@ -144,6 +158,10 @@ const en = {
     unpaired_hint:
       'On the remote, open Settings > System > RF Pairing & Link > Start Pairing to Hub, then click Pair in the Hub’s web app (Settings > Remotes) within 30 seconds.',
     finish: 'Finish',
+    no_rollback:
+      'The backup was skipped: without one, there is no way back to Logitech’s firmware on this Hub.',
+    no_rollback_remote:
+      'A backup was skipped: without it, there is no way back to this remote’s original firmware.',
   },
   remote: {
     open: 'Install a remote',
@@ -158,7 +176,7 @@ const en = {
     root_hint:
       'A remote with its original firmware, once: gives this computer access to it and saves its original files.',
     kernel6_hint:
-      'The system the Harmony-NG interface runs on: about 20 minutes the first time, with the backup; updated with each new release.',
+      'The system the Harmony-NG interface runs on: 10 to 40 minutes the first time, with the backup; updated with each new release.',
     deploy_hint: 'The interface of the remote, updated with each new release.',
     next_remote:
       'Another remote: unplug this one, plug in the next and start again. With each new Harmony-NG release, install every remote again: the steps it already has are skipped.',
@@ -167,6 +185,26 @@ const en = {
     guide: 'Remote guide',
     start: 'Install on this remote',
     stopped: 'The install of the remote was stopped.',
+    plug_direct:
+      'Into a port of the computer itself: a hub, dock or monitor can make the backup very slow',
+  },
+  recovery: {
+    open: 'Repair',
+    title: 'Repair a Hub in USB recovery',
+    intro:
+      'For a Hub with USB recovery (U-Boot-NG) that no longer starts. The Linux 6.18 system of this release is written again; its settings, devices and activities stay.',
+    before: 'Before you start',
+    enter:
+      'Unplug the Hub. Hold Pair while you plug it into this computer with a USB data cable, until its light turns amber.',
+    auto: 'A Hub that keeps restarting by itself enters USB recovery on its own after seven tries: its light is amber. A Hub that hangs or was unplugged does not: use Pair.',
+    pro: 'A Hub Pro 2400 is repaired over the network: connect it to this network with Ethernet.',
+    remote:
+      'A screen remote with USB recovery is repaired over USB: connect it to this computer and hold OK and Mute while it starts, until its screen shows the fastboot band. A remote whose system does not start shows it by itself.',
+    steps: 'Steps',
+    kernel6_hint: 'The kernel and the root file system of this release.',
+    verify_hint: 'The Hub starts its system again.',
+    start: 'Repair this Hub',
+    stopped: 'The repair was stopped.',
   },
   failed: {
     title: 'The install stopped',
@@ -176,6 +214,34 @@ const en = {
     unsupported_version:
       'This installer is newer than this app. Use the app from the same Harmony-NG release.',
     no_result: 'The installer stopped without saying how the install ended.',
+  },
+  backup: {
+    skip: 'Skip the backup',
+    skip_hint_hub:
+      'Only for a Hub whose original firmware you already saved. The installer asks before it goes on without a backup.',
+    skip_hint_remote:
+      'The installer already keeps a complete backup of this remote’s system when it finds one on this computer. Without one, it asks before it goes on.',
+  },
+  diagnose: {
+    help: 'Something does not work?',
+    hint: 'Check the way to the Hub and the remote, without installing anything',
+    open: 'Diagnostics',
+    title: 'Diagnostics',
+    intro:
+      'Checks this computer, and the Hub and the remote it reaches. Nothing is installed or changed on them.',
+    computer: 'This computer',
+    hub: 'Hub',
+    remote: 'Remote',
+    status_ok: 'OK',
+    status_warn: 'Look at this',
+    status_fail: 'Problem',
+    running: 'Checking… A slow link can take a minute.',
+    again: 'Check again',
+    export: 'Export report',
+    file: 'harmony-ng-diagnostics.log',
+    saved: 'Report saved to {path}',
+    report_hint:
+      'The report holds these results and the debug log, with the log of the last install. It has no password, but names your Hubs and their network addresses: read it before you attach it to a public issue.',
   },
   hub: {
     address: 'Hub address for the next run: {address}',
@@ -214,7 +280,48 @@ const en = {
   // install_hub.py's and install_remote.py's texts, by their message keys (docs/INSTALL_HUB_EVENTS.md,
   // Translated texts).
   script: {
+    check: {
+      system: '{system}',
+      ssh_client: '{version}',
+      no_ssh_client: 'The OpenSSH client was not found ({missing})',
+      ssh_key: 'SSH key {name}',
+      no_ssh_key: 'No Harmony-NG SSH key on this computer: the first install makes one',
+      hub_no_usb: 'No Hub on USB',
+      hub_usb: 'Hub on USB',
+      hub_usb_ng: 'Hub on USB, with Harmony-NG',
+      hubs: 'On the network: {names}',
+      no_hubs: 'No Hub answered on the network',
+      remote_no_usb: 'No remote on USB',
+      remote_hid: 'Remote on USB, original firmware {version}',
+      remote_driver: 'Remote on USB, but this computer has no driver for its USB network',
+      remote_usb: 'Remote on USB, on its USB network',
+      remote_address:
+        'The USB network adapter has only the address {ip}, which does not reach the remote',
+      address: 'USB network adapter at {ip}',
+      ssh_silent: '{ip} does not answer on SSH (original firmware not opened yet, or restarting)',
+      ssh_key_changed: 'The SSH host key of {ip} changed since this computer last saw it',
+      ssh_timeout:
+        'The SSH login at {ip} got no answer in time: the device may be busy or restarting. Check again in a minute',
+      ssh_refused: 'root does not log in over SSH at {ip} with this computer’s key',
+      ssh: 'root logs in over SSH at {ip}',
+      kernel_version: 'Harmony-NG {version}, Linux {kernel}',
+      kernel: 'Linux {kernel}',
+      space: '{free} MB free in {folder}',
+      no_api: 'Harmony-NG’s services do not answer on the Hub',
+      channel_update: 'Update channel {channel}: {version} is available',
+      channel: 'Update channel {channel}: up to date',
+      plugins_stale: 'Plugins built for another platform, which do not start: {names}',
+      plugins: 'Plugins that fit this system: {count}',
+      no_speed: 'The speed test got no answer',
+      speed_slow:
+        'Slow USB link: {up} KB/s up, {down} KB/s down. Plug the cable into a port of the computer itself (not a hub, dock or monitor), or try another data cable',
+      speed: 'Link: {up} KB/s up, {down} KB/s down',
+    },
     detect: {
+      recovery_searching: 'Looking for a Hub in USB recovery, on USB and on the network',
+      recovery_usb: 'Found a Hub in USB recovery on USB ({version})',
+      recovery_udp: 'Found a Hub Pro 2400 in recovery at {address} ({version})',
+      recovery_remote: 'Found a remote in USB recovery on USB ({version})',
       looking: 'Looking for the Hub',
       ssh_system: 'The Hub at {ip} answers over SSH (Linux 6.18 system)',
       ssh_ng3: 'The Hub at {ip} answers over SSH (original kernel, Harmony-NG 3.x)',
@@ -264,12 +371,21 @@ const en = {
       skipped_none: 'Skipped: no backup to go back to is on this computer',
     },
     kernel6: {
+      recovery_writing: 'Writing the Linux 6.18 system of this release',
+      recovery_kernel: 'Writing the kernel',
+      recovery_root: 'Writing the root file system',
+      recovery_linux: 'Writing the kernel of the remote',
+      recovery_remote_done: 'The kernel of the remote is written',
+      recovery_done: 'The kernel and the root file system are written',
       kept: 'The Hub keeps its Linux 6.18 system',
       moved: 'The Hub runs the Linux 6.18 system (moved from {old} to {new})',
       switching: 'Switching to the Linux 6.18 system',
       updating: 'Updating the Linux 6.18 system',
       unchanged: 'The Hub already has this kernel and root file system',
       done: 'The Hub runs the Linux 6.18 system',
+      uboot_ng: 'The Hub runs the Linux 6.18 system, with USB recovery (U-Boot-NG)',
+      uboot_ng_refused:
+        'The Hub runs the Linux 6.18 system; USB recovery (U-Boot-NG) was not installed, nothing was written',
       remote_kept: 'The remote keeps its Linux 6.18 system',
       remote_preparing: 'Installing what the switch needs on the original kernel',
       remote_done: 'The remote runs the Linux 6.18 system',
@@ -280,6 +396,10 @@ const en = {
       done: 'Harmony-NG installed',
     },
     verify: {
+      recovery_starting: 'Starting the Hub',
+      recovery_done: 'The Hub started its system',
+      recovery_remote_starting: 'Starting the remote',
+      recovery_remote_done: 'The remote started its system',
       checking: 'Checking the services and the web UI',
       moved: 'The Hub moved from {old} to {new} after deployment',
       done: 'The services run and the web UI answers',
@@ -323,9 +443,19 @@ const en = {
       remote_driver:
         'Install the USB network driver for the remote now? Windows asks for administrator rights.',
       remote_switch:
-        'The remote restarts on the Linux 6.18 system. Keep it charged and on its USB cable until it is back (about 20 minutes with its backup). Continue?',
+        'The remote restarts on the Linux 6.18 system. Keep it charged and on its USB cable until it is back (10 to 40 minutes with its backup). Continue?',
     },
     error: {
+      recovery_not_found: 'No Hub in USB recovery was found within {limit} s.',
+      recovery_several: '{count} Hubs in USB recovery were found.',
+      recovery_images: 'The Linux 6.18 system of this release cannot be used: {detail}',
+      recovery_usb_access: 'The Hub in USB recovery cannot be opened: {detail}',
+      recovery_not_hub:
+        'The device in fastboot mode is not a Hub in USB recovery ({version}): nothing was written.',
+      recovery_device: 'The Hub in USB recovery stopped answering: {detail}',
+      recovery_write: 'Writing the {part} failed: {detail}',
+      recovery_no_start: 'The Hub did not start its system within {limit} s.',
+      recovery_remote_no_start: 'The remote did not start its system within {limit} s.',
       host_key_changed: 'The SSH host key of {ip} changed.',
       unknown_kernel: '{ip} runs kernel {release}: not a Harmony Hub.',
       no_address: 'No Hub address was given.',
@@ -384,6 +514,21 @@ const en = {
       remote_hub_on_usb: 'A Harmony Hub is on USB, not a remote.',
     },
     hint: {
+      recovery_not_found:
+        'Hold Pair while you plug in the Hub, until its light turns amber, then start again. A Hub Pro 2400 must be on this network over Ethernet.',
+      recovery_several: 'Connect only the Hub to repair, then start again.',
+      recovery_images: 'Use the installer of a complete Harmony-NG release.',
+      recovery_usb_access:
+        'On Linux, install the udev rule of the release (tools/udev/60-harmony.rules), plug the Hub in again, then start again.',
+      recovery_not_hub: 'Unplug other devices in fastboot mode, such as a phone, and start again.',
+      recovery_device:
+        'Keep the Hub plugged in: it stays in USB recovery until a system is written. Start again; if its light is off, hold Pair while you plug it in.',
+      recovery_write:
+        'Keep the Hub plugged in and start again: it stays in USB recovery until a system is written.',
+      recovery_no_start:
+        'If its light is amber, it is in USB recovery again: start again, and send the exported log if it happens again.',
+      recovery_remote_no_start:
+        'If it shows the logo with the fastboot band, it is in USB recovery again: start again, and send the exported log if it happens again.',
       host_key_changed:
         'Check that {ip} is your Hub, then run the install again and accept the new key.',
       check_address: 'Check the Hub’s address.',
@@ -416,6 +561,8 @@ const en = {
         'Run the install again: it checks the remote and skips the steps already done.',
       remote_driver:
         'Install the driver (Windows asks for administrator rights), then run the install again.',
+      remote_driver_manual:
+        'Windows could not install the remote’s USB network driver by itself. In Device Manager, right-click the remote (a USB serial device or COM port, or a device with a warning sign), then Update driver > Browse my computer for drivers > Let me pick from a list of available drivers on my computer > Network adapters > Microsoft > Remote NDIS Compatible Device, and confirm. When the list has no Network adapters, use Have Disk and open C:\\Windows\\INF\\netrndis.inf. Then run the install again.',
       remote_no_ssh:
         'Run the install on the computer that opened this remote: it has the remote’s SSH key.',
       remote_address_windows:

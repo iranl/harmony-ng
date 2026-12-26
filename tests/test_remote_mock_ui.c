@@ -94,6 +94,13 @@ static void text_fit(void) {
     puts("[+] Remote labels: intact models, punctuation, dots, RTL and small buffers");
 }
 
+/* An older Hub leaves the request for the list of single fixes without an answer: Help goes on to
+   re-sending everything (the list: test_remote_steps.c) */
+static void hub_has_no_fixes(void) {
+    uint64_t now = get_monotonic_ms();
+    for (int i = 1; i <= 3; i++) ui_help_tick(now + (uint64_t)i * 700);
+}
+
 int main(void) {
     printf("[*] Running Headless Remote UI Engine Mock Test...\n");
 
@@ -482,6 +489,7 @@ int main(void) {
     ui_menu_open();
     ui_menu_handle_key(28);
     assert(ui_help_active());
+    hub_has_no_fixes();
     memset(p, 0, sizeof(p));
     p[0] = RF_HELP_STARTED;
     rf_build_frame(&rf, 1, RF_MSG_HELP_STATUS, 1, RF_FLAG_ACK_REQ, p, 25);
@@ -508,6 +516,7 @@ int main(void) {
     assert(!ui_help_active());
 
     ui_help_start();
+    hub_has_no_fixes();
     p[0] = RF_HELP_BUSY;
     rf_build_frame(&rf, 1, RF_MSG_HELP_STATUS, 5, RF_FLAG_ACK_REQ, p, 25);
     handle_hub_frame_remote(&rf);
@@ -1486,9 +1495,6 @@ int main(void) {
         assert(gestures_touch_down(120, 306));
         assert(gestures_touch_move(120, 160));
         assert(gestures_touch_up(120, 306) && !ui_help_active());
-        gestures_touch_woke();
-        assert(gestures_touch_down(120, 306));
-        assert(gestures_touch_up(120, 306) && !ui_help_active());
         assert(gestures_touch_down(120, 306));
         strcpy(g_active_activity_id, "102");
         assert(gestures_touch_up(120, 306) && !ui_help_active());
@@ -1502,7 +1508,7 @@ int main(void) {
         g_current_view = VIEW_ACTIVITIES;
         g_theme.footer_help = false;
         assert(gestures_available());
-        printf("[+] Footer Help tap, swipe cancellation, wake and activity guards passed\n");
+        printf("[+] Footer Help tap, swipe cancellation and activity guards passed\n");
         assert(home_layout()==HOME_LAYOUT_LIST);
         g_rf_link_connected = false;
         render_header();

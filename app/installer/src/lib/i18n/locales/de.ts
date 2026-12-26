@@ -2,6 +2,9 @@ import type { InstallerCatalog } from './en';
 
 const de: InstallerCatalog = {
   start: {
+    repair: 'Ein Hub, der nicht mehr startet',
+    repair_hint:
+      'Ein Hub mit USB-Wiederherstellung (U-Boot-NG): sein System neu schreiben, über USB oder, bei einem Hub Pro 2400, über das Netzwerk.',
     title: 'Was möchten Sie installieren?',
     intro:
       'Harmony-NG ersetzt die Software des Logitech Harmony Hub und seiner Fernbedienungen mit Bildschirm. Die Originaldateien werden gesichert und geprüft, bevor Harmony-NG installiert wird.',
@@ -23,6 +26,9 @@ const de: InstallerCatalog = {
     fresh: 'Gebrauchter Hub: ohne Geräte und Aktivitäten beginnen',
     fresh_hint:
       'Lässt die Logitech-Einrichtung des Vorbesitzers aus Harmony-NG heraus. Vor der ersten Installation wählen: in dieser App nicht rückgängig zu machen.',
+    uboot_ng: 'Auch USB-Wiederherstellung installieren (U-Boot-NG)',
+    uboot_ng_hint:
+      'Fügt einen Bootloader hinzu, mit dem ein Hub, der nicht mehr startet, über USB repariert werden kann, ohne serielles Kabel. Nur Harmony Hub, nicht der Pro 2400. Optional: Der Hub läuft auch ohne ihn genauso. Damit startet die beim Einschalten gehaltene Pair-Taste die USB-Wiederherstellung statt des Zurücksetzens auf Werkseinstellungen.',
     stopped: 'Die Installation wurde angehalten.',
     network: 'Hubs in Ihrem Netzwerk',
     searching: 'Hubs in Ihrem Netzwerk werden gesucht…',
@@ -81,6 +87,7 @@ const de: InstallerCatalog = {
     waited: '{elapsed} von höchstens {limit}',
   },
   run: {
+    title_recovery: 'Der Hub wird repariert',
     title: 'Harmony-NG wird installiert',
     writing: 'Der Hub wird beschrieben: Lassen Sie ihn eingesteckt.',
     stopping:
@@ -98,6 +105,8 @@ const de: InstallerCatalog = {
       'Das Linux-6.18-System wird geschrieben: Lassen Sie die Fernbedienung am USB-Kabel. Dieser Teil wird nie abgebrochen.',
     stopping_uncut:
       'Wird beendet, sobald das Linux-6.18-System geschrieben ist: Lassen Sie das Gerät bis dahin eingesteckt.',
+    slow_link:
+      'Die USB-Verbindung ist langsam ({rate} KB/s): Eine Sicherung kann eine Stunde dauern. Stecken Sie das Kabel direkt in einen Anschluss des Computers, nicht in einen Hub, ein Dock oder einen Monitor, oder probieren Sie ein anderes Datenkabel.',
   },
   prompt: {
     submit: 'Weiter',
@@ -124,6 +133,11 @@ const de: InstallerCatalog = {
     confirm_uncut: 'Nach diesem Teil beenden',
   },
   done: {
+    recovery_title: 'Der Hub ist repariert',
+    recovery_hint:
+      'Der Hub läuft mit dem Linux-6.18-System dieser Version, mit seinen Einstellungen. Bei einem Hub, dessen Installation oder Rückkehr abgebrochen wurde, muss dieses Werkzeug erneut laufen. Seine Weboberfläche kann eine Minute brauchen, bis sie antwortet.',
+    recovery_remote_title: 'Die Fernbedienung ist repariert',
+    recovery_remote_hint: 'Die Fernbedienung läuft wieder mit Harmony-NG, mit ihren Einstellungen.',
     title: 'Harmony-NG ist installiert',
     address: 'Adresse des Hub',
     open_web_ui: 'Weboberfläche öffnen',
@@ -144,6 +158,10 @@ const de: InstallerCatalog = {
     unpaired_hint:
       'Öffnen Sie auf der Fernbedienung Settings > System > RF Pairing & Link > Start Pairing to Hub und klicken Sie dann innerhalb von 30 Sekunden in der Web-App des Hub auf Koppeln (Einstellungen > Fernbedienungen).',
     finish: 'Fertig',
+    no_rollback:
+      'Die Sicherung wurde übersprungen: Ohne sie gibt es auf diesem Hub keinen Weg zurück zur Firmware von Logitech.',
+    no_rollback_remote:
+      'Eine Sicherung wurde übersprungen: Ohne sie gibt es keinen Weg zurück zur Originalfirmware dieser Fernbedienung.',
   },
   remote: {
     open: 'Fernbedienung installieren',
@@ -158,7 +176,7 @@ const de: InstallerCatalog = {
     root_hint:
       'Eine Fernbedienung mit Original-Firmware, einmal: gibt diesem Computer Zugriff und sichert ihre Originaldateien.',
     kernel6_hint:
-      'Das System, auf dem die Harmony-NG-Oberfläche läuft: beim ersten Mal etwa 20 Minuten mit der Sicherung; mit jeder neuen Version aktualisiert.',
+      'Das System, auf dem die Harmony-NG-Oberfläche läuft: beim ersten Mal 10 bis 40 Minuten mit der Sicherung; mit jeder neuen Version aktualisiert.',
     deploy_hint: 'Die Oberfläche der Fernbedienung, mit jeder neuen Version aktualisiert.',
     next_remote:
       'Eine weitere Fernbedienung: diese abstecken, die nächste anstecken und erneut starten. Installieren Sie mit jeder neuen Harmony-NG-Version jede Fernbedienung erneut: Schritte, die sie schon hat, werden übersprungen.',
@@ -167,6 +185,26 @@ const de: InstallerCatalog = {
     guide: 'Anleitung für Fernbedienungen',
     start: 'Auf dieser Fernbedienung installieren',
     stopped: 'Die Installation der Fernbedienung wurde angehalten.',
+    plug_direct:
+      'Direkt in einen Anschluss des Computers: Ein Hub, Dock oder Monitor kann die Sicherung stark verlangsamen',
+  },
+  recovery: {
+    open: 'Reparieren',
+    title: 'Einen Hub in der USB-Wiederherstellung reparieren',
+    intro:
+      'Für einen Hub mit USB-Wiederherstellung (U-Boot-NG), der nicht mehr startet. Das Linux-6.18-System dieses Releases wird neu geschrieben; Einstellungen, Geräte und Aktivitäten bleiben erhalten.',
+    before: 'Bevor Sie beginnen',
+    enter:
+      'Trennen Sie den Hub. Halten Sie Pair gedrückt, während Sie ihn mit einem USB-Datenkabel an diesen Computer anschließen, bis seine Leuchte gelb wird.',
+    auto: 'Ein Hub, der sich immer wieder selbst neu startet, wechselt nach sieben Versuchen von selbst in die USB-Wiederherstellung: Seine Leuchte ist gelb. Ein Hub, der hängt oder vom Strom getrennt wurde, nicht: Verwenden Sie Pair.',
+    pro: 'Ein Hub Pro 2400 wird über das Netzwerk repariert: verbinden Sie ihn per Ethernet mit diesem Netzwerk.',
+    remote:
+      'Eine Bildschirm-Fernbedienung mit USB-Wiederherstellung wird über USB repariert: Schließen Sie sie an diesen Computer an und halten Sie beim Start OK und Stumm gedrückt, bis ihr Bildschirm das Fastboot-Band zeigt. Eine Fernbedienung, deren System nicht startet, zeigt es von selbst.',
+    steps: 'Schritte',
+    kernel6_hint: 'Der Kernel und das Root-Dateisystem dieses Releases.',
+    verify_hint: 'Der Hub startet sein System neu.',
+    start: 'Diesen Hub reparieren',
+    stopped: 'Die Reparatur wurde abgebrochen.',
   },
   failed: {
     title: 'Die Installation wurde angehalten',
@@ -176,6 +214,34 @@ const de: InstallerCatalog = {
     unsupported_version:
       'Dieser Installer ist neuer als diese App. Verwenden Sie die App aus demselben Harmony-NG-Release.',
     no_result: 'Der Installer wurde beendet, ohne zu melden, wie die Installation ausging.',
+  },
+  backup: {
+    skip: 'Sicherung überspringen',
+    skip_hint_hub:
+      'Nur für einen Hub, dessen Originalfirmware Sie schon gesichert haben. Das Installationsprogramm fragt nach, bevor es ohne Sicherung weitermacht.',
+    skip_hint_remote:
+      'Eine vollständige Sicherung des Systems dieser Fernbedienung auf diesem Computer wird ohnehin weiterverwendet. Gibt es keine, fragt das Installationsprogramm nach, bevor es weitermacht.',
+  },
+  diagnose: {
+    help: 'Etwas funktioniert nicht?',
+    hint: 'Die Verbindung zum Hub und zur Fernbedienung prüfen, ohne etwas zu installieren',
+    open: 'Diagnose',
+    title: 'Diagnose',
+    intro:
+      'Prüft diesen Computer sowie den Hub und die Fernbedienung, die er erreicht. Auf ihnen wird nichts installiert oder geändert.',
+    computer: 'Dieser Computer',
+    hub: 'Hub',
+    remote: 'Fernbedienung',
+    status_ok: 'OK',
+    status_warn: 'Beachten',
+    status_fail: 'Problem',
+    running: 'Prüfung läuft … Bei einer langsamen Verbindung kann das eine Minute dauern.',
+    again: 'Erneut prüfen',
+    export: 'Bericht exportieren',
+    file: 'harmony-ng-diagnostics.log',
+    saved: 'Bericht gespeichert unter {path}',
+    report_hint:
+      'Der Bericht enthält diese Ergebnisse und das Debug-Protokoll, auch das der letzten Installation. Er enthält kein Passwort, nennt aber Ihre Hubs und deren Netzwerkadressen: Lesen Sie ihn, bevor Sie ihn an ein öffentliches Issue anhängen.',
   },
   hub: {
     address: 'Hub-Adresse für den nächsten Lauf: {address}',
@@ -213,7 +279,54 @@ const de: InstallerCatalog = {
     unknown: 'Etwas ist schiefgelaufen: {detail}',
   },
   script: {
+    check: {
+      system: '{system}',
+      ssh_client: '{version}',
+      no_ssh_client: 'Der OpenSSH-Client wurde nicht gefunden ({missing})',
+      ssh_key: 'SSH-Schlüssel {name}',
+      no_ssh_key:
+        'Kein SSH-Schlüssel von Harmony-NG auf diesem Computer: Die erste Installation legt einen an',
+      hub_no_usb: 'Kein Hub an USB',
+      hub_usb: 'Hub an USB',
+      hub_usb_ng: 'Hub an USB, mit Harmony-NG',
+      hubs: 'Im Netzwerk: {names}',
+      no_hubs: 'Kein Hub hat im Netzwerk geantwortet',
+      remote_no_usb: 'Keine Fernbedienung an USB',
+      remote_hid: 'Fernbedienung an USB, Originalfirmware {version}',
+      remote_driver:
+        'Fernbedienung an USB, aber diesem Computer fehlt der Treiber für ihr USB-Netzwerk',
+      remote_usb: 'Fernbedienung an USB, in ihrem USB-Netzwerk',
+      remote_address:
+        'Der USB-Netzwerkadapter hat nur die Adresse {ip}, mit der die Fernbedienung nicht erreichbar ist',
+      address: 'USB-Netzwerkadapter mit der Adresse {ip}',
+      ssh_silent:
+        '{ip} antwortet nicht über SSH (Originalfirmware noch nicht geöffnet, oder Neustart)',
+      ssh_key_changed:
+        'Der SSH-Hostschlüssel von {ip} hat sich geändert, seit dieser Computer ihn zuletzt gesehen hat',
+      ssh_timeout:
+        'Die SSH-Anmeldung bei {ip} wurde nicht rechtzeitig beantwortet: Das Gerät ist vielleicht beschäftigt oder startet neu. In einer Minute erneut prüfen',
+      ssh_refused:
+        'root kann sich mit dem Schlüssel dieses Computers nicht über SSH bei {ip} anmelden',
+      ssh: 'root meldet sich über SSH bei {ip} an',
+      kernel_version: 'Harmony-NG {version}, Linux {kernel}',
+      kernel: 'Linux {kernel}',
+      space: '{free} MB frei in {folder}',
+      no_api: 'Die Dienste von Harmony-NG antworten auf dem Hub nicht',
+      channel_update: 'Update-Kanal {channel}: {version} ist verfügbar',
+      channel: 'Update-Kanal {channel}: auf dem neuesten Stand',
+      plugins_stale: 'Plugins für eine andere Plattform, die nicht starten: {names}',
+      plugins: 'Plugins, die zu diesem System passen: {count}',
+      no_speed: 'Der Geschwindigkeitstest bekam keine Antwort',
+      speed_slow:
+        'Langsame USB-Verbindung: {up} KB/s hin, {down} KB/s zurück. Stecken Sie das Kabel direkt in einen Anschluss des Computers (nicht in einen Hub, ein Dock oder einen Monitor) oder probieren Sie ein anderes Datenkabel',
+      speed: 'Verbindung: {up} KB/s hin, {down} KB/s zurück',
+    },
     detect: {
+      recovery_searching:
+        'Suche nach einem Hub in der USB-Wiederherstellung, über USB und im Netzwerk',
+      recovery_usb: 'Hub in der USB-Wiederherstellung über USB gefunden ({version})',
+      recovery_udp: 'Hub Pro 2400 in der Wiederherstellung unter {address} gefunden ({version})',
+      recovery_remote: 'Fernbedienung in USB-Wiederherstellung über USB gefunden ({version})',
       looking: 'Hub wird gesucht',
       ssh_system: 'Der Hub unter {ip} antwortet per SSH (Linux-6.18-System)',
       ssh_ng3: 'Der Hub unter {ip} antwortet per SSH (Original-Kernel, Harmony-NG 3.x)',
@@ -265,12 +378,21 @@ const de: InstallerCatalog = {
       skipped_none: 'Übersprungen: Auf diesem Computer gibt es keine Sicherung, um zurückzukehren',
     },
     kernel6: {
+      recovery_writing: 'Das Linux-6.18-System dieses Releases wird geschrieben',
+      recovery_kernel: 'Der Kernel wird geschrieben',
+      recovery_root: 'Das Root-Dateisystem wird geschrieben',
+      recovery_linux: 'Kernel der Fernbedienung wird geschrieben',
+      recovery_remote_done: 'Der Kernel der Fernbedienung ist geschrieben',
+      recovery_done: 'Kernel und Root-Dateisystem sind geschrieben',
       kept: 'Der Hub behält sein Linux-6.18-System',
       moved: 'Auf dem Hub läuft das Linux-6.18-System (von {old} nach {new} gewechselt)',
       switching: 'Wechsel zum Linux-6.18-System',
       updating: 'Das Linux-6.18-System wird aktualisiert',
       unchanged: 'Der Hub hat diesen Kernel und dieses Root-Dateisystem bereits',
       done: 'Der Hub läuft mit dem Linux-6.18-System',
+      uboot_ng: 'Der Hub läuft mit dem Linux-6.18-System, mit USB-Wiederherstellung (U-Boot-NG)',
+      uboot_ng_refused:
+        'Der Hub läuft mit dem Linux-6.18-System; die USB-Wiederherstellung (U-Boot-NG) wurde nicht installiert, es wurde nichts geschrieben',
       remote_kept: 'Die Fernbedienung behält ihr Linux-6.18-System',
       remote_preparing: 'Was der Wechsel braucht, wird auf dem Original-Kernel installiert',
       remote_done: 'Auf der Fernbedienung läuft das Linux-6.18-System',
@@ -281,6 +403,10 @@ const de: InstallerCatalog = {
       done: 'Harmony-NG installiert',
     },
     verify: {
+      recovery_starting: 'Der Hub wird gestartet',
+      recovery_done: 'Der Hub hat sein System gestartet',
+      recovery_remote_starting: 'Fernbedienung wird gestartet',
+      recovery_remote_done: 'Die Fernbedienung hat ihr System gestartet',
       checking: 'Dienste und Weboberfläche werden geprüft',
       moved: 'Der Hub ist nach der Installation von {old} nach {new} gewechselt',
       done: 'Die Dienste laufen und die Weboberfläche antwortet',
@@ -326,9 +452,22 @@ const de: InstallerCatalog = {
       remote_driver:
         'Den USB-Netzwerktreiber für die Fernbedienung jetzt installieren? Windows fragt nach Administratorrechten.',
       remote_switch:
-        'Die Fernbedienung startet mit dem Linux-6.18-System neu. Lassen Sie sie geladen und am USB-Kabel, bis sie zurück ist (etwa 20 Minuten mit ihrer Sicherung). Fortfahren?',
+        'Die Fernbedienung startet mit dem Linux-6.18-System neu. Lassen Sie sie geladen und am USB-Kabel, bis sie zurück ist (10 bis 40 Minuten mit ihrer Sicherung). Fortfahren?',
     },
     error: {
+      recovery_not_found:
+        'Innerhalb von {limit} s wurde kein Hub in der USB-Wiederherstellung gefunden.',
+      recovery_several: 'Es wurden {count} Hubs in der USB-Wiederherstellung gefunden.',
+      recovery_images: 'Das Linux-6.18-System dieses Releases ist nicht verwendbar: {detail}',
+      recovery_usb_access:
+        'Der Hub in der USB-Wiederherstellung kann nicht geöffnet werden: {detail}',
+      recovery_not_hub:
+        'Das Gerät im Fastboot-Modus ist kein Hub in der USB-Wiederherstellung ({version}): Es wurde nichts geschrieben.',
+      recovery_device: 'Der Hub in der USB-Wiederherstellung antwortet nicht mehr: {detail}',
+      recovery_write: 'Schreiben von {part} fehlgeschlagen: {detail}',
+      recovery_no_start: 'Der Hub hat sein System nicht innerhalb von {limit} s gestartet.',
+      recovery_remote_no_start:
+        'Die Fernbedienung hat ihr System nicht innerhalb von {limit} s gestartet.',
       host_key_changed: 'Der SSH-Hostschlüssel von {ip} hat sich geändert.',
       unknown_kernel: '{ip} läuft mit dem Kernel {release}: kein Harmony Hub.',
       no_address: 'Es wurde keine Hub-Adresse angegeben.',
@@ -396,6 +535,22 @@ const de: InstallerCatalog = {
       remote_hub_on_usb: 'An USB ist ein Harmony Hub, keine Fernbedienung.',
     },
     hint: {
+      recovery_not_found:
+        'Halten Sie Pair gedrückt, während Sie den Hub anschließen, bis seine Leuchte gelb wird, und starten Sie erneut. Ein Hub Pro 2400 muss per Ethernet in diesem Netzwerk sein.',
+      recovery_several: 'Schließen Sie nur den zu reparierenden Hub an und starten Sie erneut.',
+      recovery_images: 'Verwenden Sie den Installer eines vollständigen Harmony-NG-Releases.',
+      recovery_usb_access:
+        'Installieren Sie unter Linux die udev-Regel des Releases (tools/udev/60-harmony.rules), schließen Sie den Hub erneut an und starten Sie erneut.',
+      recovery_not_hub:
+        'Trennen Sie andere Geräte im Fastboot-Modus, etwa ein Telefon, und starten Sie erneut.',
+      recovery_device:
+        'Lassen Sie den Hub angeschlossen: Er bleibt in der USB-Wiederherstellung, bis ein System geschrieben ist. Starten Sie erneut; ist seine Leuchte aus, halten Sie beim Anschließen Pair gedrückt.',
+      recovery_write:
+        'Lassen Sie den Hub angeschlossen und starten Sie erneut: Er bleibt in der USB-Wiederherstellung, bis ein System geschrieben ist.',
+      recovery_no_start:
+        'Ist seine Leuchte gelb, ist er wieder in der USB-Wiederherstellung: Starten Sie erneut und senden Sie das exportierte Protokoll, falls es wieder passiert.',
+      recovery_remote_no_start:
+        'Zeigt sie das Logo mit dem Fastboot-Band, ist sie wieder in der USB-Wiederherstellung: Starten Sie erneut und senden Sie das exportierte Protokoll, wenn es wieder passiert.',
       host_key_changed:
         'Prüfen Sie, ob {ip} Ihr Hub ist, starten Sie dann die Installation erneut und akzeptieren Sie den neuen Schlüssel.',
       check_address: 'Prüfen Sie die Adresse des Hubs.',
@@ -435,6 +590,8 @@ const de: InstallerCatalog = {
         'Führen Sie die Installation erneut aus: Sie prüft die Fernbedienung und überspringt die schon erledigten Schritte.',
       remote_driver:
         'Installieren Sie den Treiber (Windows fragt nach Administratorrechten) und führen Sie die Installation dann erneut aus.',
+      remote_driver_manual:
+        'Windows konnte den Treiber für das USB-Netzwerk der Fernbedienung nicht selbst installieren. Klicken Sie im Geräte-Manager mit der rechten Maustaste auf die Fernbedienung (ein serielles USB-Gerät oder COM-Anschluss, oder ein Gerät mit Warnzeichen), dann Treiber aktualisieren > Auf meinem Computer nach Treibern suchen > Aus einer Liste verfügbarer Treiber auf meinem Computer auswählen > Netzwerkadapter > Microsoft > Remote NDIS Compatible Device, und bestätigen Sie. Fehlt Netzwerkadapter in der Liste, wählen Sie Datenträger und öffnen C:\\Windows\\INF\\netrndis.inf. Führen Sie die Installation dann erneut aus.',
       remote_no_ssh:
         'Führen Sie die Installation auf dem Computer aus, der diese Fernbedienung geöffnet hat: Er hat ihren SSH-Schlüssel.',
       remote_address_windows:

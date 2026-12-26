@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Banner from '@ui/lib/components/Banner.svelte';
   import Button from '@ui/lib/components/Button.svelte';
   import ListGroup from '@ui/lib/components/ListGroup.svelte';
   import ListRow from '@ui/lib/components/ListRow.svelte';
@@ -16,10 +17,26 @@
   const hub = $derived(install.result?.hub);
   const remote = $derived(install.result?.remote);
   const backup = $derived(install.result?.backup);
+  const noWayBack = $derived(install.result?.rollback === 'none');
 </script>
 
-{#if install.device === 'remote'}
+{#if install.device === 'recovery'}
+  <!-- a repaired screen remote comes back with its address, a Hub with none or its own -->
+  <ScreenTitle title={ti(remote ? 'done.recovery_remote_title' : 'done.recovery_title')} />
+  {#if hub}
+    <ListGroup>
+      <ListRow title={ti('done.address')} value={hub.address} />
+    </ListGroup>
+  {/if}
+  <p class="next">{ti(remote ? 'done.recovery_remote_hint' : 'done.recovery_hint')}</p>
+  <div class="actions">
+    <Button variant="outlined" onclick={() => void install.close()}>{t('actions.close')}</Button>
+  </div>
+{:else if install.device === 'remote'}
   <ScreenTitle title={ti('done.remote_title')} />
+  {#if noWayBack}
+    <Banner tone="warning" message={ti('done.no_rollback_remote')} />
+  {/if}
   <ListGroup>
     {#if remote?.version}
       <ListRow title={ti('done.remote_ui')} value={remote.version} />
@@ -43,6 +60,9 @@
   </div>
 {:else}
   <ScreenTitle title={ti('done.title')} />
+  {#if noWayBack}
+    <Banner tone="warning" message={ti('done.no_rollback')} />
+  {/if}
   <ListGroup>
     {#if hub}
       <ListRow title={ti('done.address')} value={hub.address} />

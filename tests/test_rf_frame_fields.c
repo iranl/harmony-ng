@@ -7,6 +7,8 @@
  *   slot the default for sends
  * - the CC2544 slot name went unescaped into the RF status object
  * - the remote update source was copied without a terminator when it was 255 bytes or longer
+ * - a remote that restarted while another one was updated, or whose version report was lost, kept
+ *   its buttons without the reported state of their commands (rf_cmdstate.h)
  * The calls hub_rf makes to the dispatch queue, the companion key handler and hub_daemon are
  * replaced with -Wl,--wrap, so the test sees what would have been sent. */
 #undef main
@@ -20,7 +22,9 @@
 #include "rf_spi.h"
 #include "rf_keymap.h"
 #include "rf_ota.h"
+#include "rf_sync.h"
 #include "rf_api.h"
+#include "rf_cmdstate.h"
 #include "cJSON.h"
 #include "wait_until.h"
 
@@ -89,6 +93,75 @@ static const char *body_str(const char *key) {
     else snprintf(out, sizeof(out), "%s", o ? "(missing)" : "(body is not JSON)");
     cJSON_Delete(o);
     return out;
+}
+
+/* The state frames sent to slot 1 in the next ms milliseconds, each acknowledged as a remote does */
+static int state_frames(int ms) {
+    int n = 0;
+    for (int t = 0; t < ms; t += 5) {
+        uint8_t r[64];
+        ssize_t l;
+        while ((l = recv(s_radio, r, sizeof(r), MSG_DONTWAIT)) > 0) {
+            if (l == 30 && r[0] == 0x12 && r[1] == 1 && r[3] == RF_MSG_UI_STATE) {
+                n++;
+                rf_signal_ack(r[2] & 0x0F, 0, NULL);
+            }
+        }
+        usleep(5000);
+    }
+    return n;
+}
+
+void hub_rf_wire_cmdstate(void); /* rf_main.c: what main() sets up for rf_cmdstate.c */
+
+static void test_restart_seen(void) {
+    static char dir[] = "/tmp/test_rf_frame_fields_XXXXXX";
+    char state[64], targets[96];
+    if (!mkdtemp(dir)) { CHECK(0, "mkdtemp"); return; }
+    snprintf(state, sizeof(state), "%s/cmd_state", dir);
+    snprintf(targets, sizeof(targets), "%s/rf_ui_targets_1.txt", dir);
+    FILE *f = fopen(state, "w");
+    if (f) { fputs("12\t2\t-1\tLamp\n", f); fclose(f); }
+    hub_rf_wire_cmdstate();
+    rf_cmdstate_set_files(state, dir);
+
+    /* the remote holds config 9, with one button that shows Lamp's state */
+    uint8_t vr[25] = { 4, 1, 0, 9, 0x01, 0x80, 59, (uint8_t)(RF_CAP_UI_STATE >> 16) };
+    g_config_version = 9;
+    frame(1, RF_MSG_VERSION_REPORT, 0, vr, sizeof(vr));
+    rf_ui_targets_t l = {0};
+    rf_ui_targets_add(&l, RF_UI_KIND_BUTTON, 0, 0, "12", "Lamp");
+    rf_cmdstate_set_targets(1, 9, &l);
+    rf_ui_targets_free(&l);
+    rf_cmdstate_poll();
+    CHECK(state_frames(300) == 1, "control: the state goes to the remote after the push");
+    rf_cmdstate_poll();
+    CHECK(state_frames(100) == 0, "control: and once only");
+
+    frame(1, RF_MSG_VERSION_REPORT, 0, vr, sizeof(vr));
+    CHECK(state_frames(300) == 1, "a version report (remote_ui started) brings the state again");
+
+    /* another remote is being updated: noted now, sent after the update */
+    g_rf_ota.in_progress = true;
+    frame(1, RF_MSG_VERSION_REPORT, 0, vr, sizeof(vr));
+    rf_cmdstate_poll();
+    CHECK(state_frames(200) == 0, "a state frame was sent while an update runs");
+    g_rf_ota.in_progress = false;
+    rf_cmdstate_poll();
+    CHECK(state_frames(300) == 1, "a restart during the update of another remote was missed: no state after it");
+
+    /* the version report was lost: the unit id that follows it tells of the restart */
+    uint8_t uid[25] = {0};
+    frame(1, RF_MSG_UNIT_ID, 0, uid, sizeof(uid));
+    CHECK(state_frames(200) == 0, "a unit id right after its version report is no second restart");
+    g_remote_versions[0].last_report_ms = get_monotonic_ms() - 6000;
+    frame(1, RF_MSG_UNIT_ID, 0, uid, sizeof(uid));
+    CHECK(state_frames(300) == 1, "a restart whose version report was lost: no state after the unit id");
+
+    rf_cmdstate_forget(1);
+    CHECK(access(targets, F_OK) != 0, "the targets file stayed");
+    unlink(state);
+    rmdir(dir);
 }
 
 int main(void) {
@@ -239,6 +312,42 @@ int main(void) {
     get_ota_repo_source(repo, sizeof(repo));
     CHECK(strcmp(repo, "https://example.com/fork/ota") == 0, "control: a normal update source was not kept: %s", repo);
     unlink("/data/harmony/update_state.conf");
+
+    /* RF_MSG_KEY_FEEDBACK (#748): VERSION_REPORT payload[7] is bits 16 to 23 of the caps, kept in the
+     * version file, and only a remote that reports the bit is told of a long press */
+    uint8_t vr[25] = { 4, 0, 1, 1, 0x01, 0x80, 59, 0x20 };
+    frame(1, RF_MSG_VERSION_REPORT, 0, vr, sizeof(vr));
+    CHECK(g_remote_versions[0].caps == (RF_CAP_KEY_FEEDBACK | RF_CAP_BUTTON_LABELS | RF_CAP_ACT_DEVICES),
+          "caps of payload[4], [5] and [7] read as 0x%06X", (unsigned)g_remote_versions[0].caps);
+    CHECK(g_remote_versions[0].libc == 59, "payload[6] is the C library, read as %u", g_remote_versions[0].libc);
+    char vf[512] = "";
+    FILE *vfp = fopen("/data/harmony/remote_slot1_version.json", "r");
+    if (vfp) { if (!fgets(vf, sizeof(vf), vfp)) vf[0] = '\0'; fclose(vfp); }
+    CHECK(strstr(vf, "\"caps\":2129921") != NULL, "the version file lost a caps byte: %s", vf);
+    vr[7] = 0;
+    frame(2, RF_MSG_VERSION_REPORT, 0, vr, sizeof(vr));
+
+    uint8_t out[64];
+    while (recv(s_radio, out, sizeof(out), MSG_DONTWAIT) > 0) {}
+    rf_send_long_press_feedback(2, "Menu");
+    rf_send_long_press_feedback(0, "Menu");
+    rf_send_long_press_feedback(MAX_PAIRED_REMOTES + 1, "Menu");
+    CHECK(recv(s_radio, out, sizeof(out), MSG_DONTWAIT) < 0, "a remote without RF_CAP_KEY_FEEDBACK was sent a frame");
+    rf_send_long_press_feedback(1, "Menu");
+    ssize_t fl = recv(s_radio, out, sizeof(out), MSG_DONTWAIT);
+    uint16_t menu = rf_button_name_to_code("Menu");
+    CHECK(fl == 30 && out[3] == RF_MSG_KEY_FEEDBACK, "no RF_MSG_KEY_FEEDBACK sent (%zd bytes)", fl);
+    CHECK(!(out[4] & RF_FLAG_ACK_REQ), "the long press feedback asks for an ACK");
+    CHECK(menu != 0 && out[5] == RF_KEY_FEEDBACK_LONG && out[6] == (menu & 0xFF) && out[7] == (menu >> 8),
+          "long press feedback payload %02X %02X %02X", out[5], out[6], out[7]);
+    CHECK(rf_is_valid_frame(out, (size_t)fl), "a remote drops the long press feedback as an unknown type");
+    out[3] = RF_MSG_KEY_FEEDBACK + 1;
+    CHECK(!rf_is_valid_frame(out, (size_t)fl), "control: an unknown type passes as a valid frame");
+    rf_send_long_press_feedback(1, NULL);
+    fl = recv(s_radio, out, sizeof(out), MSG_DONTWAIT);
+    CHECK(fl == 30 && out[6] == 0 && out[7] == 0, "an on-screen button has no key code");
+
+    test_restart_seen();
 
     g_running = false;
     shutdown(sv[0], SHUT_RDWR);

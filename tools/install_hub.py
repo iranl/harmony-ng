@@ -13,7 +13,8 @@ Runs the existing tools one after the other, each as it runs on its own:
            USB whose root does not log in yet, tools/set_wifi_usb.py --ssh-key <pubkey>
   backup   the stock backup of /cache and /data, checked (the root tools take it; --backup-only
            when it is missing). Nothing more is written to the Hub before this step is done.
-  kernel6  tools/install_kernel6.py <ip> --no-deploy --yes (required on the stock kernel)
+  kernel6  tools/install_kernel6.py <ip> --no-deploy --yes (required on the stock kernel); with --uboot-ng
+           (opt-in) also U-Boot-NG, the USB recovery bootloader (Harmony Hub only)
   deploy   deploy_hub.py <ip> --skip-kernel-check (the kernel6 step compared the system already)
   verify   hub_daemon runs and the web UI answers
 
@@ -569,7 +570,8 @@ class Installer(ToolSteps):
                      else text("kernel6.updating", "Updating the Linux 6.18 system"))
         self.kernel_write = True
         rc, out = self.run_tool(HERE / "install_kernel6.py",
-                                [self.ip, "--no-deploy", "--yes", *(["--key", self.key] if self.key else [])])
+                                [self.ip, "--no-deploy", "--yes", *(["--uboot-ng"] if self.args.uboot_ng else []),
+                                 *(["--key", self.key] if self.key else [])])
         if rc != 0:
             raise StepFailed("kernel6_failed", text("error.kernel6_failed", "install_kernel6.py stopped (exit status "
                                                     "{status}); see its output.", status=rc))
@@ -579,7 +581,16 @@ class Installer(ToolSteps):
             self.ui.log("info", f"Hub moved from {old_ip} to {relocated} after the Linux 6.18 reboot.")
             self.ip = relocated
         self.mode = install_kernel6.CURRENT
-        if "nothing to write" in out:
+        if self.args.uboot_ng and "U-Boot-NG was not installed" in out:
+            # optional: refused with nothing written (a Hub Pro 2400, no room, a staged update); the
+            # deploy goes on
+            self.ui.log("warn", "U-Boot-NG was not installed (nothing written); see the output above.")
+            self.ui.step("kernel6", "done", text("kernel6.uboot_ng_refused", "The Hub runs the Linux 6.18 system; "
+                                                 "USB recovery (U-Boot-NG) was not installed, nothing was written"))
+        elif self.args.uboot_ng and "=== U-Boot-NG" in out:   # written even when kernel and root were current
+            self.ui.step("kernel6", "done", text("kernel6.uboot_ng", "The Hub runs the Linux 6.18 system, with USB "
+                                                 "recovery (U-Boot-NG)"))
+        elif "nothing to write" in out:
             self.ui.step("kernel6", "skipped", text("kernel6.unchanged", "The Hub already holds this kernel and root "
                                                     "file system"))
         elif relocated:
@@ -775,6 +786,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--start-fresh", action="store_true",
                    help="passed to deploy_hub.py: leave out the Logitech setup already on the Hub (a second-hand "
                         "Hub's devices and activities)")
+    p.add_argument("--uboot-ng", action="store_true",
+                   help="passed to install_kernel6.py: also install U-Boot-NG, the USB recovery bootloader "
+                        "(Harmony Hub only, opt-in)")
     p.add_argument("--skip-fw-check", action="store_true", help="no Logitech firmware check in the USB root step")
     p.add_argument("--no-backup", action="store_true",
                    help="passed to the root tools: no stock backup of the Hub; they ask first (not with --yes), as it is "
@@ -787,7 +801,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    help="list the Hubs on the network (Harmony-NG over mDNS, stock over SSDP) and change nothing")
     p.add_argument("--json", action="store_true", help="JSON events on stdout (docs/INSTALL_HUB_EVENTS.md)")
     p.add_argument("--verbose", "-v", action="store_true", help="print the commands and the Hub's answers to stderr")
-    return p.parse_args(argv)
+    args = p.parse_args(argv)
+    if args.uboot_ng and args.no_kernel6:
+        p.error("--uboot-ng is written by the Linux 6.18 step: leave out --no-kernel6")
+    return args
 
 
 def main(argv: list[str] | None = None) -> int:

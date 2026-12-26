@@ -86,6 +86,8 @@ export class HubStore {
   lastButton = $state<ButtonEvent | null>(null);
   updateState = $state<UpdateStateEvent | null>(null);
   sleepTimer = $state<SleepTimerEvent | null>(null);
+  /** When `sleepTimer` arrived: its `remainingS` counts from here. */
+  sleepTimerAt = $state(0);
   btStatus = $state<BtStatusEvent | null>(null);
   rfStatus = $state<RfStatusEvent | null>(null);
   mqttStatus = $state<MqttStatusEvent | null>(null);
@@ -439,6 +441,7 @@ export class HubStore {
     // The snapshot carries the sleep timer state (docs/API.md 10.13e, 10.14); it has no reason.
     if (snapshot.sleep_timer) {
       this.sleepTimer = { type: 'sleep_timer', ...snapshot.sleep_timer };
+      this.sleepTimerAt = Date.now();
     }
     // The snapshot carries the current capture mode in its hub object (docs/API.md 10.13c, 10.14).
     if (snapshot.hub) {
@@ -502,6 +505,7 @@ export class HubStore {
         break;
       case 'sleep_timer':
         this.sleepTimer = event;
+        this.sleepTimerAt = Date.now();
         break;
       case 'bt_status':
         this.btStatus = event;

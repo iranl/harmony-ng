@@ -33,6 +33,25 @@ export function powerOff(http: ActivitiesHttp): Promise<ActivityTransitionRespon
   return http.post<ActivityTransitionResponse>('/api/activity-stop', {});
 }
 
+/** docs/API.md 4.3b. */
+export interface ActivityRestartResponse {
+  success: true;
+  activity: string;
+  state: 'starting';
+}
+
+/**
+ * docs/API.md 4.3b (capability `activity_restart`): runs the running activity's start sequence
+ * again (its discrete power ons, inputs and steps) without its stop. Not a switch: the activity
+ * stays. 409 when it does not run or a transition is under way.
+ */
+export function restartActivity(
+  http: ActivitiesHttp,
+  id: string,
+): Promise<ActivityRestartResponse> {
+  return http.post<ActivityRestartResponse>('/api/activity-restart', { activity: id });
+}
+
 /**
  * docs/API.md 4.5: drops the steps not sent yet and the queued request. A cancelled start goes
  * back to the activity before it.
@@ -61,6 +80,54 @@ export interface ActivityHelpResponse {
  */
 export function resendActivity(http: ActivitiesHttp, id: string): Promise<ActivityHelpResponse> {
   return http.post<ActivityHelpResponse>('/api/activity/help', { activity: id });
+}
+
+/** docs/API.md 4.11. `needed` is null when the device's state cannot tell. */
+export interface ActivityHelpDevice {
+  id: string;
+  name: string;
+  /** `assumed` without a state source. */
+  source: string;
+  power: {
+    expected: 'on';
+    /** Null without a state source. */
+    observed: 'on' | 'off' | 'unknown' | null;
+    kind: 'discrete' | 'toggle' | 'always_on' | 'none' | (string & {});
+    needed: boolean | null;
+  };
+  /** Null when the activity selects no input of the device. */
+  input: {
+    expected: string;
+    command: string;
+    observed: string | null;
+    needed: boolean | null;
+  } | null;
+}
+
+export interface ActivityHelpList {
+  activity: string;
+  name: string;
+  running: boolean;
+  devices: ActivityHelpDevice[];
+}
+
+export type ActivityFix = 'power' | 'input';
+
+/** docs/API.md 4.11: what the activity expects of each device, and what its state shows. */
+export function getActivityHelp(http: ActivitiesHttp, id: string): Promise<ActivityHelpList> {
+  return http.get<ActivityHelpList>(`/api/activity/help?activity=${encodeURIComponent(id)}`);
+}
+
+/**
+ * docs/API.md 4.11: one fix for one device of the running activity. `power` sends a toggle too,
+ * whatever the state says: the user says the device is off.
+ */
+export function fixActivityDevice(
+  http: ActivitiesHttp,
+  device: string,
+  fix: ActivityFix,
+): Promise<{ state: 'started' | 'running' | 'nothing_to_send' | 'sent' }> {
+  return http.post('/api/activity/help/fix', { device, fix });
 }
 
 /**

@@ -175,6 +175,18 @@ describe('ListRow', () => {
     expect(value.compareDocumentPosition(chevron) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('opens the row from the chevron after a trailing control, for the mouse alone', () => {
+    const { container } = render(ListRow, {
+      props: { title: 'Remotes', trailing, chevron: true, href: '#/remotes' },
+    });
+
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    const open = container.querySelector('.chevron')!.closest('a')!;
+    expect(open).toHaveAttribute('href', '#/remotes');
+    expect(open).toHaveAttribute('aria-hidden', 'true');
+    expect(open).toHaveAttribute('tabindex', '-1');
+  });
+
   it('does not follow a disabled link', () => {
     render(ListRow, { props: { title: 'Network', href: '#network', disabled: true } });
 
@@ -182,5 +194,13 @@ describe('ListRow', () => {
     screen.getByRole('link', { name: /Network/ }).dispatchEvent(event);
 
     expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('gives its trailing control the id of its title', () => {
+    const forget = createRawSnippet((titleId: () => string) => ({
+      render: () => `<button aria-labelledby="${titleId()}">Forget</button>`,
+    }));
+    render(ListRow, { props: { title: 'HomeNet', trailing: forget } });
+    expect(screen.getByRole('button')).toHaveAccessibleName('HomeNet');
   });
 });

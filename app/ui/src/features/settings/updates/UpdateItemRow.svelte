@@ -47,6 +47,14 @@
       : item.available,
   );
 
+  /** Its button tries again: this update failed, now or before the Hub went back from it. */
+  const retry = $derived.by(() => {
+    const failed = typeof progress === 'object' && progress?.kind === 'failed';
+    if (item.state.kind === 'ready') return failed;
+    const rolledBack = item.state.kind === 'skipped' && item.state.reason === 'rolled_back';
+    return rolledBack && (failed || progress === null);
+  });
+
   const sending = $derived(
     progress === 'running' && item.kind === 'remote' && ota.slot === item.slot.slot,
   );
@@ -94,7 +102,7 @@
         <Button size="small" disabled={busy} onclick={onupdate}>
           {t(item.kind === 'plugin' && item.rebuild ? 'updates.rebuild_action' : 'updates.update')}
         </Button>
-      {:else if item.state.kind === 'ready' && typeof progress === 'object' && progress?.kind === 'failed'}
+      {:else if retry}
         <Button size="small" variant="tonal" disabled={busy} onclick={onupdate}>
           {t('actions.retry')}
         </Button>

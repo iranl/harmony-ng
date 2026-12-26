@@ -16,6 +16,7 @@
 #include <fcntl.h>
 
 #include "remote/remote_state.h"
+#include "remote/remote_ha.h"
 #include "remote/remote_ui.h"
 #include "remote/remote_input.h"
 #include "remote/remote_rf.h"
@@ -29,6 +30,42 @@
 
 static int s_rx_fd = -1;
 static int s_failures = 0;
+static int s_icon_w = 0, s_icon_y = 0, s_icon_h = 0;
+static char s_icon_by = 0; /* what drew the last icon: 'p' plain, 'f' faded, 'l' logo */
+static void icon_drawn(char by, int y, int w, int h) {
+    s_icon_by = by;
+    s_icon_y = y;
+    s_icon_w = w;
+    s_icon_h = h;
+}
+
+bool __real_blit_png_file(int x, int y, int w, int h, const char *path);
+bool __wrap_blit_png_file(int x, int y, int w, int h, const char *path) {
+    icon_drawn('p', y, w, h);
+    return __real_blit_png_file(x, y, w, h, path);
+}
+
+bool __real_blit_png_file_faded(int x, int y, int w, int h, const char *path);
+bool __wrap_blit_png_file_faded(int x, int y, int w, int h, const char *path) {
+    icon_drawn('f', y, w, h);
+    return __real_blit_png_file_faded(x, y, w, h, path);
+}
+
+bool __real_blit_png_logo(int x, int y, int w, int h, const char *path, bool fit, bool outline);
+bool __wrap_blit_png_logo(int x, int y, int w, int h, const char *path, bool fit, bool outline) {
+    icon_drawn('l', y, w, h);
+    return __real_blit_png_logo(x, y, w, h, path, fit, outline);
+}
+
+static int s_name_x = 0, s_name_w = 0; /* where the name of the first device was written, and its room */
+void __real_ui_label(int x, int y, int w, int h, const char *text, const font_aa_t *font, uint16_t color, bool center);
+void __wrap_ui_label(int x, int y, int w, int h, const char *text, const font_aa_t *font, uint16_t color, bool center) {
+    if (text == g_rf_devices[0].name) {
+        s_name_x = x;
+        s_name_w = w;
+    }
+    __real_ui_label(x, y, w, h, text, font, color, center);
+}
 
 #define CHECK(cond, msg) do { \
     if (cond) printf("  [ok] %s\n", msg); \
@@ -55,6 +92,18 @@ static int drain_rf(key_frame_t *kf, int max_kf, btn_press_t *bp, int max_bp) {
         n_total++;
     }
     return bp ? nbp : nkf;
+}
+
+/* Where the list on screen comes to rest after a slow drag of px pixels from its top */
+static int rest_after_drag(int px) {
+    uint64_t ms = 1000000;
+    list_scroll_to(0);
+    list_scroll_touch_down(40, 250, ms);
+    for (int i = 1; i <= 10; i++) list_scroll_touch_move(40, 250 - px * i / 10, ms += 40);
+    for (int i = 0; i < 10; i++) list_scroll_touch_move(40, 250 - px, ms += 40);
+    list_scroll_touch_up(40, 250 - px, ms += 40);
+    list_scroll_tick(ms + 5000);
+    return list_scroll_offset();
 }
 
 static void add_sbtn(const char *ctx, const char *label, uint8_t idx, uint8_t width, uint8_t icon_only, uint8_t confirm, uint16_t icon_id) {
@@ -94,6 +143,149 @@ static void send_act_devices_chunk(uint8_t act_idx, bool continuation, uint8_t c
     f.payload[2] = count | (continuation ? 0x80 : 0x00);
     for (int i = 0; i < count && i < 22; i++) f.payload[3 + i] = devs[i];
     handle_hub_frame_remote(&f);
+}
+
+static int s_row_h = 0; /* the rows of the list browser_icon() drew */
+/* Draws the device browser from its top; the size of the last icon drawn, 0 for none or one not in the middle of the first row */
+static int browser_icon(int dev, int ha_level) {
+    list_geom_t g;
+    g_browse_dev = dev;
+    g_browse_ha = ha_level;
+    g_browse_ha_group = g_browse_sel = 0;
+    list_scroll_to(0);
+    s_icon_w = s_icon_by = 0;
+    render_device_browser_view();
+    if (!list_geometry(&g) || s_icon_h != s_icon_w) return 0;
+    s_row_h = g.row_pitch - LIST_ROW_GAP;
+    return s_icon_y == g.y + (s_row_h - s_icon_h) / 2 ? s_icon_w : 0;
+}
+
+/* The device list (page false) or the page of its first device */
+static int device_icon_drawn(bool page) {
+    return browser_icon(page ? 0 : -1, 0);
+}
+
+/* What a 32 px icon is with Row Height X-Large in the list drawn last */
+static int tall_row_icon(void) {
+    return s_row_h - 6 < 48 ? s_row_h - 6 : 48;
+}
+
+/* The first device as a light of Home Assistant that is off */
+static void ha_light_off(void) {
+    uint8_t dev[25] = {0}, group[25] = { RF_HA_TEXT_GROUP }, state[25] = { '7', 0, 0, 0, 1, 0 }, bridge[25] = { 1 };
+    int light = rf_ha_icon_index("light");
+    memcpy(&group[5], "light", 5);
+    bridge[1 + 2 * light] = 0x01;
+    bridge[2 + 2 * light] = 0x80;
+    remote_ha_device_frame(dev);
+    remote_ha_text_frame(group);
+    remote_ha_state_frame(state);
+    remote_ha_bridge_frame(bridge);
+}
+
+/* Row Height grows the icons of the device list and of a device's page */
+static void test_device_icons(void) {
+    rf_device_t dev = g_rf_devices[0];
+    int devs = g_rf_device_count, cmds = g_rf_dev_cmd_count;
+    rf_dev_cmd_t cmd = g_rf_dev_cmds[0];
+    ui_view_t view = g_current_view;
+    g_rf_device_count = g_rf_dev_cmd_count = 1;
+    g_current_view = VIEW_DEVICE_BROWSER;
+    char *name = g_rf_devices[0].name, *label = g_rf_dev_cmds[0].name;
+    snprintf(g_rf_devices[0].id, sizeof(g_rf_devices[0].id), "7");
+    snprintf(name, sizeof(g_rf_devices[0].name), "TV");
+    g_rf_devices[0].icon_id = 0x8001;
+    g_rf_dev_cmds[0] = (rf_dev_cmd_t){ .icon_id = 0x8001, .name = "HDMI" };
+    CHECK(device_icon_drawn(false) == 32 && s_name_x == 49 && device_icon_drawn(true) == 20,
+          "Row Height Normal keeps the icons of the device list and of a device's page");
+    for (g_row_size = ROW_SIZE_LARGE; g_row_size <= ROW_SIZE_XLARGE; g_row_size++) {
+        int icon = device_icon_drawn(false), room = ui_list_row_h() - 6;
+        CHECK(icon > 32 && icon <= room && s_name_x == 49 + icon - 32,
+              "with a larger Row Height the icon of the device list is larger, in the middle of its row, and keeps its distance to the name");
+        CHECK(device_icon_drawn(true) == 20 + ui_row_size_extra(), "... and so is the icon of a command");
+        g_rf_dev_cmds[0].flags = RF_BTN_FLAG_ICON_ONLY;
+        CHECK(device_icon_drawn(true) == 20 + ui_row_size_extra(), "... and an icon without its name");
+        snprintf(label, sizeof(g_rf_dev_cmds[0].name), "WWWWWWWWWWWWWWWWWWWW");
+        CHECK(device_icon_drawn(true) == 20 + ui_row_size_extra(), "... also when the name it leaves out is long");
+        snprintf(label, sizeof(g_rf_dev_cmds[0].name), "HDMI");
+        g_rf_dev_cmds[0].flags = 0;
+
+        /* names that get longer px by px: the last character is that much wider */
+        glyph_aa_t *last = (glyph_aa_t *)&g_font_main.glyphs['~' - 32], *last_dev = (glyph_aa_t *)&ui_device_font()->glyphs['~' - 32];
+        int adv = last->adv, big = icon, least = icon, normal_w = FB_WIDTH - 22 - 49;
+        bool keeps_room = true, between = false;
+        /* a smaller type to fall back to, as the themes have */
+        const font_aa_t *base = g_theme.font_main_base;
+        font_aa_t small = *base;
+        glyph_aa_t narrow[95];
+        for (int c = 0; c < 95; c++) narrow[c] = (glyph_aa_t){ .w = 4, .h = 8, .adv = 5 };
+        small.height = 8;
+        small.glyphs = narrow;
+        g_theme.font_main_base = &small;
+        for (int words = 1; words <= 2; words++) {
+            snprintf(name, sizeof(g_rf_devices[0].name), words == 1 ? "WWWWWWWWWW~" : "WWWWW WWWW~");
+            least = big;
+            for (int px = 1; px < 120; px++) {
+                last_dev->adv = px;
+                int tw = fb_text_width_aa(name, ui_device_font());
+                icon = device_icon_drawn(false);
+                if (tw <= normal_w && s_name_w < tw) keeps_room = false;
+                if (icon < least) least = icon;
+                if (icon > 32 && icon < big) between = true;
+            }
+            CHECK(keeps_room && least == 32 && big > least,
+                  words == 1 ? "a larger icon does not make a long device name smaller: next to it it is smaller, down to 32 px"
+                             : "... nor does it break the name onto a second line");
+        }
+        CHECK(between, "... but no smaller than the name needs");
+        last_dev->adv = adv;
+        g_theme.font_main_base = base;
+        snprintf(name, sizeof(g_rf_devices[0].name), "WWWWWWWWWW WWWWWWWWWW");
+        CHECK(device_icon_drawn(false) == big, "a name that has the same two lines either way gets the large icon");
+        char first[128], second[128];
+        snprintf(name, sizeof(g_rf_devices[0].name), "Samsung HW-Q990CDX Soundbar");
+        icon = device_icon_drawn(false);
+        fb_split_text(first, second, sizeof(first), name, ui_device_font(), s_name_w, false);
+        CHECK(icon > 32 && !strcmp(first, "Samsung HW-Q990CDX") && !strcmp(second, "Soundbar"),
+              "a larger icon does not break a name inside its model number");
+        snprintf(name, sizeof(g_rf_devices[0].name), "%.39s", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW");
+        CHECK(device_icon_drawn(false) == 32, "a name too long for its row in any type keeps the 32 px icon");
+        snprintf(name, sizeof(g_rf_devices[0].name), "TV");
+
+        big = 20 + ui_row_size_extra();
+        least = big;
+        bool left_out = false;
+        snprintf(label, sizeof(g_rf_dev_cmds[0].name), "WWWWWWWWWW~");
+        for (int px = 1; px < 120; px++) {
+            last->adv = px;
+            icon = device_icon_drawn(true);
+            left_out = !s_icon_by;
+            if (s_icon_by && icon < least) least = icon;
+        }
+        CHECK(least == 20 && left_out, "next to a long command name the icon is smaller, down to 20 px, then left out");
+        last_dev->adv = last->adv = adv;
+        snprintf(label, sizeof(g_rf_dev_cmds[0].name), "HDMI");
+    }
+    g_row_size = ROW_SIZE_XLARGE;
+    bool footer = g_theme.footer_navigation;
+    g_theme.footer_navigation = true;
+    CHECK(device_icon_drawn(false) == 32 && device_icon_drawn(true) == 20, "the Original themes keep their icons");
+    g_theme.footer_navigation = footer;
+
+    ha_light_off();
+    CHECK(browser_icon(-1, 0) == tall_row_icon() && s_icon_by == 'l', "the image of the Home Assistant row grows with the row");
+    CHECK(browser_icon(-1, 1) == tall_row_icon() && s_icon_by == 'p', "... and the icon of a Home Assistant group");
+    CHECK(browser_icon(-1, 2) == tall_row_icon() && s_icon_by == 'f', "... and the icon of a Home Assistant device that is off");
+    remote_ha_clear();
+    g_ha_bridge = -1;
+    g_row_size = ROW_SIZE_NORMAL;
+    g_rf_devices[0] = dev;
+    g_rf_dev_cmds[0] = cmd;
+    g_rf_device_count = devs;
+    g_rf_dev_cmd_count = cmds;
+    g_current_view = view;
+    g_browse_dev = -1;
+    g_browse_ha = 0;
 }
 
 static void tap_at(int x, int y) {
@@ -189,14 +381,14 @@ int main(void) {
     add_sbtn("1001", "RightHalf", 1, RF_BTN_WIDTH_HALF, 0, 0, 0);
     add_sbtn("1001", "ThirdA", 2, RF_BTN_WIDTH_THIRD, 0, 0, 0);
     add_sbtn("1001", "ThirdB", 3, RF_BTN_WIDTH_THIRD, 1, 0, 1);
-    add_sbtn("1001", "ThirdC", 4, RF_BTN_WIDTH_THIRD, 0, 0, 0);
+    add_sbtn("1001", "ThirdC", 4, RF_BTN_WIDTH_THIRD, 0, 0, 0x8001);
     add_sbtn("1001", "FullConfirm", 5, RF_BTN_WIDTH_FULL, 0, 1, 0);
 
     g_current_view = VIEW_DEVICES;
-    int t0, b0, t1, b1, t2, t5;
+    int t0, b0, t1, b1, t2, b2, t5;
     screen_btns_item_y(0, &t0, &b0, NULL);
     screen_btns_item_y(1, &t1, &b1, NULL);
-    screen_btns_item_y(2, &t2, NULL, NULL);
+    screen_btns_item_y(2, &t2, &b2, NULL);
     screen_btns_item_y(5, &t5, NULL, NULL);
     CHECK(t0 == t1 && b0 == b1 && t2 > t0 && t5 > t2,
           "50%+50% buttons share row 0, 33%x3 share row 1, and 100% button sits on row 2");
@@ -207,6 +399,42 @@ int main(void) {
           screen_btns_hit(205, UI_CONTENT_Y + t2 + 5, 0) == 4 &&
           screen_btns_hit(120, UI_CONTENT_Y + t5 + 5, 0) == 5,
           "screen_btns_hit distinguishes 50%, 33% columns and 100% full rows");
+
+    /* Row Height grows the 33% buttons and their icons, not only the space around them */
+    const int third_w = (FB_WIDTH - 20 - 2 * 6) / 3;
+    int normal_h = b2 - t2, normal_icon, b5;
+    render_devices_screen();
+    normal_icon = s_icon_w;
+    CHECK(normal_h == ui_screen_btn_row_h() && normal_icon == 20, "Row Height Normal keeps the 33% buttons as they were");
+    for (g_row_size = ROW_SIZE_LARGE; g_row_size <= ROW_SIZE_XLARGE; g_row_size++) {
+        screen_btns_item_y(0, &t0, &b0, NULL);
+        screen_btns_item_y(2, &t2, &b2, NULL);
+        screen_btns_item_y(5, &t5, &b5, NULL);
+        CHECK(b2 - t2 >= third_w, "with a larger Row Height a 33% button is at least as tall as it is wide");
+        CHECK(b0 - t0 == ui_screen_btn_row_h() && b5 - t5 == ui_screen_btn_row_h(),
+              "the 50% and 100% buttons keep the height Row Height gives them");
+        CHECK(t5 == b2 + 6 && screen_btns_hit(35, UI_CONTENT_Y + b2 - 2, 0) == 2,
+              "the next row starts below the tall buttons, and a tap at their lower edge counts");
+        s_icon_w = 0;
+        render_devices_screen();
+        CHECK(s_icon_w >= 36, "with a larger Row Height the icon of a 33% button is larger");
+    }
+    g_row_size = ROW_SIZE_NORMAL;
+    screen_btns_item_y(5, &t5, NULL, NULL);
+
+    /* A list of tall tiles rests with a row at the top, not at the height the row has at Normal */
+    int saved_buttons = g_rf_button_count;
+    for (int i = 6; i < 30; i++) add_sbtn("1001", "Tile", i, RF_BTN_WIDTH_THIRD, 0, 0, 0);
+    for (g_row_size = ROW_SIZE_NORMAL; g_row_size <= ROW_SIZE_XLARGE; g_row_size++) {
+        int row2 = 0;
+        screen_btns_item_y(2, &row2, NULL, NULL);
+        CHECK(rest_after_drag(row2 - 11) == row2, "the screen buttons come to rest with a row at the top");
+        screen_btns_item_y(5, &row2, NULL, NULL);
+        CHECK(rest_after_drag(row2 - 11) == row2, "also with a row of another height above it");
+    }
+    g_row_size = ROW_SIZE_NORMAL;
+    g_rf_button_count = saved_buttons;
+    list_scroll_to(0);
 
     /* Confirmable screen button requires second tap within 4s */
     btn_press_t bp[8];
@@ -343,6 +571,30 @@ int main(void) {
     CHECK(ft13 > 0 && favorites_item_at(120, 66 + 10, ft13) == 13,
           ">12 favorites scroll down cleanly to row 4 item 13");
 
+    /* Row Height: the favorites are the same tiles as the 33% screen buttons */
+    for (int i = 0; i < g_rf_button_count; i++)
+        if (g_rf_buttons[i].context_type == RF_CTYPE_FAVORITE) g_rf_buttons[i].icon_id = 0x8001;
+    for (g_row_size = ROW_SIZE_LARGE; g_row_size <= ROW_SIZE_XLARGE; g_row_size++) {
+        int top = 0, bot = 0, next = 0, all = 0;
+        list_geom_t geom;
+        favorites_item_y(0, &top, &bot, &all);
+        favorites_item_y(3, &next, NULL, NULL);
+        CHECK(bot - top == third_w + (g_row_size == ROW_SIZE_LARGE ? 8 : 16) && next == bot + 6,
+              "with a larger Row Height a favorite is as tall as a 33% screen button, the next row below it");
+        CHECK(favorites_item_at(40, 66 + bot - 2, 0) == 0 && favorites_item_at(40, 66 + next + 2, 0) == 3,
+              "a tap at the lower edge of a tall favorite counts for it");
+        CHECK(list_geometry(&geom) && geom.row_pitch == next && geom.total_h == all && rest_after_drag(next - 11) == next,
+              "the favorites come to rest with a row of tall tiles at the top");
+        s_icon_w = 0;
+        g_rf_activities[0].ui_flags = RF_ACT_FLAG_FAVORITES_ENABLED;
+        render_favorites_screen();
+        CHECK(s_icon_w >= 36, "with a larger Row Height the icon of a favorite is larger");
+        g_rf_activities[0].ui_flags |= RF_ACT_FLAG_FAVORITES_ICON_ONLY;
+    }
+    g_row_size = ROW_SIZE_NORMAL;
+    favorites_item_y(0, NULL, &ft13, NULL);
+    CHECK(ft13 == 57, "Row Height Normal keeps the favorites as they were");
+
     /* Physical nav Ha1 OK on confirm-flagged favorite #13 requires 2 presses */
     g_fav_sel = 13;
     g_confirm_pending_btn_idx = -1;
@@ -425,6 +677,8 @@ int main(void) {
           "browsing device 7: its page's confirm only; activity keys keep the activity's");
     g_current_view = saved_view;
     g_browse_dev = -1;
+
+    test_device_icons();
 
     /* The RF_CONFIRM_KEY_OFF entry survives the remote's saved file: after a save and a load,
      * 0x12 still asks in 2002 (the fallback's) and not in 1001 (its "off" entry) */

@@ -5,10 +5,14 @@ roadmap 3.8): Help asks "is it on?" only for a power toggle whose state is unkno
 
 - a toggle whose power sequences both name the same command (the stock migration writes a
   toggle-only device this way when its toggle is not called PowerToggle or Power) is a toggle:
-  Help leaves it out and asks, it used to send it and switch the device off
+  Help leaves it out and asks, it used to send it and switch the device off; also when its sequences
+  hold a Delay or another device's PowerOn and PowerOff
+- a command that both sequences name beside the device's own PowerOn and PowerOff is no toggle: sent
 - a toggle with a state source that says "on": left out, no question
 - a toggle with a state source that says "off": sent, no question
 - a toggle with a state source and no report (unknown): left out and asked, as before
+- a state that says "off" within 45 s after the toggle that the start sent to switch on: it may be the old
+  one, so Help asks (design 5.3); one that says "on" agrees with the toggle and counts
 - a toggle without a state source: left out and asked, as before
 - a discrete PowerOn with a state that says "on": left out; without a state: sent, as before
 - the answer lists every device with a power step: its state and what Help did with it
@@ -58,6 +62,15 @@ DEVICES = {"devices": [
      "commands": [cmd("PowerToggle")]},
     {"id": "6", "name": "Box", "type": "MediaPlayer", "powerOnDelay": 0, "stateSource": "ha",
      "commands": [cmd("PowerOn"), cmd("PowerOff")]},
+    # both sequences ask for the state first, then switch with a discrete command
+    {"id": "7", "name": "Screen", "type": "Television", "powerOnDelay": 0,
+     "commands": [cmd("CheckPower"), cmd("PowerOn"), cmd("PowerOff")],
+     "powerOnSequence": seq("7", "CheckPower") + seq("7", "PowerOn"),
+     "powerOffSequence": seq("7", "CheckPower") + seq("7", "PowerOff")},
+    # a toggle-only device that takes the TV along
+    {"id": "8", "name": "Deck", "type": "MediaPlayer", "powerOnDelay": 0, "commands": [cmd("PowerOnOff")],
+     "powerOnSequence": seq("8", "PowerOnOff", 100) + seq("1", "PowerOn"),
+     "powerOffSequence": seq("8", "PowerOnOff", 100) + seq("1", "PowerOff")},
 ]}
 
 ACTS = {"activities": [
@@ -65,6 +78,8 @@ ACTS = {"activities": [
      "startSequence": [{"type": "Command", "deviceId": "1", "command": "InputHdmi1"},
                        {"type": "Command", "deviceId": "2", "command": "InputCd"}],
      "stopSequence": []},
+    {"id": "31", "name": "Listen", "type": "Custom", "order": 2, "deviceIds": ["7", "8"],
+     "startSequence": [], "stopSequence": []},
 ]}
 
 failures = []
@@ -136,8 +151,19 @@ def main():
             check(d.get("2") == (None, "ask") and d.get("5") == ("unknown", "ask") and d.get("1") == (None, "sent"),
                   "devices: state and action per device", r.get("devices"))
 
-            print("[-] Home Assistant reports: player on, projector off, box on; fan not reported")
+            print("[-] Home Assistant reports right after the start: player off, projector on")
             st, rr = hub.http_post("/api/device-state", {"reporter": "ha", "session": 1, "seq": 1, "states": [
+                {"device": "3", "available": True, "power": "off"},
+                {"device": "4", "available": True, "power": "on"}]})
+            check(st == 200, "first state report accepted", rr)
+            st, r = hub.http_post("/api/activity/help", {"activity": "30", "dry_run": True})
+            d = decisions(r)
+            check(asked(r) == ["2", "3", "5"] and d.get("3") == ("unknown", "ask") and d.get("4") == ("on", "skipped"),
+                  "off may be the state from before the start's toggle: still asked about; on is what it led to", r.get("devices"))
+            time.sleep(1.1)  # the Hub takes one report per second
+
+            print("[-] Home Assistant reports: player on, projector off, box on; fan not reported")
+            st, rr = hub.http_post("/api/device-state", {"reporter": "ha", "session": 1, "seq": 2, "states": [
                 {"device": "3", "available": True, "power": "on"},
                 {"device": "4", "available": True, "power": "off"},
                 {"device": "6", "available": True, "power": "on"}]})
@@ -148,11 +174,11 @@ def main():
                   r.get("toggleDevices"))
             check(("3", "PowerToggle") not in cmds, "a toggle reported on: left out, no question", cmds)
             check(("4", "Power") in cmds, "a toggle reported off: sent, no question", cmds)
-            check(("6", "PowerOn") not in cmds and ("1", "PowerOn") in cmds,
-                  "a PowerOn reported on: left out; without a state: sent", cmds)
+            check(("6", "PowerOn") in cmds and ("1", "PowerOn") in cmds,
+                  "a PowerOn is sent, also to a device reported on: the state can be wrong", cmds)
             d = decisions(r)
             check(d.get("3") == ("on", "skipped") and d.get("4") == ("off", "sent") and
-                  d.get("5") == ("unknown", "ask") and d.get("6") == ("on", "skipped") and d.get("2") == (None, "ask"),
+                  d.get("5") == ("unknown", "ask") and d.get("6") == ("on", "sent") and d.get("2") == (None, "ask"),
                   "devices: skipped / sent / ask with the state", r.get("devices"))
 
             print("[-] a real Help")
@@ -162,12 +188,21 @@ def main():
             check(wait_quiet(hub, "30"), "the Help re-send ends")
             sent = orch_sends(open(log_path, errors="replace").read()[mark:])
             check("Power on Projector" in sent and "Power on Amp: PowerOnOff" not in sent and
-                  "Power on Player: PowerToggle" not in sent and "Power on Box" not in sent and "Power on Fan" not in sent,
-                  "of the toggles, the queue sent the projector's only", sent)
+                  "Power on Player: PowerToggle" not in sent and "Power on Box" in sent and "Power on Fan" not in sent,
+                  "of the toggles, the queue sent the projector's only; the box got its PowerOn", sent)
             st, r = hub.http_post("/api/activity/help/answer", {"device": "2", "on": False})
             check(st == 200 and r.get("sent") is True, "'the amp is off': its toggle is sent", r)
             st, r = hub.http_post("/api/activity/help/answer", {"device": "3", "on": False})
             check(st == 404, "no question for the player (its state was known)", r)
+
+            print("[-] a command both power sequences name, beside PowerOn and PowerOff or not")
+            st, _ = hub.http_post("/api/activity", {"activity": "31"})
+            check(st == 200 and wait_quiet(hub, "31"), "activity 31 running")
+            st, r = hub.http_post("/api/activity/help", {"activity": "31", "dry_run": True})
+            cmds = preview_cmds(r)
+            check(st == 200 and asked(r) == ["8"], "only the toggle-only device is asked about", r)
+            check(("7", "CheckPower") in cmds and ("7", "PowerOn") in cmds and ("8", "PowerOnOff") not in cmds,
+                  "CheckPower and PowerOn are sent, the toggle is not", cmds)
     finally:
         shutil.rmtree(cfg, ignore_errors=True)
 

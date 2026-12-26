@@ -4,6 +4,7 @@ import type { Device, DeviceCommand, DeviceStateEntry } from '../../lib/services
 import { deviceStateOnFixture, deviceStateUnknownFixture } from '../../test/fixtures/deviceState';
 import { inventoryFixture } from '../../test/fixtures/inventory';
 import {
+  canConfirm,
   commandBadge,
   commandDetails,
   commandKey,
@@ -29,6 +30,7 @@ import {
   transportBadge,
   commandTitle,
   haCommand,
+  hiddenDevices,
   haDetails,
   haKind,
   unsentReason,
@@ -46,6 +48,7 @@ describe('shownDevices', () => {
   it('leaves out the devices hidden from the Devices tab', () => {
     expect(shownDevices(devices)).not.toContain(projector);
     expect(shownDevices(devices)).toHaveLength(4);
+    expect(hiddenDevices(devices)).toEqual([projector]);
   });
 });
 
@@ -188,6 +191,46 @@ describe('device state', () => {
     const odd = { ...deviceStateOnFixture, volume: Number.NaN, playing: 'buffering', app: null };
 
     expect(stateDetails(odd as DeviceStateEntry, true)).toEqual(['HDMI 1']);
+  });
+
+  it('says how far a cover is open, whose source reports a position and no power', () => {
+    const cover: Device = {
+      id: '16',
+      name: 'Blind',
+      type: 'HomeAssistant',
+      group: 'cover',
+      commands: [],
+    };
+    const at = (level: number | null, more: Partial<DeviceStateEntry> = {}): DeviceStateEntry => ({
+      ...deviceStateOnFixture,
+      power: 'unknown',
+      input: null,
+      level,
+      ...more,
+    });
+    const shown = (state: DeviceStateEntry) => [
+      powerState(state, cover)?.label,
+      ...stateDetails(state, true, cover),
+    ];
+
+    expect(shown(at(0))).toEqual(['Closed']);
+    expect(powerState(at(0), cover)?.tone).toBe('inactive');
+    expect(shown(at(0.37))).toEqual(['Open', '37%']);
+    expect(powerState(at(0.37), cover)?.tone).toBe('live');
+    expect(shown(at(1))).toEqual(['Open']);
+    // Barely open or almost open is neither "Closed" nor fully open.
+    expect(shown(at(0.004))).toEqual(['Open', '1%']);
+    expect(shown(at(0.998))).toEqual(['Open', '99%']);
+    expect(deviceSubtitle(cover, at(0.37))).toBe('Open · 37% · 0 commands');
+
+    // Without a position, or out of its source's sight, it stays unknown.
+    expect(shown(at(null))).toEqual(['State unknown']);
+    expect(shown(at(null, { level: undefined }))).toEqual(['State unknown']);
+    expect(shown(at(0.37, { available: false }))).toEqual(['State unknown']);
+    // A source that does say on or off is believed.
+    expect(powerState(at(0.37, { power: 'on' }), cover)?.label).toBe('On');
+    // Only a cover's level is a position: a light's is its brightness.
+    expect(powerState(at(0.37), { group: 'light' })?.label).toBe('State unknown');
   });
 
   it('starts the subtitle with the state, then the model and the command count', () => {
@@ -429,6 +472,62 @@ describe('command rules', () => {
       expect(commandsEditable({ ...irTv, type: 'HomeAssistant' })).toBe(false);
       expect(commandsEditable(receiver)).toBe(true);
     });
+  });
+});
+
+describe('canConfirm', () => {
+  const on = (device: Partial<Device>, command: Partial<DeviceCommand> = {}) =>
+    canConfirm(
+      { id: '1', name: 'Device', type: 'Television', commands: [], ...device },
+      { name: 'Play', ...command },
+    );
+
+  it('follows the transport the command goes over', () => {
+    expect(on({ type: 'BT' })).toBe(true);
+    expect(on({ type: 'HTTP' })).toBe(true);
+    expect(on({ type: 'HomeAssistant' })).toBe(true);
+    expect(on({ plugin: 'demo-tv' })).toBe(true);
+    expect(on({})).toBe(false);
+    expect(on({ type: 'TCP' })).toBe(false);
+    expect(on({ type: 'MQTT' })).toBe(false);
+    // An infrared device's command that its code sends elsewhere.
+    expect(on({}, { keyCode: 'HID:KEY_PLAY' })).toBe(true);
+    expect(on({}, { keyCode: 'PLUGIN:demo-tv:Play' })).toBe(true);
+  });
+
+  it('follows the slot of a combined device’s command', () => {
+    const combined = { type: 'Combined', transports: ['tcp', 'ir', 'http', 'bt'] };
+    expect(on(combined, { transport: 'bt' })).toBe(true);
+    expect(on(combined, { transport: 'http' })).toBe(true);
+    expect(on(combined, { transport: 'ir' })).toBe(false);
+    // None named: the first; one the device does not list: none.
+    expect(on(combined)).toBe(false);
+    expect(on(combined, { transport: 'plugin' })).toBe(false);
+  });
+
+  it('leaves out what gets no answer on a transport that has some', () => {
+    expect(on({ type: 'BT' }, { keyCode: 'BLEADV:0201' })).toBe(false);
+    expect(on({ type: 'BT' }, { keyCode: 'BT:SCRIPT:TAP Home' })).toBe(false);
+    expect(on({ type: 'BT' }, { name: 'Connect' })).toBe(false);
+    const infrared = { irKeyCode: '0000 006D', irWhen: 'use_ir' };
+    expect(on({ plugin: 'demo-tv', config: { use_ir: true } }, infrared)).toBe(false);
+  });
+
+  it('confirms a sequence when one of its commands can be', () => {
+    const device = {
+      type: 'Combined',
+      transports: ['ir', 'bt'],
+      commands: [
+        { name: 'Mute', transport: 'ir' },
+        { name: 'Home', transport: 'bt' },
+      ],
+    };
+    const macro = (...commands: string[]) => ({
+      transport: 'macro',
+      macroSteps: commands.map((command) => ({ type: 'command' as const, command })),
+    });
+    expect(on(device, macro('Mute', 'Home'))).toBe(true);
+    expect(on(device, macro('Mute'))).toBe(false);
   });
 });
 

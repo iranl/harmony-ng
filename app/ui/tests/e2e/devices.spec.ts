@@ -11,6 +11,7 @@ interface Device {
   model?: string;
   icon?: string;
   hideInDevicesTab?: boolean;
+  hideOnRemote?: boolean;
   pressMinRepeats?: number;
   transports?: string[];
   plugin?: string;
@@ -189,6 +190,38 @@ async function fakeHub(page: Page, devices: () => readonly Device[]): Promise<Fa
   };
 }
 
+for (const width of [320, 360, 393]) {
+  test(`keeps the names of devices with pills readable at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const player: Device = {
+      id: '2006',
+      name: 'Player in the bedroom',
+      manufacturer: 'Example',
+      model: 'Player 19 and later',
+      type: 'Combined',
+      transports: ['bt', 'ir', 'http'],
+      hideOnRemote: true,
+      commands: [command('PowerToggle')],
+    };
+    await fakeHub(page, () => [...inventory, player]);
+    await page.goto('/#/devices');
+
+    const row = page.getByRole('link', { name: /Player in the bedroom/ });
+    const name = (await row.getByText('Player in the bedroom', { exact: true }).boundingBox())!;
+    const pill = (await row.getByText('Hidden on remote').boundingBox())!;
+    await expect(row).toContainText('Bluetooth · IR · Network');
+    expect(name.width).toBeGreaterThan(100);
+    expect(pill.y).toBeGreaterThan(name.y + name.height);
+    expect(pill.x + pill.width).toBeLessThanOrEqual(width);
+    expect(pill.x).toBeCloseTo(name.x, 0);
+
+    // One pill can leave a name too little room as well.
+    const onePill = page.getByRole('link', { name: /Media Player/ });
+    const shortName = (await onePill.getByText('Media Player', { exact: true }).boundingBox())!;
+    expect(shortName.width).toBeGreaterThan(100);
+  });
+}
+
 const layouts = [
   { name: 'compact', width: 360, height: 800 },
   { name: 'expanded', width: 1440, height: 900 },
@@ -207,8 +240,19 @@ for (const layout of layouts) {
         /TV.*On · HDMI 1 · Example Panel-1 · 3 commands.*IR/,
         /Media Player.*Example Stream-1 · 2 commands.*Bluetooth/,
         /Lamp.*1 command.*Home Assistant/,
+        /Hidden devices \(1\)/,
       ]);
       await expect(list.getByText('Projector')).toHaveCount(0);
+      // Every chevron in line, the device rows' own and that of the last row.
+      const centres = await list.locator('.row-chevron, .chevron').evaluateAll((chevrons) =>
+        chevrons.map((chevron) => {
+          const { left, right } = chevron.getBoundingClientRect();
+          const { paddingLeft, paddingRight } = getComputedStyle(chevron);
+          return (left + parseFloat(paddingLeft) + right - parseFloat(paddingRight)) / 2;
+        }),
+      );
+      expect(centres).toHaveLength(4);
+      for (const centre of centres) expect(centre).toBeCloseTo(centres[0], 0);
 
       await page.getByRole('searchbox', { name: 'Search devices and commands' }).fill('hdmi');
       await page
@@ -219,6 +263,30 @@ for (const layout of layouts) {
       await expect(page.getByText('Sent Input HDMI 1 to TV')).toBeVisible();
       expect(hub.sent).toEqual([{ deviceId: '2001', command: 'Input HDMI 1', live: true }]);
       await expect(page).toHaveURL(/#\/devices$/);
+    });
+
+    test('leads to a hidden device and its settings, and back', async ({ page }) => {
+      await fakeHub(page, () => inventory);
+      await page.goto('/#/devices');
+
+      await page.getByRole('link', { name: 'Hidden devices (1)' }).click();
+      await expect(page).toHaveURL(/#\/devices\/hidden$/);
+      await expect(page.getByRole('heading', { name: 'Hidden devices' })).toBeVisible();
+      const list = page.getByRole('list', { name: 'Hidden devices' });
+      await expect(list.getByRole('link')).toHaveText([/Projector.*1 command.*IR/]);
+
+      await list.getByRole('link', { name: /Projector/ }).click();
+      await expect(page).toHaveURL(/#\/devices\/2003$/);
+      await page
+        .getByRole('button', { name: 'Device settings' })
+        .or(page.getByRole('link', { name: 'Device settings' }))
+        .click();
+      await expect(page.getByRole('switch', { name: /Hide in Devices/ })).toBeChecked();
+
+      for (const address of [/2003$/, /hidden$/, /devices$/]) {
+        await page.getByRole('banner').getByRole('button', { name: 'Back' }).click();
+        await expect(page).toHaveURL(address);
+      }
     });
 
     test('opens a device, sends its commands and power, and goes back', async ({ page }) => {
@@ -343,6 +411,8 @@ test('says so when every device is hidden from the tab', async ({ page }) => {
   await page.goto('/#/devices');
 
   await expect(page.getByText(/All devices are hidden from this tab/)).toBeVisible();
+  await page.getByRole('link', { name: 'Hidden devices (4)' }).click();
+  await expect(page.getByRole('list', { name: 'Hidden devices' }).getByRole('link')).toHaveCount(4);
 });
 
 test('filters a device of several hundred commands at once', async ({ page }) => {
@@ -421,6 +491,31 @@ test('edits a combined device’s command on the transport picked', async ({ pag
   ]);
 });
 
+test('lets a Pronto code that goes out once per press repeat (issue #1022)', async ({ page }) => {
+  const receiver: Device = {
+    id: '2040',
+    name: 'Receiver',
+    type: 'IR',
+    commands: [{ name: 'PowerToggle', keyCode: '0000 0068 0002 0000 0156 00AB 0015 05DC' }],
+  };
+  const hub = await fakeHub(page, () => [receiver]);
+  await page.goto('/#/devices/2040/commands');
+
+  await page.getByRole('button', { name: 'Edit PowerToggle' }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit PowerToggle' });
+  await expect(editor.getByRole('spinbutton', { name: 'Repeats' })).toBeDisabled();
+  await expect(editor.getByText(/a press sends it once/)).toBeVisible();
+  await editor.getByRole('button', { name: 'Let it repeat' }).click();
+  await expect(editor.getByRole('spinbutton', { name: 'Repeats' })).toBeEnabled();
+  expect(hub.saved).toEqual([]);
+
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await expect(editor).toBeHidden();
+  expect(hub.saved).toEqual([
+    expect.objectContaining({ raw: '0000 0068 0000 0002 0156 00AB 0015 05DC' }),
+  ]);
+});
+
 test('lights the IR badge of a plugin command whose alternative is on, and tests it', async ({
   page,
 }) => {
@@ -491,6 +586,32 @@ test('adds a Bluetooth key and an MQTT command from the creators', async ({ page
     { deviceId: '2050', name: 'PowerOn', raw: 'G:MQTT:PowerOn' },
   ]);
 });
+
+for (const locale of ['en-US', 'fr-FR', 'de-DE']) {
+  test.describe(`${locale} infrared creators on a 360 px phone`, () => {
+    test.use({ locale, viewport: { width: 360, height: 800 } });
+
+    test('cut no word of their tabs', async ({ page }) => {
+      await fakeHub(page, () => inventory);
+      await page.goto('/#/devices/2001/commands/add/ir');
+      const tabs = page.getByRole('main').getByRole('tab');
+      await expect(tabs).toHaveCount(4);
+
+      const cut = await tabs.evaluateAll((all) =>
+        all.flatMap((tab) => {
+          const text = document.createTreeWalker(tab, NodeFilter.SHOW_TEXT).nextNode() as Text;
+          return [...text.data.matchAll(/[^\s-]+/g)].flatMap(({ 0: word, index }) => {
+            const range = document.createRange();
+            range.setStart(text, index);
+            range.setEnd(text, index + word.length);
+            return range.getClientRects().length > 1 ? [word] : [];
+          });
+        }),
+      );
+      expect(cut).toEqual([]);
+    });
+  });
+}
 
 test('previews a pasted list of codes, then imports the ones picked', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

@@ -120,6 +120,38 @@ describe('CommandEditor', () => {
     expect(await sheet.findByRole('status')).toHaveTextContent('Code sent.');
   });
 
+  it('says that a code without a repeat part goes out once, and lets it repeat', async () => {
+    const onceOnly = '0000 0068 0002 0000 0156 00AB 0015 05DC';
+    const { post } = renderEditor({ ...powerOn, keyCode: onceOnly, raw: onceOnly });
+    const sheet = within(dialog('PowerOn'));
+    const repeats = sheet.getByRole('spinbutton', { name: 'Repeats' });
+    expect(repeats).toBeDisabled();
+    expect(repeats).toHaveAccessibleDescription(/a press sends it once/);
+
+    await userEvent.click(sheet.getByRole('button', { name: 'Let it repeat' }));
+
+    const repeating = '0000 0068 0000 0002 0156 00AB 0015 05DC';
+    expect(sheet.getByLabelText('Infrared code')).toHaveValue(repeating);
+    expect(sheet.getByLabelText('Infrared code')).toHaveFocus();
+    expect(sheet.queryByRole('button', { name: 'Let it repeat' })).toBeNull();
+    expect(repeats).toBeEnabled();
+    expect(repeats).toHaveAccessibleDescription(/repeats set on the device/);
+    expect(post).not.toHaveBeenCalled();
+
+    await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+    expect(post).toHaveBeenCalledWith(
+      '/api/command-save',
+      expect.objectContaining({ raw: repeating, repeats: 3 }),
+    );
+  });
+
+  it('only says that a learned code goes out once', () => {
+    renderEditor({ ...powerOn, keyCode: '', raw: 'F9470P2328S1194P230S9C40' });
+    const sheet = within(dialog('PowerOn'));
+    expect(sheet.getByRole('spinbutton', { name: 'Repeats' })).toBeDisabled();
+    expect(sheet.queryByRole('button', { name: 'Let it repeat' })).toBeNull();
+  });
+
   it('tests a changed Bluetooth code as typed, before it is saved (issue #725)', async () => {
     const { post, hub } = renderEditor(home);
     const sheet = within(dialog('Home'));
@@ -187,6 +219,47 @@ describe('CommandEditor', () => {
       oldName: 'OK',
       commandId: 'c_6',
     });
+  });
+
+  it('puts Ctrl, Shift, Alt and Win on a Bluetooth keyboard key, and edits them later', async () => {
+    const find: DeviceCommand = { id: 'c_9', name: 'Find', transport: 'bt', raw: 'HID:07:0009' };
+    const { post } = renderEditor(find, { ...livingTv, commands: [...livingTv.commands, find] });
+    const sheet = within(dialog('Find'));
+    const code = sheet.getByLabelText('Bluetooth HID code');
+    await userEvent.click(sheet.getByRole('button', { name: 'Ctrl' }));
+    expect(code).toHaveValue('ctrl+f');
+    await userEvent.click(sheet.getByRole('button', { name: 'Shift' }));
+    expect(code).toHaveValue('ctrl+shift+f');
+    expect(sheet.getByText('Sends Ctrl+Shift+F')).toBeInTheDocument();
+    expect(sheet.getByRole('button', { name: 'Shift' })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(sheet.getByRole('button', { name: 'Ctrl' }));
+    expect(code).toHaveValue('shift+f');
+    await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+    expect(post).toHaveBeenCalledWith(
+      '/api/command-save',
+      expect.objectContaining({ name: 'Find', raw: 'shift+f' }),
+    );
+  });
+
+  it('offers no modifiers for a media key, nor where the code’s prefix sends Bluetooth', async () => {
+    renderEditor(home);
+    const sheet = within(dialog('Home'));
+    expect(sheet.getByRole('button', { name: 'Ctrl' })).toBeDisabled();
+    expect(sheet.getByText(/This code takes no modifiers/)).toBeInTheDocument();
+    renderEditor(ok, bedroomTv);
+    expect(within(dialog('OK')).queryByRole('button', { name: 'Ctrl' })).toBeNull();
+  });
+
+  it('offers no modifiers for Connect of the Bluetooth link, nor to a host without the keyboard page', async () => {
+    const { view } = renderEditor(connect);
+    expect(within(dialog('Connect')).queryByRole('button', { name: 'Ctrl' })).toBeNull();
+    view.unmount();
+    // AA:BB:CC:DD:EE:01 has the media page only (btStatusFixture)
+    const find: DeviceCommand = { id: 'c_9', name: 'Find', transport: 'bt', raw: 'HID:07:0009' };
+    renderEditor(find, { ...livingTv, bdaddr: 'AA:BB:CC:DD:EE:01', commands: [find] });
+    const sheet = within(dialog('Find'));
+    expect(sheet.getByRole('button', { name: 'Ctrl' })).toBeDisabled();
+    expect(sheet.getByText(/The host has no keyboard page/)).toBeInTheDocument();
   });
 
   it('saves a command whose name another one already has, when the name is left as it is', async () => {

@@ -1,9 +1,11 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import Button from '../../../lib/components/Button.svelte';
   import EmptyState from '../../../lib/components/EmptyState.svelte';
   import SegmentedTabs from '../../../lib/components/SegmentedTabs.svelte';
   import { segmentTabId } from '../../../lib/components/segmented-tabs';
   import SelectField from '../../../lib/components/SelectField.svelte';
+  import { keepSnackbarAbove } from '../../../lib/components/snackbar.svelte.js';
   import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
   import { fillPattern } from '../../../lib/router/match';
   import { getRouter } from '../../../lib/router/router.svelte';
@@ -22,7 +24,13 @@
   import { sendDeviceCommand, sendIrCode } from '../../../lib/services/devices';
   import { commandForm, testPress } from '../command-form';
   import { HubError, type HubHttpClient } from '../../../lib/services/http';
-  import { learnIrCode, testLearnedCode, type LearnedCode } from '../../../lib/services/ir';
+  import {
+    forgetRemoteLearned,
+    learnIrCode,
+    remoteLearnedCodes,
+    testLearnedCode,
+    type LearnedCode,
+  } from '../../../lib/services/ir';
   import {
     appHarmonyArchive,
     type HarmonyArchive as Archive,
@@ -58,7 +66,9 @@
     catalogueMacro,
     choicePlugin,
     creatableChoices,
+    irViewOf,
     newCommandFields,
+    type IrView,
   } from './add-command';
   import BtCustomCommand from './BtCustomCommand.svelte';
   import BtKeyCatalog from './BtKeyCatalog.svelte';
@@ -73,12 +83,15 @@
   /**
    * Adds commands to a device (docs/UI_DESIGN.md 7.5), at `/devices/<id>/commands/add/<transport>`
    * for administrators: the creators of the transport (a combined device's, picked here), each
-   * with a test and a save. A saved command shows in the device's list once it is read again.
+   * with a test and a save; `/<view>` after it opens one of the infrared creators. A saved command
+   * shows in the device's list once it is read again.
    */
   interface Props extends ScreenProps {
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
     hub?: BtHub & Pick<HubStore, 'mqttStatus'> & Partial<Pick<HubStore, 'snapshot'>>;
     http?: Pick<HubHttpClient, 'get' | 'post'>;
+    /** Takes a saved code out of the remotes' inbox (DELETE). */
+    inboxHttp?: Pick<HubHttpClient, 'delete'>;
     /** The Harmony IR archive, read on the Internet when asked. */
     archive?: Pick<Archive, 'manufacturers' | 'models' | 'device' | 'codeset'>;
     /** The community infrared databases, read on the Internet when asked. */
@@ -90,6 +103,7 @@
     inventory = appInventory(),
     hub = getHub(),
     http = appHubHttp,
+    inboxHttp = appHubHttp,
     archive = appHarmonyArchive(),
     community = appCommunityIr(),
   }: Props = $props();
@@ -97,7 +111,6 @@
   const PATH = '/devices/:id/commands/add/:transport';
   type BtView = 'keys' | 'custom';
   type PluginView = 'catalogue' | 'custom';
-  type IrView = 'learn' | 'paste' | 'archive' | 'community';
 
   const router = getRouter();
   // svelte-ignore state_referenced_locally
@@ -115,7 +128,7 @@
   });
 
   let pluginView = $state<PluginView>('catalogue');
-  let irView = $state<IrView>('learn');
+  let irView = $derived<IrView>(irViewOf(params['view']));
 
   /** The plugin's catalogue, read when its transport is shown: null while it is read. */
   interface Catalogue {
@@ -358,6 +371,7 @@
       {#if choice.transport === 'ir'}
         <SegmentedTabs
           id="ir-add"
+          wrap
           label={t('command_add.ir_views')}
           segments={[
             { id: 'learn', label: t('command_add.learn_tab') },
@@ -384,6 +398,8 @@
             learn={learnCode}
             test={(code) => testLearned(device, code)}
             add={(fields) => add(device, choice, fields)}
+            remoteCodes={() => remoteLearnedCodes(http)}
+            forgetRemote={(id) => forgetRemoteLearned(inboxHttp, id)}
           />
         </div>
         <div
@@ -550,6 +566,15 @@
         />
       {/if}
     {/key}
+    <!-- In reach under any list: several commands are added in a row, then this leaves. -->
+    <div class="bar" {@attach keepSnackbarAbove()}>
+      <Button
+        variant="outlined"
+        onclick={() => router.back(fillPattern('/devices/:id/commands', { id: device.id }))}
+      >
+        {t('actions.done')}
+      </Button>
+    </div>
   </div>
 {/snippet}
 
@@ -564,6 +589,18 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+  }
+
+  .bar {
+    position: sticky;
+    /* Above the shell's bottom bar, which a medium window keeps on a sub-page. */
+    bottom: var(--shell-bottom-inset, 0px);
+    z-index: 1;
+    display: flex;
+    justify-content: flex-end;
+    padding: var(--space-3) 0;
+    border-top: 1px solid var(--divider);
+    background: var(--canvas);
   }
 
   .panel[hidden] {

@@ -2,6 +2,9 @@
 #include "bt_adapters.h"
 #include "config_sanitize.h"
 #include "step_value.h"
+#include "step_contract.h"
+#include "step_condition.h"
+#include "ha_command.h"
 #include "config_store.h"
 #include "cJSON.h"
 #include "hw_action.h"
@@ -832,6 +835,13 @@ static void sanitize_net_device(const cJSON *src, cJSON *cdev, int kind) {
     if (to < NET_TIMEOUT_MIN_MS) to = NET_TIMEOUT_MIN_MS;
     cJSON_AddNumberToObject(cdev, "netTimeoutMs", to);
 
+    if (kind == NET_KIND_TCP) {
+        /* absent means 0 (close at once): only a delay is stored */
+        const cJSON *jcd = cJSON_GetObjectItemCaseSensitive(src, "tcpCloseDelayMs");
+        int cd = cJSON_IsNumber(jcd) ? json_number_int(jcd, 0, NET_CLOSE_DELAY_MAX_MS, 0) : 0;
+        if (cd > 0) cJSON_AddNumberToObject(cdev, "tcpCloseDelayMs", cd);
+        return;
+    }
     if (kind != NET_KIND_HTTP) return;
 
     sanitize_net_headers(src, cdev);
@@ -981,10 +991,10 @@ static cJSON *sanitize_ha_device(const cJSON *src, const char *id, int *changed,
     static const char *const dev_keys[] = {
         "name", "type", "source", "group", "area", "stateSource", "ha", "icon", "hideOnRemote",
         "hideInDevicesTab", "isPowerAlwaysOn", "powerOnDelay", "interDeviceDelay", "interKeyDelay",
-        "powerOnSequence", "powerOffSequence", NULL
+        "powerOnSequence", "powerOffSequence", "linkedDevices", NULL
     };
     static const char *const cmd_keys[] = {
-        "name", "label", "transport", "kind", "options", "class", "stateField", "ha", NULL
+        "name", "label", "transport", "kind", "options", "class", "stateField", "range", "step", "unit", "ha", NULL
     };
     cJSON *d = cJSON_CreateObject();
     cJSON_AddStringToObject(d, "id", id);
@@ -1006,7 +1016,7 @@ static cJSON *sanitize_ha_device(const cJSON *src, const char *id, int *changed,
     cJSON *seqs[2] = { cJSON_GetObjectItemCaseSensitive(d, "powerOnSequence"),
                        cJSON_GetObjectItemCaseSensitive(d, "powerOffSequence") };
     for (int i = 0; i < 2; i++) {
-        if (cJSON_IsArray(seqs[i])) sanitize_activity_steps(seqs[i]);
+        if (cJSON_IsArray(seqs[i])) sanitize_power_steps(seqs[i]);
     }
     cJSON *ccmds = cJSON_AddArrayToObject(d, "commands");
     const cJSON *c = NULL;
@@ -1216,6 +1226,170 @@ int device_state_source(const cJSON *dev, state_probe_t *target, char *why, size
     return src;
 }
 
+/* ---- Linked devices (docs/API.md 3.12) ---- */
+
+/* An id as text: a string or a whole number; 0 for anything else */
+static int link_id_text(const cJSON *j, char *out, size_t out_sz) {
+    out[0] = '\0';
+    if (cJSON_IsString(j) && j->valuestring && strlen(j->valuestring) < out_sz) snprintf(out, out_sz, "%s", j->valuestring);
+    else if (cJSON_IsNumber(j)) json_number_text(j, out, out_sz);
+    return out[0] != '\0';
+}
+
+/* A load compares every link with every device: no copy for the usual id, a string */
+static int link_id_is(const cJSON *j, const char *id) {
+    char text[64];
+    if (cJSON_IsString(j) && j->valuestring) return id[0] && strcmp(j->valuestring, id) == 0;
+    return link_id_text(j, text, sizeof(text)) && strcmp(text, id) == 0;
+}
+
+static cJSON *link_device(const cJSON *devs, const char *id) {
+    cJSON *d = NULL;
+    cJSON_ArrayForEach(d, devs) {
+        if (link_id_is(cJSON_GetObjectItemCaseSensitive(d, "id"), id)) return d;
+    }
+    return NULL;
+}
+
+static cJSON *link_find(const cJSON *list, const char *id) {
+    cJSON *e = NULL;
+    if (!cJSON_IsArray(list)) return NULL;
+    cJSON_ArrayForEach(e, list) {
+        if (link_id_is(e, id)) return e;
+    }
+    return NULL;
+}
+
+int device_links_has(const cJSON *dev, const char *id) {
+    return id && link_find(cJSON_GetObjectItemCaseSensitive(dev, "linkedDevices"), id) != NULL;
+}
+
+static void link_add(cJSON *dev, const char *id) {
+    cJSON *list = cJSON_GetObjectItemCaseSensitive(dev, "linkedDevices");
+    if (!cJSON_IsArray(list)) {
+        cJSON_DeleteItemFromObjectCaseSensitive(dev, "linkedDevices");
+        list = cJSON_AddArrayToObject(dev, "linkedDevices");
+    }
+    cJSON_AddItemToArray(list, cJSON_CreateString(id));
+}
+
+/* No empty list stays: a device without links has no field */
+static void link_remove(cJSON *dev, const char *id) {
+    cJSON *list = cJSON_GetObjectItemCaseSensitive(dev, "linkedDevices"), *e;
+    while ((e = link_find(list, id)) != NULL) cJSON_Delete(cJSON_DetachItemViaPointer(list, e));
+    if (list && cJSON_GetArraySize(list) == 0) cJSON_DeleteItemFromObjectCaseSensitive(dev, "linkedDevices");
+}
+
+void device_links_drop(cJSON *devs, const char *id) {
+    cJSON *d = NULL;
+    cJSON_ArrayForEach(d, devs) link_remove(d, id);
+}
+
+int device_links_set(cJSON *devs, cJSON *dev, const cJSON *list, char *err, size_t err_sz) {
+    char own[64], id[64];
+    const cJSON *e = NULL;
+    link_id_text(cJSON_GetObjectItemCaseSensitive(dev, "id"), own, sizeof(own));
+    if (list && !cJSON_IsNull(list) && !cJSON_IsArray(list)) {
+        snprintf(err, err_sz, "linkedDevices must be a list of device ids, or null");
+        return -1;
+    }
+    cJSON *want = cJSON_CreateArray();
+    if (!want) {
+        snprintf(err, err_sz, "out of memory");
+        return -1;
+    }
+    err[0] = '\0';
+    cJSON_ArrayForEach(e, list) {
+        const cJSON *other = NULL;
+        if (!link_id_text(e, id, sizeof(id))) snprintf(err, err_sz, "linkedDevices must be a list of device ids");
+        else if (strcmp(id, own) == 0) snprintf(err, err_sz, "linkedDevices: a device cannot be linked to itself");
+        else if (!(other = link_device(devs, id))) snprintf(err, err_sz, "linkedDevices: no device %.32s", id);
+        else if (link_find(want, id)) snprintf(err, err_sz, "linkedDevices: device %.32s is named twice", id);
+        else if (cJSON_GetArraySize(want) >= DEVICE_LINKS_MAX) {
+            snprintf(err, err_sz, "linkedDevices: a device has at most %d links", DEVICE_LINKS_MAX);
+        } else if (!device_links_has(other, own) &&
+                   cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(other, "linkedDevices")) >= DEVICE_LINKS_MAX) {
+            snprintf(err, err_sz, "linkedDevices: device %.32s has %d links already", id, DEVICE_LINKS_MAX);
+        }
+        if (err[0]) {
+            cJSON_Delete(want);
+            return -1;
+        }
+        cJSON_AddItemToArray(want, cJSON_CreateString(id));
+    }
+    cJSON *d = NULL;
+    cJSON_ArrayForEach(d, devs) {
+        if (d == dev || !link_id_text(cJSON_GetObjectItemCaseSensitive(d, "id"), id, sizeof(id))) continue;
+        if (!link_find(want, id)) link_remove(d, own);
+        else if (!device_links_has(d, own)) link_add(d, own);
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(dev, "linkedDevices");
+    if (cJSON_GetArraySize(want) > 0) cJSON_AddItemToObject(dev, "linkedDevices", want);
+    else cJSON_Delete(want);
+    return 0;
+}
+
+/* The loader's form: links that can be kept, on both devices. A hand-edited file or a backup may name a
+ * device that is not there, or hold a link on one of the two only. */
+void device_links_clean(cJSON *devs) {
+    cJSON *d = NULL;
+    const cJSON *e = NULL;
+    char own[64], id[64];
+    cJSON_ArrayForEach(d, devs) {
+        cJSON *was = cJSON_DetachItemFromObjectCaseSensitive(d, "linkedDevices");
+        if (!was) continue;
+        link_id_text(cJSON_GetObjectItemCaseSensitive(d, "id"), own, sizeof(own));
+        if (!cJSON_IsArray(was) && !cJSON_IsNull(was))
+            fprintf(stderr, "[!] Config: device %s: linkedDevices is not a list, left out\n", own);
+        const cJSON *list = cJSON_IsArray(was) ? was : NULL;
+        int n = 0;
+        cJSON_ArrayForEach(e, list) {
+            const char *why = !link_id_text(e, id, sizeof(id)) ? "not a device id" :
+                              strcmp(id, own) == 0 ? "the device itself" :
+                              !link_device(devs, id) ? "no such device" : NULL;
+            if (!why && device_links_has(d, id)) continue; /* twice: once is enough */
+            if (!why && n >= DEVICE_LINKS_MAX) why = "too many links";
+            if (why) {
+                fprintf(stderr, "[!] Config: device %s: link to \"%.32s\" left out (%s)\n", own, id, why);
+                continue;
+            }
+            link_add(d, id);
+            n++;
+        }
+        cJSON_Delete(was);
+    }
+    cJSON_ArrayForEach(d, devs) {
+        link_id_text(cJSON_GetObjectItemCaseSensitive(d, "id"), own, sizeof(own));
+        cJSON *list = cJSON_GetObjectItemCaseSensitive(d, "linkedDevices");
+        for (cJSON *l = list ? list->child : NULL, *next; l; l = next) {
+            next = l->next;
+            cJSON *other = link_device(devs, l->valuestring);
+            if (!other || device_links_has(other, own)) continue;
+            if (cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(other, "linkedDevices")) < DEVICE_LINKS_MAX) {
+                link_add(other, own);
+                continue;
+            }
+            fprintf(stderr, "[!] Config: device %s: link to \"%.32s\" left out (that device has too many)\n", own, l->valuestring);
+            cJSON_Delete(cJSON_DetachItemViaPointer(list, l));
+        }
+        if (list && cJSON_GetArraySize(list) == 0) cJSON_DeleteItemFromObjectCaseSensitive(d, "linkedDevices");
+    }
+}
+
+void device_links_agreed(cJSON *devs, cJSON *dev) {
+    char own[64], id[64];
+    cJSON *d = NULL;
+    link_id_text(cJSON_GetObjectItemCaseSensitive(dev, "id"), own, sizeof(own));
+    cJSON_ArrayForEach(d, devs) {
+        if (d == dev || !link_id_text(cJSON_GetObjectItemCaseSensitive(d, "id"), id, sizeof(id))) continue;
+        int there = device_links_has(d, own), here = device_links_has(dev, id);
+        if (there == here) continue;
+        printf("[*] Config: the link of device %s and device %s is left out: only one of them names it\n", own, id);
+        if (there) link_remove(d, own);
+        else link_remove(dev, id);
+    }
+}
+
 static int sanitize_devices_json_impl(cJSON *root, int for_import);
 
 void sanitize_devices_json(cJSON *root) {
@@ -1408,7 +1582,8 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
             cJSON *jcp = cJSON_GetObjectItemCaseSensitive(src_d, "controlPort");
             /* 0x7f: every output (on a Pro jacks 3 to 6 too, issue #827); 1 to 7 keep their outputs */
             int cp_val = (jcp && cJSON_IsNumber(jcp)) ? jcp->valueint : 0x7f;
-            cJSON_AddNumberToObject(cdev, "controlPort", (cp_val >= 0 && cp_val <= 0x7f) ? cp_val : 0x7f);
+            /* bit 7 (0x80): "RF remote", the screen remote's own emitter (IR_PORT_REMOTE) */
+            cJSON_AddNumberToObject(cdev, "controlPort", (cp_val >= 0 && cp_val <= 0xff) ? cp_val : 0x7f);
         }
 
         /* Timings */
@@ -1644,7 +1819,7 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
         cJSON *po = cJSON_GetObjectItemCaseSensitive(src_d, "powerOnSequence");
         if (po && cJSON_IsArray(po)) {
             cJSON *po_dup = cJSON_Duplicate(po, 1);
-            sanitize_activity_steps(po_dup);
+            sanitize_power_steps(po_dup);
             cJSON_AddItemToObject(cdev, "powerOnSequence", po_dup);
         } else {
             cJSON_AddArrayToObject(cdev, "powerOnSequence");
@@ -1653,7 +1828,7 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
         cJSON *pf = cJSON_GetObjectItemCaseSensitive(src_d, "powerOffSequence");
         if (pf && cJSON_IsArray(pf)) {
             cJSON *pf_dup = cJSON_Duplicate(pf, 1);
-            sanitize_activity_steps(pf_dup);
+            sanitize_power_steps(pf_dup);
             cJSON_AddItemToObject(cdev, "powerOffSequence", pf_dup);
         } else {
             cJSON_AddArrayToObject(cdev, "powerOffSequence");
@@ -1695,6 +1870,9 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
                     changed = 1;
                 }
                 cJSON_AddStringToObject(ccmd, "name", cmd_name);
+                /* what the activity machine may do with it (design section 6), over its name's class */
+                const char *cls = ha_command_class_id(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "class")));
+                if (cls) cJSON_AddStringToObject(ccmd, "class", cls);
 
                 if (device_command_is_macro(c)) {
                     cJSON_AddStringToObject(ccmd, "keyCode", "");
@@ -1773,10 +1951,10 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
                 }
 
                 if (ir_alt || cmd_ir) {
-                    /* a command's own port mask 1..0x7f (Emitter Port); none: the device's controlPort */
+                    /* a command's own port mask 1..0xff (Emitter Port, 0x80: RF remote); none: the device's controlPort */
                     cJSON *cp_item = cJSON_GetObjectItemCaseSensitive(c, "port");
-                    int port_val = (own_ports && cp_item && cJSON_IsNumber(cp_item)) ? json_number_int(cp_item, -1, 0x80, 0) : 0;
-                    if (port_val >= 1 && port_val <= 0x7f) cJSON_AddNumberToObject(ccmd, "port", port_val);
+                    int port_val = (own_ports && cp_item && cJSON_IsNumber(cp_item)) ? json_number_int(cp_item, -1, 0x100, 0) : 0;
+                    if (port_val >= 1 && port_val <= 0xff) cJSON_AddNumberToObject(ccmd, "port", port_val); /* 0x80: RF remote */
 
                     cJSON *crep = cJSON_GetObjectItemCaseSensitive(c, "repeats");
                     int rep_val = (crep && cJSON_IsNumber(crep)) ? json_number_int(crep, -1, 256, 3) : 3;
@@ -1853,8 +2031,12 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
             if (ins) cJSON_AddItemToObject(cdev, "inputs", ins);
         }
 
+        const cJSON *jld = cJSON_GetObjectItemCaseSensitive(src_d, "linkedDevices");
+        if (jld) cJSON_AddItemToObject(cdev, "linkedDevices", cJSON_Duplicate(jld, 1)); /* checked below */
+
         cJSON_AddItemToArray(clean_devs, cdev);
     }
+    device_links_clean(clean_devs); /* needs every device */
 
     /* Replace elements in devs with clean_devs */
     while (cJSON_GetArraySize(devs) > 0) {
@@ -1868,18 +2050,48 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
     return changed;
 }
 
+static void sanitize_steps(cJSON *steps, int level);
+
+/* An If step (docs/API.md 4.6c): its two branches are lists of steps again; everything else is kept as sent,
+ * also what the Hub does not know, for config_sequence_problem() to name. "id" and "order" are dropped, as
+ * from any step. A branch deeper than the format allows is kept as it is, and refused. */
+static cJSON *sanitize_if_step(const cJSON *s, int level) {
+    cJSON *out = cJSON_CreateObject();
+    const cJSON *m;
+    if (!out) return NULL;
+    cJSON_AddStringToObject(out, "type", "If");
+    cJSON_ArrayForEach(m, s) {
+        if (strcmp(m->string, "type") == 0 || strcmp(m->string, "id") == 0 || strcmp(m->string, "order") == 0 ||
+            cJSON_GetObjectItemCaseSensitive(out, m->string)) continue;
+        cJSON_AddItemToObject(out, m->string, cJSON_Duplicate(m, 1));
+    }
+    for (int b = STEP_BRANCH_THEN; b <= STEP_BRANCH_ELSE; b++) {
+        cJSON *steps = cJSON_GetObjectItemCaseSensitive(out, step_branch_name(b));
+        if (!steps) cJSON_AddArrayToObject(out, step_branch_name(b));
+        else if (level <= STEP_IF_LEVELS) sanitize_steps(steps, level + 1); /* one If too deep: the save refuses it */
+    }
+    return out;
+}
+
 /* Sanitize activity step arrays (PowerOn/PowerOff sequences, startSequence, stopSequence):
- * 1. Validate fields against canonical schema (type, command, deviceId, delay, order)
+ * 1. Validate fields against canonical schema (type, command, deviceId, delay, order), and keep the
+ *    step contract (complete, on_fail, verify: step_contract.h) for the save's check
  * 2. Prune invalid steps without command or delay
  * 3. Normalize step types to 'Command', 'Delay', 'Switched', 'BTCommand'
+ * level: in an activity's sequence, how deep in If steps (1: not in one); such a sequence keeps its If steps
+ * and any step of a type the Hub does not know (config_sequence_problem() says so). 0: another sequence.
  */
-void sanitize_activity_steps(cJSON *steps) {
+static void sanitize_steps(cJSON *steps, int level) {
     if (!steps || !cJSON_IsArray(steps)) return;
 
     cJSON *new_arr = cJSON_CreateArray();
     cJSON *s = NULL;
     cJSON_ArrayForEach(s, steps) {
         if (!s || !cJSON_IsObject(s)) continue;
+        if (level && step_is_if(s)) {
+            cJSON_AddItemToArray(new_arr, sanitize_if_step(s, level));
+            continue;
+        }
 
         /* cJSON_GetStringValue() is NULL for a missing key and for any type but a string
          * (null, a number, a bool...), whose valuestring is NULL too */
@@ -1921,7 +2133,13 @@ void sanitize_activity_steps(cJSON *steps) {
             cJSON_AddStringToObject(clean_step, "command", "Switched");
             cJSON_AddStringToObject(clean_step, "deviceId", "0");
             cJSON_AddNumberToObject(clean_step, "delay", 0);
+            step_contract_copy(clean_step, s);
             cJSON_AddItemToArray(new_arr, clean_step);
+            continue;
+        }
+
+        if (level && !step_type_known(s)) {
+            cJSON_AddItemToArray(new_arr, cJSON_Duplicate(s, 1));
             continue;
         }
 
@@ -1932,6 +2150,7 @@ void sanitize_activity_steps(cJSON *steps) {
             cJSON_AddStringToObject(clean_step, "command", "");
             cJSON_AddStringToObject(clean_step, "deviceId", "0");
             cJSON_AddNumberToObject(clean_step, "delay", delay_val > 0 ? delay_val : 1000);
+            step_contract_copy(clean_step, s);
             cJSON_AddItemToArray(new_arr, clean_step);
             continue;
         }
@@ -1977,6 +2196,7 @@ void sanitize_activity_steps(cJSON *steps) {
                             strlen(step_val->valuestring) <= STEP_VALUE_MAX - 2);
                 cJSON_AddItemToObject(clean_step, "value", fits ? cJSON_Duplicate(step_val, 1) : cJSON_CreateFalse());
             }
+            step_contract_copy(clean_step, s);
             cJSON_AddItemToArray(new_arr, clean_step);
         }
     }
@@ -1990,6 +2210,224 @@ void sanitize_activity_steps(cJSON *steps) {
         cJSON_AddItemToArray(steps, item);
     }
     cJSON_Delete(new_arr);
+}
+
+void sanitize_activity_steps(cJSON *steps) { sanitize_steps(steps, 1); }
+
+void sanitize_power_steps(cJSON *steps) { sanitize_steps(steps, 0); }
+
+/* ---- what the Hub cannot run in an activity's sequence (docs/API.md 4.6c) ---- */
+
+static int key_in(const char *key, const char *const *keys) {
+    for (; *keys; keys++)
+        if (strcmp(key, *keys) == 0) return 1;
+    return 0;
+}
+
+static int leaf_problem(const cJSON *leaf, char *why, size_t len) {
+    static const char *const keys[] = {"deviceId", "is", "value", "at", "wait_ms", "assumed", NULL};
+    const cJSON *m, *is = cJSON_GetObjectItemCaseSensitive(leaf, "is");
+    const cJSON *value = cJSON_GetObjectItemCaseSensitive(leaf, "value"), *at = cJSON_GetObjectItemCaseSensitive(leaf, "at");
+    const cJSON *wait = cJSON_GetObjectItemCaseSensitive(leaf, "wait_ms"), *as = cJSON_GetObjectItemCaseSensitive(leaf, "assumed");
+    char id[33];
+    const char *text = NULL;
+    cJSON_ArrayForEach(m, leaf) {
+        if (key_in(m->string, keys)) continue;
+        snprintf(why, len, "unknown condition key \"%.40s\"", m->string);
+        return -1;
+    }
+    cond_device_id(cJSON_GetObjectItemCaseSensitive(leaf, "deviceId"), id, sizeof(id));
+    int kind = cond_is_of(leaf);
+    if (!id[0] || strcmp(id, "0") == 0 || strlen(id) > 31) text = "a condition needs a deviceId";
+    else if (!is) text = "a condition needs \"is\"";
+    else if (!kind) {
+        snprintf(why, len, "unknown condition \"is\": \"%.40s\"", cJSON_IsString(is) ? is->valuestring : "");
+        return -1;
+    } else if (kind == COND_IS_INPUT && (!cJSON_IsString(value) || !value->valuestring[0]))
+        text = "\"is\": \"input\" needs a value, the name of an input";
+    else if (kind != COND_IS_INPUT && value) text = "a condition takes a value only with \"is\": \"input\"";
+    else if (at && (!cJSON_IsString(at) || strcmp(at->valuestring, "start") != 0)) text = "at must be start";
+    else if (wait && !(cJSON_IsNumber(wait) && wait->valuedouble >= 0 && wait->valuedouble <= STEP_COND_WAIT_MAX_MS &&
+                       wait->valuedouble == wait->valueint))
+        text = "wait_ms must be a whole number from 0 to 30000";
+    else if (at && wait) text = "wait_ms cannot be used with \"at\": \"start\"";
+    else if (as && !cJSON_IsBool(as)) text = "assumed must be true or false";
+    else if (cJSON_IsTrue(as) && (kind == COND_IS_AVAILABLE || kind == COND_IS_LINK))
+        text = "assumed is only for on, off and input";
+    if (text) snprintf(why, len, "%s", text);
+    return text ? -1 : 0;
+}
+
+static int cond_problem(const cJSON *when, int level, int *leaves, char *why, size_t len) {
+    const cJSON *parts, *p;
+    const char *text = NULL;
+    if (!cJSON_IsObject(when)) text = "a condition must be an object";
+    else if (level > STEP_COND_LEVELS) text = "a condition has more than 3 levels";
+    if (text) {
+        snprintf(why, len, "%s", text);
+        return -1;
+    }
+    int op = cond_group_of(when, &parts);
+    if (op == COND_OP_LEAF) {
+        if (leaf_problem(when, why, len) != 0) return -1;
+        if (++*leaves <= STEP_COND_LEAVES) return 0;
+        snprintf(why, len, "a condition has more than %d parts", STEP_COND_LEAVES);
+        return -1;
+    }
+    cJSON_ArrayForEach(p, when) {
+        if (p == parts) continue;
+        snprintf(why, len, "\"%s\" stands alone in a condition, not with \"%.40s\"", parts->string, p->string);
+        return -1;
+    }
+    if (op == COND_OP_NOT) return cond_problem(parts, level + 1, leaves, why, len);
+    if (!cJSON_IsArray(parts) || !parts->child) {
+        snprintf(why, len, "\"%s\" needs a list of conditions", parts->string);
+        return -1;
+    }
+    cJSON_ArrayForEach(p, parts) if (cond_problem(p, level + 1, leaves, why, len) != 0) return -1;
+    return 0;
+}
+
+static int if_step_problem(const cJSON *step, int level, char *why, size_t len) {
+    static const char *const keys[] = {"type", "when", "on_unknown", "then", "else", NULL};
+    const cJSON *m, *when = cJSON_GetObjectItemCaseSensitive(step, "when");
+    const cJSON *then = cJSON_GetObjectItemCaseSensitive(step, "then"), *other = cJSON_GetObjectItemCaseSensitive(step, "else");
+    const char *u = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(step, "on_unknown"));
+    const char *text = NULL;
+    int leaves = 0;
+    cJSON_ArrayForEach(m, step) {
+        if (key_in(m->string, keys)) continue;
+        if (strcmp(m->string, "complete") == 0 || strcmp(m->string, "verify") == 0 || strcmp(m->string, "on_fail") == 0)
+            snprintf(why, len, "an If step takes no %s", m->string);
+        else snprintf(why, len, "unknown key \"%.40s\" in an If step", m->string);
+        return -1;
+    }
+    if (level > STEP_IF_LEVELS) text = "more than 3 If steps in each other";
+    else if (!when) text = "an If step needs a condition in \"when\"";
+    else if (cond_problem(when, 1, &leaves, why, len) != 0) return -1;
+    else if (!u || (strcmp(u, "then") != 0 && strcmp(u, "else") != 0)) text = "on_unknown must be then or else";
+    else if (!cJSON_IsArray(then) || !cJSON_IsArray(other)) text = "then and else must be lists of steps";
+    else if (!then->child && !other->child) text = "both branches of an If step are empty";
+    if (text) snprintf(why, len, "%s", text);
+    return text ? -1 : 0;
+}
+
+typedef struct {
+    char *why;
+    size_t len;
+    int steps, ifs;
+} seq_check_t;
+
+/* step_list_fn: one list of the sequence */
+static int list_problem(cJSON *steps, const char *name, void *user) {
+    seq_check_t *k = (seq_check_t *)user;
+    const cJSON *st;
+    char text[160] = "";
+    int level = 1, i = -1;
+    for (const char *c = name; (c = strchr(c, '[')); c++) level++;
+    cJSON_ArrayForEach(st, steps) {
+        i++;
+        k->steps++;
+        const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "type"));
+        const char *cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "command"));
+        if (!step_type_known(st)) snprintf(text, sizeof(text), "unknown step type \"%.40s\"", type);
+        else if (step_is_if(st)) {
+            k->ifs++;
+            if_step_problem(st, level, text, sizeof(text));
+        } else if (level > 1 && ((type && (strcasecmp(type, "Switched") == 0 || strcasecmp(type, "ActivitySwitched") == 0)) ||
+                                 (cmd && strcasecmp(cmd, "Switched") == 0)))
+            snprintf(text, sizeof(text), "a Switched step cannot be in a branch");
+        if (!text[0]) continue;
+        snprintf(k->why, k->len, "%s[%d]: %s", name, i, text);
+        return -1;
+    }
+    return 0;
+}
+
+int config_sequence_problem(const cJSON *steps, const char *seq, char *why, size_t why_len) {
+    seq_check_t k = {.why = why, .len = why_len};
+    if (why_len) why[0] = '\0';
+    if (!cJSON_IsArray(steps)) return 0;
+    if (step_lists_each((cJSON *)steps, seq, list_problem, &k) != 0) return -1;
+    if (!k.ifs || k.steps <= MAX_ACTIVITY_STEPS) return 0;
+    snprintf(why, why_len, "%s: more than %d steps with those of every branch", seq, MAX_ACTIVITY_STEPS);
+    return -1;
+}
+
+int no_if_steps(const cJSON *steps, const char *seq, char *why, size_t why_len) {
+    const cJSON *st;
+    int i = -1;
+    cJSON_ArrayForEach(st, steps) {
+        i++;
+        if (!step_is_if(st)) continue;
+        snprintf(why, why_len, "%s[%d]: an If step is only for the start and stop sequence of an activity", seq, i);
+        return -1;
+    }
+    return 0;
+}
+
+int config_activity_problem(const cJSON *activity, char *why, size_t why_len) {
+    static const char *const seqs[] = {"startSequence", "stopSequence"};
+    for (int i = 0; i < 2; i++)
+        if (config_sequence_problem(cJSON_GetObjectItemCaseSensitive(activity, seqs[i]), seqs[i], why, why_len) != 0) return -1;
+    return 0;
+}
+
+/* ---- the inputs that conditions name ---- */
+
+typedef struct {
+    const char *dev_id;
+    const cJSON *was, *now; /* the device before and after a save */
+    const char *list;       /* the steps looked at, and the place in them */
+    int at;
+    char *why;
+    size_t len;
+} dropped_t;
+
+static int has_input(const cJSON *dev, const char *name) {
+    const char *n = device_inputs_find(dev, name);
+    return n && strcmp(n, name) == 0;
+}
+
+/* cond_leaf_fn */
+static int leaf_input_dropped(const cJSON *leaf, void *user) {
+    dropped_t *k = (dropped_t *)user;
+    char id[32];
+    const char *value = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(leaf, "value"));
+    cond_device_id(cJSON_GetObjectItemCaseSensitive(leaf, "deviceId"), id, sizeof(id));
+    if (cond_is_of(leaf) != COND_IS_INPUT || !value || strcmp(id, k->dev_id) != 0 || !has_input(k->was, value) ||
+        has_input(k->now, value)) return 0;
+    snprintf(k->why, k->len, "inputs: \"%.63s\" is used by a condition, %s[%d]", value, k->list, k->at);
+    return 1;
+}
+
+/* step_list_fn */
+static int list_input_dropped(cJSON *steps, const char *name, void *user) {
+    dropped_t *k = (dropped_t *)user;
+    const cJSON *st;
+    k->list = name;
+    k->at = -1;
+    cJSON_ArrayForEach(st, steps) {
+        k->at++;
+        if (step_is_if(st) && cond_leaves_each(cJSON_GetObjectItemCaseSensitive(st, "when"), 1, leaf_input_dropped, k)) return 1;
+    }
+    return 0;
+}
+
+int config_input_dropped(const cJSON *activities, const char *dev_id, const cJSON *was, const cJSON *now, char *why, size_t why_len) {
+    static const char *const seqs[] = {"startSequence", "stopSequence"};
+    dropped_t k = {.dev_id = dev_id, .was = was, .now = now, .why = why, .len = why_len};
+    const cJSON *a = NULL, *list = cJSON_IsArray(activities) ? activities : cJSON_GetObjectItemCaseSensitive(activities, "activities");
+    cJSON_ArrayForEach(a, list) {
+        for (int s = 0; s < 2; s++) {
+            if (!step_lists_each(cJSON_GetObjectItemCaseSensitive(a, seqs[s]), seqs[s], list_input_dropped, &k)) continue;
+            const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(a, "name"));
+            size_t n = strlen(why);
+            snprintf(why + n, why_len - n, " of activity \"%.60s\"", name ? name : "");
+            return 1;
+        }
+    }
+    return 0;
 }
 
 /* The activity's Display Order; one without a number goes after all numbered ones */

@@ -25,6 +25,8 @@ TOOLS = [
     "tools/factory_reset.py",
     "tools/set_wifi_usb.py",
     "tools/capture_remote_fb.py",
+    "tools/stock_config_import.py",
+    "tools/stock_bt_import.py",
 ]
 RUN = (
     "import runpy, sys\n"

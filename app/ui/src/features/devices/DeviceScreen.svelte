@@ -10,7 +10,6 @@
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import SegmentedTabs from '../../lib/components/SegmentedTabs.svelte';
   import SelectField from '../../lib/components/SelectField.svelte';
-  import StatusDot from '../../lib/components/StatusDot.svelte';
   import { segmentTabId } from '../../lib/components/segmented-tabs';
   import TextField from '../../lib/components/TextField.svelte';
   import type { TopBarAction } from '../../lib/components/TopBar.svelte';
@@ -25,6 +24,7 @@
   import type { SessionStore } from '../../lib/services/session.svelte';
   import { powerCommands, type PowerAction } from '../../lib/services/devices';
   import type { Device, DeviceCommand } from '../../lib/services/types';
+  import { bluetoothDevice } from '../remote/bt-keys';
   import { useTopBar } from '../shell/top-bar.svelte';
   import { createWindowSize, type WindowSize } from '../shell/window-size.svelte';
   import { CommandSender } from './command-sender.svelte';
@@ -46,17 +46,15 @@
     keptChoice,
     onTransport,
     matcher,
-    powerState,
-    shownState,
-    stateDetails,
     switchableDevices,
     transportChoices,
     type TransportChoice,
   } from './devices';
-  import { creatableChoices } from './add/add-command';
+  import { addCommandPath, creatableChoices } from './add/add-command';
   import InventoryGate from './InventoryGate.svelte';
   import RemoteLimitNotice from './RemoteLimitNotice.svelte';
   import SendStatus from './SendStatus.svelte';
+  import StateStrip from './StateStrip.svelte';
   import SendAllSheet from './tools/SendAllSheet.svelte';
 
   /**
@@ -98,7 +96,6 @@
     remote: '/devices/:id',
     commands: '/devices/:id/commands',
   };
-  const ADD_PATH = '/devices/:id/commands/add/:transport';
   const POWER_LABELS: Record<PowerAction, MessageKey> = {
     on: 'devices.turn_on',
     off: 'terms.turn_off',
@@ -171,7 +168,7 @@
     const creatable = admin && device ? creatableChoices(device) : [];
     const target =
       (pick && creatable.find((each) => choiceKey(each) === choiceKey(pick))) ?? creatable[0];
-    return target && fillPattern(ADD_PATH, { id, transport: choiceKey(target) });
+    return target && addCommandPath(id, target);
   });
   $effect(() => {
     if (pick === null) picked = null;
@@ -264,6 +261,10 @@
   <Button variant="tonal" href={`#${addTo}`}>{t('command_add.action')}</Button>
 {/snippet}
 
+{#snippet noCommands()}
+  <EmptyState message={t('devices.no_commands')} action={addTo ? addButton : undefined} />
+{/snippet}
+
 {#snippet picker(device: Device)}
   <SelectField
     label={t('terms.device')}
@@ -274,19 +275,6 @@
     value={device.id}
     onchange={switchTo}
   />
-{/snippet}
-
-{#snippet stateStrip(device: Device)}
-  {@const state = shownState(hub, device.id)}
-  {@const power = powerState(state)}
-  {#if power}
-    <ul class="state-strip" aria-label={t('devices.state')}>
-      <li class="power"><StatusDot label={power.label} tone={power.tone} /></li>
-      {#each stateDetails(state, true) as detail, index (index)}
-        <li><Chip label={detail} /></li>
-      {/each}
-    </ul>
-  {/if}
 {/snippet}
 
 {#snippet tabs()}
@@ -314,7 +302,7 @@
       <div class="header-about">
         <div class="header-row">
           <p class="properties">{deviceProperties(device)}</p>
-          {@render stateStrip(device)}
+          <StateStrip {device} {hub} />
         </div>
         {#if admin}
           <Button variant="outlined" size="small" href={`#${settingsPath}`} class="settings">
@@ -329,7 +317,7 @@
         {@render picker(device)}
         <p class="properties">{deviceProperties(device)}</p>
       </div>
-      {@render stateStrip(device)}
+      <StateStrip {device} {hub} />
       {@render tabs()}
     </div>
   {/if}
@@ -344,12 +332,16 @@
         <EquipmentPanel {device} {panel} {sender} disabled={unreachable} />
       {/key}
     {:else if view === 'remote'}
-      <!-- The remote of another device starts afresh: its modes, its layout. -->
-      {#key device.id}
-        <DeviceRemote {device} {http} {sender} />
-      {/key}
+      {#if commands.length === 0}{@render noCommands()}{/if}
+      <!-- Without commands no key sends anything, but a Bluetooth device's keyboard and touchpad. -->
+      {#if commands.length > 0 || bluetoothDevice([device])}
+        <!-- The remote of another device starts afresh: its modes, its layout. -->
+        {#key device.id}
+          <DeviceRemote {device} {http} {sender} />
+        {/key}
+      {/if}
     {:else if commands.length === 0}
-      <EmptyState message={t('devices.no_commands')} action={addTo ? addButton : undefined} />
+      {@render noCommands()}
     {:else}
       <RemoteLimitNotice {device} />
       <div class="tools">
@@ -456,7 +448,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    max-width: 720px;
   }
 
   .header-row {
@@ -498,10 +489,6 @@
     gap: var(--space-3);
   }
 
-  .header-row .state-strip {
-    margin: 0;
-  }
-
   .header-about > :global(.settings) {
     flex: none;
   }
@@ -526,10 +513,9 @@
     padding-inline: 8px;
     overflow-wrap: anywhere;
   }
-  .controls .state-strip {
+  .controls > :global(.state-strip) {
     order: 3;
     flex-basis: 100%;
-    margin: 0;
   }
   .identity {
     display: flex;
@@ -544,18 +530,8 @@
     font-size: var(--size-subtitle);
   }
 
-  .state-strip {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-    margin: 0 0 var(--space-4);
-    padding: 0;
-    list-style: none;
-  }
-
-  .power {
-    margin-inline-end: var(--space-2);
+  .selector:not(.controls) > :global(.state-strip) {
+    margin-bottom: var(--space-4);
   }
 
   .panel {

@@ -44,6 +44,7 @@ static const char *const k_capabilities[] = {
     "sleep_timer",
     "device_state",
     "device_state_reports",
+    "device_state_commands",
     "input_switching",
     "plugin_reply",
     "plugin_state",
@@ -53,6 +54,7 @@ static const char *const k_capabilities[] = {
     "activity_help_fix", /* GET /api/activity/help, POST /api/activity/help/fix (API.md 4.11) */
     "activity_keys", /* POST /api/activity-key, GET /api/activity-keys, activity_key (API.md 4.12) */
     "favorites",     /* GET /api/favorites, POST /api/favorite, favorite (4.13) */
+    "remote_ir",     /* "RF remote" output (controlPort bit 0x80), GET/DELETE /api/ir-learned, ir_learned */
     /* API.md 12.1 to 12.6: the bridge, the catalog, the exported devices, the commands with the
      * bindings' fixed values, the state and the bridge status. Announced per discussion #461; the
      * remote capability filter (12.3 "Remotes") follows in step 2, and until then the remotes get
@@ -61,7 +63,16 @@ static const char *const k_capabilities[] = {
     "sleep_timer_actions", /* the get_sleep_timer and sleep_timer actions, WebSocket and MQTT (10.6e) */
     "device_command",      /* the event of every command sent to a device (API.md 14) */
     "backup_secrets",      /* an export leaves the secrets out, an import keeps the Hub's (API.md 9) */
+    "fsm",                 /* complete, on_fail, class, the frames' result, step-answer (API.md 4.3a, 4.6, 10.9) */
+    "step_conditions",     /* If steps in the sequences of an activity (API.md 4.6c) */
+    "plugin_events",       /* a manifest's "events": the Hub sends them to the plugin (PLUGINS.md) */
+    "linked_devices",      /* linkedDevices of a device (API.md 3.12) */
+    "activity_target",     /* target in the activity state while one starts or stops (API.md 4.2, 10.8) */
     "device_state_media",  /* title, artist, album, elapsed, duration on device_state (API.md 13.4, 13.5) */
+    "activity_restart",    /* POST /api/activity-restart, restart_activity; a stop while off re-sends (API.md 4.3b, 4.4) */
+    "ha_light_color",      /* a light's white temperature and colour: stateField color_temp and hue (API.md 12.2, 13.4) */
+    "ha_climate",          /* a thermostat: a slider with range, step and unit, stateField mode and fan_mode, the
+                            * state's mode, fan_mode and temperature (API.md 12.2, 13.4) */
     NULL
 };
 

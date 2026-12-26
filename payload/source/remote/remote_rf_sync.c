@@ -7,6 +7,10 @@
 #include "remote_rf_ota.h"
 #include "remote_plugin.h"
 #include "remote_ui.h"
+#include "remote_input.h"
+#include "remote_ir.h"
+#include "remote_blob.h"
+#include "remote_ha.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -89,11 +93,40 @@ static void stream_start(void) {
 void remote_stream_tick(uint64_t now_ms) {
     if (!s_stream_active || ms_since(now_ms, s_stream_last_ms) < STREAM_QUIET_MS) return;
     s_stream_active = false;
-    if (!g_is_ota_updating && !remote_plugin_blob_active()) remote_rf_set_power_mode(RF_PM_ACTIVE);
+    if (!g_is_ota_updating && !remote_blob_active() && !remote_plugin_blob_active()) remote_rf_set_power_mode(RF_PM_ACTIVE);
     printf("[*] Streamed config push ended (%u frames in order)\n", (unsigned)s_stream_contig);
 }
 
 static void handle_hub_frame_body(const rf_frame_t *f);
+
+/* The blob frames (RF_MSG_BLOB_*) have two receivers: remote_plugin.c takes the plugin packages
+ * (RF_BLOB_KIND_PLUGIN), remote_blob.c the IR kinds. A START goes by its kind, a CHUNK or an END
+ * to the receiver with a blob open, else to the one of the last START (a repeated END after the
+ * install). While one of them has a blob open, a START for the other is refused as busy: one
+ * blob at a time. */
+static bool s_blob_to_plugin;
+
+static bool blob_frame_route(const rf_frame_t *f) {
+    if (f->msg_type == RF_MSG_BLOB_START) {
+        bool plugin = f->payload[0] == RF_BLOB_KIND_PLUGIN;
+        if (plugin ? remote_blob_active() : remote_plugin_blob_active()) {
+            if (f->flags & RF_FLAG_ACK_REQ) {
+                rf_frame_t ack;
+                rf_build_ack(&ack, g_remote_slot, f->seq, RF_BLOB_BUSY);
+                rf_send_frame(&ack);
+            }
+            return true;
+        }
+        s_blob_to_plugin = plugin;
+    } else if (f->msg_type != RF_MSG_BLOB_CHUNK && f->msg_type != RF_MSG_BLOB_END) {
+        return false;
+    } else if (remote_plugin_blob_active()) {
+        s_blob_to_plugin = true; /* the receiver with a blob open takes its frames */
+    } else if (remote_blob_active()) {
+        s_blob_to_plugin = false;
+    }
+    return s_blob_to_plugin ? remote_plugin_handle_frame(f) : remote_blob_handle_frame(f);
+}
 
 void handle_hub_frame_remote(const rf_frame_t *f) {
     if (f->dev_slot & 0x0F) g_remote_slot = f->dev_slot & 0x0F;
@@ -104,7 +137,9 @@ void handle_hub_frame_remote(const rf_frame_t *f) {
     pthread_mutex_unlock(&g_ota_lock);
     if (ota_frame) return;
     if (handle_icon_frame(f)) return;
-    if (remote_plugin_handle_frame(f)) return;
+    if (blob_frame_route(f)) return; /* RF_MSG_BLOB_*: a plugin package or an IR kind */
+    if (remote_ir_handle_frame(f)) return; /* IR_PLAY (remote_ir.h) */
+    if (remote_plugin_handle_frame(f)) return; /* PLUGIN_CTRL, PLUGIN_DATA */
 
     if (f->flags & RF_FLAG_STREAM) {
         if (!s_stream_active) return; /* left over from a push that ended */
@@ -289,6 +324,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 g_rf_step_count = 0;
                 g_confirm_key_count = 0;
                 memset(g_off_nav_keys, 0, sizeof(g_off_nav_keys));
+                remote_ha_clear();
                 init_act_triggers();
                 pthread_mutex_unlock(&g_sync_lock);
                 g_screen_dirty = true;
@@ -562,6 +598,8 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 g_rf_buttons[idx].confirm = 0;
                 g_rf_buttons[idx].has_long = 0;
                 g_rf_buttons[idx].has_double = 0;
+                g_rf_buttons[idx].ui_state = RF_UI_STATE_UNKNOWN; /* RF_MSG_UI_STATE after the push */
+                g_rf_buttons[idx].ui_level = RF_UI_LEVEL_NONE;
                 if (idx >= g_rf_button_count) g_rf_button_count = idx + 1;
 
                 add_act_trigger(&g_rf_buttons[idx]);
@@ -598,6 +636,11 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             g_screen_dirty = true;
             break;
         }
+
+        case RF_MSG_KEY_FEEDBACK:
+            /* no ACK: the Hub sends it once. A kind this version does not know gives no pulse */
+            if (f->payload[0] == RF_KEY_FEEDBACK_LONG) remote_haptic_tap();
+            break;
 
         case RF_MSG_CONFIRM_KEY: {
             sync_touch_chunk();
@@ -688,7 +731,10 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             if (f->payload[20] < REMOTE_LANG_COUNT) {
                 g_language = (remote_lang_t)f->payload[20];
             }
-            if (rf_theme_name(f->payload[21])) apply_theme(rf_theme_name(f->payload[21]));
+            /* A theme this remote does not have (Dark and Light are catalog packages now) is left
+             * alone: theme_load() would load Classic, and apply_theme() keep that as the choice */
+            if (rf_theme_name(f->payload[21]) && theme_available(rf_theme_name(f->payload[21])))
+                apply_theme(rf_theme_name(f->payload[21]));
             g_physical_nav_enabled = (f->payload[23] == RF_NAV_KEYS_LEGACY);
             g_nav_keys_per_activity = (f->payload[23] == RF_NAV_KEYS_PER_ACTIVITY);
             if (nav_keys_lock_list()) {
@@ -888,6 +934,22 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             break;
         }
 
+        case RF_MSG_UI_STATE: {
+            /* The reported state of commands on its buttons (rf_cmdstate.h): only for the
+             * config held. A frame of another config is old news: ACKed and dropped. In the middle
+             * of a push (the indexes are being replaced) there is no ACK: a push that fails brings
+             * the saved config back with every state unknown, and the Hub must not count this one
+             * as shown. */
+            if (g_is_syncing_config) break;
+            if (apply_ui_state(f->payload, (uint8_t)sizeof(f->payload)) == 0) g_screen_dirty = true;
+            if (f->flags & RF_FLAG_ACK_REQ) {
+                rf_frame_t ack;
+                rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+                rf_send_frame(&ack);
+            }
+            break;
+        }
+
         case RF_MSG_SLEEP_STATUS: {
             ui_sleep_on_status(f);
             if (f->flags & RF_FLAG_ACK_REQ) {
@@ -898,8 +960,14 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             break;
         }
 
+        case RF_MSG_STEP_STATE:
+            ui_steps_on_frame(f);
+            break;
+
+        case RF_MSG_FIX_STATUS:
         case RF_MSG_HELP_STATUS: {
-            ui_help_on_status(f);
+            if (f->msg_type == RF_MSG_FIX_STATUS) ui_help_on_fix_status(f);
+            else ui_help_on_status(f);
             if (f->flags & RF_FLAG_ACK_REQ) {
                 rf_frame_t ack;
                 rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
@@ -910,7 +978,38 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
 
         case RF_MSG_ACK:
             remote_rf_note_key_ack(f->payload[0]);
+            remote_blob_note_ack(f); /* a blob to the Hub (a learned code) */
+            remote_ha_note_ack(f->payload[0], f->payload[1]);
             break;
+
+        /* Home Assistant devices (docs/HARMONY_RF_PROTOCOL.md 5.3) */
+        case RF_MSG_HA_DEVICE:
+        case RF_MSG_HA_TEXT: {
+            sync_touch_chunk(); /* counted in CONFIG_END clear's total */
+            if (f->msg_type == RF_MSG_HA_DEVICE) remote_ha_device_frame(f->payload);
+            else remote_ha_text_frame(f->payload);
+            rf_frame_t ack;
+            rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+            rf_send_frame(&ack);
+            g_screen_dirty = true;
+            break;
+        }
+
+        case RF_MSG_HA_STATE: {
+            remote_ha_state_frame(f->payload);
+            rf_frame_t ack;
+            rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+            rf_send_frame(&ack);
+            break;
+        }
+
+        case RF_MSG_HA_BRIDGE: {
+            remote_ha_bridge_frame(f->payload);
+            rf_frame_t ack;
+            rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+            rf_send_frame(&ack);
+            break;
+        }
 
         case RF_MSG_PING: {
             rf_frame_t ack;
@@ -1078,10 +1177,11 @@ void *rf_rx_worker(void *arg) {
            where a typed frame has its type is part of the chunk index, and rf_is_valid_frame()
            below would take it for an unpair notice, a settings push or a sleep request. */
         if (n >= 32 && pkt[0] == 0x20 && RF_IS_HUB_SUBID(pkt[2]) && (pkt[4] & 0xE0) == RF_OTA_HDR_DATA) {
-            if (!g_is_ota_updating && remote_plugin_blob_active()) {
-                /* the same frames carry a plugin package (RF_MSG_BLOB_START) */
+            if (!g_is_ota_updating && (remote_blob_active() || remote_plugin_blob_active())) {
+                /* the same frames carry a blob (RF_MSG_BLOB_START): to the receiver that has it open */
                 g_last_hub_frame_ms = get_monotonic_ms();
-                remote_plugin_blob_data(pkt);
+                if (remote_plugin_blob_active()) remote_plugin_blob_data(pkt);
+                else remote_blob_data(pkt);
             } else if (g_is_ota_updating) {
                 g_last_hub_frame_ms = get_monotonic_ms();
                 pthread_mutex_lock(&g_ota_lock);

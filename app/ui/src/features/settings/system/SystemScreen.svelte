@@ -24,6 +24,7 @@
   import { getActivityNames } from './overview';
   import RevertSection from './RevertSection.svelte';
   import ServicesSection from './ServicesSection.svelte';
+  import UsbBootSection from './UsbBootSection.svelte';
   import UsbStorageSection from './UsbStorageSection.svelte';
 
   /**
@@ -155,10 +156,13 @@
   {/if}
 </ListGroup>
 <div class="actions">
-  <Button variant="text" onclick={() => void loadDisk()}>{t('system.refresh')}</Button>
+  <Button context="storage-label" variant="text" onclick={() => void loadDisk()}>
+    {t('system.refresh')}
+  </Button>
 </div>
 
 {#if !isLinux}
+  <UsbBootSection {http} />
   <UsbStorageSection {http} />
 
   <KernelPackagesPanel names={['usb-storage', 'usb-wifi']} {http} />
@@ -185,7 +189,9 @@
   </ListGroup>
 {/if}
 <div class="actions">
-  <Button variant="text" onclick={() => void loadInfo()}>{t('system.refresh')}</Button>
+  <Button context="system-label" variant="text" onclick={() => void loadInfo()}>
+    {t('system.refresh')}
+  </Button>
 </div>
 
 <ServicesSection {http} showRf={caps?.rf !== false} showBt={caps?.bt !== false} />

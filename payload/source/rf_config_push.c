@@ -1,16 +1,22 @@
 #define _GNU_SOURCE
 #include "rf_plugin.h"
 #include "rf_config_push.h"
+#include "rf_cmdstate.h"
+#include "rf_ir_push.h"
 #include "device_cmd_find.h"
 #include "rf_spi.h"
 #include "rf_keymap.h"
 #include "rf_ota.h"
 #include "rf_sync.h"
+#include "rf_pending.h"
 #include "rf_push_queue.h"
 #include "rf_button_list.h"
+#include "rf_ha.h"
+#include "rf_ha_page.h"
 #include "remote_stock_icons.h"
 #include "custom_icon_registry.h"
 #include "atomic_file.h"
+#include "step_condition.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,21 +35,139 @@ static int step_hold_ms(const cJSON *step) {
     return h->valuedouble > HW_HOLD_MAX_MS ? HW_HOLD_MAX_MS : (int)h->valuedouble;
 }
 
-/* A push skipped because a remote update was being prepared or sent: pushed once the update
- * state is idle again (rf_config_push_retry_skipped(), from the main loop) */
-static volatile bool s_skipped_for_update;
+/* A push skipped because a remote update was being prepared or sent, or a remote plugin sent:
+ * pushed once that is over (rf_config_push_retry_skipped(), from the main loop). The last reason
+ * counts. */
+static volatile enum { SKIPPED_NOT, SKIPPED_FOR_UPDATE, SKIPPED_FOR_PLUGIN } s_skipped;
 /* The slot table and which slots hold a remote, when the running push picked its targets
  * (config_push_worker() below) */
 static uint8_t s_push_table[2 * MAX_PAIRED_REMOTES];
 static void slot_table_now(uint8_t *table);
 
-/* The devices a push gives this remote: up to RF_MAX_DEVICES for a remote that reports
-   RF_CAP_ACT_UI_OPTS, else the first RF_LEGACY_MAX_DEVICES (older remotes keep 16 and read
-   RF_MSG_ACT_DEVICES_CHUNK without the append bit) */
-static int push_device_limit(uint8_t slot, int dev_count) {
-    uint32_t caps = (slot >= 1 && slot <= MAX_PAIRED_REMOTES) ? g_remote_versions[slot - 1].caps : 0;
-    if (!(caps & RF_CAP_ACT_UI_OPTS) && dev_count > RF_LEGACY_MAX_DEVICES) return RF_LEGACY_MAX_DEVICES;
-    return dev_count;
+/* The pages of the HomeAssistant devices the push being built sends each slot: kept as the slot's
+ * once it is delivered (rf_ha_page.h) */
+static rf_ha_pages_t s_push_pages[MAX_PAIRED_REMOTES];
+
+/* Kept but no longer exported (12.3): its commands are refused, so it is not pushed (5.3) */
+static int push_ha_exported(const cJSON *d) {
+    return !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(d, "ha"), "exported"));
+}
+
+int rf_push_devices(const cJSON *devs_arr, const cJSON **out, char ids[][32], int *plain_count, int *ha_left_out) {
+    int n = 0, left_out = 0;
+    *plain_count = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass == 1) *plain_count = n;
+        const cJSON *d = NULL;
+        if (!cJSON_IsArray(devs_arr)) break;
+        cJSON_ArrayForEach(d, devs_arr) {
+            /* Hidden from the remote's device pages and activity cards only */
+            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(d, "hideOnRemote"))) continue;
+            int is_ha = rf_is_ha_device(d);
+            if (is_ha != pass || (is_ha && !push_ha_exported(d))) continue;
+            const cJSON *jid = cJSON_GetObjectItemCaseSensitive(d, "id");
+            char id[32] = {0};
+            if (cJSON_IsNumber(jid)) snprintf(id, sizeof(id), "%d", jid->valueint);
+            else if (cJSON_IsString(jid)) snprintf(id, sizeof(id), "%s", jid->valuestring);
+            if (!id[0] || !cJSON_IsString(cJSON_GetObjectItem(d, "name"))) continue;
+            if (n >= RF_MAX_DEVICES) {
+                left_out += is_ha;
+                continue;
+            }
+            memcpy(ids[n], id, sizeof(id));
+            out[n++] = d;
+        }
+    }
+    if (ha_left_out) *ha_left_out = left_out;
+    return n;
+}
+
+/* A device command's label in RF_MSG_DEVICE_CMD_CHUNK, cut to 22 bytes; nothing for none */
+static void queue_device_cmd(push_queue_t *q, uint8_t slot, int dev, int cmd, int total, const char *label) {
+    if (!label || !label[0]) return;
+    uint8_t payload[25] = {0};
+    rf_frame_t f;
+    payload[0] = (uint8_t)dev;
+    payload[1] = (uint8_t)cmd;
+    payload[2] = (uint8_t)total;
+    strncpy((char *)&payload[3], label, 22);
+    rf_build_frame(&f, slot, RF_MSG_DEVICE_CMD_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
+    push_queue_add(q, &f);
+}
+
+/* One text in RF_MSG_HA_TEXT frames of RF_HA_TEXT_PART bytes */
+static void queue_ha_text(push_queue_t *q, uint8_t slot, uint8_t what, int dev, int cmd, int opt, const char *txt) {
+    size_t n = txt ? strlen(txt) : 0;
+    for (size_t off = 0; off < n && off < 255; off += RF_HA_TEXT_PART) {
+        uint8_t payload[25] = {0};
+        payload[0] = what;
+        payload[1] = (uint8_t)dev;
+        payload[2] = (uint8_t)cmd;
+        payload[3] = (uint8_t)opt;
+        payload[4] = (uint8_t)off;
+        size_t part = n - off < RF_HA_TEXT_PART ? n - off : RF_HA_TEXT_PART;
+        memcpy(&payload[5], txt + off, part);
+        rf_frame_t f;
+        rf_build_frame(&f, slot, RF_MSG_HA_TEXT, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
+        push_queue_add(q, &f);
+    }
+}
+
+static const char *push_str(const cJSON *o, const char *key) {
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(o, key);
+    return cJSON_IsString(j) && j->valuestring[0] ? j->valuestring : NULL;
+}
+
+/* A HomeAssistant device at position dev of the remote's list: its command labels, the kinds and
+ * state fields in RF_MSG_HA_DEVICE, then its texts; its page's checksum goes to s_push_pages */
+static void queue_ha_device(push_queue_t *q, uint8_t slot, int dev, const cJSON *map, const cJSON *d, const char *dev_id,
+                            int first_select, const rf_ha_plan_t *plan) {
+    rf_ha_iter_t it;
+    rf_ha_entry_t e;
+    int total = 0;
+    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan);
+    while (rf_ha_page_next(&it, &e)) total++;
+    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan);
+    while (rf_ha_page_next(&it, &e)) queue_device_cmd(q, slot, dev, it.idx, total, e.label);
+
+    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan);
+    int first = 0;
+    do { /* one frame also for a page without a command, so the texts follow it */
+        uint8_t payload[25] = {0};
+        int n = total - first < RF_HA_FRAME_CMDS ? total - first : RF_HA_FRAME_CMDS;
+        payload[0] = (uint8_t)dev;
+        payload[1] = it.from_sbtns ? RF_HA_DEV_OWN_ORDER : 0;
+        payload[2] = (uint8_t)n;
+        payload[15] = (uint8_t)first;
+        for (int i = 0; i < n && rf_ha_page_next(&it, &e); i++) {
+            payload[3 + i / 2] |= (uint8_t)(i % 2 ? e.kind << 4 : e.kind);
+            for (int b = 0; b < 3; b++) /* 3 bits each, little-endian over payload[16..24] */
+                if (e.field >> b & 1) payload[16 + (3 * i + b) / 8] |= (uint8_t)(1 << ((3 * i + b) % 8));
+        }
+        rf_frame_t f;
+        rf_build_frame(&f, slot, RF_MSG_HA_DEVICE, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
+        push_queue_add(q, &f);
+        first += n;
+    } while (first < total);
+
+    queue_ha_text(q, slot, RF_HA_TEXT_GROUP, dev, 0, 0, push_str(d, "group"));
+    if (plan->with_area) queue_ha_text(q, slot, RF_HA_TEXT_AREA, dev, 0, 0, push_str(d, "area"));
+    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan);
+    while (rf_ha_page_next(&it, &e)) {
+        if (plan->with_label && rf_ha_label_is_long(e.label))
+            queue_ha_text(q, slot, RF_HA_TEXT_LABEL, dev, it.idx, 0, e.label);
+        char range[RF_HA_RANGE_TEXT_MAX];
+        if (e.kind == RF_HA_KIND_SLIDER && rf_ha_range_text(e.cmd, range, sizeof(range)))
+            queue_ha_text(q, slot, RF_HA_TEXT_RANGE, dev, it.idx, 0, range);
+        for (int k = 0; e.kind == RF_HA_KIND_SELECT && k < RF_HA_OPTIONS_MAX; k++)
+            queue_ha_text(q, slot, RF_HA_TEXT_OPTION, dev, it.idx, k, rf_ha_option(e.cmd, k));
+    }
+
+    rf_ha_pages_t *pages = &s_push_pages[slot - 1];
+    if (pages->n < RF_MAX_DEVICES) {
+        snprintf(pages->page[pages->n].id, sizeof(pages->page[0].id), "%.7s", dev_id);
+        pages->page[pages->n++].sum = rf_ha_page_sum(map, d, dev_id, first_select, plan);
+    }
 }
 
 /* An entry of a "deviceOrder" list as an id: a string as is, a whole number as its digits, read
@@ -86,6 +210,14 @@ static void slot_device_order(const cJSON *list, char ids[][32], int count, uint
     for (int i = 0; i < count; i++) {
         if (!placed[i]) order[n++] = (uint8_t)i;
     }
+}
+
+int rf_push_device_order(uint8_t slot, const cJSON *map, char ids[][32], int plain_count, int dev_count, uint8_t *order) {
+    uint32_t caps = (slot >= 1 && slot <= MAX_PAIRED_REMOTES) ? g_remote_versions[slot - 1].caps : 0;
+    int n = (caps & RF_CAP_HA_DEVICES) ? dev_count : plain_count;
+    slot_device_order(cJSON_GetObjectItemCaseSensitive(map, "deviceOrder"), ids, n, order);
+    /* older remotes keep 16 devices and read RF_MSG_ACT_DEVICES_CHUNK without the append bit */
+    return !(caps & RF_CAP_ACT_UI_OPTS) && n > RF_LEGACY_MAX_DEVICES ? RF_LEGACY_MAX_DEVICES : n;
 }
 
 /* The order an activity's devices are shown in on a remote (docs/API.md 7.6, "deviceOrder" of the
@@ -163,6 +295,32 @@ static void queue_button_label(push_queue_t *q, uint8_t slot, int idx, const cha
     if (strlen(bounded) > 12) queue_name_tail(q, slot, 2, idx, bounded, 0);
 }
 
+#define RF_STEP_NAME_LEN 11 /* RF_MSG_STEP_LIST_CHUNK payload[14..24] */
+
+/* cond_leaf_fn: the device of the condition's first part */
+static int leaf_device(const cJSON *leaf, void *user) {
+    cond_device_id(cJSON_GetObjectItemCaseSensitive(leaf, "deviceId"), (char *)user, 32);
+    return 1;
+}
+
+/* The remote's step list has one entry for an If step, with the name of its condition's device, and none for
+ * the steps of its branches: which one runs is not known here. The If steps of a sequence (our copy of the
+ * file) become entries like a command's. The entry "Switched" is the marker, for the remote too: a device of
+ * that name keeps the name "If". */
+static void if_steps_named(cJSON *seq, char ids[][32], const char *names, size_t name_size, int count) {
+    cJSON *st;
+    cJSON_ArrayForEach(st, seq) {
+        char id[32] = "", name[RF_STEP_NAME_LEN + 1] = "If";
+        if (!step_is_if(st)) continue;
+        cond_leaves_each(cJSON_GetObjectItemCaseSensitive(st, "when"), 1, leaf_device, id);
+        for (int i = 0; i < count; i++)
+            if (strcmp(ids[i], id) == 0 && names[(size_t)i * name_size]) rf_label_copy(name, sizeof(name), &names[(size_t)i * name_size]);
+        if (strcasecmp(name, "Switched") == 0) snprintf(name, sizeof(name), "If");
+        cJSON_DeleteItemFromObject(st, "command");
+        cJSON_AddStringToObject(st, "command", name);
+    }
+}
+
 /* A custom icon an on-screen button uses: sent after the push (8b), as the activity and device
    icons are */
 typedef struct {
@@ -211,6 +369,13 @@ static const cJSON *find_dev_obj(const cJSON *dev_root, const char *dev_id) {
     return NULL;
 }
 
+/* The device's state is reported by Home Assistant or a plugin (docs/API.md 13.1), its commands'
+ * states with it */
+static int dev_state_reported(const cJSON *dev) {
+    const char *ss = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(dev, "stateSource"));
+    return ss && (strcmp(ss, "ha") == 0 || strcmp(ss, "plugin") == 0);
+}
+
 /* The icon of the command a binding (an on-screen button, favourite or device-page entry) sends,
  * found as the press finds it. The device: on a device page (page_dev, its id) a string
  * "deviceId", else the page's device, as get_remote_device_screen_button_ref() (rf_keymap.c);
@@ -242,24 +407,50 @@ static const char *find_entry_cmd_icon(const cJSON *item, const char *page_dev, 
     return (ic && ic[0]) ? ic : NULL;
 }
 
-/* Look up a command's own icon for an activity on-screen button or favourite that has no icon of
- * its own. Returns NULL if the binding has no device/command or the command has no icon. e->idx
+/* The map's object of an activity on-screen button or favourite of the button list, or NULL. e->idx
  * counts only the object entries of the list, as rf_build_button_list_opts() does. */
-static const char *find_button_cmd_icon(const cJSON *map, const rf_button_entry_t *e, const cJSON *dev_root) {
+static const cJSON *find_button_item(const cJSON *map, const rf_button_entry_t *e) {
     if (!map || !e || (e->ctype != RF_CTYPE_SCREEN_BTN && e->ctype != RF_CTYPE_FAVORITE)) return NULL;
     const cJSON *acts = cJSON_GetObjectItemCaseSensitive(map, "activities");
     const cJSON *aobj = cJSON_IsObject(acts) ? cJSON_GetObjectItemCaseSensitive(acts, e->ctx) : NULL;
     const char *key = (e->ctype == RF_CTYPE_FAVORITE) ? "favorites" : "screen_buttons";
     const cJSON *arr = cJSON_IsObject(aobj) ? cJSON_GetObjectItemCaseSensitive(aobj, key) : NULL;
     if (!cJSON_IsArray(arr)) return NULL;
-    const cJSON *item = NULL;
     const cJSON *it = NULL;
     int n = 0;
     cJSON_ArrayForEach(it, arr) {
         if (!cJSON_IsObject(it)) continue;
-        if (n++ == e->idx) { item = it; break; }
+        if (n++ == e->idx) return it;
     }
-    return find_entry_cmd_icon(item, NULL, dev_root);
+    return NULL;
+}
+
+/* Look up a command's own icon for an activity on-screen button or favourite that has no icon of
+ * its own. Returns NULL if the binding has no device/command or the command has no icon. */
+static const char *find_button_cmd_icon(const cJSON *map, const rf_button_entry_t *e, const cJSON *dev_root) {
+    return find_entry_cmd_icon(find_button_item(map, e), NULL, dev_root);
+}
+
+/* Records in l that the button or row (kind, a, b) shows the reported state of the command item
+ * sends (rf_cmdstate.h): the command find_device_command() finds, as for the press and the icon.
+ * page_dev: the device page item is on, NULL for an activity's button. Nothing for a device whose
+ * state nobody reports, and nothing for a button with a text value (one option of a select): its
+ * command's state does not say which option is on. */
+static void add_item_target(rf_ui_targets_t *l, uint8_t kind, uint8_t a, uint8_t b, const cJSON *item,
+                            const char *page_dev, const cJSON *dev_root) {
+    if (!cJSON_IsObject(item) || cJSON_IsString(cJSON_GetObjectItemCaseSensitive(item, "value"))) return;
+    const cJSON *jdev = cJSON_GetObjectItemCaseSensitive(item, "deviceId");
+    if (!jdev && !page_dev) jdev = cJSON_GetObjectItemCaseSensitive(item, "targetDevice");
+    const char *dev_id = cJSON_IsString(jdev) && jdev->valuestring[0] ? jdev->valuestring : page_dev;
+    const cJSON *dev = dev_id ? find_dev_obj(dev_root, dev_id) : NULL;
+    if (!dev || !dev_state_reported(dev)) return;
+    const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "command"));
+    const cJSON *hit = find_device_command(
+        dev, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "commandId")), name,
+        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "transport")),
+        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "plugin")), 0, NULL);
+    const char *found = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hit, "name"));
+    rf_ui_targets_add(l, kind, a, b, dev_id, found ? found : name);
 }
 
 typedef struct {
@@ -283,6 +474,41 @@ static void flush_dev_cmd_icons(push_queue_t *q, uint8_t slot, uint8_t dev_idx, 
     rf_frame_t f;
     rf_build_frame(&f, slot, RF_MSG_DEVICE_CMD_ICONS, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
     push_queue_add(q, &f);
+}
+
+/* The icons and flags of one device's page, on their way out in runs of consecutive entries */
+typedef struct {
+    push_queue_t *q;
+    uint8_t slot, dev, first;
+    int count;
+    dev_cmd_icon_entry_t run[RF_DEVICE_CMD_ICONS_MAX];
+    const cJSON *dev_root;
+    btn_custom_icon_t *custom;
+    int *custom_count;
+} dev_icons_t;
+
+static void dev_icons_flush(dev_icons_t *s) {
+    flush_dev_cmd_icons(s->q, s->slot, s->dev, s->first, s->run, s->count);
+    s->count = 0;
+}
+
+/* Entry c of the page: an entry of screen_buttons has its own icon, else its command's, iconOnly
+ * and confirm (docs/API.md 7.6); a command only its icon */
+static void dev_icons_add(dev_icons_t *s, int c, const cJSON *item, int from_sbtns, const char *dev_id) {
+    const char *icon = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "icon"));
+    uint8_t flags = 0;
+    if (icon && !icon[0]) icon = NULL;
+    if (from_sbtns && cJSON_IsObject(item)) {
+        if (!icon) icon = find_entry_cmd_icon(item, dev_id, s->dev_root);
+        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "iconOnly"))) flags |= RF_BTN_FLAG_ICON_ONLY;
+        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "confirm"))) flags |= RF_BTN_FLAG_CONFIRM;
+    }
+    uint16_t icon_id = icon ? resolve_icon_id_and_queue(icon, s->custom, s->custom_count) : 0;
+    if (!icon_id && !flags) return;
+    if (s->count > 0 && (c != s->first + s->count || s->count >= RF_DEVICE_CMD_ICONS_MAX)) dev_icons_flush(s);
+    if (s->count == 0) s->first = (uint8_t)c;
+    s->run[s->count].icon_id = icon_id;
+    s->run[s->count++].flags = flags;
 }
 
 /* Queue the icon and/or layout/confirm flags of the on-screen/favorite button at index idx of the
@@ -335,13 +561,15 @@ static void *config_push_once(void *arg) {
         printf("[-] Config push already in progress\n");
         return NULL;
     }
-    if (is_ota_busy() || g_rf_ota.status_code == 3 || rf_plugin_busy()) {
+    bool update = is_ota_busy() || g_rf_ota.status_code == 3;
+    if (update || rf_plugin_busy()) {
         printf("[-] Config push skipped: RF OTA or plugin transfer in progress on slot %d\n", g_rf_ota.target_slot);
-        s_skipped_for_update = true;
+        s_skipped = update ? SKIPPED_FOR_UPDATE : SKIPPED_FOR_PLUGIN;
         pthread_mutex_unlock(&push_lock);
         return NULL;
     }
     g_config_push_running = true;
+    rf_pending_push_begin();
     rf_keymap_invalidate_map(0);
     rf_keymap_invalidate_devices_cache();
     rf_keymap_invalidate_activities_cache();
@@ -535,10 +763,16 @@ static void *config_push_once(void *arg) {
         int power_on_delay;    /* ms the Hub waits after powering it on (orchestrator warmup) */
         int always_on;         /* isPowerAlwaysOn: the Hub never powers it on, so no warmup */
     } devs[RF_MAX_DEVICES];
-    cJSON *dev_cmds[RF_MAX_DEVICES] = {0}; /* each device's "commands" array, owned by dev_root */
+    const cJSON *dev_objs[RF_MAX_DEVICES] = {0}; /* each device's object, owned by dev_root */
     char dev_full_ids[RF_MAX_DEVICES][32] = {{0}};
+    /* what each remote shows a reported state on (rf_cmdstate.h): the buttons and favourites first,
+       the rows of the device pages in what they leave */
+    rf_ui_targets_t ui_targets[MAX_PAIRED_REMOTES], ui_rows[MAX_PAIRED_REMOTES];
+    memset(ui_targets, 0, sizeof(ui_targets));
+    memset(ui_rows, 0, sizeof(ui_rows));
     cJSON *dev_root = NULL;
     int dev_count = 0;
+    int plain_count = 0; /* the devices before the HomeAssistant ones */
 
     FILE *fd = fopen("/data/harmony/config/devices.json", "r");
     if (fd) {
@@ -553,88 +787,69 @@ static void *config_push_once(void *arg) {
                 cJSON *root = cJSON_Parse(buf);
                 free(buf);
                 if (root) {
-                    cJSON *devs_arr = cJSON_GetObjectItem(root, "devices");
-                    if (devs_arr && cJSON_IsArray(devs_arr)) {
-                        cJSON *d_obj = NULL;
-                        cJSON_ArrayForEach(d_obj, devs_arr) {
-                            if (dev_count >= RF_MAX_DEVICES) break;
-                            /* Hidden from the remote's device pages and activity cards only */
-                            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(d_obj, "hideOnRemote"))) continue;
-                            /* Home Assistant devices only reach a remote that reports the
-                             * ha_bridge capability (docs/API.md 12.3); none does yet. Their
-                             * place in activities' device lists goes with them (3a matches
-                             * this list). */
-                            const cJSON *j_t = cJSON_GetObjectItemCaseSensitive(d_obj, "type");
-                            /* without ha.key a plain device (12.3): sent as any other */
-                            if (cJSON_IsString(j_t) && strcasecmp(j_t->valuestring, "HomeAssistant") == 0 &&
-                                cJSON_IsString(cJSON_GetObjectItemCaseSensitive(
-                                    cJSON_GetObjectItemCaseSensitive(d_obj, "ha"), "key")))
-                                continue;
+                    /* the other devices, then the HomeAssistant ones (5.3): a remote without
+                     * RF_CAP_HA_DEVICES gets the first plain_count */
+                    int ha_left_out = 0;
+                    dev_count = rf_push_devices(cJSON_GetObjectItem(root, "devices"), dev_objs, dev_full_ids, &plain_count,
+                                                &ha_left_out);
+                    for (int i = 0; i < dev_count; i++) {
+                        const cJSON *d_obj = dev_objs[i];
+                        const char *id_str = dev_full_ids[i];
+                        const char *name_str = cJSON_GetObjectItem(d_obj, "name")->valuestring;
+                        const cJSON *j_icon = cJSON_GetObjectItem(d_obj, "icon");
+                        const char *icon_str = cJSON_IsString(j_icon) ? j_icon->valuestring : "";
+                        const cJSON *j_type = cJSON_GetObjectItem(d_obj, "type");
+                        const char *type_str = cJSON_IsString(j_type) ? j_type->valuestring : "";
 
-                            cJSON *jid = cJSON_GetObjectItemCaseSensitive(d_obj, "id");
-                            cJSON *jname = cJSON_GetObjectItem(d_obj, "name");
-                            cJSON *j_icon = cJSON_GetObjectItem(d_obj, "icon");
-                            const char *icon_str = (j_icon && cJSON_IsString(j_icon)) ? j_icon->valuestring : "";
-                            cJSON *j_type = cJSON_GetObjectItem(d_obj, "type");
-                            const char *type_str = (j_type && cJSON_IsString(j_type)) ? j_type->valuestring : "";
+                        if (strlen(id_str) > 4) {
+                            /* the device list frame carries 4 bytes of the id: the
+                             * remote's device browser cannot address this device */
+                            printf("[-] Device id '%s' (%s) is longer than the 4 characters a remote "
+                                   "gets: its commands cannot be sent from the remote's device pages\n",
+                                   id_str, name_str);
+                        }
+                        snprintf(devs[i].id, sizeof(devs[i].id), "%.7s", id_str);
+                        rf_label_copy(devs[i].name, sizeof(devs[0].name), name_str);
+                        devs[i].name[sizeof(devs[0].name) - 1] = '\0';
+                        devs[i].icon_type = rf_activity_icon_type(icon_str, name_str, type_str);
+                        /* A Home Assistant device with no icon of its own and a name of no keyword: no
+                           type rather than the TV default, so the remote draws its kind's icon (5.3). A
+                           remote without the Home Assistant devices does not get it. */
+                        if (i >= plain_count &&
+                            !rf_activity_icon_from_icon(icon_str) && !rf_activity_icon_match(name_str))
+                            devs[i].icon_type = 0;
 
-                            if (jid && jname && cJSON_IsString(jname)) {
-                                char id_str[32] = {0};
-                                if (cJSON_IsNumber(jid)) snprintf(id_str, sizeof(id_str), "%d", jid->valueint);
-                                else if (cJSON_IsString(jid)) strncpy(id_str, jid->valuestring, sizeof(id_str) - 1);
-
-                                if (id_str[0]) {
-                                    if (strlen(id_str) > 4) {
-                                        /* the device list frame carries 4 bytes of the id: the
-                                         * remote's device browser cannot address this device */
-                                        printf("[-] Device id '%s' (%s) is longer than the 4 characters a remote "
-                                               "gets: its commands cannot be sent from the remote's device pages\n",
-                                               id_str, jname->valuestring);
-                                    }
-                                    strncpy(devs[dev_count].id, id_str, 7);
-                                    strncpy(dev_full_ids[dev_count], id_str, sizeof(dev_full_ids[0]) - 1);
-                                    devs[dev_count].id[7] = '\0';
-                                    rf_label_copy(devs[dev_count].name, sizeof(devs[0].name), jname->valuestring);
-                                    devs[dev_count].name[sizeof(devs[0].name) - 1] = '\0';
-                                    devs[dev_count].icon_type = rf_activity_icon_type(icon_str, jname->valuestring, type_str);
-
-                                    uint16_t icon_id = 0;
-                                    char custom_name[64] = {0};
-                                    if (icon_str && icon_str[0] && send_as_custom_icon(icon_str)) {
-                                        icon_id = custom_icon_registry_get_id(icon_str);
-                                        strncpy(custom_name, icon_str, sizeof(custom_name) - 1);
-                                    } else if (icon_str && icon_str[0]) {
-                                        icon_id = lookup_stock_icon_id(icon_str);
-                                    }
-                                    if (icon_id == 0 && jname->valuestring && jname->valuestring[0]) {
-                                        if (send_as_custom_icon(jname->valuestring)) {
-                                            icon_id = custom_icon_registry_get_id(jname->valuestring);
-                                            strncpy(custom_name, jname->valuestring, sizeof(custom_name) - 1);
-                                        } else {
-                                            icon_id = lookup_stock_icon_id(jname->valuestring);
-                                        }
-                                    }
-                                    if (icon_id == 0 && id_str[0]) {
-                                        if (custom_icon_registry_has_uploaded_file(id_str)) {
-                                            icon_id = custom_icon_registry_get_id(id_str);
-                                            strncpy(custom_name, id_str, sizeof(custom_name) - 1);
-                                        }
-                                    }
-                                    devs[dev_count].icon_id = icon_id;
-                                    strncpy(devs[dev_count].icon_name, custom_name, sizeof(devs[0].icon_name) - 1);
-                                    devs[dev_count].icon_name[sizeof(devs[0].icon_name) - 1] = '\0';
-                                    /* Same default as config_store.c */
-                                    cJSON *jpod = cJSON_GetObjectItemCaseSensitive(d_obj, "powerOnDelay");
-                                    devs[dev_count].power_on_delay = cJSON_IsNumber(jpod) ? jpod->valueint : 1500;
-                                    cJSON *jpao = cJSON_GetObjectItemCaseSensitive(d_obj, "isPowerAlwaysOn");
-                                    devs[dev_count].always_on = cJSON_IsTrue(jpao) || (cJSON_IsNumber(jpao) && jpao->valueint > 0);
-
-                                    dev_cmds[dev_count] = cJSON_GetObjectItem(d_obj, "commands");
-                                    dev_count++;
-                                }
+                        uint16_t icon_id = 0;
+                        char custom_name[64] = {0};
+                        if (icon_str[0] && send_as_custom_icon(icon_str)) {
+                            icon_id = custom_icon_registry_get_id(icon_str);
+                            strncpy(custom_name, icon_str, sizeof(custom_name) - 1);
+                        } else if (icon_str[0]) {
+                            icon_id = lookup_stock_icon_id(icon_str);
+                        }
+                        if (icon_id == 0 && name_str[0]) {
+                            if (send_as_custom_icon(name_str)) {
+                                icon_id = custom_icon_registry_get_id(name_str);
+                                strncpy(custom_name, name_str, sizeof(custom_name) - 1);
+                            } else {
+                                icon_id = lookup_stock_icon_id(name_str);
                             }
                         }
+                        if (icon_id == 0 && custom_icon_registry_has_uploaded_file(id_str)) {
+                            icon_id = custom_icon_registry_get_id(id_str);
+                            strncpy(custom_name, id_str, sizeof(custom_name) - 1);
+                        }
+                        devs[i].icon_id = icon_id;
+                        snprintf(devs[i].icon_name, sizeof(devs[i].icon_name), "%s", custom_name);
+                        /* Same default as config_store.c */
+                        const cJSON *jpod = cJSON_GetObjectItemCaseSensitive(d_obj, "powerOnDelay");
+                        devs[i].power_on_delay = cJSON_IsNumber(jpod) ? jpod->valueint : 1500;
+                        const cJSON *jpao = cJSON_GetObjectItemCaseSensitive(d_obj, "isPowerAlwaysOn");
+                        devs[i].always_on = cJSON_IsTrue(jpao) || (cJSON_IsNumber(jpao) && jpao->valueint > 0);
                     }
+                    if (ha_left_out)
+                        printf("[-] %d Home Assistant device(s) left out of the push: a remote holds %d devices\n",
+                               ha_left_out, RF_MAX_DEVICES);
                     dev_root = root;
                 }
             }
@@ -649,18 +864,19 @@ static void *config_push_once(void *arg) {
        back names devices by id, so no position outlives the push. */
     uint8_t dev_order[MAX_PAIRED_REMOTES][RF_MAX_DEVICES];
     uint8_t dev_pos[MAX_PAIRED_REMOTES][RF_MAX_DEVICES];
+    int dev_lims[MAX_PAIRED_REMOTES]; /* how many devices the remote gets */
+    memset(dev_pos, 0xFF, sizeof(dev_pos)); /* a device the remote does not get: past every limit */
     pthread_mutex_lock(&g_map_lock);
     for (int t = 0; t < num_targets; t++) {
-        cJSON *map = get_remote_map_unlocked(target_slots[t]);
-        slot_device_order(map ? cJSON_GetObjectItemCaseSensitive(map, "deviceOrder") : NULL, dev_full_ids, dev_count,
-                          dev_order[t]);
-        for (int p = 0; p < dev_count; p++) dev_pos[t][dev_order[t][p]] = (uint8_t)p;
+        dev_lims[t] = rf_push_device_order(target_slots[t], get_remote_map_unlocked(target_slots[t]), dev_full_ids,
+                                           plain_count, dev_count, dev_order[t]);
+        for (int p = 0; p < dev_lims[t]; p++) dev_pos[t][dev_order[t][p]] = (uint8_t)p;
     }
     pthread_mutex_unlock(&g_map_lock);
 
     for (int t = 0; t < num_targets; t++) {
         uint8_t target_slot = target_slots[t];
-        int dev_lim = push_device_limit(target_slot, dev_count);
+        int dev_lim = dev_lims[t];
         for (int i = 0; i < dev_lim; i++) {
             int d = dev_order[t][i];
             uint8_t payload[26] = {0};
@@ -686,7 +902,7 @@ static void *config_push_once(void *arg) {
         if (target_slot < 1 || target_slot > MAX_PAIRED_REMOTES || !(g_remote_versions[target_slot - 1].caps & RF_CAP_ACT_DEVICES)) continue;
         /* a remote without RF_CAP_ACT_UI_OPTS has the first RF_LEGACY_MAX_DEVICES devices and
            does not know the append bit: at most 16 indexes, all in one frame */
-        int dev_lim = push_device_limit(target_slot, dev_count);
+        int dev_lim = dev_lims[t];
         pthread_mutex_lock(&g_map_lock);
         cJSON *map = get_remote_map_unlocked(target_slot);
         cJSON *map_acts = map ? cJSON_GetObjectItemCaseSensitive(map, "activities") : NULL;
@@ -730,74 +946,58 @@ static void *config_push_once(void *arg) {
         pthread_mutex_unlock(&g_map_lock);
     }
 
+    memset(s_push_pages, 0, sizeof(s_push_pages));
     /* 3b. Device command names, for browsing devices on the remote */
     for (int t = 0; t < num_targets; t++) {
         uint8_t target_slot = target_slots[t];
-        int can_dev_icons = (target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES) &&
-                            ((g_remote_versions[target_slot - 1].caps9 & RF_CAP9_DEVICE_ICONS) != 0);
+        uint8_t caps9 = target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES ? g_remote_versions[target_slot - 1].caps9 : 0;
+        int can_dev_icons = (caps9 & RF_CAP9_DEVICE_ICONS) != 0;
         pthread_mutex_lock(&g_map_lock);
         cJSON *map = get_remote_map_unlocked(target_slot);
-        int dev_lim = push_device_limit(target_slot, dev_count);
+        int dev_lim = dev_lims[t];
+        rf_ha_plan_t plan;
+        rf_ha_plan_make(map, dev_objs, dev_full_ids, plain_count, dev_order[t], dev_lim, caps9, &plan);
         for (int i = 0; i < dev_lim; i++) {
             int d = dev_order[t][i];
+            dev_icons_t icons = { .q = &queue[t], .slot = target_slot, .dev = (uint8_t)i, .dev_root = dev_root,
+                                  .custom = btn_custom[t], .custom_count = &btn_custom_count[t] };
+            if (d >= plain_count) {
+                queue_ha_device(&queue[t], target_slot, i, map, dev_objs[d], dev_full_ids[d], plan.first_select[d], &plan);
+                rf_ha_iter_t it;
+                rf_ha_entry_t e;
+                rf_ha_page_begin(&it, map, dev_objs[d], dev_full_ids[d], plan.first_select[d], &plan);
+                while (can_dev_icons && rf_ha_page_next(&it, &e))
+                    if (e.label && e.label[0]) dev_icons_add(&icons, it.idx, e.item, it.from_sbtns, dev_full_ids[d]);
+                dev_icons_flush(&icons);
+                continue;
+            }
             int from_sbtns = 0;
-            const cJSON *cmd_list = rf_resolve_device_cmd_list(map, dev_full_ids[d], dev_cmds[d], &from_sbtns);
+            const cJSON *cmd_list = rf_resolve_device_cmd_list(map, dev_full_ids[d], cJSON_GetObjectItem(dev_objs[d], "commands"),
+                                                               &from_sbtns);
             if (!cJSON_IsArray(cmd_list)) continue;
             int total = cJSON_GetArraySize(cmd_list);
             if (total > 255) total = 255;
-            dev_cmd_icon_entry_t icon_run[RF_DEVICE_CMD_ICONS_MAX];
-            int run_count = 0;
-            uint8_t run_first = 0;
             int c = 0;
             const cJSON *cmd = NULL;
             cJSON_ArrayForEach(cmd, cmd_list) {
                 if (c >= total) break;
                 const char *lbl = rf_device_cmd_label(cmd, from_sbtns);
                 if (lbl && lbl[0]) {
-                    uint8_t payload[25] = {0};
-                    payload[0] = (uint8_t)i;
-                    payload[1] = (uint8_t)c;
-                    payload[2] = (uint8_t)total;
-                    strncpy((char *)&payload[3], lbl, 22);
-                    rf_build_frame(&f, target_slot, RF_MSG_DEVICE_CMD_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
-                    push_queue_add(&queue[t], &f);
-                    if (can_dev_icons) {
-                        const char *icon = NULL;
-                        uint8_t dflags = 0;
-                        if (from_sbtns && cJSON_IsObject(cmd)) {
-                            const char *own_ic = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "icon"));
-                            if (own_ic && own_ic[0]) {
-                                icon = own_ic;
-                            } else {
-                                icon = find_entry_cmd_icon(cmd, dev_full_ids[d], dev_root);
-                            }
-                            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cmd, "iconOnly"))) dflags |= RF_BTN_FLAG_ICON_ONLY;
-                            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cmd, "confirm"))) dflags |= RF_BTN_FLAG_CONFIRM;
-                        } else if (cJSON_IsObject(cmd)) {
-                            const char *own_ic = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "icon"));
-                            if (own_ic && own_ic[0]) icon = own_ic;
-                        }
-                        uint16_t icon_id = icon ? resolve_icon_id_and_queue(icon, btn_custom[t], &btn_custom_count[t]) : 0;
-                        if (icon_id || dflags) {
-                            if (run_count > 0 && (c != (int)(run_first + run_count) || run_count >= RF_DEVICE_CMD_ICONS_MAX)) {
-                                flush_dev_cmd_icons(&queue[t], target_slot, (uint8_t)i, run_first, icon_run, run_count);
-                                run_count = 0;
-                            }
-                            if (run_count == 0) run_first = (uint8_t)c;
-                            icon_run[run_count].icon_id = icon_id;
-                            icon_run[run_count].flags = dflags;
-                            run_count++;
-                        } else if (run_count > 0) {
-                            flush_dev_cmd_icons(&queue[t], target_slot, (uint8_t)i, run_first, icon_run, run_count);
-                            run_count = 0;
-                        }
+                    /* the device and command this row sends: a screen button names them, a
+                       command of the device itself is that device's */
+                    if (from_sbtns) {
+                        add_item_target(&ui_rows[t], RF_UI_KIND_DEV_CMD, (uint8_t)i, (uint8_t)c, cmd,
+                                        dev_full_ids[d], dev_root);
+                    } else if (dev_state_reported(dev_objs[d])) {
+                        rf_ui_targets_add(&ui_rows[t], RF_UI_KIND_DEV_CMD, (uint8_t)i, (uint8_t)c,
+                                          dev_full_ids[d], lbl);
                     }
                 }
+                queue_device_cmd(&queue[t], target_slot, i, c, total, lbl);
+                if (can_dev_icons && lbl && lbl[0]) dev_icons_add(&icons, c, cmd, from_sbtns, dev_full_ids[d]);
                 c++;
             }
-            if (can_dev_icons && run_count > 0) {
-                flush_dev_cmd_icons(&queue[t], target_slot, (uint8_t)i, run_first, icon_run, run_count);
-            }
+            dev_icons_flush(&icons);
         }
         pthread_mutex_unlock(&g_map_lock);
     }
@@ -832,6 +1032,7 @@ static void *config_push_once(void *arg) {
 
                             rf_build_frame(&f, target_slot, RF_MSG_BUTTON_LIST_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
                             push_queue_add(&queue[t], &f);
+                            add_item_target(&ui_targets[t], RF_UI_KIND_BUTTON, (uint8_t)btn_count, 0, sitem, NULL, dev_root);
                             queue_button_label(&queue[t], target_slot, btn_count, label);
                             cJSON *jicon = cJSON_GetObjectItem(sitem, "icon");
                             queue_button_icon(&queue[t], target_slot, btn_count,
@@ -875,6 +1076,12 @@ static void *config_push_once(void *arg) {
 
                 rf_build_frame(&f, target_slot, RF_MSG_BUTTON_LIST_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
                 push_queue_add(&queue[t], &f);
+                if (entries[i].atype == 0x01) {
+                    pthread_mutex_lock(&g_map_lock);
+                    add_item_target(&ui_targets[t], RF_UI_KIND_BUTTON, (uint8_t)btn_count, 0,
+                                    find_button_item(get_remote_map_unlocked(target_slot), &entries[i]), NULL, dev_root);
+                    pthread_mutex_unlock(&g_map_lock);
+                }
                 if (entries[i].ctype == RF_CTYPE_SCREEN_BTN || entries[i].ctype == RF_CTYPE_FAVORITE) {
                     queue_button_label(&queue[t], target_slot, btn_count, entries[i].label);
                     uint8_t btn_flags = (uint8_t)((entries[i].width & RF_BTN_WIDTH_MASK) |
@@ -1099,6 +1306,9 @@ static void *config_push_once(void *arg) {
 
                             /* startSequence -> Modern Harmony format */
                             cJSON *start_seq = cJSON_GetObjectItem(act_obj, "startSequence");
+                            if_steps_named(start_seq, dev_full_ids, devs[0].name, sizeof(devs[0]), dev_count);
+                            if_steps_named(cJSON_GetObjectItem(act_obj, "stopSequence"), dev_full_ids, devs[0].name,
+                                           sizeof(devs[0]), dev_count);
                             if (start_seq && cJSON_IsArray(start_seq)) {
                                 cJSON *sitem = NULL;
                                 cJSON_ArrayForEach(sitem, start_seq) {
@@ -1178,6 +1388,9 @@ static void *config_push_once(void *arg) {
                                     int dv = 0;
                                     while (dv < dev_count && strcmp(acts[a].dev_ids[k], devs[dv].id) != 0) dv++;
                                     if (dv == dev_count || devs[dv].always_on || devs[dv].power_on_delay <= 0) continue;
+                                    /* not for a HomeAssistant device (after plain_count): one older
+                                       remotes do not have would cost the activity all its Warmup steps */
+                                    if (dv >= plain_count) continue;
                                     int powered_by_seq = 0;
                                     cJSON *sitem = NULL;
                                     cJSON_ArrayForEach(sitem, start_seq) {
@@ -1338,7 +1551,7 @@ static void *config_push_once(void *arg) {
                        (g_remote_versions[target_slot - 1].caps & RF_CAP_SWITCH_START);
         struct rf_step_send out[64];
         int out_count = 0, warm_room = 64 - total_step_count;
-        int dev_lim = push_device_limit(target_slot, dev_count);
+        int dev_lim = dev_lims[t];
         uint8_t add = 0;
         for (int i = 0; i < total_step_count; i++) {
             const struct rf_step_send *s = &act_steps[i];
@@ -1373,7 +1586,7 @@ static void *config_push_once(void *arg) {
             strncpy((char *)&payload[3], out[i].act_id, 9);
             payload[12] = (uint8_t)(out[i].delay_ms & 0xFF);
             payload[13] = (uint8_t)((out[i].delay_ms >> 8) & 0xFF);
-            strncpy((char *)&payload[14], out[i].name, 11);
+            strncpy((char *)&payload[14], out[i].name, RF_STEP_NAME_LEN);
             if (out[i].warm_dev) payload[21] = out[i].warm_dev; /* after "Warmup" and its NUL */
 
             rf_build_frame(&f, target_slot, RF_MSG_STEP_LIST_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 26);
@@ -1491,6 +1704,7 @@ static void *config_push_once(void *arg) {
 
     /* 8. Send each remote its queued config */
     int failed_count = 0;
+    uint32_t reached = 0; /* bit <slot>: the remotes that have this push */
     for (int t = 0; t < num_targets; t++) {
         uint8_t target_slot = target_slots[t];
         int sent = push_queue_send(target_slot, config_ver, &queue[t]);
@@ -1498,14 +1712,24 @@ static void *config_push_once(void *arg) {
         if (sent < 0) {
             printf("[-] Config push to slot %d failed; remote keeps its old config and will request v%d when it wakes\n",
                    target_slot, config_ver);
+            rf_cmdstate_push_failed(target_slot);
+            rf_ha_states_lost(target_slot);
             failed_count++;
             continue;
         }
         printf("[+] Config v%d delivered to slot %d (%d device commands)\n", config_ver, target_slot, sent);
+        /* the buttons and rows of this config that show a reported state; none for a remote that
+           does not draw it, which also clears what an earlier remote of the slot left */
+        int draws = target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES &&
+                    (g_remote_versions[target_slot - 1].caps & RF_CAP_UI_STATE) != 0;
+        if (draws) rf_ui_targets_append(&ui_targets[t], &ui_rows[t]);
+        rf_cmdstate_set_targets(target_slot, config_ver, draws ? &ui_targets[t] : NULL);
 
         /* 8b. Wirelessly sync custom icons to the remote over RF if needed */
         uint16_t synced_ids[128];
         int synced_count = 0;
+        uint16_t had_ids[128]; /* the ones that arrived */
+        int had_count = 0;
 
         for (int i = 0; i < act_count; i++) {
             if ((acts[i].icon_id & 0x8000) && acts[i].icon_name[0]) {
@@ -1515,11 +1739,13 @@ static void *config_push_once(void *arg) {
                 }
                 if (!already) {
                     if (synced_count < 128) synced_ids[synced_count++] = acts[i].icon_id;
-                    custom_icon_registry_sync_remote(target_slot, acts[i].icon_id, acts[i].icon_name);
+                    if (custom_icon_registry_sync_remote(target_slot, acts[i].icon_id, acts[i].icon_name) == 0 &&
+                        had_count < 128)
+                        had_ids[had_count++] = acts[i].icon_id;
                 }
             }
         }
-        int icon_dev_lim = push_device_limit(target_slot, dev_count); /* devices the remote has */
+        int icon_dev_lim = dev_lims[t]; /* devices the remote has */
         for (int pos = 0; pos < icon_dev_lim; pos++) {
             int i = dev_order[t][pos];
             if ((devs[i].icon_id & 0x8000) && devs[i].icon_name[0]) {
@@ -1529,7 +1755,9 @@ static void *config_push_once(void *arg) {
                 }
                 if (!already) {
                     if (synced_count < 128) synced_ids[synced_count++] = devs[i].icon_id;
-                    custom_icon_registry_sync_remote(target_slot, devs[i].icon_id, devs[i].icon_name);
+                    if (custom_icon_registry_sync_remote(target_slot, devs[i].icon_id, devs[i].icon_name) == 0 &&
+                        had_count < 128)
+                        had_ids[had_count++] = devs[i].icon_id;
                 }
             }
         }
@@ -1541,17 +1769,36 @@ static void *config_push_once(void *arg) {
             }
             if (!already) {
                 if (synced_count < 128) synced_ids[synced_count++] = btn_custom[t][i].id;
-                custom_icon_registry_sync_remote(target_slot, btn_custom[t][i].id, btn_custom[t][i].name);
+                if (custom_icon_registry_sync_remote(target_slot, btn_custom[t][i].id, btn_custom[t][i].name) == 0 &&
+                    had_count < 128)
+                    had_ids[had_count++] = btn_custom[t][i].id;
             }
         }
+        /* 8c. The IR protocol table and IR config of a remote that sends IR itself (rf_ir_push.h):
+           a failure leaves the remote without its own IR sends until the next push, nothing else */
+        if (rf_ir_push_after_config(target_slot, config_ver) != 0)
+            printf("[-] IR config to slot %d not delivered: the remote sends no IR by itself until the next push\n",
+                   target_slot);
         if (target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES) {
             /* The remote applies the config when it receives this frame, but it only sends
                VERSION_REPORT on first link and every 24h, so record its new version here
-               (with the shared writer: remote_id and skin stay in the file). */
+               (with the shared writer: remote_id and skin stay in the file), with the pages of
+               the HomeAssistant devices it now holds. */
+            s_push_pages[target_slot - 1].valid = true;
+            s_push_pages[target_slot - 1].config_version = config_ver;
+            pthread_mutex_lock(&g_rf_ha_pages_lock);
+            g_rf_ha_pages[target_slot - 1] = s_push_pages[target_slot - 1];
+            pthread_mutex_unlock(&g_rf_ha_pages_lock);
             rf_state_note_config_pushed(target_slot, config_ver);
+            reached |= 1u << target_slot;
+            /* the custom icons chosen for the Home Assistant levels, RF_MSG_HA_BRIDGE and the
+               devices' states (5.3) */
+            rf_ha_after_push(target_slot, had_ids, had_count);
         }
     }
 
+    /* a change saved while this push ran keeps the notice */
+    rf_pending_push_end(reached, failed_count == 0 && !waiting);
     if (failed_count == 0 && waiting) {
         /* the pending flag stays for the remote that has not spoken yet */
         printf("[+] Config v%d pushed to the heard remotes; one not heard yet gets it with its first frame\n",
@@ -1559,8 +1806,6 @@ static void *config_push_once(void *arg) {
     } else if (failed_count == 0) {
         printf("[+] Config push complete (acts=%d devs=%d btns=%d steps=%d ver=%d)\n",
                act_count, dev_count, btn_count, total_step_count, config_ver);
-        unlink("/data/harmony/rf_sync_pending.flag");
-        unlink("/data/harmony/rf_sync_pending_details.json");
     } else {
         /* Update pending details to specify which slot(s) remain unsynced */
         for (int t = 0; t < num_targets; t++) {
@@ -1576,6 +1821,10 @@ static void *config_push_once(void *arg) {
         }
     }
 
+    for (int t = 0; t < MAX_PAIRED_REMOTES; t++) {
+        rf_ui_targets_free(&ui_targets[t]);
+        rf_ui_targets_free(&ui_rows[t]);
+    }
     g_config_push_running = false;
     pthread_mutex_unlock(&push_lock);
     /* A remote left out as not heard spoke while this push ran: it gets its own now */
@@ -1656,18 +1905,19 @@ bool rf_config_push_active(void) {
 }
 
 int rf_config_push_retry_skipped(void) {
-    if (!s_skipped_for_update || is_ota_busy() || rf_plugin_busy()) return 0;
+    if (s_skipped == SKIPPED_NOT || is_ota_busy() || rf_plugin_busy()) return 0;
     int st = g_rf_ota.status_code;
     if (st == 1 || st == 3) return 0; /* still preparing or sending */
-    s_skipped_for_update = false;
-    if (st == 2) {
+    bool update = s_skipped == SKIPPED_FOR_UPDATE;
+    s_skipped = SKIPPED_NOT;
+    if (st == 2 && update) { /* after a plugin transfer, 2 is from some update before it */
         /* the update was installed: the remote restarts and asks for its config itself, and
          * that push goes to every linked remote (a push now would go to a remote that is
          * restarting, and keep its own request out while it waits for it) */
         printf("[*] Skipped config push dropped: the updated remote asks for its config after its restart\n");
         return 0;
     }
-    printf("[*] Config push skipped during the update: pushing now\n");
+    printf("[*] Config push skipped during the %s: pushing now\n", update ? "update" : "plugin transfer");
     rf_request_config_push();
     return 1;
 }

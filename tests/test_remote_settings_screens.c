@@ -9,6 +9,8 @@
  *  3. Back and Cancel return focus to the row that opened the child page.
  *  4. The navigation keys are set per activity at the Hub: the TOUCH page has no switch for them,
  *     and the prompt that names the Select key fits on the notice's one line in every language.
+ *  5. The Restart remote page says on battery that the restart is not a full one, on external power
+ *     (a wall charger too) that it takes a few seconds; both fit in every language.
  *
  * Linked with --wrap for text, row and key drawing and settings actions.
  */
@@ -19,6 +21,7 @@
 
 #include "remote/remote_state.h"
 #include "remote/remote_ui.h"
+#include "remote/remote_rf.h"
 #include "remote/remote_rf_ota.h"
 #include "remote/remote_fb.h"
 #include "remote/remote_input.h"
@@ -82,7 +85,24 @@ static const char *page_name(int v) {
     return v >= 0 && v < (int)(sizeof(names) / sizeof(names[0])) ? names[v] : "?";
 }
 
+/* The images a page asks for (linked with --wrap=blit_png_file): the rows' icons */
+bool __real_blit_png_file(int dst_x, int dst_y, int target_w, int target_h, const char *filepath);
+static char s_image[32][160];
+static int s_images;
+bool __wrap_blit_png_file(int dst_x, int dst_y, int target_w, int target_h, const char *filepath) {
+    if (s_images < 32) snprintf(s_image[s_images++], sizeof(s_image[0]), "%s", filepath ? filepath : "");
+    return __real_blit_png_file(dst_x, dst_y, target_w, target_h, filepath);
+}
+
+static int image_requests(const char *name) {
+    int n = 0;
+    for (int i = 0; i < s_images; i++)
+        if (strstr(s_image[i], name)) n++;
+    return n;
+}
+
 static void draw_page(int page) {
+    s_images = 0;
     g_current_view = VIEW_SETTINGS;
     g_settings_subview = (settings_subview_t)page;
     g_selected_sub_item = 0;
@@ -176,19 +196,43 @@ static void check_settings_layout(void) {
         }
         g_font_size = RF_FONT_NORMAL;
         theme_apply_font_size(g_font_size);
-        for (int original = 0; original <= 1; original++) {
-            g_theme.footer_navigation = original;
-            for (int activities = 0; activities <= 1; activities++) {
-                g_home_key_activities = original ? !activities : activities;
-                g_original_home_activities = original ? activities : !activities;
-                draw_page(SETTINGS_VIEW_TOUCH);
-                check_text(SETTINGS_VIEW_TOUCH, g_language);
-                expect_text(tr(activities ? STR_ACTIVITIES : STR_DEVICES));
-                s_boxes = 0;
-                render_key_hint();
-                expect_text(tr(activities ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES));
+        /* The capacitive keys are named as printed: Activities and Devices on the Elite family (and
+         * when the skin is unknown), a star and a house on every other skin */
+        const uint8_t skins[] = { 0, RF_SKIN_ELITE, RF_SKIN_950, RF_SKIN_PRO_2400, RF_SKIN_ULTIMATE,
+                                  RF_SKIN_ULTIMATE_ONE, RF_SKIN_ULTIMATE_HOME_A, RF_SKIN_ULTIMATE_HOME_B, 0x63 };
+        for (size_t k = 0; k < sizeof(skins); k++) {
+            g_remote_skin_id = skins[k];
+            const bool printed = k < 4;
+            for (int original = 0; original <= 1; original++) {
+                g_theme.footer_navigation = original;
+                for (int activities = 0; activities <= 1; activities++) {
+                    g_home_key_activities = original ? !activities : activities;
+                    g_original_home_activities = original ? activities : !activities;
+                    draw_page(SETTINGS_VIEW_TOUCH);
+                    check_text(SETTINGS_VIEW_TOUCH, g_language);
+                    /* Classic: the Touch keys row asks for the Devices icon too; the last row for the
+                     * Devices icon on the Elite family, the house on the others */
+                    const int devices = image_requests("footer/devices.png"), house = image_requests("footer/wiihome.png");
+                    if (devices != (printed ? 2 : 1) || house != (printed ? 0 : 1)) {
+                        printf("[-] skin 0x%02X: the Touch page asks for %d Devices and %d house icons\n",
+                               skins[k], devices, house);
+                        s_fail = 1;
+                    }
+                    expect_text(tr(printed ? STR_DEVICES_KEY : STR_HOME_KEY));
+                    expect_text(tr(activities ? STR_ACTIVITIES : STR_DEVICES));
+                    s_boxes = 0;
+                    render_key_hint();
+                    expect_text(tr(printed ? STR_KEY_HINT_ACTIVITIES : STR_KEY_HINT_STAR));
+                    expect_text(tr(activities ? (printed ? STR_KEY_HINT_DEVICES_ACTIVITIES : STR_KEY_HINT_HOME_ACTIVITIES)
+                                              : (printed ? STR_KEY_HINT_DEVICES : STR_KEY_HINT_HOME_DEVICES)));
+                    const char *menu = tr(original ? (printed ? STR_ORIGINAL_MENU_HINT : STR_ORIGINAL_MENU_HINT_STAR)
+                                                   : (printed ? STR_KEY_HINT_MENU : STR_KEY_HINT_MENU_STAR));
+                    /* a hint wider than the row wraps onto two lines, two texts here (the Hebrew Original one) */
+                    if (fb_text_width_aa(menu, g_theme.font_main_base) <= 216) expect_text(menu);
+                }
             }
         }
+        g_remote_skin_id = 0;
         g_theme.footer_navigation = false;
         g_original_home_activities = true;
         g_home_key_activities = false;
@@ -284,6 +328,52 @@ static void check_return(settings_subview_t parent, int item, settings_subview_t
     }
 }
 
+static void put_power_source(const char *source) {
+    const char *md = getenv("HARMONY_MOCK_DIR");
+    char p[400];
+    snprintf(p, sizeof(p), "%s/sysfs/powersource", md && md[0] ? md : "/tmp/harmony_mock");
+    FILE *f = fopen(p, "w");
+    if (!f) {
+        printf("[-] cannot write %s\n", p);
+        s_fail = 1;
+        return;
+    }
+    fputs(source, f);
+    fclose(f);
+}
+
+static bool drawn(const char *text) {
+    for (int i = 0; i < s_boxes; i++)
+        if (strcmp(s_box[i].text, text) == 0) return true;
+    return false;
+}
+
+static void check_restart_page(void) {
+    static const struct { const char *source; bool full; } sources[] = {
+        {"battery", false}, {"cradle", true}, {"usb", true}, {"wall_adapter", true},
+    };
+    remote_lang_t lang_was = g_language;
+    int failed = s_fail;
+    for (size_t i = 0; i < sizeof(sources) / sizeof(sources[0]); i++) {
+        put_power_source(sources[i].source);
+        for (int lang = 0; lang < REMOTE_LANG_COUNT; lang++) {
+            g_language = (remote_lang_t)lang;
+            draw_page(SETTINGS_VIEW_REBOOT);
+            check_text(SETTINGS_VIEW_REBOOT, g_language);
+            if (remote_lang_is_rtl()) continue; /* drawn in visual order: only the fit is checked */
+            bool full = drawn(tr(STR_DETAIL_DEVICE_REBOOTS_IN_A_FEW_SECONDS));
+            bool partial = drawn(tr(STR_DETAIL_BATTERY_NO_FULL_RESTART));
+            if (full != sources[i].full || partial == sources[i].full) {
+                printf("[-] %s, %s: Restart remote page says full=%d partial=%d\n", remote_lang_code(g_language),
+                       sources[i].source, full, partial);
+                s_fail = 1;
+            }
+        }
+    }
+    g_language = lang_was;
+    if (s_fail == failed) printf("[+] Restart remote page: says on battery that it is no full restart, on every other source not\n");
+}
+
 int main(void) {
     g_fb_size = FB_SIZE;
     g_fb_mem = (uint16_t *)calloc(1, FB_SIZE);
@@ -339,6 +429,9 @@ int main(void) {
         printf("[-] Navigation keys: prompt fits %d, TOUCH page rows %d\n", keys_fit, get_settings_sub_count());
         s_fail = 1;
     }
+
+    /* 5. The Restart remote page follows the power source */
+    check_restart_page();
 
     if (s_fail) {
         printf("[-] test_remote_settings_screens: FAILED\n");

@@ -33,6 +33,8 @@
 #include "remote_slots.h"
 #include "ha_bridge.h"
 #include "ha_catalog.h"
+#include "device_combine.h"
+#include "rf_proto.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,7 +84,8 @@ static uint8_t device_ir_ports(const char *dev_id) {
         else if (jid && cJSON_IsNumber(jid)) snprintf(id, sizeof(id), "%ld", (long)jid->valuedouble);
         if (strcmp(id, dev_id) != 0) continue;
         cJSON *cp = cJSON_GetObjectItemCaseSensitive(d, "controlPort");
-        if (cp && cJSON_IsNumber(cp) && cp->valueint >= 0 && cp->valueint <= IR_PORT_ALL) ports = (uint8_t)cp->valueint;
+        /* the Hub's outputs only: a code sent as it is never goes to a remote (IR_PORT_REMOTE) */
+        if (cp && cJSON_IsNumber(cp) && cp->valueint >= 0 && cp->valueint <= IR_PORT_VALID) ports = (uint8_t)(cp->valueint & IR_PORT_ALL);
         break;
     }
     config_store_release(&snap);
@@ -244,8 +247,9 @@ static int device_key_reserved(const char *key) {
         "bdaddr", "btHost", "btAutoReconnect", "btReconnectDurationSec", "btReconnectDelaySec",
         "btTriggerDeviceId", "btTriggerCommandName", "btVendorId", "btProductId", "btName", "btAdapter",
         "powerOnSequence", "powerOffSequence",
-        "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs", "httpHeaders",
-        "httpAuthType", "httpUser", "httpPassword", "httpToken", "stateSource", "stateProbe", "inputs", NULL
+        "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs", "tcpCloseDelayMs", "httpHeaders",
+        "httpAuthType", "httpUser", "httpPassword", "httpToken", "stateSource", "stateProbe", "inputs",
+        "linkedDevices", NULL
     };
     for (int k = 0; reserved_dev_keys[k]; k++) {
         if (strcasecmp(key, reserved_dev_keys[k]) == 0) return 1;
@@ -328,6 +332,9 @@ static int device_net_fields_valid(const cJSON *p) {
               j->valuedouble != (double)(int)j->valuedouble)) return 0;
     j = cJSON_GetObjectItemCaseSensitive(p, "netTimeoutMs");
     if (j && (!cJSON_IsNumber(j) || j->valuedouble < 0 || j->valuedouble > NET_TIMEOUT_MAX_MS)) return 0;
+    j = cJSON_GetObjectItemCaseSensitive(p, "tcpCloseDelayMs");
+    if (j && (!cJSON_IsNumber(j) || j->valuedouble < 0 || j->valuedouble > NET_CLOSE_DELAY_MAX_MS ||
+              j->valuedouble != (double)(int)j->valuedouble)) return 0;
     j = cJSON_GetObjectItemCaseSensitive(p, "netTlsVerify");
     if (j && (!cJSON_IsString(j) || (strcmp(j->valuestring, "verify") != 0 &&
               strcmp(j->valuestring, "pin") != 0 && strcmp(j->valuestring, "insecure") != 0))) return 0;
@@ -400,7 +407,7 @@ static void apply_net_fields(const cJSON *p, cJSON *dev) {
         cJSON_DeleteItemFromObjectCaseSensitive(dev, "httpToken");
     }
     static const char *const keys[] = { "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs",
-                                         "httpHeaders", "httpAuthType", "httpUser" };
+                                         "tcpCloseDelayMs", "httpHeaders", "httpAuthType", "httpUser" };
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
         const cJSON *j = cJSON_GetObjectItemCaseSensitive(p, keys[i]);
         if (!j) continue;
@@ -447,7 +454,7 @@ static int combined_type_ok(const cJSON *j_type, const cJSON *p, const cJSON *de
 }
 
 /* The one transport of a device that is not combined, as the sender picks it (hw_action.c) */
-static int device_single_transport(const cJSON *dev) {
+int device_single_transport(const cJSON *dev) {
     if (plugin_mgr_device_plugin_id(dev, NULL, 0)) return DEV_TR_PLUGIN;
     int kind = net_device_kind(dev);
     if (kind) return kind == NET_KIND_HTTP ? DEV_TR_HTTP : DEV_TR_TCP;
@@ -457,31 +464,6 @@ static int device_single_transport(const cJSON *dev) {
     if (strcasecmp(t, "MQTT") == 0 || cJSON_IsTrue(jm) || (cJSON_IsNumber(jm) && jm->valueint > 0)) return DEV_TR_MQTT;
     if (strcasecmp(t, "BT") == 0 || strcasestr(t, "bluetooth") || strcasecmp(t, "BTHID") == 0) return DEV_TR_BT;
     return DEV_TR_IR;
-}
-
-/* A device that becomes combined keeps what it had: its transport is listed, its HTTP or TCP
- * connection moves into "http" / "tcp", and each command is marked with that transport */
-static void device_convert_to_combined(cJSON *dev, int old_tr) {
-    if (old_tr == DEV_TR_HTTP || old_tr == DEV_TR_TCP) {
-        static const char *const keys[] = { "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs",
-                                             "httpHeaders", "httpAuthType", "httpUser", "httpPassword", "httpToken" };
-        const char *bk = old_tr == DEV_TR_HTTP ? "http" : "tcp";
-        cJSON_DeleteItemFromObjectCaseSensitive(dev, bk);
-        cJSON *blk = cJSON_AddObjectToObject(dev, bk);
-        for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
-            cJSON *j = cJSON_DetachItemFromObjectCaseSensitive(dev, keys[i]);
-            if (j) cJSON_AddItemToObject(blk, keys[i], j);
-        }
-    }
-    if (!cJSON_GetObjectItemCaseSensitive(dev, "transports")) {
-        cJSON *arr = cJSON_AddArrayToObject(dev, "transports");
-        cJSON_AddItemToArray(arr, cJSON_CreateString(device_transport_name(old_tr)));
-    }
-    cJSON *c = NULL;
-    cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(dev, "commands")) {
-        if (!cJSON_GetObjectItemCaseSensitive(c, "transport"))
-            cJSON_AddStringToObject(c, "transport", device_transport_name(old_tr));
-    }
 }
 
 /* Every timing field present in the body has a usable type */
@@ -871,6 +853,18 @@ static int id_listed(const cJSON *ids, const char *id) {
 /* one rewrite of the maps at a time (they share a temp name) */
 static pthread_mutex_t s_drop_lock = PTHREAD_MUTEX_INITIALIZER;
 
+/* The same lock, for the combine (http_api_device_combine.c): 0 once held, within 5 s */
+int remote_maps_lock(void) {
+    struct timespec deadline;
+    clock_gettime(CLOCK_REALTIME, &deadline);
+    deadline.tv_sec += 5;
+    return pthread_mutex_timedlock(&s_drop_lock, &deadline) == 0 ? 0 : -1;
+}
+
+void remote_maps_unlock(void) {
+    pthread_mutex_unlock(&s_drop_lock);
+}
+
 int remote_maps_drop_section(const char *section, const char *id) {
     if (!section || !id || !id[0]) return 0;
     /* only once the configuration no longer has it (its save may have failed) */
@@ -1045,6 +1039,18 @@ static int device_id_text(const cJSON *j, char *out, size_t out_len) {
     return 0;
 }
 
+/* An icon file name of the Hub's lists (GET /api/icons, /api/custom-icons): a PNG, no path */
+static int ha_icon_name_ok(const char *name) {
+    size_t n = strlen(name);
+    if (n < 5 || n > 63 || strcmp(name + n - 4, ".png") != 0 || name[0] == '.') return 0;
+    for (size_t i = 0; i < n; i++) {
+        char c = name[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+              c == '_' || c == '-' || c == '.')) return 0;
+    }
+    return 1;
+}
+
 int http_api_devices_handle(int client_fd, const char *method, const char *clean_path,
                             const char *query, const char *body, const char *req) {
     (void)query;
@@ -1065,6 +1071,69 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         int code = ha_bridge_forget(&reply);
         send_cjson_resp(client_fd, code, reply);
         cJSON_Delete(reply);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: GET /api/ha-bridge/icons (every role) and POST (admin), API.md 12.6: the icons the
+     * touchscreen remotes draw for the Home Assistant levels, an icon file of the Hub each */
+    if (strcmp(clean_path, "/api/ha-bridge/icons") == 0 &&
+        (strcmp(method, "GET") == 0 || strcmp(method, "POST") == 0)) {
+        /* read, changed and written as one: two requests at a time would lose one's choice */
+        static pthread_mutex_t s_icons_lock = PTHREAD_MUTEX_INITIALIZER;
+        const char *path = config_store_path("config/ha_icons.json");
+        pthread_mutex_lock(&s_icons_lock);
+        char *text = read_file_text(path, 4096);
+        cJSON *icons = text ? cJSON_Parse(text) : NULL;
+        free(text);
+        if (!cJSON_IsObject(icons)) { cJSON_Delete(icons); icons = cJSON_CreateObject(); }
+        if (strcmp(method, "POST") == 0) {
+            cJSON *req_json = body ? cJSON_Parse(body) : NULL;
+            const cJSON *set = cJSON_GetObjectItemCaseSensitive(req_json, "icons");
+            const char *bad = NULL;
+            if (!cJSON_IsObject(set)) bad = "Body must be {\"icons\": {...}}";
+            for (const cJSON *it = set ? set->child : NULL; !bad && it; it = it->next) {
+                int known = 0;
+                for (int i = 0; i < RF_HA_ICON_COUNT; i++)
+                    if (it->string && strcmp(it->string, rf_ha_icon_id(i)) == 0) known = 1;
+                if (!known) { bad = "Unknown level"; break; }
+                if (cJSON_IsNull(it) || (cJSON_IsString(it) && !it->valuestring[0])) continue;
+                if (!cJSON_IsString(it) || !ha_icon_name_ok(it->valuestring)) bad = "Invalid icon file name";
+            }
+            if (bad) {
+                pthread_mutex_unlock(&s_icons_lock);
+                cJSON_Delete(req_json);
+                cJSON_Delete(icons);
+                send_json_error(client_fd, 400, bad);
+                close(client_fd);
+                return 1;
+            }
+            for (const cJSON *it = set->child; it; it = it->next) {
+                cJSON_DeleteItemFromObjectCaseSensitive(icons, it->string);
+                if (cJSON_IsString(it) && it->valuestring[0])
+                    cJSON_AddStringToObject(icons, it->string, it->valuestring);
+            }
+            cJSON_Delete(req_json);
+            char *out = cJSON_PrintUnformatted(icons);
+            int rc = out ? write_file_atomic(path, out) : -1;
+            free(out);
+            pthread_mutex_unlock(&s_icons_lock);
+            if (rc != 0) {
+                cJSON_Delete(icons);
+                send_json_error(client_fd, 500, "ha_icons.json could not be written (flash full?)");
+                close(client_fd);
+                return 1;
+            }
+            /* hub_rf: the custom images to the remotes, then RF_MSG_HA_BRIDGE with the new ids */
+            hub_rf_request("POST", "/api/rf/ha-icons", "{}");
+        } else {
+            pthread_mutex_unlock(&s_icons_lock);
+        }
+        cJSON *res = cJSON_CreateObject();
+        cJSON_AddTrueToObject(res, "ok");
+        cJSON_AddItemToObject(res, "icons", icons);
+        send_cjson_resp(client_fd, 200, res);
+        cJSON_Delete(res);
         close(client_fd);
         return 1;
     }
@@ -1264,6 +1333,16 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
 
             cJSON *jcid = cJSON_GetObjectItemCaseSensitive(req_j, "commandId");
             if (jcid && cJSON_IsString(jcid) && jcid->valuestring) strncpy(cmd_id, jcid->valuestring, sizeof(cmd_id) - 1);
+            /* "keyCode" alone: the device's command with that code (a BD remote key passed
+             * through to a PlayStation 3 device by its code, 6.2c) */
+            const char *jkey = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req_j, "keyCode"));
+            if (jkey && jkey[0] && !cmd_name[0] && !cmd_id[0] && dev_id[0] &&
+                !hw_device_command_for_keycode(dev_id, jkey, cmd_name, sizeof(cmd_name), cmd_id, sizeof(cmd_id))) {
+                cJSON_Delete(req_j);
+                send_json_error(client_fd, 404, "The device has no command with that keyCode");
+                close(client_fd);
+                return 1;
+            }
             cJSON *jctr = cJSON_GetObjectItemCaseSensitive(req_j, "transport");
             if (jctr && cJSON_IsString(jctr) && jctr->valuestring) strncpy(cmd_tr, jctr->valuestring, sizeof(cmd_tr) - 1);
             cJSON *jcplug = cJSON_GetObjectItemCaseSensitive(req_j, "plugin");
@@ -1930,10 +2009,20 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
              * command. A command this same save adds is not stored yet: not checked here. */
             char vwhy[256];
             const char *vprob = NULL;
-            if (hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence"), dev_id[0] ? dev_id : NULL,
+            if (no_if_steps(cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence"), "powerOnSequence", vwhy, sizeof(vwhy)) != 0 ||
+                no_if_steps(cJSON_GetObjectItemCaseSensitive(p, "powerOffSequence"), "powerOffSequence", vwhy, sizeof(vwhy)) != 0 ||
+                hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence"), dev_id[0] ? dev_id : NULL,
                                      "powerOnSequence", 1, vwhy, sizeof(vwhy)) != 0 ||
                 hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOffSequence"), dev_id[0] ? dev_id : NULL,
-                                     "powerOffSequence", 1, vwhy, sizeof(vwhy)) != 0)
+                                     "powerOffSequence", 1, vwhy, sizeof(vwhy)) != 0 ||
+                hw_steps_contract_check(cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence"), dev_id[0] ? dev_id : NULL,
+                                        "powerOnSequence", vwhy, sizeof(vwhy)) != 0 ||
+                hw_steps_contract_check(cJSON_GetObjectItemCaseSensitive(p, "powerOffSequence"), dev_id[0] ? dev_id : NULL,
+                                        "powerOffSequence", vwhy, sizeof(vwhy)) != 0 ||
+                config_steps_verify_check(cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence"), dev_id, p,
+                                          "powerOnSequence", vwhy, sizeof(vwhy)) != 0 ||
+                config_steps_verify_check(cJSON_GetObjectItemCaseSensitive(p, "powerOffSequence"), dev_id, p,
+                                          "powerOffSequence", vwhy, sizeof(vwhy)) != 0)
                 vprob = vwhy;
             /* a value is stored only where it is used: a power step on a command that takes none
              * drops it (a command this save adds is not found and keeps it) */
@@ -2022,7 +2111,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                             goto device_save_done;
                         }
                     }
+                    const cJSON *ha_links = cJSON_GetObjectItemCaseSensitive(p, "linkedDevices");
                     if (ha_device_save_apply(found_dev, p, bad_msg, sizeof(bad_msg)) == 0 &&
+                        (!ha_links || device_links_set(devs, found_dev, ha_links, bad_msg, sizeof(bad_msg)) == 0) &&
                         (save_failed = config_store_save_devices_ha(root)) == 0) {
                         root = NULL;
                         success = 1;
@@ -2071,7 +2162,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     cJSON_AddStringToObject(found_dev, "model", (j_model && cJSON_IsString(j_model)) ? j_model->valuestring : "");
                     int init_is_plugin = plugin_mgr_device_plugin_id(p, NULL, 0);
                     if (!init_is_plugin && !net_device_kind(p)) {
-                        cJSON_AddNumberToObject(found_dev, "controlPort", cp_val > 0 && cp_val <= IR_PORT_ALL ? cp_val : IR_PORT_ALL);
+                        cJSON_AddNumberToObject(found_dev, "controlPort", cp_val > 0 && cp_val <= IR_PORT_VALID ? cp_val : IR_PORT_ALL);
                     }
                     cJSON_AddItemToObject(found_dev, "commands", cJSON_CreateArray());
                     /* before the Home Assistant devices, which stay last (API.md 12.3) */
@@ -2292,7 +2383,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 if (j_po && cJSON_IsArray(j_po)) {
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "powerOnSequence");
                     cJSON *po_copy = cJSON_Duplicate(j_po, 1);
-                    sanitize_activity_steps(po_copy);
+                    sanitize_power_steps(po_copy);
                     cJSON_AddItemToObject(found_dev, "powerOnSequence", po_copy);
                 }
 
@@ -2300,13 +2391,13 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 if (j_pf && cJSON_IsArray(j_pf)) {
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "powerOffSequence");
                     cJSON *pf_copy = cJSON_Duplicate(j_pf, 1);
-                    sanitize_activity_steps(pf_copy);
+                    sanitize_power_steps(pf_copy);
                     cJSON_AddItemToObject(found_dev, "powerOffSequence", pf_copy);
                 }
 
                 int now_combined = device_is_combined(found_dev);
                 if (now_combined) {
-                    if (!was_combined) device_convert_to_combined(found_dev, old_tr);
+                    if (!was_combined) device_combined_convert(found_dev, old_tr);
                     cJSON *j_tr = cJSON_GetObjectItemCaseSensitive(p, "transports");
                     if (j_tr) {
                         cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "transports");
@@ -2672,6 +2763,15 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     }
                 }
                 cJSON_Delete(in_list);
+                /* a condition of an activity compares the device's input with a name of this list (4.6c) */
+                if (in_given && dev_existed && !bad_msg[0]) {
+                    cfg_snap_t *was_snap = NULL, *acts_snap = NULL;
+                    const cJSON *was = NULL, *was_list = cJSON_GetObjectItemCaseSensitive(config_store_devices_acquire(&was_snap), "devices");
+                    cJSON_ArrayForEach(was, was_list) if (names_device(cJSON_GetObjectItemCaseSensitive(was, "id"), dev_id)) break;
+                    config_input_dropped(config_store_activities_acquire(&acts_snap), dev_id, was, found_dev, bad_msg, sizeof(bad_msg));
+                    config_store_release(&acts_snap);
+                    config_store_release(&was_snap);
+                }
                 /* Device state (13.1, 13.3): left out keeps the stored value; null, "" or
                  * "assumed" removes the source (assumed is the default), null removes the probe */
                 const cJSON *j_ss = cJSON_GetObjectItemCaseSensitive(p, "stateSource");
@@ -2688,6 +2788,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "stateProbe");
                     if (!cJSON_IsNull(j_sp)) cJSON_AddItemToObject(found_dev, "stateProbe", cJSON_Duplicate(j_sp, 1));
                 }
+                /* Linked devices (3.12): the whole list; the other devices' lists follow. Left out: kept */
+                const cJSON *j_links = cJSON_GetObjectItemCaseSensitive(p, "linkedDevices");
+                if (j_links && !bad_msg[0]) device_links_set(devs, found_dev, j_links, bad_msg, sizeof(bad_msg));
                 /* checked on the device as it will be saved (after the merge) when this save names
                  * stateSource or stateProbe, or when the stored settings were usable and this save
                  * makes them unusable (it removes the bdaddr or the netHost the source needs) (13.1).
@@ -2951,6 +3054,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                                     break;
                                 }
                                 cJSON_DeleteItemFromArray(devs, di);
+                                device_links_drop(devs, dev_id); /* its links go with it (3.12) */
                                 save_rc = was_ha ? config_store_save_devices_ha(root) : config_store_save_devices(root);
                                 if (save_rc == 0) {
                                     root = NULL;

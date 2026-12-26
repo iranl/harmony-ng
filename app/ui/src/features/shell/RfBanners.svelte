@@ -12,6 +12,7 @@
   import { pushRemoteConfig, type RfHttp } from '../../lib/services/rf';
   import { otaView, pendingPushTarget } from '../../lib/services/rf-status';
   import { errorMessage } from '../../lib/util/errors';
+  import { pendingChanges } from './pending-changes';
 
   /**
    * The two standing conditions of the RF remotes over every screen (docs/UI_INVENTORY.md 2.2.05
@@ -41,6 +42,7 @@
   // While the Hub is out of reach its state is not known: the connection banner says so.
   const status = $derived(hub.connection === 'connected' ? hub.rfStatus : null);
   const pending = $derived(pendingPushTarget(status));
+  const changes = $derived(pendingChanges(status));
   const ota = $derived(otaView(status));
   const updating = $derived(ota.phase === 'preparing' || ota.phase === 'sending');
   let pushing = $state(false);
@@ -84,7 +86,11 @@
   <div class="pending">
     <Banner
       tone="warning"
-      message={pending ? t('rf.banner_pending_slot', { slot: pending }) : t('rf.banner_pending')}
+      message={changes
+        ? t('rf.banner_changes', { changes: changes.summary })
+        : pending
+          ? t('rf.banner_pending_slot', { slot: pending })
+          : t('rf.banner_pending')}
       action={canPush && !unsaved
         ? { label: t('rf.banner_push'), onclick: () => void push() }
         : undefined}
@@ -92,8 +98,18 @@
     {#if canPush && unsaved}
       <p class="hint">{t('rf.push_save_first')}</p>
     {/if}
-    <!-- What changed, as the Hub wrote it (in English): under Details (docs/UI_DESIGN.md 10.3). -->
-    {#if status?.sync_pending_diff}
+    <!-- What the strip leaves out; without a list, the text of the Hub, in English
+         (docs/UI_DESIGN.md 10.3). -->
+    {#if changes}
+      {#if changes.all.length}
+        <details>
+          <summary>{t('rf.pending_details')}</summary>
+          <ul>
+            {#each changes.all as change, index (index)}<li>{change}</li>{/each}
+          </ul>
+        </details>
+      {/if}
+    {:else if status?.sync_pending_diff}
       <details>
         <summary>{t('rf.pending_details')}</summary>
         <p lang="en">{status.sync_pending_diff}</p>
@@ -123,6 +139,12 @@
 
   summary {
     cursor: pointer;
+  }
+
+  details ul {
+    margin: var(--space-1) 0 0;
+    padding-inline-start: var(--space-4);
+    overflow-wrap: anywhere;
   }
 
   details p {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { keepSnackbarAbove } from './snackbar.svelte.js';
   import WizardSteps, { type WizardStep } from './WizardSteps.svelte';
 
@@ -16,7 +16,8 @@
     steps: WizardStep[];
     current: number;
     reachable: number;
-    onselect: (index: number) => void;
+    /** Reopens a step; left out when none can be any more. */
+    onselect?: (index: number) => void;
     question: string;
     help: string;
     /** Standing conditions above the steps (a list that could not be read). */
@@ -42,6 +43,17 @@
     actions,
     start,
   }: Props = $props();
+
+  let title = $state<HTMLElement>();
+  let shown = untrack(() => current);
+
+  // Another step changes the whole page under a button that stays, or goes: its question takes the
+  // focus, which reads it, as a new screen's heading does.
+  $effect(() => {
+    if (current === shown) return;
+    shown = current;
+    title?.focus({ preventScroll: true });
+  });
 </script>
 
 <div class="wizard">
@@ -49,7 +61,7 @@
   <WizardSteps {label} {counter} {steps} {current} {reachable} {onselect} />
 
   <header class="question">
-    <h2 class="title">{question}</h2>
+    <h2 class="title" tabindex="-1" bind:this={title}>{question}</h2>
     <p class="help">{help}</p>
   </header>
 

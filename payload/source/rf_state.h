@@ -65,16 +65,6 @@ typedef enum {
 #define RF_EQUAD_SPRITE_B       0x4027  /* Sprite (Companion) */
 #define RF_EQUAD_USB_DONGLE     0x880E
 
-/* Skin ids of the Juniper products (the "skin" record of the remote's mfg partition), named as
- * the stock remote UI does (harmony.lua MODEL_NAME); any other skin is "Harmony Touch" there */
-#define RF_SKIN_ULTIMATE        0x64
-#define RF_SKIN_ULTIMATE_ONE    0x66
-#define RF_SKIN_ULTIMATE_HOME_A 0x69
-#define RF_SKIN_ULTIMATE_HOME_B 0x6C
-#define RF_SKIN_ELITE           0x6F
-#define RF_SKIN_950             0x70
-#define RF_SKIN_PRO_2400        0x74
-
 typedef struct {
     uint8_t slot;
     uint8_t rf_addr[4];
@@ -122,6 +112,19 @@ typedef struct {
                                * another report drops it (the remote was changed over USB). */
 } remote_version_t;
 
+/* The pages of the HomeAssistant devices the slot's last completed push sent, each as a checksum
+ * (docs/HARMONY_RF_PROTOCOL.md 5.3, "The page a remote holds"); kept as "ha_pages" in
+ * remote_slot<N>_version.json */
+typedef struct {
+    bool valid;
+    uint8_t config_version;   /* of that push */
+    int n;
+    struct {
+        char id[8];
+        uint32_t sum;
+    } page[RF_MAX_DEVICES];
+} rf_ha_pages_t;
+
 /* RF traffic with one remote since hub_rf started, for diagnosing the link */
 typedef struct {
     uint32_t frames_rx;   /* protocol frames received from the remote */
@@ -164,10 +167,14 @@ extern uint8_t g_hub_rf_addr[4];
 extern uint8_t g_remote_slot;
 extern bool g_has_paired_device;
 extern uint8_t g_fw_version;
+extern volatile bool g_radio_heard; /* the CC2544 sent a frame since hub_rf started */
+extern bool g_radio_silent;         /* it answered none of the start's queries, nor sent anything since */
 extern volatile bool g_pairing_mode;
 extern uint8_t g_config_version;
 extern remote_battery_t g_remote_batteries[MAX_PAIRED_REMOTES];
 extern remote_version_t g_remote_versions[MAX_PAIRED_REMOTES];
+extern rf_ha_pages_t g_rf_ha_pages[MAX_PAIRED_REMOTES];
+extern pthread_mutex_t g_rf_ha_pages_lock; /* around each use of it; taken last */
 extern remote_link_stats_t g_remote_link[MAX_PAIRED_REMOTES];
 extern paired_remote_t g_paired_remotes[MAX_PAIRED_REMOTES];
 /* True while any slot holds a paired remote */
@@ -215,15 +222,15 @@ void rf_migrate_legacy_names(void); /* /data/harmony and /cache */
  * of each RF_NAV_ROLE_* of the map entry aobj, 0 where none or the name is not a key. Returns
  * how many roles have a key. */
 int rf_map_entry_nav_keys(const cJSON *aobj, uint16_t out[RF_NAV_ROLE_COUNT]);
-/* whether the map entry aobj holds nothing but its navKeys: it binds nothing of its own, so the
- * number pad still comes from the fallback entry (rf_keymap.c) */
+/* whether the map entry aobj holds nothing but its navKeys and deviceOrder: it binds nothing of its
+ * own, so the number pad still comes from the fallback entry (rf_keymap.c) */
 static inline int rf_map_entry_nav_only(const cJSON *aobj) {
     /* inline: rf_keymap.c uses it, and several tests link rf_keymap.c without rf_state.c */
     const cJSON *c = NULL;
     int n = 0;
     if (!cJSON_IsObject(aobj)) return 0;
     cJSON_ArrayForEach(c, aobj) {
-        if (!c->string || strcmp(c->string, "navKeys") != 0) return 0;
+        if (!c->string || (strcmp(c->string, "navKeys") != 0 && strcmp(c->string, "deviceOrder") != 0)) return 0;
         n++;
     }
     return n > 0;
@@ -273,6 +280,8 @@ void rf_battery_restore(void);
  * are those of a remote that is gone. All of them are cleared (the version file too), so a remote
  * paired into the slot later starts from nothing. The slot's settings and key map stay. */
 void rf_slot_forget(uint8_t slot);
+/* Called at the end of rf_slot_forget(), for what other files keep per slot (hub_rf sets it: rf_cmdstate_forget()) */
+extern void (*g_rf_slot_forget_hook)(uint8_t slot);
 /* The remote of this slot is gone (unpaired here or there, moved to another slot, not in the
  * CC2544's table any more): rf_slot_forget(), and a push waiting for it and the paired state */
 void rf_slot_release(uint8_t slot);
@@ -334,6 +343,9 @@ void rf_request_config_push(void);
 /* What rf_slot_move_state() calls to start that push: set by main() (NULL: none, as in tests that
  * link the state code without the push code) */
 extern void (*g_rf_push_starter)(void);
+/* What rf_slot_release() calls for a notice that names the released slot: main() sets
+ * rf_pending_settle(), which keeps it for the other changes; without it the notice goes */
+extern void (*g_rf_pending_settle)(void);
 /* A push left out a paired touchscreen slot not heard since the start: the first frame of such a
  * slot starts the push again (rf_slot_saw_protocol_frame) */
 extern volatile bool g_rf_push_deferred;
@@ -374,6 +386,9 @@ bool is_smart_keyboard_slot(uint8_t slot);
 /* The slot named by rf_sync_pending_details.json (0: every remote, or no details); its "diff"
  * text goes to diff when one is given */
 int rf_sync_pending_slot(char *diff, size_t diff_len);
+/* The pending sync is for a change of HomeAssistant devices only ("ha_only"): only remotes that
+ * report RF_CAP_HA_DEVICES need it */
+bool rf_sync_pending_ha_only(void);
 /* Family name for logs: "juniper", "companion", "smart_control", "unknown" */
 const char *get_remote_model_name(remote_model_t model);
 

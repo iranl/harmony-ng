@@ -21,13 +21,17 @@ export const STEP_IDS = [
 ] as const;
 export type StepId = (typeof STEP_IDS)[number];
 
-/** What the window installs: a Hub (install_hub.py) or a screen remote (install_remote.py). */
-export type Device = 'hub' | 'remote';
+/**
+ * What the window installs: a Hub (install_hub.py), a screen remote (install_remote.py), or a Hub in
+ * USB recovery, which the app repairs itself (src-tauri/src/recovery.rs).
+ */
+export type Device = 'hub' | 'remote' | 'recovery';
 
 /** The steps of each device's installer, in order: the remote's USB network, the Hub's Wi-Fi. */
 export const DEVICE_STEPS: Readonly<Record<Device, readonly StepId[]>> = {
   hub: STEP_IDS.filter((id) => id !== 'network'),
   remote: STEP_IDS.filter((id) => id !== 'wifi'),
+  recovery: ['detect', 'kernel6', 'verify'],
 };
 export type StepStatus = 'start' | 'progress' | 'done' | 'skipped' | 'failed';
 
@@ -65,6 +69,10 @@ export interface StepEvent extends ScriptText {
   limit_s?: number;
   /** Only with `progress`: a part a stop must not cut (a kernel write) runs until the step's next event. */
   uncut?: boolean;
+  /** Only with `progress`: a backup the user can skip runs until the step's next event. */
+  skippable?: boolean;
+  /** Only with `progress`: the USB link's speed, once a tool has measured it. */
+  speed?: LinkSpeed;
 }
 
 export interface Choice {
@@ -130,10 +138,26 @@ export interface ResultEvent {
   rollback?: 'none';
   /** From install_remote.py: the USB link, as the first tool that backed up measured it. */
   speed?: LinkSpeed;
+  /** The end of the diagnostics, which install nothing: no `hub`, no `remote`. */
+  diagnosed?: true;
   error?: ResultError;
 }
 
-export type InstallEvent = StepEvent | PromptEvent | LogEvent | ResultEvent;
+/** What a finding of the diagnostics is about, in the order they are checked. */
+export const CHECK_GROUPS = ['computer', 'hub', 'remote'] as const;
+export type CheckGroup = (typeof CHECK_GROUPS)[number];
+/** `info` is neither good nor bad: a version, or a device that is not there. */
+export type CheckStatus = 'ok' | 'info' | 'warn' | 'fail';
+
+/** A finding of the diagnostics (diagnose.py); `id` is unique within its group. */
+export interface CheckEvent extends ScriptText {
+  type: 'check';
+  group: CheckGroup;
+  id: string;
+  status: CheckStatus;
+}
+
+export type InstallEvent = StepEvent | PromptEvent | LogEvent | ResultEvent | CheckEvent;
 
 /**
  * A Hub that answered on the network (`install_hub.py --discover`): Harmony-NG (`ng`, updated over
@@ -190,9 +214,21 @@ export type StartOptions =
       hubIp: string | null;
       /** A second-hand Hub: the deploy leaves the previous owner's devices and activities out. */
       startFresh: boolean;
+      /** No stock backup; the installer asks before it goes without one. */
+      skipBackup: boolean;
+      /** Opt-in: also install U-Boot-NG, the USB recovery bootloader (Harmony Hub only). */
+      ubootNg: boolean;
     }
   /** install_remote.py, beside install_hub.py: every remote answers at the same address. */
-  | { device: 'remote' };
+  | {
+      device: 'remote';
+      /** No new backup; the installer asks when none of this remote is on the computer. */
+      skipBackup: boolean;
+    }
+  /** The repair of a Hub in USB recovery, with the Linux 6.18 system of the release of the script. */
+  | { device: 'recovery' }
+  /** diagnose.py, beside install_hub.py: checks the Hub at `hubIp`, else one it finds, and a remote. */
+  | { device: 'diagnose'; hubIp: string | null };
 
 /** Everything the UI asks of the backend; tests give their own. */
 export interface Backend {
@@ -205,7 +241,10 @@ export interface Backend {
   usbState(script: string): Promise<boolean>;
   answer(reply: Reply): Promise<void>;
   cancel(): Promise<void>;
-  exportLog(path: string): Promise<void>;
+  /** Skips the backup under way; the installer asks first when there is no other one. */
+  skipBackup(): Promise<void>;
+  /** Writes the last run's log to `path`, under the lines of `summary`. */
+  exportLog(path: string, summary: readonly string[]): Promise<void>;
   /** Stops a run and closes the app. */
   quit(): Promise<void>;
   /** Asks the user for install_hub.py; null when they close the dialog. */
@@ -228,13 +267,17 @@ export const tauriBackend: Backend = {
   setup: () => invoke<Setup>('setup'),
   start: (script, options, onOutput) => {
     const onOutputChannel = new Channel<Output>(onOutput);
+    if (options.device === 'recovery') {
+      return invoke('start_recovery', { script, onOutput: onOutputChannel });
+    }
     return invoke('start', { script, options, onOutput: onOutputChannel });
   },
   discover: (script) => invoke<FoundHub[]>('discover', { script }),
   usbState: (script) => invoke<boolean>('usb_state', { script }),
   answer: (reply) => invoke('answer', { reply }),
   cancel: () => invoke('cancel'),
-  exportLog: (path) => invoke('export_log', { path }),
+  skipBackup: () => invoke('skip_backup'),
+  exportLog: (path, summary) => invoke('export_log', { path, summary }),
   quit: () => invoke('quit'),
   pickScript: async () => {
     const path = await open({

@@ -74,15 +74,18 @@ export function completedFrame(activity: string, failedSteps = 0): ActivityProgr
 export function activityHarness(
   options: { state?: ActivityStateEvent | null; connected?: boolean } = {},
 ) {
-  // `configRevisions` too, so a screen test can hand the same store to the inventory.
-  const hub: ActivityHub & Pick<HubStore, 'configRevisions'> = $state({
+  // `configRevisions` and `deviceStates` too, so a screen test can hand the same store to the
+  // inventory and to the screen.
+  const hub: ActivityHub & Pick<HubStore, 'configRevisions' | 'deviceStates'> = $state({
     connection: options.connected === false ? 'unreachable' : 'connected',
     snapshot: snapshotFixture,
     activityState: options.state === undefined ? activityState('-1', 0) : options.state,
     activityProgress: null,
     sleepTimer: null,
+    sleepTimerAt: 0,
     configChanged: null,
     configRevisions: {},
+    deviceStates: {},
     staleFiles: [],
     expectTransition: vi.fn(),
     markFresh: vi.fn((files: readonly ConfigFileName[]) => {
@@ -113,6 +116,7 @@ export function activityHarness(
   /** Sets Hub store fields as its socket would, one event at a time. */
   function push(change: Partial<typeof hub>): void {
     Object.assign(hub, change);
+    if (change.sleepTimer) hub.sleepTimerAt = Date.now();
     flushSync();
   }
 

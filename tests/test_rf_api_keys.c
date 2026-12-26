@@ -27,9 +27,15 @@
 uint8_t g_tx_seq = 0;
 bool is_ota_busy(void) { return false; }
 void *config_push_worker(void *arg) { (void)arg; return NULL; }
+int rf_ha_bridge_set(int connected) { (void)connected; return 0; }
+int rf_ha_states_set(const cJSON *devices, const cJSON *all) { (void)devices; (void)all; return 0; }
+void rf_ha_icons_changed(void) {}
 void *rf_ota_sender_worker(void *arg) { (void)arg; return NULL; }
 void record_config_diff(int slot, const char *old_json_str, cJSON *norm) { (void)slot; (void)old_json_str; (void)norm; }
 void rf_config_version_bump(void) {}
+void rf_pending_settings_sent(uint8_t slot) { (void)slot; }
+void rf_pending_settle(void) {}
+int rf_pending_changes_json(char *out, size_t len, int *omitted) { (void)out; (void)len; (void)omitted; return 0; }
 void rf_notify_update_available(uint8_t target_slot) { (void)target_slot; }
 int rf_push_custom_icon(int target_slot, const char *type_str, const char *id_str) {
     (void)target_slot; (void)type_str; (void)id_str;
@@ -152,6 +158,31 @@ static void refusal(const char *what, const char *path, const char *body, const 
 }
 
 #define BTN(dev, cmd) "{\"action\":\"device_cmd\",\"deviceId\":\"" dev "\",\"command\":\"" cmd "\"}"
+
+/* A daemon that answers two requests with BIG_BODY bytes */
+#define BIG_BODY 12000
+#define BIG_PORT (RF_API_PORT + 4)
+static int big_listen(void) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0), one = 1;
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(BIG_PORT) };
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    return bind(fd, (struct sockaddr *)&a, sizeof(a)) == 0 && listen(fd, 2) == 0 ? fd : -1;
+}
+static void *big_server(void *arg) {
+    static char body[BIG_BODY + 1];
+    memset(body, ' ', BIG_BODY);
+    body[0] = '[';
+    body[BIG_BODY - 1] = ']';
+    for (int i = 0; i < 2; i++) {
+        int c = accept(*(int *)arg, NULL, NULL);
+        char req[512];
+        while (read(c, req, sizeof(req)) > 0) {}
+        dprintf(c, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n%s", body);
+        close(c);
+    }
+    return NULL;
+}
 
 int main(void) {
     printf("[*] test_rf_api_keys (hub_rf API on port %d)\n", RF_API_PORT);
@@ -278,6 +309,21 @@ int main(void) {
     cJSON_Delete(o);
     write_file(s_act_path, "-1\n");
     refusal("favorite-list with nothing running: no_activity", "/api/rf/favorite-list", "{\"slot\":1}", "no_activity");
+
+    /* hub_rf's own requests to the daemon: an answer larger than its usual buffer comes whole to a
+     * caller with room for it (the fixes of Help), and cut to a caller without */
+    pthread_t big;
+    int lfd = big_listen();
+    if (lfd < 0 || pthread_create(&big, NULL, big_server, &lfd) != 0) { perror("big_server"); return 1; }
+    static char whole[BIG_BODY + 100];
+    char small[64];
+    st = http_request_local(BIG_PORT, "GET", "/big", NULL, whole, sizeof(whole), 2000);
+    expect(st == 200 && strlen(whole) == BIG_BODY && whole[0] == '[' && whole[BIG_BODY - 1] == ']',
+           "a large answer of the daemon, whole", "");
+    st = http_request_local(BIG_PORT, "GET", "/big", NULL, small, sizeof(small), 2000);
+    expect(st == 200 && strlen(small) == sizeof(small) - 1, "and cut to a small buffer", small);
+    pthread_join(big, NULL);
+    close(lfd);
 
     unlink(s_map_path);
     unlink(s_act_path);

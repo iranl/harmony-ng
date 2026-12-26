@@ -1,3 +1,4 @@
+#include "remote_ir.h"
 #include "remote_power.h"
 #include "remote_input.h"
 #include "remote_transition.h"
@@ -269,7 +270,8 @@ bool remote_on_external_power(void) {
     if (!fp) return false; /* unknown: restart in place, which works on any power source */
     if (fscanf(fp, "%15s", psrc) != 1) psrc[0] = '\0';
     fclose(fp);
-    return strcmp(psrc, "cradle") == 0 || strcmp(psrc, "usb") == 0;
+    return strcmp(psrc, "cradle") == 0 || strcmp(psrc, "usb") == 0 ||
+           strcmp(psrc, "wall_adapter") == 0 || strcmp(psrc, "usb_charge") == 0;
 }
 
 void get_cpu_freq_status(char *out, size_t max_len) {
@@ -322,6 +324,7 @@ bool is_night_time(void) {
 static bool s_panel_powered_down = true;
 
 void fb_set_blank(bool blank) {
+    if (blank) ui_help_screen_off();
     /* A pan must finish before panel power changes, and the first frame must
      * see the wake fade armed. Never hold this lock over RF or battery I/O. */
     pthread_mutex_lock(&g_render_mutex);
@@ -636,7 +639,7 @@ bool remote_deep_standby_due(uint64_t standby_s) {
  * remote that sleeps stops its pairing requests, and wakes into a locked switch overlay */
 bool remote_suspend_blocked(void) {
     return g_pairing_state == 1 || g_is_switching_activity || g_is_syncing_config || g_is_ota_updating ||
-           remote_key_held() || gestures_key_held();
+           remote_key_held() || gestures_key_held() || screen_btn_keeps_awake() || remote_ir_busy();
 }
 
 bool remote_should_suspend(uint64_t standby_s, uint64_t now_ms) {
@@ -864,6 +867,7 @@ void *power_manager(void *arg) {
                         pthread_mutex_unlock(&s_batt_lock);
                         g_wake_requested = 1;
                     } else {
+                        g_screen_dirty = true; /* no second wake, but the Restart remote page shows the source */
                         strncpy(s_last_dock_psrc, psrc, sizeof(s_last_dock_psrc) - 1);
                     }
                 }
@@ -936,11 +940,20 @@ void *power_manager(void *arg) {
     return NULL;
 }
 
+/* A wake holds g_render_mutex through the unblank (150 ms with the 6.18 panel driver) and only then
+ * sets g_screen_on. A second thread that wakes the screen meanwhile waits for it here: waking it
+ * once more would light the panel before the first frame, and re-sync the radio behind a key. */
+static bool lit_by_another_thread(void) {
+    pthread_mutex_lock(&g_render_mutex);
+    bool on = g_screen_on;
+    pthread_mutex_unlock(&g_render_mutex);
+    return on;
+}
+
 void reset_idle_timer(void) {
     g_last_activity_time = time(NULL);
-    if (!g_screen_on) {
-        fb_set_blank(false);
-        rf_wake_and_reconnect();
+    if (!g_screen_on && !lit_by_another_thread()) {
+        fb_set_blank(false); /* re-syncs the radio too */
         render_screen();
     }
 }
@@ -960,7 +973,7 @@ void remote_key_wake_radio(void) {
 }
 
 void remote_key_wake_screen(void) {
-    if (g_screen_on) return; /* the key itself (a navigation key) or another thread lit it */
+    if (g_screen_on || lit_by_another_thread()) return; /* or the key itself did (a navigation key) */
     fb_set_blank(false);     /* its radio re-sync is skipped: the one for the key is a moment old */
     g_screen_dirty = true;   /* drawn by the main loop, after the key events that are waiting */
 }

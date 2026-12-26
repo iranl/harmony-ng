@@ -55,6 +55,7 @@ export const snapshotFixture = {
       activities: 1762387000,
       settings: 1762380000,
       remote_map: 1762387000,
+      remote_layouts: 1762387000,
     },
   },
   seq: 42,
@@ -87,3 +88,12 @@ export const emptySnapshotFixture = {
   seq: 0,
   ts: 1762387200,
 } satisfies HubSnapshot;
+
+/** A snapshot of a Hub that also has these capabilities. */
+export const snapshotWith = (...capabilities: string[]): HubSnapshot => ({
+  ...snapshotFixture,
+  hub: {
+    ...snapshotFixture.hub,
+    capabilities: [...snapshotFixture.hub.capabilities, ...capabilities],
+  },
+});

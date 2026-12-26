@@ -9,6 +9,7 @@
 #include "hub_mqtt.h"
 #include "cJSON.h"
 #include "remote_slots.h"
+#include "plugin_mgr.h"
 
 #include <stdio.h>
 #include <ctype.h>
@@ -66,6 +67,9 @@ static const char *map_body_problem(const char *body, int *code) {
 #include "utf8_cut.h"
 #include "ha_command.h"
 #include "hub_cmd.h"
+#include "atomic_file.h"
+
+static int ir_learned_route(int client_fd, const char *method, const char *clean_path, const char *body);
 
 /* Tell hub_rf and the UIs that a slot's saved mappings differ from what the remote has */
 static void mark_rf_sync_pending(int slot, const char *diff) {
@@ -512,12 +516,10 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         }
 
         if (!cJSON_GetObjectItemCaseSensitive(st, "bdaddr")) {
-            FILE *mf = fopen(config_store_path("bt_remote_map.json"), "r");
-            if (mf) {
-                char mbuf[2048] = {0};
-                fread(mbuf, 1, sizeof(mbuf) - 1, mf);
-                fclose(mf);
+            char *mbuf = read_file_text_alloc(config_store_path("bt_remote_map.json"), REMOTE_MAP_FILE_MAX - 1, NULL);
+            if (mbuf) {
                 cJSON *mj = cJSON_Parse(mbuf);
+                free(mbuf);
                 if (mj) {
                     cJSON *rem = cJSON_GetObjectItemCaseSensitive(mj, "remote");
                     cJSON *addr = rem ? cJSON_GetObjectItemCaseSensitive(rem, "bdaddr") : cJSON_GetObjectItemCaseSensitive(mj, "bdaddr");
@@ -683,6 +685,16 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         return 1;
     }
 
+    /* Routes: /api/ir-learned, codes a screen remote learned (Settings > System > Learn infrared).
+     * POST is hub_rf's (loopback): it adds one; GET lists them, newest first;
+     * DELETE /api/ir-learned/<id> takes one out. Admin only (not on the user role's list). */
+    if (strncmp(clean_path, "/api/ir-learned", 15) == 0 &&
+        (clean_path[15] == '\0' || clean_path[15] == '/')) {
+        int rc = ir_learned_route(client_fd, method, clean_path, body);
+        close(client_fd);
+        return rc;
+    }
+
     /* Route: POST /api/rf/status-changed (internal): hub_rf pushes its GET /api/rf/status object
      * whenever it changed. Loopback only; loopback callers are admin in http_auth, so hub_rf
      * needs no token (same rule as its button-press posts). */
@@ -767,9 +779,12 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
     }
 
     /* hub_rf's internal routes of the activity keys and favorites: hub_rf runs the key and hands
-     * the device command back unsent, for hub_daemon to send (hub_cmd.c). Not passed on. */
+     * the device command back unsent, for hub_daemon to send (hub_cmd.c); and the Home Assistant
+     * bridge's and its devices' states, which only hub_daemon tells hub_rf (ha_bridge_daemon.c).
+     * Not passed on. */
     if (strcmp(clean_path, "/api/rf/key-run") == 0 || strcmp(clean_path, "/api/rf/key-list") == 0 ||
-        strcmp(clean_path, "/api/rf/favorite-list") == 0) {
+        strcmp(clean_path, "/api/rf/favorite-list") == 0 || strcmp(clean_path, "/api/rf/ha-bridge") == 0 ||
+        strcmp(clean_path, "/api/rf/ha-state") == 0 || strcmp(clean_path, "/api/rf/ha-icons") == 0) {
         send_json_error(client_fd, 404, "Not found");
         close(client_fd);
         return 1;
@@ -1466,6 +1481,60 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         return 1;
     }
 
+    /* Route: POST /api/bt-classic-input {"action": "pair"} or {"action": "forget"}: a Classic HID
+     * remote control as a Hub input (hub_btstack bt_classic_input.c). "pair" needs a running
+     * classic-hid-input-v1 remote input plugin and runs an inquiry using the plugin's pairing
+     * metadata. GET /api/bt-status shows it as "classic_input". Admin only, like /api/bt-pairing. */
+    if (strcmp(clean_path, "/api/bt-classic-input") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *params = parse_request_params(body);
+        cJSON *ja = params ? cJSON_GetObjectItem(params, "action") : NULL;
+        const char *cmd = NULL;
+        if (cJSON_IsString(ja) && strcmp(ja->valuestring, "pair") == 0) cmd = "classic_input_pair\n";
+        else if (cJSON_IsString(ja) && strcmp(ja->valuestring, "forget") == 0) cmd = "classic_input_forget\n";
+        int forget = cmd && strcmp(cmd, "classic_input_forget\n") == 0;
+        cJSON_Delete(params);
+        if (!cmd) {
+            send_json_error(client_fd, 400, "action must be \"pair\" or \"forget\"");
+            close(client_fd);
+            return 1;
+        }
+        if (!is_proc_running("hub_btstack")) {
+            send_json_error(client_fd, 503, "Bluetooth is off");
+            close(client_fd);
+            return 1;
+        }
+        char input_plugin[64];
+        if (!forget && !plugin_mgr_classic_input(input_plugin, sizeof(input_plugin))) {
+            send_json_error(client_fd, 409, "Install and turn on a Classic HID remote input plugin before pairing");
+            close(client_fd);
+            return 1;
+        }
+        /* pair on the hid_host adapter (Classic Bluetooth); forget on every one (docs/API.md 6.10) */
+        int took = 0;
+        bt_inst_id_t ids[BT_ADAPTERS_MAX];
+        if (forget) {
+            int n_inst = bt_route_instances(ids);
+            for (int i = 0; i < n_inst; i++) took += hub_send_btstack_cmd_live_to(ids[i], cmd) == 0;
+        } else {
+            bt_route_role(BT_ROLE_HID_HOST, ids[0]);
+            took = hub_send_btstack_cmd_live_to(ids[0], cmd) == 0;
+        }
+        if (!took) {
+            send_json_error(client_fd, 500, "Could not reach hub_btstack");
+            close(client_fd);
+            return 1;
+        }
+        cJSON *st = cJSON_CreateObject();
+        cJSON_AddBoolToObject(st, "ok", 1);
+        cJSON_AddStringToObject(st, "action", forget ? "forget" : "pair");
+        cJSON_AddStringToObject(st, "message", forget ? "Classic HID input forgotten"
+                                : "Looking for a remote in pairing mode for about 10 s");
+        send_cjson_resp(client_fd, 200, st);
+        cJSON_Delete(st);
+        close(client_fd);
+        return 1;
+    }
+
     /* Route: POST /api/bt-pairing {"enable", "name", "deviceId", "profile", "pages"}: profile
      * "keyboard" (default) or "ps3" (the Hub pairs as Sony's BD Remote Control, for a PlayStation
      * 3); pages: what a keyboard host gets, of "keyboard", "media", "mouse" (default all) */
@@ -1913,6 +1982,154 @@ static void key_copy_str(cJSON *o, const char *name, char *out, size_t len) {
     if (j && cJSON_IsString(j) && j->valuestring) snprintf(out, len, "%s", j->valuestring);
 }
 
+/* ---- the inbox of codes learned on screen remotes ---- */
+
+#define IR_LEARNED_FILE "/data/harmony/learned_ir.json"
+#define IR_LEARNED_MAX 20          /* the newest ones are kept */
+#define IR_LEARNED_CODE_MAX 16384  /* hub_rf's limit too (rf_ir_push.c) */
+
+static pthread_mutex_t s_ir_learned_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* The inbox, an array (newest first); an empty one when the file is missing or broken */
+static cJSON *ir_learned_load(void) {
+    cJSON *a = NULL;
+    FILE *f = fopen(IR_LEARNED_FILE, "r");
+    if (f) {
+        /* sized by the file, at most the newest IR_LEARNED_MAX codes of the longest kind */
+        struct stat st;
+        size_t cap = IR_LEARNED_MAX * (IR_LEARNED_CODE_MAX + 256);
+        size_t want = fstat(fileno(f), &st) == 0 && st.st_size > 0 && (size_t)st.st_size < cap ? (size_t)st.st_size : cap;
+        char *buf = malloc(want + 1);
+        if (buf) {
+            size_t n = fread(buf, 1, want, f);
+            buf[n] = '\0';
+            a = cJSON_Parse(buf);
+            free(buf);
+        }
+        fclose(f);
+    }
+    if (!cJSON_IsArray(a)) {
+        cJSON_Delete(a);
+        a = cJSON_CreateArray();
+    }
+    return a;
+}
+
+static int ir_learned_save(const cJSON *a) {
+    char *txt = cJSON_PrintUnformatted(a);
+    if (!txt) return -1;
+    int rc = atomic_file_write_str(IR_LEARNED_FILE, txt);
+    free(txt);
+    return rc;
+}
+
+/* A learned raw code: F<carrier hex> then P<hex> and S<hex> parts, nothing else */
+static int ir_learned_code_ok(const char *c) {
+    if (!c || (c[0] != 'F' && c[0] != 'f')) return 0;
+    size_t len = strlen(c);
+    if (len < 4 || len > IR_LEARNED_CODE_MAX) return 0;
+    int parts = 0;
+    for (size_t i = 1; i < len; i++) {
+        char ch = c[i];
+        if (ch == 'P' || ch == 'p' || ch == 'S' || ch == 's') parts++;
+        else if (!isxdigit((unsigned char)ch)) return 0;
+    }
+    return parts >= 2;
+}
+
+static int ir_learned_route(int client_fd, const char *method, const char *clean_path, const char *body) {
+    if (strcmp(method, "POST") == 0 && clean_path[15] == '\0') {
+        char cip[64] = {0};
+        get_client_ip(client_fd, cip, sizeof(cip));
+        if (strcmp(cip, "127.0.0.1") != 0 && strcmp(cip, "::1") != 0 && strcmp(cip, "::ffff:127.0.0.1") != 0) {
+            send_json_error(client_fd, 403, "loopback only");
+            return 1;
+        }
+        cJSON *bj = (body && body[0]) ? cJSON_Parse(body) : NULL;
+        const cJSON *jc = cJSON_GetObjectItemCaseSensitive(bj, "code");
+        const cJSON *js = cJSON_GetObjectItemCaseSensitive(bj, "slot");
+        if (!cJSON_IsString(jc) || !ir_learned_code_ok(jc->valuestring) || !cJSON_IsNumber(js) ||
+            js->valueint < 1 || js->valueint > REMOTE_SLOT_MAX) {
+            cJSON_Delete(bj);
+            send_json_error(client_fd, 400, "slot 1..6 and a learned raw code required");
+            return 1;
+        }
+        struct timeval tv;
+        gettimeofday(&tv, NULL);
+        char id[32];
+        snprintf(id, sizeof(id), "l%llx", (unsigned long long)tv.tv_sec * 1000ULL + (unsigned long long)(tv.tv_usec / 1000));
+        cJSON *e = cJSON_CreateObject();
+        cJSON_AddStringToObject(e, "id", id);
+        int slot = js->valueint;
+        cJSON_AddNumberToObject(e, "slot", slot);
+        cJSON_AddNumberToObject(e, "learnedAt", (double)tv.tv_sec);
+        cJSON_AddStringToObject(e, "code", jc->valuestring);
+        cJSON_Delete(bj);
+        pthread_mutex_lock(&s_ir_learned_lock);
+        cJSON *a = ir_learned_load();
+        cJSON_InsertItemInArray(a, 0, e);
+        while (cJSON_GetArraySize(a) > IR_LEARNED_MAX) cJSON_DeleteItemFromArray(a, cJSON_GetArraySize(a) - 1);
+        int rc = ir_learned_save(a);
+        cJSON_Delete(a);
+        pthread_mutex_unlock(&s_ir_learned_lock);
+        if (rc != 0) {
+            send_json_error(client_fd, 500, "could not save the learned code");
+            return 1;
+        }
+        /* the event carries the id and slot, not the code: GET /api/ir-learned has it */
+        cJSON *ev = cJSON_CreateObject();
+        if (ev) {
+            cJSON_AddStringToObject(ev, "id", id);
+            cJSON_AddNumberToObject(ev, "slot", slot);
+        }
+        if (ev) hub_events_emit(HUB_EV_IR_LEARNED, ev);
+        cJSON *resp = cJSON_CreateObject();
+        cJSON_AddBoolToObject(resp, "ok", 1);
+        cJSON_AddStringToObject(resp, "id", id);
+        send_cjson_resp(client_fd, 200, resp);
+        cJSON_Delete(resp);
+        return 1;
+    }
+    if (strcmp(method, "GET") == 0 && clean_path[15] == '\0') {
+        pthread_mutex_lock(&s_ir_learned_lock);
+        cJSON *a = ir_learned_load();
+        pthread_mutex_unlock(&s_ir_learned_lock);
+        cJSON *resp = cJSON_CreateObject();
+        cJSON_AddBoolToObject(resp, "ok", 1);
+        cJSON_AddItemToObject(resp, "codes", a);
+        send_cjson_resp(client_fd, 200, resp);
+        cJSON_Delete(resp);
+        return 1;
+    }
+    if (strcmp(method, "DELETE") == 0 && clean_path[15] == '/' && clean_path[16]) {
+        const char *id = clean_path + 16;
+        pthread_mutex_lock(&s_ir_learned_lock);
+        cJSON *a = ir_learned_load();
+        int found = 0;
+        for (int i = cJSON_GetArraySize(a) - 1; i >= 0; i--) {
+            const cJSON *jid = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(a, i), "id");
+            if (cJSON_IsString(jid) && strcmp(jid->valuestring, id) == 0) {
+                cJSON_DeleteItemFromArray(a, i);
+                found = 1;
+            }
+        }
+        int rc = found ? ir_learned_save(a) : 0;
+        cJSON_Delete(a);
+        pthread_mutex_unlock(&s_ir_learned_lock);
+        if (!found) send_json_error(client_fd, 404, "no learned code with this id");
+        else if (rc != 0) send_json_error(client_fd, 500, "could not save the inbox");
+        else {
+            cJSON *resp = cJSON_CreateObject();
+            cJSON_AddBoolToObject(resp, "ok", 1);
+            send_cjson_resp(client_fd, 200, resp);
+            cJSON_Delete(resp);
+        }
+        return 1;
+    }
+    send_json_error(client_fd, 405, "GET /api/ir-learned, DELETE /api/ir-learned/<id>");
+    return 1;
+}
+
 static void key_channel_handle(const char *msg) {
     static uint32_t s_last_seq = 0;
     cJSON *o = cJSON_Parse(msg);
@@ -1938,8 +2155,16 @@ static void key_channel_handle(const char *msg) {
     int disambig = (j && (cJSON_IsTrue(j) || (cJSON_IsNumber(j) && j->valueint != 0))) ? 1 : 0;
     j = cJSON_GetObjectItemCaseSensitive(o, "slot");
     int slot = (j && cJSON_IsNumber(j) && j->valueint >= 1 && j->valueint <= REMOTE_SLOT_MAX) ? j->valueint : 1;
+    /* the remote sent the key's IR code itself (RF_FLAG_IR_SENT): "RF remote" is done, the Hub's
+     * outputs follow its toggle bit */
+    j = cJSON_GetObjectItemCaseSensitive(o, "irSent");
+    int ir_sent = cJSON_IsTrue(j) ? 1 : 0;
+    j = cJSON_GetObjectItemCaseSensitive(o, "irToggle");
+    int ir_toggle = (ir_sent && cJSON_IsNumber(j)) ? (j->valueint ? 1 : 0) : -1;
     j = cJSON_GetObjectItemCaseSensitive(o, "buttonEvent");
     int btn_event = (j && (cJSON_IsTrue(j) || (cJSON_IsNumber(j) && j->valueint != 0))) ? 1 : 0;
+    j = cJSON_GetObjectItemCaseSensitive(o, "screenButton");
+    int screen_btn = (j && cJSON_IsNumber(j) && j->valueint >= 0) ? j->valueint : -1;
     /* the binding's fixed value of a Home Assistant slider or select (12.4): a number or a text,
      * kept until the send is done */
     j = cJSON_GetObjectItemCaseSensitive(o, "value");
@@ -1997,11 +2222,17 @@ static void key_channel_handle(const char *msg) {
         g_key_trace.path = disambig ? KEY_PATH_DISAMBIG : KEY_PATH_FAST;
         utf8_copy(g_key_trace.button, sizeof(g_key_trace.button), button);
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
+        g_key_slot = slot;
+        g_key_ir_sent = ir_sent;
+        g_key_ir_toggle = ir_toggle;
         int rc = hw_device_command_send_ref(dev, 0,
                                             cmd_id[0] ? cmd_id : NULL,
                                             cmd[0] ? cmd : NULL,
                                             tr[0] ? tr : NULL,
                                             plug[0] ? plug : NULL, btn_action, HW_VALUE_NONE);
+        g_key_slot = 0;
+        g_key_ir_sent = 0;
+        g_key_ir_toggle = -1;
         ha_ctx_pop(hprev);
         cJSON_Delete(key_value);
         key_value = NULL;
@@ -2023,6 +2254,7 @@ static void key_channel_handle(const char *msg) {
             cJSON_AddStringToObject(ev, "button", button);
             cJSON_AddStringToObject(ev, "action", action);
             cJSON_AddStringToObject(ev, "source", "remote_rf");
+            if (screen_btn >= 0) cJSON_AddNumberToObject(ev, "screenButton", screen_btn);
             if (dev[0]) cJSON_AddStringToObject(ev, "deviceId", dev);
             if (cmd[0]) cJSON_AddStringToObject(ev, "command", cmd);
             if (press_type[0]) cJSON_AddStringToObject(ev, "pressType", press_type);

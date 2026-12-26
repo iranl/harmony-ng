@@ -25,6 +25,7 @@ typedef struct {
 
 typedef struct {
     int status;                         /* HTTP status, 0 when no response */
+    int sent;                           /* the request, or a part of it, went out */
     size_t body_len;                    /* bytes stored or written */
     int truncated;                      /* body longer than max_body */
     char pin[NET_PIN_HEX_LEN + 1];      /* TLS server key hash of the last connection */

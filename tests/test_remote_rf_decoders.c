@@ -14,6 +14,10 @@
  * - device-page icons and flags (RF_MSG_DEVICE_CMD_ICONS, #741): stored, bounded, cleared by a new
  *   0x12, saved and loaded as command_icons, announced in payload[9]; a Confirm entry asks first,
  *   and OK sends it
+ * - the reported state of commands (RF_MSG_UI_STATE): on the button or row it names, only for the
+ *   config held, never during a push, nothing past the lists, cleared by a new config
+ * - the Hub's ACK carries the low 4 bits of a frame's number, all that is on the air: a key or an
+ *   upload chunk with a number above 15 was taken as not acknowledged and sent again
  * /tmp paths are redirected to the test's own folder and system() is replaced (-Wl,--wrap), so
  * no install command runs on the host. */
 #define _GNU_SOURCE
@@ -24,6 +28,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
+#include <pthread.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -35,6 +40,7 @@
 #include "remote/remote_ui.h"
 #include "remote/remote_ui_scroll.h"
 #include "remote/remote_input.h"
+#include "remote/remote_blob.h"
 #include "rf_proto.h"
 #include "sha256.h"
 
@@ -77,6 +83,36 @@ int __wrap_statvfs(const char *p, struct statvfs *v) {
 }
 static int s_system_calls;
 int __wrap_system(const char *cmd) { (void)cmd; s_system_calls++; return -1; }
+
+/* The two blob receivers, seen from remote_rf_sync.c's router: with s_route_test set they only
+ * note which one got a blob frame ('b' remote_blob, 'p' remote_plugin) and report the blobs the
+ * test opens; otherwise they are the real ones */
+bool __real_remote_blob_handle_frame(const rf_frame_t *f);
+bool __real_remote_plugin_handle_frame(const rf_frame_t *f);
+bool __real_remote_blob_active(void);
+bool __real_remote_plugin_blob_active(void);
+static bool s_route_test, s_fake_blob_open, s_fake_plugin_open;
+static char s_routed[32];
+static bool is_blob_frame(const rf_frame_t *f) {
+    return f->msg_type >= RF_MSG_BLOB_START && f->msg_type <= RF_MSG_BLOB_END;
+}
+static void routed(char c) {
+    size_t n = strlen(s_routed);
+    if (n + 1 < sizeof(s_routed)) { s_routed[n] = c; s_routed[n + 1] = '\0'; }
+}
+bool __wrap_remote_blob_handle_frame(const rf_frame_t *f) {
+    if (!s_route_test) return __real_remote_blob_handle_frame(f);
+    if (!is_blob_frame(f)) return false;
+    routed('b');
+    return true;
+}
+bool __wrap_remote_plugin_handle_frame(const rf_frame_t *f) {
+    if (!s_route_test || !is_blob_frame(f)) return __real_remote_plugin_handle_frame(f);
+    routed('p');
+    return true;
+}
+bool __wrap_remote_blob_active(void) { return s_route_test ? s_fake_blob_open : __real_remote_blob_active(); }
+bool __wrap_remote_plugin_blob_active(void) { return s_route_test ? s_fake_plugin_open : __real_remote_plugin_blob_active(); }
 
 static int s_hub = -1;
 
@@ -123,6 +159,22 @@ static void send_image(const uint8_t *img) {
         memcpy(&ch[3], img + i * 22, ch[2]);
         hub(RF_MSG_OTA_CHUNK, i == 4 ? RF_FLAG_ACK_REQ : 0, ch, sizeof(ch));
     }
+}
+
+/* A Hub that acknowledges each frame that asks for it, by the number in its header byte (rf_spi.c).
+ * Counts the frames per type; a frame of type 0 ends it. */
+static int s_acked[256];
+static void *acking_hub(void *arg) {
+    (void)arg;
+    uint8_t r[64];
+    ssize_t n;
+    while ((n = recv(s_hub, r, sizeof(r), 0)) >= 32 && r[5] != 0) {
+        if (r[0] != 0x20 || !(r[6] & RF_FLAG_ACK_REQ)) continue;
+        s_acked[r[5]]++;
+        uint8_t ack[2] = { (uint8_t)(r[4] & 0x0F), 0x00 };
+        hub(RF_MSG_ACK, 0, ack, sizeof(ack));
+    }
+    return NULL;
 }
 
 int main(void) {
@@ -277,6 +329,26 @@ int main(void) {
     bi[3] = 0;
     hub(RF_MSG_BUTTON_ICON, RF_FLAG_ACK_REQ, bi, sizeof(bi));
     CHECK(!g_rf_buttons[2].confirm && !g_rf_buttons[2].icon_only, "BUTTON_ICON byte 3 of 0 clears them");
+    /* A tap on a button with a double or long press goes out as press and release, else as a plain
+       command: the marks are kept over a restart, and a file without them (saved before they were
+       kept) loads as a button without them, at the same config version */
+    bi[3] = (uint8_t)(RF_BTN_FLAG_HAS_LONG | RF_BTN_FLAG_HAS_DOUBLE);
+    hub(RF_MSG_BUTTON_ICON, RF_FLAG_ACK_REQ, bi, sizeof(bi));
+    uint8_t version_was = g_config_version;
+    save_rf_config();
+    g_rf_buttons[2].has_long = g_rf_buttons[2].has_double = 0;
+    load_rf_config();
+    CHECK(g_rf_buttons[2].has_long && g_rf_buttons[2].has_double && g_config_version == version_was,
+          "after a reload the button has long %d, double %d, config version %d (was %d)", g_rf_buttons[2].has_long,
+          g_rf_buttons[2].has_double, g_config_version, version_was);
+    bi[3] = 0;
+    hub(RF_MSG_BUTTON_ICON, RF_FLAG_ACK_REQ, bi, sizeof(bi));
+    save_rf_config();
+    g_rf_buttons[2].has_long = g_rf_buttons[2].has_double = 1;
+    load_rf_config();
+    CHECK(!g_rf_buttons[2].has_long && !g_rf_buttons[2].has_double && g_config_version == version_was,
+          "a file without the marks loads with long %d, double %d, config version %d (was %d)", g_rf_buttons[2].has_long,
+          g_rf_buttons[2].has_double, g_config_version, version_was);
     last_ack(NULL);
     save_rf_config();
     g_rf_buttons[2].icon_id = 0;
@@ -358,6 +430,50 @@ int main(void) {
             uint8_t raw46h[30] = {0x12, 0x01, 0x41, RF_MSG_DEVICE_CMD_ICONS, RF_FLAG_ACK_REQ};
             CHECK(rf_is_valid_frame(raw46, sizeof(raw46)) && rf_is_valid_frame(raw46h, sizeof(raw46h)),
                   "rf_is_valid_frame() refuses RF_MSG_DEVICE_CMD_ICONS");
+
+            /* The reported state of commands: button 2 on at 45 %, command 1 of device 0 off */
+            #define UI_FRAME(...) do { uint8_t us[25] = {__VA_ARGS__}; last_ack(NULL); hub(RF_MSG_UI_STATE, RF_FLAG_ACK_REQ, us, sizeof(us)); \
+                CHECK(last_ack(NULL) == 0, "a state frame got no ACK (line %d)", __LINE__); } while (0)
+            rf_dev_cmd_t *u1 = &g_rf_dev_cmds[cmd_at[1]];
+            uint8_t cv = g_config_version;
+            int nb = g_rf_button_count;
+            bool was_syncing = g_is_syncing_config, had_config = g_has_hub_config;
+            g_is_syncing_config = false;
+            g_has_hub_config = true;
+            g_screen_dirty = false;
+            UI_FRAME(cv, 2, RF_UI_KIND_BUTTON, 2, 0, RF_UI_STATE_ON, 45, RF_UI_KIND_DEV_CMD, 0, 1, RF_UI_STATE_OFF, RF_UI_LEVEL_NONE);
+            CHECK(g_rf_buttons[2].ui_state == RF_UI_STATE_ON && g_rf_buttons[2].ui_level == 45 && u1->ui_state == RF_UI_STATE_OFF &&
+                  u1->ui_level == RF_UI_LEVEL_NONE && g_screen_dirty, "a button and a row take their state, the screen is drawn again");
+            UI_FRAME((uint8_t)(cv + 1), 1, RF_UI_KIND_BUTTON, 2, 0, RF_UI_STATE_OFF, 0);
+            CHECK(g_rf_buttons[2].ui_state == RF_UI_STATE_ON, "a frame of another config version changes nothing");
+            g_is_syncing_config = true;
+            uint8_t us_sync[25] = {cv, 1, RF_UI_KIND_BUTTON, 2, 0, RF_UI_STATE_OFF, 0};
+            last_ack(NULL);
+            hub(RF_MSG_UI_STATE, RF_FLAG_ACK_REQ, us_sync, sizeof(us_sync));
+            CHECK(g_rf_buttons[2].ui_state == RF_UI_STATE_ON, "nor does one in the middle of a push");
+            CHECK(last_ack(NULL) == -1, "a state frame dropped in the middle of a push was ACKed: the Hub counts it as shown");
+            g_is_syncing_config = false;
+            UI_FRAME(cv, 5, RF_UI_KIND_BUTTON, 2, 0, RF_UI_STATE_OFF, 0);
+            UI_FRAME(cv, 255, RF_UI_KIND_BUTTON, 2, 0, RF_UI_STATE_OFF, 0);
+            CHECK(g_rf_buttons[2].ui_state == RF_UI_STATE_ON, "nor one with more items than a frame holds");
+            UI_FRAME(cv, 4, RF_UI_KIND_BUTTON, (uint8_t)nb, 0, RF_UI_STATE_ON, 1, RF_UI_KIND_BUTTON, 255, 0, RF_UI_STATE_ON, 1,
+                     RF_UI_KIND_DEV_CMD, 31, 200, RF_UI_STATE_ON, 1, 0x7F, 2, 0, RF_UI_STATE_OFF, 1);
+            CHECK(g_rf_button_count == nb && g_rf_buttons[nb].ui_state == RF_UI_STATE_UNKNOWN && g_rf_buttons[2].ui_state == RF_UI_STATE_ON,
+                  "an index past the lists and an unknown kind are ignored");
+            UI_FRAME(cv, 2, RF_UI_KIND_BUTTON, 2, 0, RF_UI_STATE_ON, 101, RF_UI_KIND_DEV_CMD, 0, 1, 9, 50);
+            CHECK(g_rf_buttons[2].ui_state == RF_UI_STATE_ON && g_rf_buttons[2].ui_level == RF_UI_LEVEL_NONE &&
+                  u1->ui_state == RF_UI_STATE_UNKNOWN, "a level over 100 is none, an unknown state draws nothing");
+            UI_FRAME(cv, 1, RF_UI_KIND_DEV_CMD, 0, 1, RF_UI_STATE_ON, 7);
+            uint8_t ui_dc[25] = {0, 1, 3, 'V', 'o', 'l'};
+            hub(RF_MSG_DEVICE_CMD_CHUNK, RF_FLAG_ACK_REQ, ui_dc, sizeof(ui_dc));
+            hub(RF_MSG_BUTTON_LIST_CHUNK, RF_FLAG_ACK_REQ, sb, sizeof(sb));
+            CHECK(g_rf_buttons[2].ui_state == RF_UI_STATE_UNKNOWN && u1->ui_state == RF_UI_STATE_UNKNOWN,
+                  "a new config's button and row start without a state (%d, %d)", g_rf_buttons[2].ui_state, u1->ui_state);
+            hub(RF_MSG_DEVICE_CMD_ICONS, RF_FLAG_ACK_REQ, di, sizeof(di)); /* back, for the save below */
+            uint8_t raw37[32] = {0x20, 0x21, 0x12, 0x01, 0x41, RF_MSG_UI_STATE, RF_FLAG_ACK_REQ};
+            CHECK(rf_is_valid_frame(raw37, sizeof(raw37)), "rf_is_valid_frame() refuses RF_MSG_UI_STATE");
+            g_is_syncing_config = was_syncing;
+            g_has_hub_config = had_config;
 
             /* saved and loaded as command_icons */
             save_rf_config();
@@ -446,7 +562,9 @@ int main(void) {
                 }
                 CHECK(y1 >= 0 && y2 >= 0, "the device page has rows for entries 1 and 2");
                 bool hint = g_key_hint_pending;
+                bool syncing = g_is_syncing_config;
                 g_key_hint_pending = false; /* the key hint takes the touch first */
+                g_is_syncing_config = false; /* the chunks above mark a sync, whose screen covers the page */
                 uint64_t t0 = get_monotonic_ms();
                 screen_btn_touch_down(FB_WIDTH / 2, y2, t0);
                 screen_btn_touch_tick(t0 + 1000);
@@ -464,6 +582,7 @@ int main(void) {
                 CHECK(!device_browser_ok_confirm() && !sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL),
                       "OK after holding another entry does not send the entry that asked");
                 g_key_hint_pending = hint;
+                g_is_syncing_config = syncing;
             }
             g_browse_dev = -1;
 
@@ -588,13 +707,53 @@ int main(void) {
     CHECK(g_font_size == RF_FONT_NORMAL && !g_numpad_enabled, "and Normal with the number pad off");
     sp[24] = 0;
 
+    /* The blob frames go to their receiver: a START by its kind (plugin packages to
+     * remote_plugin.c, the IR kinds to remote_blob.c), a CHUNK and an END to the receiver of the
+     * last START; a START while the other receiver has a blob open is refused as busy */
+    {
+        uint8_t bs[25] = {0}, bc[25] = {0}, be[25] = {0};
+        be[0] = 1;
+        s_route_test = true;
+        s_routed[0] = '\0';
+        last_ack(NULL);
+        bs[0] = RF_BLOB_KIND_IR_CONFIG;
+        hub(RF_MSG_BLOB_START, RF_FLAG_ACK_REQ, bs, sizeof(bs));
+        hub(RF_MSG_BLOB_CHUNK, RF_FLAG_ACK_REQ, bc, sizeof(bc));
+        hub(RF_MSG_BLOB_END, RF_FLAG_ACK_REQ, be, sizeof(be));
+        bs[0] = RF_BLOB_KIND_PLUGIN;
+        hub(RF_MSG_BLOB_START, RF_FLAG_ACK_REQ, bs, sizeof(bs));
+        hub(RF_MSG_BLOB_CHUNK, RF_FLAG_ACK_REQ, bc, sizeof(bc));
+        hub(RF_MSG_BLOB_END, RF_FLAG_ACK_REQ, be, sizeof(be));
+        hub(RF_MSG_BLOB_END, RF_FLAG_ACK_REQ, be, sizeof(be)); /* repeated: still the plugin's */
+        CHECK(strcmp(s_routed, "bbbpppp") == 0, "blob frames by kind, then to the last START's receiver (%s)", s_routed);
+        s_routed[0] = '\0';
+        s_fake_plugin_open = true;
+        bs[0] = RF_BLOB_KIND_IR_PROTOCOLS;
+        last_ack(NULL);
+        hub(RF_MSG_BLOB_START, RF_FLAG_ACK_REQ, bs, sizeof(bs));
+        int st = last_ack(NULL);
+        CHECK(s_routed[0] == '\0' && st == RF_BLOB_BUSY, "an IR blob while a plugin package is open: busy (%d, %s)", st, s_routed);
+        s_fake_plugin_open = false;
+        s_fake_blob_open = true;
+        bs[0] = RF_BLOB_KIND_PLUGIN;
+        hub(RF_MSG_BLOB_START, RF_FLAG_ACK_REQ, bs, sizeof(bs));
+        st = last_ack(NULL);
+        CHECK(s_routed[0] == '\0' && st == RF_BLOB_BUSY, "a plugin package while an IR blob is open: busy (%d, %s)", st, s_routed);
+        hub(RF_MSG_BLOB_CHUNK, RF_FLAG_ACK_REQ, bc, sizeof(bc)); /* the IR blob's data goes on */
+        CHECK(strcmp(s_routed, "b") == 0, "and the open IR blob keeps its frames (%s)", s_routed);
+        s_fake_blob_open = false;
+        s_route_test = false;
+    }
+
     /* 5. The version report announces device browsing */
     last_ack(NULL);
     send_version_report_rf();
     uint8_t caps = 0;
     CHECK(sent_type(RF_MSG_VERSION_REPORT, &caps) && (caps & RF_CAP_DEVICE_CMDS), "version report caps 0x%02X", caps);
-    CHECK(s_sent_p7 == (uint8_t)(RF_CAP_NAV_KEYS >> 16), "version report payload[7] 0x%02X: RF_CAP_NAV_KEYS", s_sent_p7);
-    /* payload[9]: RF_CAP9_DEVICE_ICONS (#741) */
+    const uint8_t p7_always = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_UI_STATE | RF_CAP_HA_DEVICES | RF_CAP_KEY_FEEDBACK) >> 16);
+    CHECK((s_sent_p7 & p7_always) == p7_always && !(s_sent_p7 & (uint8_t)~(p7_always | ((RF_CAP_IR_TX | RF_CAP_IR_RX) >> 16))),
+          "version report payload[7] 0x%02X: RF_CAP_NAV_KEYS, RF_CAP_UI_STATE, RF_CAP_HA_DEVICES, RF_CAP_KEY_FEEDBACK (and the IR bits the remote has)", s_sent_p7);
+    /* payload[9]: RF_CAP9_DEVICE_ICONS (#741), RF_CAP9_STEP_STATE */
     send_version_report_rf();
     {
         uint8_t r[64];
@@ -603,7 +762,8 @@ int main(void) {
         while ((n = recv(s_hub, r, sizeof(r), MSG_DONTWAIT)) > 0)
             if (n >= 32 && r[0] == 0x20 && r[5] == RF_MSG_VERSION_REPORT) { caps9 = r[16]; p7 = r[14]; }
         CHECK(caps9 >= 0 && (caps9 & RF_CAP9_DEVICE_ICONS), "version report payload[9] 0x%02X lacks RF_CAP9_DEVICE_ICONS", caps9);
-        CHECK(p7 == (uint8_t)(RF_CAP_NAV_KEYS >> 16), "the same report keeps payload[7] 0x%02X: RF_CAP_NAV_KEYS", p7);
+        CHECK(caps9 >= 0 && (caps9 & RF_CAP9_STEP_STATE), "version report payload[9] 0x%02X lacks RF_CAP9_STEP_STATE", caps9);
+        CHECK(p7 >= 0 && (p7 & p7_always) == p7_always, "the same report keeps payload[7] 0x%02X", p7);
     }
 
     /* 6. Non-zero peer WPIDs establish link; lost status clears after 6 s and holds within 6 s */
@@ -646,6 +806,29 @@ int main(void) {
         "pairing status 0 did not complete pairing (state %d, connected %d)",
         g_pairing_state, g_rf_link_connected);
     while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
+
+    /* Frames with numbers above 15 are acknowledged by their low 4 bits: each is sent once */
+    {
+        bool key_ack = g_key_ack_enabled;
+        pthread_t hub_thread;
+        g_key_ack_enabled = true;
+        g_tx_seq = 14;
+        pthread_create(&hub_thread, NULL, acking_hub, NULL);
+        for (int i = 0; i < 10; i++) {
+            rf_send_button_event(0x00E9, 1); /* Volume Up */
+            rf_send_button_event(0x00E9, 0);
+        }
+        uint8_t data[60] = {0}, status = 0xFF;
+        int rc = remote_blob_send(0, 0, data, sizeof(data), &status);
+        const uint8_t end[32] = {0};
+        if (write(g_rf_fd, end, sizeof(end)) != (ssize_t)sizeof(end)) perror("write");
+        pthread_join(hub_thread, NULL);
+        g_key_ack_enabled = key_ack;
+        CHECK(s_acked[RF_MSG_BUTTON_PRESS] == 20, "10 acknowledged presses and releases took %d frames, not 20",
+              s_acked[RF_MSG_BUTTON_PRESS]);
+        CHECK(rc == 0 && status == RF_BLOB_OK && s_acked[RF_MSG_BLOB_START] == 1,
+              "an acknowledged upload ended with %d (status 0x%02X, %d starts)", rc, status, s_acked[RF_MSG_BLOB_START]);
+    }
 
     g_running = false;
     if (s_failures) {

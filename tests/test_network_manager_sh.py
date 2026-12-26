@@ -21,9 +21,19 @@ network commands replaced by shell functions. Checks:
   most; without /proc/udc it does not wait; USB_WIFI_SETUP=0 skips the wait and keeps host mode;
   the mode is written to /tmp/harmony_usb_port_mode (device when kept, also with Ethernet off);
   the onboard Ethernet of the Pro never looks at the USB port;
+- Wi-Fi watchdog: reconnect after 30 s, reassociate after 60 s and a new wpa_supplicant after 100 s
+  without Wi-Fi, the first two not while a connection is in progress;
 - link monitor (issue #863): one poll without carrier neither moves the address to Wi-Fi nor
   reaches the link pipe, two in a row do; with ETH_FALLBACK_WIFI=0 or no Wi-Fi network stored,
-  the address stays on Ethernet; moving to Wi-Fi in DHCP mode stops only the Wi-Fi DHCP client.
+  the address stays on Ethernet; moving to Wi-Fi in DHCP mode stops only the Wi-Fi DHCP client;
+- Ethernet in DHCP mode: one DHCP client while no server answers; a cable plugged in later gets a
+  lease of its own, and Wi-Fi goes on until it has one;
+- trial of a fixed address (FixedAddressTrial): on a simulated network, a wrong address goes back
+  to the previous settings by itself, on Ethernet and on Wi-Fi, and one the network answers from
+  is kept; two power cuts, at any two steps, always leave whole settings;
+- a fixed address of before stays out of use with DHCP;
+- Wi-Fi monitor: a fixed address without a gateway stays (no DHCP client is started for it); when
+  the gateway stops answering, a new DHCP client only starts once a DHCP server answers.
 """
 
 from __future__ import annotations
@@ -39,7 +49,9 @@ REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS = REPO_DIR / "payload" / "scripts"
 
 
-class NetworkManagerScript(unittest.TestCase):
+class ScriptCase(unittest.TestCase):
+    """The two scripts moved into a temporary root, their functions called by run_sh."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = pathlib.Path(self.tmp.name)
@@ -58,6 +70,7 @@ class NetworkManagerScript(unittest.TestCase):
         self.lib.write_text(text)
         mon = (SCRIPTS / "network_monitor.sh").read_text()
         mon = mon.replace("/tmp/", f"{self.root}/tmp/").replace("/sys/class/net", f"{self.root}/sys/class/net")
+        mon = mon.replace("/var/run/", f"{self.root}/run/")
         (self.root / "network_monitor.sh").write_text(mon)
         self.conf = self.root / "data" / "harmony" / "ethernet.conf"
 
@@ -70,6 +83,12 @@ class NetworkManagerScript(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         return res.stdout
 
+    def netlog(self) -> str:
+        log = self.root / "tmp" / "harmony-network.log"
+        return log.read_text() if log.exists() else ""
+
+
+class NetworkManagerScript(ScriptCase):
     def test_eth_flags_read_from_conf(self):
         self.conf.write_text('ETH_ENABLED=0\nETH_FALLBACK_WIFI=0\nETH_MODE="dhcp"\n')
         out = self.run_sh('load_config; echo "E=$ETH_ENABLED F=$ETH_FALLBACK_WIFI"')
@@ -277,10 +296,6 @@ class NetworkManagerScript(unittest.TestCase):
         self.run_sh(self.PORT_STUBS + "is_onboard_eth() { return 1; }\ndo_boot")
         self.assertEqual(self.mode(), "host")
 
-    def netlog(self) -> str:
-        log = self.root / "tmp" / "harmony-network.log"
-        return log.read_text() if log.exists() else ""
-
     def adapter_env(self, usb_devices: bool, ath9k_fails: int = 0, unload_fails: bool = False,
                     driver_link: bool = True, no_iface: bool = False, rename_fails: bool = False) -> str:
         net = self.root / "net"
@@ -364,6 +379,26 @@ class NetworkManagerScript(unittest.TestCase):
         self.run_sh(self.wifi_up_env(0) + "FALLBACK_SCAN_CYCLES=3\n"
                     "for i in 1 2 3 4 5 6 7; do monitor_wifi; done")
         self.assertFalse(scans.exists())
+
+    def wifi_watchdog(self, state: str) -> list[str]:
+        """What monitor_wifi does in 40 cycles of run_monitor (3 s each) with Wi-Fi in state."""
+        did = self.root / "did"
+        did.unlink(missing_ok=True)
+        self.run_sh("t=0\nfind_eth_interface() { return 1; }\nget_current_gw() { :; }\ntrial_check() { :; }\n"
+                    "ifconfig() { :; }\npidof() { return 0; }\n"
+                    f"wpa_cli() {{ case \"$3\" in status) echo wpa_state={state} ;; *) echo \"$t $3\" >> did ;; esac; }}\n"
+                    "killall() { [ \"$1\" != wpa_supplicant ] || echo \"$t killed\" >> did; }\n"
+                    "sleep() { t=$((t + $1)); [ $1 -ne 3 ] || { n=$((${n:-0} + 1)); [ $n -le 40 ] || exit 0; }; }\n"
+                    "run_monitor")
+        return did.read_text().splitlines()
+
+    def test_wifi_watchdog_waits_as_long_as_it_says(self):
+        self.assertEqual(self.wifi_watchdog("SCANNING"), ["30 reconnect", "60 reassociate", "102 killed"])
+
+    def test_wifi_watchdog_leaves_a_connection_in_progress(self):
+        for state in ("ASSOCIATED", "4WAY_HANDSHAKE"):
+            with self.subTest(state=state):
+                self.assertEqual(self.wifi_watchdog(state), ["102 killed"])
 
     def test_adapter_fallback_retried_until_done(self):
         # ath9k does not load the first time: the marker stays, nothing is half done, the next
@@ -610,6 +645,26 @@ class NetworkManagerScript(unittest.TestCase):
     def test_monitor_fallback_off_keeps_ethernet(self):
         self.assert_stays_on_ethernet(self.monitor("0000", 'ETH_FALLBACK_WIFI=0\nETH_MODE="dhcp"\n', ssid=True))
 
+    def monitor_no_lease(self, carriers: str, stubs: str) -> list[str]:
+        """run_monitor on eth1 with no address anywhere and no DHCP answer, a poll per character of
+        carriers; a client of before (PID 4000) still runs."""
+        # only the sleep 3 of a poll takes the next carrier value
+        polls = self.MON_STUBS.replace("sleep() {\n", "sleep() {\n  [ \"$1\" = 3 ] || return 0\n")
+        (self.root / "sys/class/net/eth1").mkdir(parents=True, exist_ok=True)
+        (self.root / "carriers").write_text("".join(c + "\n" for c in carriers))
+        (self.root / "run/udhcpc.eth1.pid").write_text("4000\n")
+        self.conf.write_text('ETH_MODE="dhcp"\n')
+        return self.run_sh(polls + "start_udhcpc_eth() { _n=$((${_n:-4000} + 1)); echo CLIENT $_n; echo $_n > run/udhcpc.eth1.pid; }\n"
+                           "kill() { [ \"$1\" != -9 ] || echo KILL $2; }\n" + stubs + "run_monitor").splitlines()
+
+    def test_monitor_one_dhcp_client_while_nothing_answers(self):
+        # a client stays in the background when nothing answers: each poll added one more
+        self.assertEqual(self.monitor_no_lease("1111", ""), ["KILL 4000", "CLIENT 4001"])
+        # the link comes back: a new one, since the old one may hold a lease and ask for nothing
+        self.assertEqual(self.monitor_no_lease("11011", ""), ["KILL 4000", "CLIENT 4001", "KILL 4001", "CLIENT 4002"])
+        # one that died is started again
+        self.assertEqual(self.monitor_no_lease("11", "kill() { [ \"$1\" = -9 ]; }\n"), ["CLIENT 4001", "CLIENT 4002"])
+
     def migrate_to_wifi(self, conf: str) -> str:
         run = self.root / "run"
         (run / "udhcpc.ath0.pid").write_text("111\n")
@@ -635,6 +690,366 @@ class NetworkManagerScript(unittest.TestCase):
     def test_migrate_to_wifi_static_stops_every_dhcp_client(self):
         out = self.migrate_to_wifi('ETH_MODE="static"\nETH_IP="192.0.2.10"\n')
         self.assertIn("KILLALL -9 udhcpc", out)
+
+
+class FixedAddressTrial(ScriptCase):
+    """do_apply, do_boot and the monitor on simulated interfaces: net_<if> holds an address, gw the
+    default route, and "answers" the addresses other devices hold. The DHCP server gives
+    192.168.1.50 on a network whose gateway is 192.168.1.1."""
+
+    OLD = 'ETH_MODE="dhcp"\nETH_IP=""\nETH_NETMASK=""\nETH_GATEWAY=""\n'
+    OLD_FIXED = 'ETH_MODE="static"\nETH_IP="192.168.1.60"\nETH_NETMASK="255.255.255.0"\nETH_GATEWAY="192.168.1.1"\n'
+    WRONG = 'ETH_MODE="static"\nETH_IP="192.168.77.50"\nETH_NETMASK="255.255.255.0"\nETH_GATEWAY="192.168.77.1"\n'
+    GOOD = 'ETH_MODE="static"\nETH_IP="192.168.1.70"\nETH_NETMASK="255.255.255.0"\nETH_GATEWAY="192.168.1.1"\n'
+    NO_GATEWAY = 'ETH_MODE="static"\nETH_IP="192.168.1.70"\nETH_NETMASK="255.255.255.0"\nETH_GATEWAY=""\n'
+
+    NET = r"""
+PROC_DIR=proc
+ifconfig() {
+  _i=$1; shift
+  case "$1" in
+    "") [ -s "net_$_i" ] && echo "          inet addr:$(cat "net_$_i")  Bcast:x  Mask:255.255.255.0"; return 0 ;;
+    0.0.0.0) : > "net_$_i" ;;
+    [0-9]*) echo "$1" > "net_$_i" ;;
+  esac
+  return 0
+}
+route() {
+  case "$1" in
+    -n) [ -s gw ] && echo "0.0.0.0 $(cat gw)"; return 0 ;;
+    add) echo "$4 0.0.0.0 UG 0 0 0 $6" > gw ;;
+    del) [ -s gw ] || return 1
+         [ -z "$4" ] || grep -q " $4\$" gw || return 1
+         : > gw ;;
+  esac
+}
+ping() { for _to in "$@"; do :; done; grep -qx "$_to" answers; }
+udhcpc() { echo "$2" >> dhcp; echo 192.168.1.50 > "net_$2"; }
+wpa_cli() { [ "$3" = status ] && printf 'id=0\nwpa_state=COMPLETED\n'; return 0; }
+killall() { :; }; kill() { return 1; }; pidof() { return 0; }; hostname() { :; }; sync() { :; }
+send_garp() { echo "$1 $2" >> announced; }
+is_onboard_eth() { [ -d "$NET_DIR/eth1" ]; }
+usb_computer_attached() { return 1; }
+start_monitor() { :; }
+# time passes only here; run_monitor stops after POLLS cycles of CYCLE seconds
+sleep() {
+  read -r _up _ < proc/uptime
+  [ "$1" != 3 ] || set -- 3 "${CYCLE:-3}"
+  echo "$((_up + ${2:-${1%%.*}})) 0" > proc/uptime
+  [ "$1" = 3 ] || return 0
+  _polls=$((${_polls:-0} + 1))
+  [ "$_polls" -le "${POLLS:-45}" ] || exit 0
+  [ "$_polls" != "${CONTACT_AT:-}" ] || : > tmp/harmony_eth_contact
+}
+"""
+    ARPING = """#!/bin/sh
+# arping of the Hub's BusyBox: -D exits 1 when another device answers, -f exits 0 on an answer
+for a in "$@"; do ip=$a; done
+grep -qx "$ip" answers; found=$?
+case "$*" in *" -D "*) [ $found -ne 0 ] ;; *" -f "*) [ $found -eq 0 ] ;; esac
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.lib.write_text(self.lib.read_text().replace("NET_DIR=/sys", f"NET_DIR={self.root}/sys"))
+        (self.root / "proc").mkdir()
+        (self.root / "proc/uptime").write_text("50 0\n")
+        (self.root / "answers").write_text("192.168.1.1\n")
+        busybox = self.root / "data/harmony/bin/busybox"
+        busybox.parent.mkdir()
+        busybox.write_text(self.ARPING)
+        busybox.chmod(0o755)
+        self.prev = self.conf.with_name("ethernet.conf.prev")
+        self.trial = self.conf.with_name("ethernet.conf.trial")
+        self.trial_file = self.root / "tmp/harmony_eth_trial"
+
+    def link(self, iface: str, address: str = "192.168.1.50") -> None:
+        """The Hub on iface only: eth1 with its cable and no Wi-Fi network stored, or ath0."""
+        (self.root / "etc/wpa_supplicant.conf").write_text(
+            'network={\n\tssid="example"\n}\n' if iface == "ath0" else "ctrl_interface=/var/run/wpa_supplicant\n")
+        if iface == "eth1":
+            net = self.root / "sys/class/net/eth1"
+            net.mkdir(parents=True)
+            (net / "carrier").write_text("1\n")
+        (self.root / f"net_{iface}").write_text(address + "\n")
+
+    def save(self, new: str, old: str) -> None:
+        """What POST /api/ethernet-save leaves on flash (test_network_settings_api.py)"""
+        self.prev.write_text(old)
+        self.conf.write_text(new)
+
+    def go(self, body: str = "do_apply\nrun_monitor") -> None:
+        self.run_sh(self.NET + body)
+
+    def address(self, iface: str) -> str:
+        return (self.root / f"net_{iface}").read_text().strip()
+
+    def assert_went_back(self, iface: str, reason: str, old: str, address: str) -> None:
+        self.assertEqual(self.conf.read_text(), old)
+        self.assertEqual(self.address(iface), address)
+        self.assertFalse(self.prev.exists() or self.trial.exists())
+        self.assertRegex(self.trial_file.read_text(), rf"^reverted [0-9.]+ {reason}\n$")
+
+    def assert_kept(self, iface: str, new: str, address: str) -> None:
+        self.assertEqual(self.conf.read_text(), new)
+        self.assertEqual(self.address(iface), address)
+        self.assertFalse(self.prev.exists() or self.trial.exists() or self.trial_file.exists())
+
+    def test_wrong_address_goes_back(self):
+        for iface in ("eth1", "ath0"):
+            for old, address in ((self.OLD, "192.168.1.50"), (self.OLD_FIXED, "192.168.1.60")):
+                with self.subTest(iface=iface, old=old):
+                    shutil.rmtree(self.root / "sys", ignore_errors=True)
+                    self.link(iface, address)
+                    self.save(self.WRONG, old)
+                    self.go()
+                    self.assert_went_back(iface, "no_answer", old, address)
+                    if old == self.OLD_FIXED:
+                        self.assertIn("192.168.1.1 ", (self.root / "gw").read_text(), "the previous default route is back")
+
+    def test_wrong_address_waits_two_minutes(self):
+        self.link("eth1")
+        self.save(self.WRONG, self.OLD)
+        self.go("do_apply\nPOLLS=35\nrun_monitor")
+        self.assertEqual(self.address("eth1"), "192.168.77.50")
+        self.assertTrue(self.trial.exists())
+        self.assertRegex(self.trial_file.read_text(), r"^trying 192\.168\.77\.50 \d+\n$")
+        # the services restart meanwhile (init.sh starts the monitor again): the time goes on
+        self.go("POLLS=10\nrun_monitor")
+        self.assert_went_back("eth1", "no_answer", self.OLD, "192.168.1.50")
+
+    def test_address_kept_when_the_gateway_answers(self):
+        for iface in ("eth1", "ath0"):
+            with self.subTest(iface=iface):
+                self.link(iface)
+                self.save(self.GOOD, self.OLD)
+                self.go("do_apply\nPOLLS=2\nrun_monitor")
+                self.assert_kept(iface, self.GOOD, "192.168.1.70")
+                shutil.rmtree(self.root / "sys", ignore_errors=True)
+
+    def test_gateway_asked_by_ping_without_arping(self):
+        (self.root / "data/harmony/bin/busybox").unlink()
+        self.link("eth1")
+        self.save(self.GOOD, self.OLD)
+        self.go("do_apply\nPOLLS=2\nrun_monitor")
+        self.assert_kept("eth1", self.GOOD, "192.168.1.70")
+
+    def test_without_a_gateway_a_connection_keeps_the_address(self):
+        self.link("eth1")
+        self.save(self.NO_GATEWAY, self.OLD)
+        self.go("do_apply\nCONTACT_AT=30\nPOLLS=31\nrun_monitor")
+        self.assert_kept("eth1", self.NO_GATEWAY, "192.168.1.70")
+
+    def test_without_a_gateway_nor_a_connection_it_goes_back(self):
+        # a contact left from an earlier trial does not count
+        (self.root / "tmp/harmony_eth_contact").write_text("")
+        self.link("eth1")
+        self.save(self.NO_GATEWAY, self.OLD)
+        self.go()
+        self.assert_went_back("eth1", "no_answer", self.OLD, "192.168.1.50")
+
+    def test_address_of_another_device_is_never_taken(self):
+        (self.root / "answers").write_text("192.168.1.1\n192.168.1.70\n")
+        self.link("eth1")
+        self.save(self.GOOD, self.OLD)
+        self.go("do_apply")
+        self.assert_went_back("eth1", "in_use", self.OLD, "192.168.1.50")
+        self.assertNotIn("192.168.1.70", (self.root / "announced").read_text())
+
+    def test_address_of_another_device_found_after_a_boot(self):
+        # at boot there is no link yet to ask on: the monitor asks before it keeps the address
+        (self.root / "answers").write_text("192.168.1.1\n192.168.1.70\n")
+        self.link("eth1")
+        self.save(self.GOOD, self.OLD)
+        self.go("do_boot\nPOLLS=3\nrun_monitor")
+        self.assert_went_back("eth1", "in_use", self.OLD, "192.168.1.50")
+
+    def test_saved_only_address_waits_for_the_next_start(self):
+        # Wi-Fi in use, the adapter without a cable: the monitor moved a new address to Wi-Fi at once
+        self.link("eth1")
+        self.link_wifi_with_dead_ethernet()
+        self.save(self.WRONG, self.OLD)
+        self.go("POLLS=60\nrun_monitor")
+        self.assertEqual(self.address("ath0"), "192.168.1.50")
+        self.assertTrue(self.prev.exists())
+        self.assertFalse(self.trial_file.exists())
+        self.go("do_boot\nrun_monitor")
+        self.assert_went_back("ath0", "no_answer", self.OLD, "192.168.1.50")
+
+    def link_wifi_with_dead_ethernet(self) -> None:
+        (self.root / "sys/class/net/eth1/carrier").write_text("0\n")
+        (self.root / "net_eth1").write_text("")
+        (self.root / "net_ath0").write_text("192.168.1.50\n")
+        (self.root / "tmp/harmony_active_net_state").write_text("ath0:wifi:192.168.1.50\n")
+
+    def test_prev_dropped_when_there_is_nothing_to_try(self):
+        for new in (self.OLD, self.OLD_FIXED):
+            self.save(new, self.OLD_FIXED)
+            self.go("trial_prepare")
+            self.assertFalse(self.prev.exists() or self.trial.exists() or self.trial_file.exists())
+            self.assertEqual(self.conf.read_text(), new)
+
+    def test_revert_cut_by_a_monitor_restart_is_finished(self):
+        self.link("eth1", "192.168.77.50")
+        self.conf.write_text(self.OLD)
+        self.trial_file.write_text("reverting 192.168.77.50 no_answer\n")
+        self.go("POLLS=1\nrun_monitor")
+        self.assert_went_back("eth1", "no_answer", self.OLD, "192.168.1.50")
+
+    def test_fixed_address_leaves_wifi_after_a_change_to_dhcp(self):
+        self.link("ath0", "192.168.77.50")
+        self.conf.write_text(self.OLD)
+        (self.root / "gw").write_text("192.168.77.1 0.0.0.0 UG 0 0 0 ath0\n")
+        self.go("do_apply\nwait")
+        self.assertEqual(self.address("ath0"), "192.168.1.50")
+        self.assertEqual((self.root / "gw").read_text(), "", "the old default route is gone")
+
+    def test_cable_plugged_in_gets_a_lease_of_its_own(self):
+        # the lease of Wi-Fi is for another MAC address, and no client renewed it on Ethernet
+        self.link("ath0")
+        (self.root / "sys/class/net/eth1").mkdir(parents=True)
+        (self.root / "sys/class/net/eth1/carrier").write_text("1\n")
+        self.conf.write_text(self.OLD)
+        state = self.root / "tmp/harmony_active_net_state"
+        state.write_text("ath0:wifi:192.168.1.50\n")
+        (self.root / "run/udhcpc.ath0.pid").write_text("111\n")
+        dhcp = ("start_udhcpc_eth() { echo 222 > \"run/udhcpc.$1.pid\"; [ ! -f server ] || echo 192.168.1.80 > \"net_$1\"; }\n"
+                "kill() { [ \"$1\" != -9 ] || echo \"$2\" >> killed; [ -n \"$2\" ]; }\n")
+        # nothing answers on that cable: Wi-Fi keeps its address and its client
+        self.go(dhcp + "POLLS=5\nrun_monitor")
+        self.assertEqual((self.address("ath0"), state.read_text()), ("192.168.1.50", "ath0:wifi:192.168.1.50\n"))
+        self.assertTrue((self.root / "run/udhcpc.ath0.pid").exists())
+        (self.root / "server").write_text("")
+        self.go(dhcp + "POLLS=5\nrun_monitor")
+        self.assertEqual((self.address("eth1"), self.address("ath0")), ("192.168.1.80", ""))
+        self.assertEqual(state.read_text(), "eth1:ethernet:192.168.1.80\n")
+        self.assertIn("111", (self.root / "killed").read_text().split(), "the Wi-Fi client would bring its address back")
+        self.assertEqual((self.root / "run/udhcpc.eth1.pid").read_text(), "222\n", "a client renews the lease of Ethernet")
+
+    def test_address_moved_to_wifi_comes_back_to_ethernet(self):
+        # the link was lost and is back: Ethernet's own lease, whose client still runs
+        self.link("ath0", "192.168.1.80")
+        (self.root / "sys/class/net/eth1").mkdir(parents=True)
+        (self.root / "sys/class/net/eth1/carrier").write_text("1\n")
+        self.conf.write_text(self.OLD)
+        (self.root / "tmp/harmony_active_net_state").write_text("ath0:wifi-fallback:192.168.1.80\n")
+        (self.root / "run/udhcpc.eth1.pid").write_text("222\n")
+        self.go("start_udhcpc_eth() { echo eth1 >> dhcp; }\nkill() { [ -n \"$2\" ]; }\nPOLLS=3\nrun_monitor")
+        self.assertEqual((self.address("eth1"), self.address("ath0")), ("192.168.1.80", ""))
+        self.assertFalse((self.root / "dhcp").exists(), "no new lease asked for")
+
+    def test_apply_keeps_a_live_lease(self):
+        self.link("ath0")
+        self.conf.write_text(self.OLD)
+        (self.root / "run/udhcpc.ath0.pid").write_text("111\n")
+        self.go("kill() { return 0; }\ndo_apply\nwait")
+        self.assertEqual(self.address("ath0"), "192.168.1.50")
+        self.assertFalse((self.root / "dhcp").exists(), "no new lease asked for")
+
+    def test_change_to_dhcp_keeps_the_fixed_address_out_of_use(self):
+        # the web app leaves the old address in the file: at the next start it took the lease's place
+        self.link("eth1")
+        self.link("ath0")   # a Pro on Wi-Fi: its Ethernet port has no cable
+        (self.root / "sys/class/net/eth1/carrier").write_text("0\n")
+        (self.root / "gw").write_text("192.168.1.1 0.0.0.0 UG 0 0 0 ath0\n")
+        self.conf.write_text(self.WRONG.replace("static", "dhcp"))
+        self.go("do_boot\nPOLLS=10\nrun_monitor")
+        self.assertEqual(self.address("ath0"), "192.168.1.50")
+        self.assertIn('ETH_IP="192.168.77.50"', self.conf.read_text(), "kept for the form of the web app")
+
+    def test_fixed_address_without_a_gateway_stays_on_wifi(self):
+        # no default route there: the monitor must not ask a DHCP server for another address
+        self.link("ath0", "192.168.1.70")
+        self.conf.write_text(self.NO_GATEWAY)
+        self.go("POLLS=20\nrun_monitor")
+        self.assertEqual(self.address("ath0"), "192.168.1.70")
+        self.assertFalse((self.root / "dhcp").exists(), "a DHCP client was started")
+        # a fixed mode without an address runs DHCP (ensure_wifi): asked again as before
+        self.link("ath0")
+        self.conf.write_text('ETH_MODE="static"\nETH_IP=""\n')
+        self.go("start_udhcpc_wifi() { udhcpc -i ath0; }\nPOLLS=20\nrun_monitor")
+        self.assertTrue((self.root / "dhcp").exists())
+
+    def test_router_off_keeps_the_lease(self):
+        # the access point still works, the router (gateway and DHCP server) answered once and is off
+        router = """
+ping() { [ -z "$_pinged" ] || return 1; _pinged=1; }
+timeout() { shift 3; "$@"; }
+udhcpc() { case " $* " in *" -s /bin/true "*) [ -f dhcp_server ] ;; *) echo "$2" >> dhcp; echo 192.168.20.50 > net_ath0 ;; esac; }
+start_udhcpc_wifi() { udhcpc -i ath0; }
+POLLS=45
+run_monitor"""
+        self.conf.write_text(self.OLD)
+        for server, address in ((False, "192.168.1.50"), (True, "192.168.20.50")):
+            with self.subTest(dhcp_server=server):
+                self.link("ath0")
+                (self.root / "gw").write_text("192.168.1.1 0.0.0.0 UG 0 0 0 ath0\n")
+                if server:   # another router took its place: a new lease is needed
+                    (self.root / "dhcp_server").write_text("")
+                self.go(router)
+                self.assertEqual(self.address("ath0"), address)
+                self.assertEqual((self.root / "dhcp").exists(), server, "a DHCP client clears the address")
+
+    # the Hub loses power at step $CUT of its writes to ethernet.conf*: before the write when
+    # CUT_BEFORE is set, else right after it
+    CUTS = r"""
+cut_at() {
+  case "$*" in *ethernet.conf*) ;; *) command "$@"; return ;; esac
+  _step=$((${_step:-0} + 1))
+  [ "$_step" != "$CUT" ] || [ -z "$CUT_BEFORE" ] || exit 0
+  command "$@"; _rc=$?
+  [ "$_step" != "$CUT" ] || exit 0
+  return $_rc
+}
+mv() { cut_at mv "$@"; }
+rm() { cut_at rm "$@"; }
+"""
+
+    def power_cut(self) -> None:
+        shutil.rmtree(self.root / "tmp")
+        (self.root / "tmp").mkdir()
+        (self.root / "net_eth1").write_text("")
+        (self.root / "gw").write_text("")
+
+    def test_two_power_cuts_leave_whole_settings(self):
+        self.link("eth1")
+        run = "\ndo_boot\nCYCLE=40\nPOLLS=5\nrun_monitor"
+        cuts = [(step, before) for step in (1, 2) for before in ("", "1")]
+        for first in cuts:
+            for second in cuts:
+                with self.subTest(first=first, second=second):
+                    self.power_cut()
+                    self.save(self.WRONG, self.OLD_FIXED)
+                    for step, before in (first, second):
+                        self.go(self.CUTS + f"CUT={step}\nCUT_BEFORE={before}" + run)
+                        self.assertIn(self.conf.read_text(), (self.WRONG, self.OLD_FIXED))
+                        self.power_cut()
+                    self.go(run)
+                    self.assertEqual(self.conf.read_text(), self.OLD_FIXED)
+                    self.assertEqual(self.address("eth1"), "192.168.1.60")
+                    self.assertFalse(self.prev.exists() or self.trial.exists())
+
+    def test_power_cut_during_the_wait_goes_back(self):
+        self.link("eth1")
+        self.save(self.WRONG, self.OLD)
+        self.go("do_apply\nPOLLS=10\nrun_monitor")
+        self.assertEqual(self.conf.read_text(), self.WRONG)
+        self.power_cut()
+        self.go("do_boot\nPOLLS=1\nrun_monitor")
+        self.assert_went_back("eth1", "interrupted", self.OLD, "192.168.1.50")
+
+    def test_api_announces_the_same_time(self):
+        source = (REPO_DIR / "payload/source/http_api_network.c").read_text()
+        self.assertIn("TRIAL_SECONDS=120\n", self.lib.read_text())
+        self.assertIn("#define ETH_TRIAL_SECONDS 120\n", source)
+
+    def test_a_trial_writes_flash_twice(self):
+        self.link("eth1")
+        for new in (self.WRONG, self.GOOD):
+            self.save(new, self.OLD)
+            self.go("rm -f writes\n" + self.CUTS.replace("_step=$((", 'echo "$*" >> writes; _step=$((') + "do_apply\nrun_monitor")
+            self.assertEqual(len((self.root / "writes").read_text().splitlines()), 2, new)
+
 
 if __name__ == "__main__":
     unittest.main()

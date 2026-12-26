@@ -66,6 +66,10 @@ HUB_BUSYBOX = "/cache/bin/busybox"
 # in place together (the uploaded copy on a Hub that has none yet)
 SWITCH_LIST = "/data/harmony/install_switch"
 FIND_FINISH = 'f=/data/harmony/finish_install.sh; [ -f "$f" ] || f="$f.new"'
+# Ends the trial of an update (payload/scripts/update_trial.sh), its list first: its watcher would go back
+# to the previous version in the middle of the deploy, whose stopped services look like a failed update.
+# The previous programs it keeps take room the deploy may need.
+END_TRIAL = "rm -f /data/harmony/update_prev/list; rm -rf /data/harmony/update_prev"
 # Renamed first, in this order (switch_list)
 SWITCH_FIRST = ("/data/harmony/finish_install.sh", "/data/harmony/init.sh")
 
@@ -309,6 +313,7 @@ class HubDeployer:
         password_stdin: bool = False,
         start_fresh: bool = False,
         import_stock_setup: bool = False,
+        no_icons: bool = False,
     ):
         self.hub_host = hub_host
         self.hub_user = hub_user
@@ -321,6 +326,7 @@ class HubDeployer:
         self.no_backup = no_backup
         self.start_fresh = start_fresh
         self.import_stock_setup = import_stock_setup
+        self.no_icons = no_icons
         self.stage_remote_ota = stage_remote_ota
         self.dev_btstack = dev_btstack
         self.skip_kernel_check = skip_kernel_check
@@ -461,6 +467,11 @@ class HubDeployer:
             # A release bundle has no icon archive: the Hub's own stays (building one would replace
             # it with icons from a remote backup or Logitech's firmware, issue #805)
             print(f"[*] {self.icons_tar.name} not found on host; the Hub has its icon archive: left as it is")
+        elif not self.icons_tar.is_file() and self.no_icons:
+            # no question and no download of Logitech's remote firmware: for scripts and installers
+            # (an icons.tar.gz that exists is still deployed, below)
+            print(f"    {'[dry-run] ' if self.dry_run else ''}--no-icons: {self.icons_tar.name} is not built; "
+                  "Hub icons left as-is")
         elif not self.icons_tar.is_file() and self.dry_run:
             print(f"    [dry-run] {self.icons_tar.name} not found: deployment would offer to build it; Hub icons left as-is")
         elif not self.icons_tar.is_file() and self.fw_tool.is_file():
@@ -1278,7 +1289,8 @@ class HubDeployer:
     def programs_shortage(self, files: list[ProgramFile]) -> str:
         """Why the new copy of every file does not fit on flash beside the installed ones, with the
         margins of update.sh's install_room_check(); "" when it does, or when the Hub cannot tell."""
-        df = self.run_ssh(df_cmd("/data/harmony")).stdout.strip()
+        # not /data/harmony, on the same partition: a first deploy has not made it yet
+        df = self.run_ssh(df_cmd("/data")).stdout.strip()
         free_kb, _ = parse_space_reply(f"{df} 0")
         if free_kb is None:
             print("[!] Free space on the Hub's flash unknown: not checked.")
@@ -1327,16 +1339,28 @@ class HubDeployer:
         new_files = " ".join(f"{dst}.new" for dst in [*self.pending, SWITCH_LIST])
         self.run_ssh(f"[ -e {SWITCH_LIST} ] || rm -f {new_files} 2>/dev/null")
 
+    def update_running(self) -> bool:
+        """An update (update.sh apply) or the restart after it runs on the Hub, as
+        tools/install_kernel6.py looks for it. The deploy would delete the files the update has staged
+        and start hub_rf again while it writes the kernel."""
+        n = (self.run_ssh("ps | grep -c -e '[u]pdate.sh apply' -e '[s]afe_reboot.sh'; true").stdout or "").strip()
+        if not n.isdigit() or int(n) == 0:
+            return False
+        print("[-] An update or a restart runs on the Hub: nothing was deployed. Run the deploy again when it "
+              "has ended.", file=sys.stderr)
+        return True
+
     def finish_last_switch(self) -> bool:
         """An update or a deploy cut during its switch, and no restart since: finished before the
         clean-up below removes its new files. False when the Hub cannot finish it."""
-        res = self.run_ssh(f'[ -e {SWITCH_LIST} ] || exit 0; {FIND_FINISH}; sh "$f" >/dev/null 2>&1; '
+        res = self.run_ssh(f'[ -e {SWITCH_LIST} ] || exit 0; {FIND_FINISH}; sh "$f" 2>&1; '
                            f"[ ! -e {SWITCH_LIST} ]")
         if res.returncode == self.SSH_FAILED:
             print(f"[-] No SSH connection to {self.hub_host}: nothing was deployed. Deploy again.", file=sys.stderr)
         elif res.returncode != 0:
             print("[-] The files of the last update could not all be put in place. Nothing was deployed: restart the "
                   "Hub, which finishes it, then deploy again.", file=sys.stderr)
+            print(res.stdout.strip(), file=sys.stderr)   # which file, and why
         return res.returncode == 0
 
     def query_remote_hashes(self, pattern: str) -> None:
@@ -1643,6 +1667,9 @@ class HubDeployer:
                           file=sys.stderr)
                     return False
 
+        if not self.dry_run and self.update_running():
+            return False
+
         # If stock BusyBox lacks df, stage local BusyBox in RAM (/tmp)
         # so free space checks and tools work before /cache/bin/busybox is deployed.
         has_df = self.run_ssh("test -x /cache/bin/busybox && /cache/bin/busybox df -k / >/dev/null 2>&1 || type df >/dev/null 2>&1")
@@ -1681,6 +1708,9 @@ class HubDeployer:
                         print("[-] No backup of the Hub was made, so nothing was deployed. Fix the cause above, or "
                               "deploy without a backup with --no-backup.", file=sys.stderr)
                         return False
+                    # the backup takes minutes
+                    if self.update_running():
+                        return False
             else:
                 print("[!] --no-backup: deploying without a backup of the Hub.")
 
@@ -1709,11 +1739,15 @@ class HubDeployer:
                 "killall -9 hub_rf hub_daemon hub_btstack hal luaworks luadraws lua 2>/dev/null || true; fi; "
                 "for _p in $(ps | grep '/data/codex/' | sed 's/^[ ]*//' | cut -d' ' -f1 2>/dev/null); do [ -n \"$_p\" ] && [ \"$_p\" != \"$$\" ] && kill -9 \"$_p\" 2>/dev/null || true; done; "
                 "for _p in $(ps | grep 'init\\.sh' | sed 's/^[ ]*//' | cut -d' ' -f1 2>/dev/null); do [ -n \"$_p\" ] && [ \"$_p\" != \"$$\" ] && kill -9 \"$_p\" 2>/dev/null || true; done; "
-                "/cache/bin/sync 2>/dev/null || sync 2>/dev/null || true"
+                "/cache/bin/sync 2>/dev/null || sync 2>/dev/null || true; "
+                # the light (docs/HUB_LED.md): red and green alternating fast while files are
+                # written; the restarted hub_daemon shows the led_mode colour again
+                "echo 10 > /sys/class/input/input0/led 2>/dev/null || true"
             )
             if not self.dry_skip("stop hub services (init.sh stop)"):
                 self.services_stopped = True
                 self.run_ssh(stop_cmd)
+                self.run_ssh(END_TRIAL)
 
             # 3. Migrate legacy codex paths
             print("[3/5] Migrating legacy codex paths and querying remote checksums...")
@@ -1968,6 +2002,12 @@ def main() -> None:
     parser.add_argument("--skip-kernel-check", action="store_true",
                         help="Do not compare the Hub's kernel and root file system with the local images "
                              "(a stock-kernel Hub is still refused)")
+    parser.add_argument("--no-icons", action="store_true",
+                        help="Do not offer to build icons.tar.gz (the build takes the icons from a remote's backup on this "
+                             "computer, else from a .hfw2 in firmware/, else it downloads Logitech's remote "
+                             "firmware, about 13 MB, and needs 7-Zip): Hub icons are left as they are. An "
+                             "icons.tar.gz that already exists is still deployed. For scripts, which have no one "
+                             "to answer the question")
     stock = parser.add_mutually_exclusive_group()
     stock.add_argument("--start-fresh", action="store_true",
                        help="Leave out the Logitech setup already on the Hub (a second-hand Hub's devices and "
@@ -2021,6 +2061,7 @@ def main() -> None:
         password_stdin=args.password_stdin,
         start_fresh=args.start_fresh,
         import_stock_setup=args.import_stock_setup,
+        no_icons=args.no_icons,
     )
     success = deployer.deploy()
     sys.exit(0 if success else 1)

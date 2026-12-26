@@ -280,6 +280,13 @@ class Publish(unittest.TestCase):
         for a in self.d.glob("art*"):
             shutil.rmtree(a)
 
+    def test_the_usb_stick_kernel_is_published(self):
+        art = self.artifact("4.0.0.58", extra={"kernel6/harmony-hub-usb.uImage": b"U" * 1000})
+        self.publish(art=art)
+        f = self.d / "out" / "pr" / "317"
+        self.assertTrue((f / "kernel6/harmony-hub-usb.uImage").is_file())
+        self.assertIn("kernel6/harmony-hub-usb.uImage", json.loads((f / "manifest.json").read_text())["files"])
+
     def test_publish_pr(self):
         r = self.publish()
         f = self.d / "out" / "pr" / "317"

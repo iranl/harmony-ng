@@ -45,7 +45,7 @@ describe('commandForm', () => {
   });
 
   it('gives a command without them the Hub’s defaults', () => {
-    expect(commandForm({ name: 'Home', raw: 'HID:0C:0223', port: 128 })).toMatchObject({
+    expect(commandForm({ name: 'Home', raw: 'HID:0C:0223', port: 256 })).toMatchObject({
       protocol: 'raw',
       repeats: 3,
       port: 0,
@@ -53,6 +53,7 @@ describe('commandForm', () => {
     });
     expect(commandForm({ name: 'Jack3', raw: PRONTO, port: 16 }).port).toBe(16);
     expect(commandForm({ name: 'All7', raw: PRONTO, port: 127 }).port).toBe(127);
+    expect(commandForm({ name: 'Remote', raw: PRONTO, port: 128 }).port).toBe(128);
   });
 
   it('populates HTTP and TCP request fields with normalized defaults', () => {

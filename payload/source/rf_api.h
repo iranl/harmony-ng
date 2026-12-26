@@ -3,11 +3,18 @@
 
 #include "rf_state.h"
 
+#include "rf_pending.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 void *api_server_worker(void *arg);
+
+/* POST /api/rf/ir-play's handler (rf_ir_play_api() in rf_ir_push.c), set by hub_rf's main before
+ * the API thread starts; unset (the tests that link the API alone) the route answers 501 */
+typedef int (*rf_api_ir_play_fn)(const char *body, char **out);
+void rf_api_set_ir_play(rf_api_ir_play_fn fn);
 
 /* The first n bytes of a request in a buffer of cap bytes: 0 when its body (Content-Length) is
  * complete or it has none, 413 when the body does not fit the buffer, 400 when it stopped early */
@@ -30,6 +37,7 @@ cJSON *rf_api_key_list(const char *buf, int favorites);
 
 #define RF_STATUS_QUERY_RADIO  0x1
 #define RF_STATUS_STABLE_ONLY  0x2
+#define RF_STATUS_JSON_MAX (8192 + RF_PENDING_JSON_MAX) /* 6 slots and the changes to push */
 /* Writes the GET /api/rf/status object to body; returns its length or -1 */
 int rf_build_status_json(char *body, size_t len, unsigned flags);
 

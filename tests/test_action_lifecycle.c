@@ -28,6 +28,7 @@ void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_
 /* HTTP/TCP devices (net_action.c): none in these tests */
 int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name, const char *command, int live_key, key_trace_t *trace) { (void)trace; (void)dev; (void)cmd; (void)dev_id; (void)dev_name; (void)command; (void)live_key; return 0; }
 int device_state_report(const cJSON *obj, int sender, cJSON **answer) { (void)obj; (void)sender; if (answer) *answer = NULL; return 200; }
+int plugin_mgr_output_plugin_state(const char *plugin_id) { (void)plugin_id; return 0; }
 
 /* The shared device list (resource_cache.h): every acquire must be released */
 static int s_list_held = 0;
@@ -60,6 +61,9 @@ const cJSON *get_device_list_acquire(struct cfg_snap **snap) {
             "{\"id\":\"bt_box\",\"name\":\"BtBox\",\"type\":\"BT\",\"bdaddr\":\"AA:BB:CC:DD:EE:01\",\"commands\":["
             "{\"name\":\"Home\",\"keyCode\":\"HID:KBD:HOME\"},"
             "{\"id\":\"bt_movie\",\"name\":\"Movie\",\"transport\":\"macro\",\"macroSteps\":[{\"type\":\"command\",\"command\":\"Home\"}]}]},"
+            /* a BTHID device counts as Bluetooth like BT: a code the modifier chips wrote */
+            "{\"id\":\"bthid_box\",\"name\":\"BthidBox\",\"type\":\"BTHID\",\"commands\":["
+            "{\"name\":\"NewTab\",\"keyCode\":\"ctrl+t\"}]},"
             "{\"id\":\"tv_linked\",\"name\":\"LinkedTv\",\"bdaddr\":\"AA:BB:CC:DD:EE:02\",\"commands\":["
             "{\"name\":\"VolumeUp\",\"raw\":\"0000 006d 0022 0003\"}]},"
             "{\"id\":\"combo\",\"name\":\"ComboBox\",\"type\":\"Combined\",\"transports\":[\"ir\",\"bt\"],\"bdaddr\":\"AA:BB:CC:DD:EE:03\",\"commands\":["
@@ -504,6 +508,7 @@ int main(void) {
         assert(hw_device_command_is_bt("combo", 0, "OK") == 1);       /* by the other name, as the sender */
         assert(hw_device_command_is_bt("ComboBox", 0, "Back") == 1);  /* transport bt, no HID: code, by name */
         assert(hw_device_command_is_bt("bt_box", 0, "Missing") == 0); /* refused by the sender: no key */
+        assert(hw_device_command_is_bt("bthid_box", 0, "NewTab") == 1); /* BTHID as BT */
         assert(hw_device_command_is_bt("bt_box", 0, "Movie") == 0);   /* a macro: its steps go out later */
         assert(hw_device_command_is_bt_ref("bt_box", 0, "bt_movie", NULL, NULL, NULL) == 0);
         assert(hw_device_command_is_bt("mock_dev", 0, "PowerToggle") == 0);

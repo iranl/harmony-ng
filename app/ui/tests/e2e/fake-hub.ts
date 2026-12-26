@@ -101,12 +101,17 @@ export function completed(activity: string, failedSteps = 0) {
  * A Hub with sign-in off: its REST routes, and a socket that opens with a snapshot of `state`.
  * `cut()` takes it out of reach (socket closed, health failing) until `restore()`. With
  * `bluetooth`, Watch TV has a Bluetooth device too, and the socket acks the Bluetooth actions
- * (keeping them in `frames`) as `btAnswer` says. `more` names further activities, after the two.
+ * (keeping them in `frames`) as `btAnswer` says. `more` names further activities, after the two,
+ * and `capabilities` what the Hub can do besides the sleep timer.
  */
 export async function fakeHub(
   page: Page,
   state = activityState('-1', 0),
-  { bluetooth = false, more = [] }: { bluetooth?: boolean; more?: readonly string[] } = {},
+  {
+    bluetooth = false,
+    more = [],
+    capabilities = [],
+  }: { bluetooth?: boolean; more?: readonly string[]; capabilities?: readonly string[] } = {},
 ) {
   const all = [
     ...activities,
@@ -148,7 +153,7 @@ export async function fakeHub(
           hub_id: 'hub-1',
           version: '4.0.0',
           api_version: 2,
-          capabilities: ['events', 'snapshot', 'sleep_timer'],
+          capabilities: ['events', 'snapshot', 'sleep_timer', ...capabilities],
           auth_enabled: false,
           updating: false,
           update_state: 'idle',
@@ -209,7 +214,14 @@ export async function fakeHub(
     posts.push({ path: 'ui-remote-layout', body: layouts });
     return route.fulfill({ json: { ok: true } });
   });
-  const paths = ['activity-start', 'activity-stop', 'activity-cancel', 'sleep-timer', 'ir-send'];
+  const paths = [
+    'activity-start',
+    'activity-stop',
+    'activity-cancel',
+    'activity-restart',
+    'sleep-timer',
+    'ir-send',
+  ];
   for (const path of paths) {
     await page.route(`**/api/${path}`, (route) => {
       const body = route.request().postDataJSON() as unknown;

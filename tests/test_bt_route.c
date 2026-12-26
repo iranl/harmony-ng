@@ -165,6 +165,41 @@ int main(void) {
     CHECK(strcmp(str_of(a1, "local_addr"), "00:1B:DC:00:00:01") == 0, "the controller's address as local_addr");
     cJSON_Delete(m);
 
+    printf("[-] a host paired with both adapters, connected on the other one\n");
+    char st_default2[512];
+    snprintf(st_default2, sizeof(st_default2),
+             "{\"pid\":%d,\"state\":\"listening\",\"instance\":\"default\",\"hci\":0,"
+             "\"host\":{\"pairing\":false},\"hosts\":[{\"addr\":\"AA:BB:CC:DD:EE:01\",\"connected\":true},"
+             "{\"addr\":\"AA:BB:CC:DD:EE:03\",\"connected\":true}]}", (int)getpid());
+    write_status("default", st_default2);
+    m = bt_route_status_merged(&missing);
+    const cJSON *h03 = host_by_addr(m, "aa:bb:cc:dd:ee:03");
+    if (!h03) h03 = host_by_addr(m, "AA:BB:CC:DD:EE:03");
+    CHECK(m && cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(m, "hosts")) == 3, "still three hosts");
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(h03, "connected")) && strcmp(str_of(h03, "adapter"), "default") == 0,
+          "host 03 shows connected, on default (%s)", str_of(h03, "adapter"));
+    cJSON_Delete(m);
+
+    printf("[-] ble_remote on default, hid_host on usb1: the BLE remote and the Classic input are not lost\n");
+    write_status("default", "{\"instance\":\"default\",\"state\":\"ready\",\"target\":\"11:22:33:44:55:66\",\"last_button\":\"Up\","
+                            "\"last_seen\":7,\"remote\":{\"connected\":true,\"addr\":\"11:22:33:44:55:66\"},"
+                            "\"classic_input\":{\"addr\":\"AA:BB:CC:DD:EE:07\",\"connected\":true,\"pairing\":false},\"hosts\":[]}");
+    write_status("usb1", "{\"instance\":\"usb1\",\"state\":\"standby\",\"target\":\"\",\"last_button\":\"\",\"last_seen\":0,"
+                         "\"remote\":{\"connected\":false,\"addr\":\"\"},"
+                         "\"classic_input\":{\"addr\":\"AA:BB:CC:DD:EE:08\",\"connected\":false,\"pairing\":false},\"hosts\":[]}");
+    m = bt_route_status_merged(&missing);
+    const cJSON *rem = cJSON_GetObjectItemCaseSensitive(m, "remote");
+    CHECK(strcmp(str_of(m, "instance"), "usb1") == 0 && strcmp(str_of(rem, "addr"), "11:22:33:44:55:66") == 0 &&
+          cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(rem, "connected")), "remote is the ble_remote instance's");
+    CHECK(strcmp(str_of(m, "state"), "ready") == 0 && strcmp(str_of(m, "target"), "11:22:33:44:55:66") == 0 &&
+          strcmp(str_of(m, "last_button"), "Up") == 0, "and its state, target and last_button");
+    CHECK(strcmp(str_of(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(m, "adapters"), 1), "state"), "standby") == 0,
+          "adapters[] keeps usb1's own state");
+    CHECK(strcmp(str_of(cJSON_GetObjectItemCaseSensitive(m, "classic_input"), "addr"), "AA:BB:CC:DD:EE:07") == 0,
+          "classic_input: the connected one");
+    cJSON_Delete(m);
+    write_status("default", st_default);
+
     printf("[-] only one instance has a file\n");
     unlink(p_usb1);
     m = bt_route_status_merged(&missing);

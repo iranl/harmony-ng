@@ -52,6 +52,14 @@ describe('recorded hub_daemon contract', () => {
           expect(store.lastSeq).toBe(frame.seq);
           continue;
         }
+        // docs/API.md 14: the app has no use for this event and leaves it out.
+        if (isRecord(frame) && frame.type === 'device_command') {
+          const { activityProgress, lastSeq } = store;
+          socket.message(line);
+          expect(store.activityProgress).toBe(activityProgress);
+          expect(store.lastSeq).toBe(lastSeq);
+          continue;
+        }
         if (!isRecord(frame) || typeof frame.type !== 'string' || !(frame.type in fields)) {
           throw new Error('Unmapped recorded event');
         }

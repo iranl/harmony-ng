@@ -59,11 +59,17 @@ void record_config_diff(void) {}
 void rf_sync_cache_invalidate(void) {}
 int rf_wake_remote(uint8_t slot, int attempts) { (void)slot; (void)attempts; return 0; }
 void *config_push_worker(void *arg) { (void)arg; return NULL; }
+int rf_ha_bridge_set(int connected) { (void)connected; return 0; }
+int rf_ha_states_set(const cJSON *devices, const cJSON *all) { (void)devices; (void)all; return 0; }
+void rf_ha_icons_changed(void) {}
 void *rf_ota_sender_worker(void *arg) { (void)arg; return NULL; }
 void rf_keymap_invalidate_devices_cache(void) {}
 void rf_keymap_invalidate_activities_cache(void) {}
 void rf_keymap_invalidate_map(uint8_t slot) { (void)slot; }
 void rf_config_version_bump(void) {}
+void rf_pending_settings_sent(uint8_t slot) { (void)slot; }
+void rf_pending_settle(void) {}
+int rf_pending_changes_json(char *out, size_t len, int *omitted) { (void)out; (void)len; (void)omitted; return 0; }
 int is_activity_transitioning(void) { return 0; }
 /* the key layer API (GET/POST /api/rf/layer): no layer here */
 int rf_keymap_layer_active(uint8_t slot, char *act_out, size_t act_len, char *name_out, size_t name_len) {

@@ -8,7 +8,6 @@ import {
 import type {
   ActivityStep,
   Device,
-  DeviceInput,
   StateProbe,
   StateSource,
   StoredSequence,
@@ -16,10 +15,12 @@ import type {
 import { commandStep, readSequence, stepKind } from '../../activities/sequence';
 import {
   filledInputs,
+  hasInputMenu,
   hasInputProblems,
   inputCommands,
   inputProblems,
   readInputs,
+  type InputRow,
 } from './device-inputs';
 
 /**
@@ -42,8 +43,8 @@ const HUB_DELAYS_MS = {
 } as const;
 /** Frames a press sends after the first; the Hub sends 3 without a value. */
 export const PRESS_REPEATS = { min: 0, max: 20, hubDefault: 3 } as const;
-/** The legacy page's bounds; the Hub reconnects for 60 s and waits 2 s after the trigger without a value (hw_action.c). */
-export const BT_DURATION_S = { min: 1, max: 120, hubDefault: 60 } as const;
+/** The legacy page's bounds, and 0 for no limit; without a value the Hub has none and waits 2 s after the trigger (hw_action.c). */
+export const BT_DURATION_S = { min: 0, max: 120, hubDefault: 0 } as const;
 export const BT_DELAY_S = { min: 0, max: 60, hubDefault: 2 } as const;
 
 /** The blasters a port mask drives (docs/API.md 3.1), in the legacy list's order. */
@@ -51,6 +52,15 @@ export const CONTROL_PORTS = [0, 7, 1, 2, 4, 3, 5, 6] as const;
 
 /** Every output of the Hub (docs/API.md 3.1): on a three-output Hub the same as 7. */
 export const IR_PORTS_ALL = 0x7f;
+/** "RF remote" (docs/API.md 5.2b): a screen remote sends the command from its own emitter. */
+export const IR_PORT_REMOTE = 0x80;
+
+/** Whether a paired remote sends IR itself (`ir_tx` in `GET /api/rf/status`). */
+export function anyRemoteSendsIr(
+  slots: { active: boolean; ir_tx?: boolean }[] | undefined,
+): boolean {
+  return !!slots?.some((s) => s.active && s.ir_tx);
+}
 
 /** The name of each IR output, by mask bit: the Hub's emitters, then its jacks (a Hub Pro 2400 has 6). */
 export function irPortLabels(outputs: number): string[] {
@@ -111,7 +121,7 @@ export interface DeviceForm {
   probePort: number;
   probeUrl: string;
   /** The inputs as typed: a save trims the names and leaves out the empty rows. */
-  inputs: DeviceInput[];
+  inputs: InputRow[];
 }
 
 /** What the page shows of a device, by how the Hub reaches it. */
@@ -474,7 +484,8 @@ export function formProblem(device: Device, form: DeviceForm): MessageKey | null
       return 'device_settings.step_command_required';
     }
   }
-  if (!kinds.ha && hasInputProblems(inputProblems(form.inputs, inputCommands(device)))) {
+  const inputs = inputProblems(form.inputs, inputCommands(device), hasInputMenu(device));
+  if (!kinds.ha && hasInputProblems(inputs)) {
     return 'device_inputs.invalid';
   }
   if (kinds.bluetooth) {

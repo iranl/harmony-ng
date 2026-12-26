@@ -184,7 +184,7 @@ test.describe('several Hubs in a wrapped app', () => {
   });
 
   for (const [where, width] of [
-    ['the rail', 1200],
+    ['the rail', 768],
     ['the line under the title', 400],
   ] as const) {
     test(`switches Hubs from ${where}`, async ({ page }) => {

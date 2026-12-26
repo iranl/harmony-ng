@@ -14,7 +14,7 @@
     appSnackbar,
     showFailure,
     type SnackbarService,
-  } from '../../../lib/components/snackbar.svelte';
+  } from '../../../lib/components/snackbar.svelte.js';
   import { formatNumber, t } from '../../../lib/i18n/index.svelte';
   import type { ScreenProps } from '../../../lib/router/routes';
   import { appHubHttp, appSession } from '../../../lib/services/app-hub';
@@ -82,6 +82,7 @@
   } | null>(null);
   let fileInput = $state<HTMLInputElement>();
   let poll: ReturnType<typeof setTimeout> | undefined;
+  let destroyed = false;
 
   // The Hub refuses apps while sign-in is off: an app reaches the Hub through its permissions.
   const appsLocked = $derived(session.status === 'open');
@@ -119,6 +120,7 @@
 
   function follow(): void {
     clearTimeout(poll);
+    if (destroyed) return; // left while a poll was on its way
     poll = setTimeout(async () => {
       try {
         progress = await getRemotePluginProgress(http);
@@ -133,7 +135,7 @@
           showFailure(snackbar, t('remote_plugins.install_failed', { error: result.error ?? '' }));
         }
         progress = null;
-        void load();
+        if (!destroyed) void load();
         return;
       }
       follow();
@@ -231,7 +233,10 @@
       // the screen works without it
     }
   });
-  onDestroy(() => clearTimeout(poll));
+  onDestroy(() => {
+    destroyed = true;
+    clearTimeout(poll);
+  });
 </script>
 
 {#if !validSlot}
@@ -303,10 +308,11 @@
               .filter(Boolean)
               .join(' · ')}
           >
-            {#snippet trailing()}
+            {#snippet trailing(titleId)}
               <div class="actions">
                 {#if tab === 'theme'}
                   <Button
+                    context={titleId}
                     size="small"
                     variant="tonal"
                     loading={busy === `${plugin.id}:now`}
@@ -316,6 +322,7 @@
                     {t('remote_plugins.use_now')}
                   </Button>
                   <Button
+                    context={titleId}
                     size="small"
                     variant="text"
                     loading={busy === `${plugin.id}:day`}
@@ -325,6 +332,7 @@
                     {t('remote_plugins.use_day')}
                   </Button>
                   <Button
+                    context={titleId}
                     size="small"
                     variant="text"
                     loading={busy === `${plugin.id}:night`}
@@ -335,6 +343,7 @@
                   </Button>
                 {:else if info?.app?.id === plugin.id && info.app.state === 'running'}
                   <Button
+                    context={titleId}
                     size="small"
                     variant="tonal"
                     loading={busy === `${plugin.id}:stop`}
@@ -345,6 +354,7 @@
                   </Button>
                 {:else}
                   <Button
+                    context={titleId}
                     size="small"
                     variant="tonal"
                     loading={busy === `${plugin.id}:launch`}
@@ -356,6 +366,7 @@
                   </Button>
                 {/if}
                 <Button
+                  context={titleId}
                   size="small"
                   variant="text"
                   disabled={busy !== null || transferring}
@@ -401,8 +412,9 @@
               .filter(Boolean)
               .join(' · ')}
           >
-            {#snippet trailing()}
+            {#snippet trailing(titleId)}
               <Button
+                context={titleId}
                 size="small"
                 variant="tonal"
                 loading={busy === 'install'}

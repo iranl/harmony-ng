@@ -55,7 +55,7 @@ static int s_fd = -1;
 /* The hub_btstack instances, one per Bluetooth adapter (bt_adapters.h); [0] is "default", the
  * only one with one adapter. A slot is taken by a configured instance (bt_ack_set_instances) or
  * by one that said HELLO; pid and seq under s_lock.
- * link_sync (the reader thread alone uses sync_ms and sync_wanted, but for the start): wanted
+ * link_sync (sync_ms and sync_wanted under s_lock too, but for the start): wanted
  * after a lost event, sent at most once a second; every 5 s while no HELLO is known (one missed
  * at a start), every 30 s anyway (a lost last event shows no gap) */
 typedef struct {
@@ -539,18 +539,22 @@ static void sync_due(void) {
     long long now = mono_ms();
     for (int i = 0; i < BT_ADAPTERS_MAX; i++) {
         char id[BT_ADAPTER_ID_MAX + 1];
+        /* decided under the lock, sent after it: bt_ack_set_instances() may clear the slot or
+         * give it to another id meanwhile */
         pthread_mutex_lock(&s_lock);
-        long pid = s_inst[i].pid;
-        int used = s_inst[i].id[0] && (s_inst[i].configured || pid);
-        snprintf(id, sizeof(id), "%s", s_inst[i].id);
-        pthread_mutex_unlock(&s_lock);
-        if (!used) continue;
         inst_t *in = &s_inst[i];
+        long pid = in->pid;
+        int used = in->id[0] && (in->configured || pid);
         long long since = now - in->sync_ms;
-        if ((in->sync_wanted && since >= SYNC_MIN_MS) || (!pid && since >= s_sync_no_hello_ms) || since >= s_sync_every_ms) {
-            in->sync_ms = now;
-            if (send_sync(id)) in->sync_wanted = 0;
-        }
+        int due = used && ((in->sync_wanted && since >= SYNC_MIN_MS) || (!pid && since >= s_sync_no_hello_ms) ||
+                           since >= s_sync_every_ms);
+        if (due) in->sync_ms = now;
+        snprintf(id, sizeof(id), "%s", in->id);
+        pthread_mutex_unlock(&s_lock);
+        if (!due || !send_sync(id)) continue;
+        pthread_mutex_lock(&s_lock);
+        if (strcmp(in->id, id) == 0) in->sync_wanted = 0; /* still the same instance */
+        pthread_mutex_unlock(&s_lock);
     }
 }
 

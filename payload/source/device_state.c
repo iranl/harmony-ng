@@ -61,15 +61,23 @@ enum { DS_P_UNKNOWN = 0, DS_P_ON, DS_P_OFF };
 #define DS_REPORT_STALE_MS 90000       /* nothing accepted for 90 s: its devices go unknown (rule 3) */
 #define DS_INPUT_MAX 63                /* bytes of input */
 #define DS_APP_MAX 32                  /* bytes of app */
+#define DS_MODE_MAX 31                 /* bytes of mode and fan_mode: an option of a select (12.2) */
+#define DS_TEMP_MIN (-999.0)
+#define DS_TEMP_MAX 9999.0
 #define DS_MEDIA_TEXT_MAX 127          /* bytes of title, artist, album */
 #define DS_MEDIA_TIME_MAX 2147483647.0 /* INT32_MAX: printed as plain digits by cJSON */
 #define DS_U53_MAX 9007199254740991.0  /* 2^53 - 1: the highest session and seq */
+#define DS_CMD_PER_DEV 24              /* command states of one device (13.4 "commands") */
+#define DS_CMD_NAME 64                 /* a command name: 1 to 63 bytes */
 
 /* The fields a report sets besides available and power: each bit says the field is not null */
 enum {
     DS_F_INPUT = 1, DS_F_VOLUME = 2, DS_F_MUTED = 4, DS_F_PLAYING = 8, DS_F_APP = 16, DS_F_LEVEL = 32,
-    DS_F_TITLE = 64, DS_F_ARTIST = 128, DS_F_ALBUM = 256, DS_F_ELAPSED = 512, DS_F_DURATION = 1024
+    DS_F_TITLE = 64, DS_F_ARTIST = 128, DS_F_ALBUM = 256, DS_F_ELAPSED = 512, DS_F_DURATION = 1024,
+    DS_F_COLOR_TEMP = 2048, DS_F_HUE = 4096, DS_F_MODE = 8192, DS_F_FAN_MODE = 16384, DS_F_TEMPERATURE = 32768
 };
+/* What changed an entry since its last event: the Hub or another source, or only its plugin's own report */
+enum { DS_DIRTY = 1, DS_DIRTY_OWN = 2 };
 enum { DS_PLAY_PLAYING = 1, DS_PLAY_PAUSED, DS_PLAY_IDLE };
 
 typedef struct {
@@ -78,11 +86,28 @@ typedef struct {
     char album[DS_MEDIA_TEXT_MAX + 1];
 } ds_media_t;
 
+/* The state of one command of a device (13.4 "commands"): a device that is a group of things
+ * switched one command each, such as the lights of a room behind one Home Assistant device. The
+ * remotes show it on the buttons that send that command (rf_cmdstate.h). */
+typedef struct {
+    char name[DS_CMD_NAME];      /* zero-filled past the name: the states compare with memcmp */
+    signed char power;           /* DS_P_* */
+    signed char level;           /* 0..100 percent, -1: none */
+} ds_cmd_t;
+
+typedef struct {
+    int n;                       /* 1 to DS_CMD_PER_DEV */
+    ds_cmd_t c[DS_CMD_PER_DEV];
+} ds_cmds_t;
+
 typedef struct {
     unsigned set;                /* DS_F_*; a field whose bit is clear is null and its value zero */
     char input[DS_INPUT_MAX + 1];
     char app[DS_APP_MAX + 1];
     double volume, level;
+    double color_temp, hue;      /* a light's white (0 warmest, 1 coldest) and colour (0 to 1 for 0 to 360 degrees) */
+    char mode[DS_MODE_MAX + 1], fan_mode[DS_MODE_MAX + 1]; /* a thermostat's, as options of its selects */
+    double temperature;          /* and its room's, in the unit of its level's range */
     int muted;
     int playing;                 /* DS_PLAY_* */
     int elapsed, duration;
@@ -98,7 +123,7 @@ typedef struct {
     long long since_wall;     /* since in Hub clock seconds as last given; 0: not yet (13.5) */
     long long value_ms;       /* monotonic time the source last gave a value; 0: never (age null) */
     long long last_emit_ms;   /* last device_state event with this entry; 0: never */
-    int dirty;                /* changed since that event */
+    int dirty;                /* changed since that event: DS_DIRTY, DS_DIRTY_OWN, or both */
     /* bt_link */
     char bdaddr[18];
     int bt_hold;              /* the host closed its link: off at bt_end_ms + hold if still down */
@@ -109,14 +134,19 @@ typedef struct {
     int addr_ok;
     long long resolve_due_ms; /* next lookup; 0: at the next round */
     int fails;                /* probes failed in a row */
+    long long round_ms;       /* monotonic start of the last round that gave a result */
+    long long read_ms;        /* start of the first round power was read from: the last one for on, the
+                               * one before it for off (two failures) */
     int no_start;             /* rounds in a row whose probe could not be started on the Hub */
     int resolve_logged;       /* a failed lookup was logged for this gen */
     /* ha and plugin: input and the display fields of the last accepted report (13.4) */
     char plugin[64];          /* plugin id when source == STATE_SRC_PLUGIN */
     ds_fields_t rep;
     ds_media_t *media;        /* allocated only when title, artist or album is non-null */
+    ds_cmds_t *cmds;          /* allocated only when the last report gave command states */
     long long elapsed_ms;     /* monotonic time rep.elapsed was reported; 0: unset */
     long long elapsed_wall_ms;/* elapsed_ms in Hub wall clock ms as last given; 0: unset */
+    state_rule_t rule;        /* the Hub's last commands to the device: which state the machine may use */
 } ds_entry_t;
 
 /* What the Hub keeps of a reporter (13.4): "ha" plus one record per reporting plugin (roadmap 1.5).
@@ -157,6 +187,9 @@ static bt_ack_link_t g_ev_links[BT_ACK_LINKS_MAX];
 static int g_ev_n;
 static int g_ev_on;
 static void ds_bt_links_locked(const bt_ack_link_t *links, int n, int alive, long long now);
+/* The hosts that were up when hub_btstack last said (device_state_link()); -1 it is not running */
+static char g_up_links[BT_ACK_LINKS_MAX][18];
+static int g_up_n = -1;
 static ds_reporter_t g_rep_ha;
 static ds_plugin_rep_t g_rep_plugins[DS_MAX_PLUGIN_REPORTERS];
 static long long g_report_gap_ms = DS_REPORT_GAP_MS;
@@ -171,6 +204,10 @@ typedef struct {
 } ds_fallback_t;
 static ds_fallback_t *g_fallback;
 static int g_n_fallback, g_cap_fallback;
+/* The command state file for hub_rf (DEVICE_STATE_CMD_FILE): due after a change of any entry's
+ * command states, a rebuild of the table, and once at start */
+static int g_cmd_dirty = 1;
+static const char *g_cmd_file = DEVICE_STATE_CMD_FILE;
 /* Log lines made under the lock, printed after it */
 static char g_logbuf[2048];
 static size_t g_loglen;
@@ -227,6 +264,30 @@ static const char *power_name(int p) {
     return p == DS_P_ON ? "on" : p == DS_P_OFF ? "off" : "unknown";
 }
 
+/* What the source says now, for the rule on old states (state_rule.h). A link that is down is down,
+ * also while the entry still says on (bt_hold) */
+static sr_state_t ds_state_of(const ds_entry_t *e) {
+    sr_state_t s = {.power = e->power == DS_P_ON && !e->bt_hold ? 1 : e->power == DS_P_OFF ? 0 : -1,
+                    .input = e->available && (e->rep.set & DS_F_INPUT) ? sr_input_key(e->rep.input) : 0,
+                    .read_ms = e->source == STATE_SRC_PROBE ? e->read_ms : e->value_ms,
+                    .link = e->source == STATE_SRC_BT_LINK};
+    return s;
+}
+
+/* The source gave the entry a value, the same one again counts too */
+static void ds_seen(ds_entry_t *e) {
+    sr_state_t s = ds_state_of(e);
+    sr_seen(&e->rule, &s);
+}
+
+static void (*g_changed_fn)(void);
+
+/* A round of new values is in the table (g_lock held) */
+static void ds_changed(void) {
+    void (*fn)(void) = __atomic_load_n(&g_changed_fn, __ATOMIC_ACQUIRE);
+    if (fn) fn();
+}
+
 /* A new value from the source: marks the entry for the next event when it differs */
 static void ds_set(ds_entry_t *e, int available, int power, long long now) {
     if (!available) power = DS_P_UNKNOWN; /* never invent state: not seen is unknown */
@@ -235,7 +296,7 @@ static void ds_set(ds_entry_t *e, int available, int power, long long now) {
     e->power = power;
     e->since_ms = now;
     e->since_wall = 0;
-    e->dirty = 1;
+    e->dirty = DS_DIRTY;
 }
 
 static ds_entry_t *find_entry(const char *id) {
@@ -302,7 +363,7 @@ static void ds_input_follow_list(ds_entry_t *e, const cJSON *dev, long long now)
         e->since_ms = now;
         e->since_wall = 0;
     }
-    e->dirty = 1;
+    e->dirty = DS_DIRTY;
 }
 
 /* Rebuilds the table from the device list (13.1). An entry whose source, Bluetooth address or
@@ -311,6 +372,7 @@ static void ds_input_follow_list(ds_entry_t *e, const cJSON *dev, long long now)
 static void ds_reload_locked(const cJSON *root, long long now) {
     ds_entry_t *next = (ds_entry_t *)calloc(DS_MAX, sizeof(ds_entry_t));
     if (!next) return; /* out of memory: keep the old table, the next change tries again */
+    g_cmd_dirty = 1; /* a device that left the list, or changed its source, takes its commands along */
     int n = 0, probes = 0, plain_sources = 0;
     int n_seen = 0;
     const cJSON *dev = NULL;
@@ -379,6 +441,7 @@ static void ds_reload_locked(const cJSON *root, long long now) {
         if (same) {
             *e = *old;  /* its state, its probe address and counters, its event timing */
             old->media = NULL; /* ownership moved to next[] */
+            old->cmds = NULL;
             e->probe = target;
             ds_input_follow_list(e, dev, now);
             continue;
@@ -388,8 +451,11 @@ static void ds_reload_locked(const cJSON *root, long long now) {
         e->available = 0;
         e->power = DS_P_UNKNOWN;
         e->since_ms = now;
-        e->dirty = 1;
-        if (old) e->last_emit_ms = old->last_emit_ms; /* still at most one event a second */
+        e->dirty = DS_DIRTY;
+        if (old) {
+            e->last_emit_ms = old->last_emit_ms; /* still at most one event a second */
+            e->rule = old->rule;                 /* the commands went to the same device */
+        }
     }
     /* a device that leaves the list is sent once in the removed form (13.5) */
     for (int i = 0; i < g_n; i++) {
@@ -398,6 +464,8 @@ static void ds_reload_locked(const cJSON *root, long long now) {
         if (!kept && g_n_removed < DS_REMOVED_MAX) snprintf(g_removed[g_n_removed++], DS_ID_LEN, "%.63s", g_ent[i].id);
         free(g_ent[i].media); /* non-NULL only for removed or reset entries */
         g_ent[i].media = NULL;
+        free(g_ent[i].cmds);
+        g_ent[i].cmds = NULL;
     }
     memcpy(g_ent, next, sizeof(ds_entry_t) * DS_MAX);
     g_n = n;
@@ -417,61 +485,72 @@ static void ds_reload_locked(const cJSON *root, long long now) {
     /* new entries, and entries whose address or source changed, start unknown: give them the
      * links hub_btstack last reported (a device saved for a host that is up is on at once) */
     if (g_ev_on) ds_bt_links_locked(g_ev_links, g_ev_n, 1, now);
+    ds_changed();
+}
+
+/* One bt_link entry, from the links there are */
+static void ds_bt_entry(ds_entry_t *e, const bt_ack_link_t *links, int n, long long now) {
+    const bt_ack_link_t *host = NULL;
+    for (int k = 0; k < n && !host; k++) {
+        if (strcasecmp(links[k].addr, e->bdaddr) == 0) host = &links[k];
+    }
+    if (!host) {
+        /* hub_btstack is not running, or does not know the host: no link, no attempt */
+        e->bt_hold = 0;
+        ds_set(e, 0, DS_P_UNKNOWN, now);
+        return;
+    }
+    long long link_ms = host->ms > 0 ? host->ms : 0;
+    if (link_ms > now) link_ms = now;
+    if (host->connected) {
+        e->bt_hold = 0;
+        e->value_ms = link_ms ? link_ms : now;
+        ds_set(e, 1, DS_P_ON, now);
+    } else if (host->end == BT_ACK_END_HOST) {
+        /* closed by the host: off once it stayed down 10 s (a quick drop and reopen stays on) */
+        e->value_ms = link_ms ? link_ms : now;
+        if (link_ms && link_ms + g_bt_hold_ms <= now) {
+            e->bt_hold = 0;
+            ds_set(e, 1, DS_P_OFF, now);
+        } else if (link_ms) {
+            if (!e->bt_hold || e->bt_end_ms != link_ms) {
+                e->bt_hold = 1;
+                e->bt_end_ms = link_ms;
+            }
+        } else if (!e->bt_hold) {
+            /* no time of the close: the hold starts at the first feed that sees it, and a
+             * later feed of the same close keeps it running (else it would never end) */
+            e->bt_hold = 1;
+            e->bt_end_ms = now;
+        }
+    } else if (host->end == BT_ACK_END_TIMEOUT) {
+        /* the Hub tried and nobody answered */
+        e->bt_hold = 0;
+        e->value_ms = link_ms ? link_ms : now;
+        ds_set(e, 1, DS_P_OFF, now);
+    } else if (host->end == BT_ACK_END_FAILED) {
+        /* refused or another failure: says nothing about power; a running hold goes on */
+    } else {
+        /* closed by the Hub itself (a power-off step), or nothing since hub_btstack started */
+        e->bt_hold = 0;
+        if (host->end != BT_ACK_END_NONE) e->value_ms = link_ms ? link_ms : now;
+        ds_set(e, 0, DS_P_UNKNOWN, now);
+    }
 }
 
 /* Every host's link (13.2), from hub_btstack's link events (bt_ack.c) or its status file.
  * alive: its process runs. Applied whole each time: a value that did not change marks nothing. */
 static void ds_bt_links_locked(const bt_ack_link_t *links, int n, int alive, long long now) {
+    g_up_n = alive ? 0 : -1;
+    for (int k = 0; alive && k < n && k < BT_ACK_LINKS_MAX; k++)
+        if (links[k].connected) snprintf(g_up_links[g_up_n++], sizeof(g_up_links[0]), "%.17s", links[k].addr);
     for (int i = 0; i < g_n; i++) {
         ds_entry_t *e = &g_ent[i];
         if (e->source != STATE_SRC_BT_LINK) continue;
-        const bt_ack_link_t *host = NULL;
-        for (int k = 0; alive && k < n && !host; k++) {
-            if (strcasecmp(links[k].addr, e->bdaddr) == 0) host = &links[k];
-        }
-        if (!host) {
-            /* hub_btstack is not running, or does not know the host: no link, no attempt */
-            e->bt_hold = 0;
-            ds_set(e, 0, DS_P_UNKNOWN, now);
-            continue;
-        }
-        long long link_ms = host->ms > 0 ? host->ms : 0;
-        if (link_ms > now) link_ms = now;
-        if (host->connected) {
-            e->bt_hold = 0;
-            e->value_ms = link_ms ? link_ms : now;
-            ds_set(e, 1, DS_P_ON, now);
-        } else if (host->end == BT_ACK_END_HOST) {
-            /* closed by the host: off once it stayed down 10 s (a quick drop and reopen stays on) */
-            e->value_ms = link_ms ? link_ms : now;
-            if (link_ms && link_ms + g_bt_hold_ms <= now) {
-                e->bt_hold = 0;
-                ds_set(e, 1, DS_P_OFF, now);
-            } else if (link_ms) {
-                if (!e->bt_hold || e->bt_end_ms != link_ms) {
-                    e->bt_hold = 1;
-                    e->bt_end_ms = link_ms;
-                }
-            } else if (!e->bt_hold) {
-                /* no time of the close: the hold starts at the first feed that sees it, and a
-                 * later feed of the same close keeps it running (else it would never end) */
-                e->bt_hold = 1;
-                e->bt_end_ms = now;
-            }
-        } else if (host->end == BT_ACK_END_TIMEOUT) {
-            /* the Hub tried and nobody answered */
-            e->bt_hold = 0;
-            e->value_ms = link_ms ? link_ms : now;
-            ds_set(e, 1, DS_P_OFF, now);
-        } else if (host->end == BT_ACK_END_FAILED) {
-            /* refused or another failure: says nothing about power; a running hold goes on */
-        } else {
-            /* closed by the Hub itself (a power-off step), or nothing since hub_btstack started */
-            e->bt_hold = 0;
-            if (host->end != BT_ACK_END_NONE) e->value_ms = link_ms ? link_ms : now;
-            ds_set(e, 0, DS_P_UNKNOWN, now);
-        }
+        ds_bt_entry(e, links, alive ? n : 0, now);
+        ds_seen(e);
     }
+    ds_changed();
 }
 
 /* hub_btstack's status file (13.2): its hosts as links */
@@ -540,6 +619,11 @@ static int fields_equal_no_elapsed(const ds_entry_t *e, const ds_fields_t *b, co
     if ((a->set & DS_F_APP) && strcmp(a->app, b->app) != 0) return 0;
     if ((a->set & DS_F_VOLUME) && a->volume != b->volume) return 0;
     if ((a->set & DS_F_LEVEL) && a->level != b->level) return 0;
+    if ((a->set & DS_F_COLOR_TEMP) && a->color_temp != b->color_temp) return 0;
+    if ((a->set & DS_F_HUE) && a->hue != b->hue) return 0;
+    if ((a->set & DS_F_MODE) && strcmp(a->mode, b->mode) != 0) return 0;
+    if ((a->set & DS_F_FAN_MODE) && strcmp(a->fan_mode, b->fan_mode) != 0) return 0;
+    if ((a->set & DS_F_TEMPERATURE) && a->temperature != b->temperature) return 0;
     if ((a->set & DS_F_MUTED) && a->muted != b->muted) return 0;
     if ((a->set & DS_F_PLAYING) && a->playing != b->playing) return 0;
     if ((a->set & DS_F_DURATION) && a->duration != b->duration) return 0;
@@ -548,6 +632,22 @@ static int fields_equal_no_elapsed(const ds_entry_t *e, const ds_fields_t *b, co
     if (!media_str_equal(a->set, am ? am->artist : NULL, b->set, bm ? bm->artist : NULL, DS_F_ARTIST)) return 0;
     if (!media_str_equal(a->set, am ? am->album : NULL, b->set, bm ? bm->album : NULL, DS_F_ALBUM)) return 0;
     return 1;
+}
+
+static int cmds_equal(const ds_cmds_t *a, const ds_cmds_t *b) {
+    if (!a || !b) return a == b;
+    return a->n == b->n && memcmp(a->c, b->c, (size_t)a->n * sizeof(ds_cmd_t)) == 0;
+}
+
+/* The command states of the last report (NULL: none), taken over by the entry. Like a display
+ * field, a change marks the entry for the next event; it also makes hub_rf's file due. */
+static void ds_set_commands(ds_entry_t *e, ds_cmds_t *cmds) {
+    if (!cmds_equal(e->cmds, cmds)) {
+        e->dirty = DS_DIRTY;
+        g_cmd_dirty = 1;
+    }
+    free(e->cmds);
+    e->cmds = cmds;
 }
 
 /* A reported value (NULL fields: all null). available false stores power unknown (rule 2, in
@@ -567,17 +667,17 @@ static void ds_set_reported(ds_entry_t *e, int available, int power, const ds_fi
     if (input_changed) {
         e->since_ms = now;
         e->since_wall = 0;
-        e->dirty = 1;
+        e->dirty = DS_DIRTY;
     }
-    if (other_changed) e->dirty = 1;
+    if (other_changed) e->dirty = DS_DIRTY;
     if (!has_el) {
         e->elapsed_ms = 0;
         e->elapsed_wall_ms = 0;
-        if (had_el) e->dirty = 1;
+        if (had_el) e->dirty = DS_DIRTY;
     } else if (!had_el) {
         e->elapsed_ms = now;
         e->elapsed_wall_ms = 0;
-        e->dirty = 1;
+        e->dirty = DS_DIRTY;
     } else if (other_changed) {
         e->elapsed_ms = now;
         e->elapsed_wall_ms = 0;
@@ -587,12 +687,19 @@ static void ds_set_reported(ds_entry_t *e, int available, int power, const ds_fi
             : (double)e->rep.elapsed;
         double diff = (double)f->elapsed - expected;
         if (diff < 0) diff = -diff;
-        if (diff > 2.0) e->dirty = 1;
+        if (diff > 2.0) e->dirty = DS_DIRTY;
         e->elapsed_ms = now;
         e->elapsed_wall_ms = 0;
     }
     e->rep = *f;
     ds_entry_set_media(e, m, f->set);
+}
+
+/* A device its reporter left out, or whose reporter went silent: unknown, every field null and no
+ * command states */
+static void ds_set_unknown(ds_entry_t *e, long long now) {
+    ds_set_reported(e, 0, DS_P_UNKNOWN, NULL, NULL, now);
+    ds_set_commands(e, NULL);
 }
 
 static ds_reporter_t *find_or_alloc_plugin_rep_locked(const char *id, int alloc) {
@@ -616,7 +723,7 @@ static void ds_report_expire_locked(long long now) {
     if (g_rep_ha.known && now - g_rep_ha.last_ms >= g_report_stale_ms) {
         g_rep_ha.known = 0;
         for (int i = 0; i < g_n; i++) {
-            if (g_ent[i].source == STATE_SRC_HA) ds_set_reported(&g_ent[i], 0, DS_P_UNKNOWN, NULL, NULL, now);
+            if (g_ent[i].source == STATE_SRC_HA) ds_set_unknown(&g_ent[i], now);
         }
         log_later("reporter ha sent nothing for %lld s: its devices are unknown, its session is forgotten",
                   g_report_stale_ms / 1000);
@@ -627,7 +734,7 @@ static void ds_report_expire_locked(long long now) {
         pr->known = 0;
         for (int i = 0; i < g_n; i++) {
             if (g_ent[i].source == STATE_SRC_PLUGIN && strcmp(g_ent[i].plugin, g_rep_plugins[p].id) == 0) {
-                ds_set_reported(&g_ent[i], 0, DS_P_UNKNOWN, NULL, NULL, now);
+                ds_set_unknown(&g_ent[i], now);
             }
         }
         log_later("reporter %s sent nothing for %lld s: its devices are unknown, its session is forgotten",
@@ -645,6 +752,9 @@ typedef struct {
     int available, power;
     ds_fields_t f;
     ds_media_t *media;
+    ds_cmds_t *cmds;
+    const char *cmd_dropped;  /* a name of "commands" was left out: the first reason; NULL: none */
+    cJSON *cmd_dropped_names; /* the names, those that are text; NULL: none */
 } ds_rep_entry_t;
 
 typedef struct {
@@ -656,7 +766,11 @@ typedef struct {
 
 static void ds_report_free(ds_report_t *r) {
     if (!r) return;
-    for (int i = 0; i < r->n; i++) free(r->ent[i].media);
+    for (int i = 0; i < r->n; i++) {
+        free(r->ent[i].media);
+        free(r->ent[i].cmds);
+        cJSON_Delete(r->ent[i].cmd_dropped_names);
+    }
     free(r);
 }
 
@@ -711,8 +825,88 @@ static int parse_text_field(const cJSON *j, char *out, size_t max,
     return 1;
 }
 
+/* The "commands" of a report entry (13.4): an object of command names, each "on", "off" or
+ * "unknown", or {"power": ..., "level": 0..1 or null}. Optional, at most DS_CMD_PER_DEV. They never
+ * reject the entry: a name that cannot be kept is left out and re->cmd_dropped says why (the
+ * first reason; the names go to the answer's commands_dropped). The names are checked as text
+ * only, not against the device's commands: a name nothing sends shows nowhere. */
+static void drop_command(ds_rep_entry_t *re, const char *name, const char *why) {
+    if (!re->cmd_dropped) re->cmd_dropped = why;
+    if (!name || !utf8_text_ok(name)) return; /* counted by the reason alone */
+    if (!re->cmd_dropped_names) re->cmd_dropped_names = cJSON_CreateArray();
+    if (cJSON_GetArraySize(re->cmd_dropped_names) >= DS_CMD_PER_DEV) return;
+    char cut[DS_CMD_NAME];
+    size_t len = strlen(name);
+    if (len >= sizeof(cut)) {
+        len = sizeof(cut) - 1;
+        while (len > 0 && ((unsigned char)name[len] & 0xC0) == 0x80) len--; /* whole characters */
+    }
+    memcpy(cut, name, len);
+    cut[len] = '\0';
+    cJSON *s = cJSON_CreateString(cut);
+    if (s) cJSON_AddItemToArray(re->cmd_dropped_names, s);
+}
+
+/* One value of "commands"; NULL, or why it cannot be kept */
+static const char *parse_command_state(const cJSON *c, int *power, int *level) {
+    const cJSON *jp = c;
+    *level = -1;
+    if (cJSON_IsObject(c)) {
+        jp = cJSON_GetObjectItemCaseSensitive(c, "power");
+        double lv = 0;
+        int lr = json_unit(cJSON_GetObjectItemCaseSensitive(c, "level"), &lv);
+        if (lr < 0) return "a command's level must be from 0 to 1, or null";
+        if (lr > 0) *level = (int)(lv * 100.0 + 0.5);
+    }
+    const char *p = cJSON_GetStringValue(jp);
+    if (p && strcmp(p, "on") == 0) *power = DS_P_ON;
+    else if (p && strcmp(p, "off") == 0) *power = DS_P_OFF;
+    else if (p && strcmp(p, "unknown") == 0) *power = DS_P_UNKNOWN;
+    else return "a command's power must be on, off or unknown";
+    if (*power == DS_P_UNKNOWN) *level = -1;
+    return NULL;
+}
+
+static void parse_entry_commands(const cJSON *it, ds_rep_entry_t *re) {
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(it, "commands");
+    if (!j || cJSON_IsNull(j)) return;
+    if (!cJSON_IsObject(j)) {
+        drop_command(re, NULL, "commands must be an object of command names, or null");
+        return;
+    }
+    if (!j->child) return;
+    ds_cmds_t *l = (ds_cmds_t *)calloc(1, sizeof(ds_cmds_t)); /* freed with the report */
+    if (!l) {
+        drop_command(re, NULL, "out of memory");
+        return;
+    }
+    const cJSON *c = NULL;
+    cJSON_ArrayForEach(c, j) {
+        const char *name = c->string;
+        size_t len = name ? strlen(name) : 0;
+        int power = DS_P_UNKNOWN, level = -1, twice = 0;
+        for (int k = 0; k < l->n; k++) twice |= strcasecmp(l->c[k].name, name ? name : "") == 0;
+        const char *why = NULL;
+        if (len == 0 || len >= DS_CMD_NAME) why = "a command name must be 1 to 63 bytes";
+        else if (!utf8_text_ok(name)) why = "a command name must be UTF-8 text without control characters";
+        else if (twice) why = "a command is named twice";
+        else if (l->n >= DS_CMD_PER_DEV) why = "commands: more than 24 for one device";
+        else why = parse_command_state(c, &power, &level);
+        if (why) {
+            drop_command(re, name, why);
+            continue;
+        }
+        ds_cmd_t *dc = &l->c[l->n++];
+        memcpy(dc->name, name, len); /* zero-filled */
+        dc->power = (signed char)power;
+        dc->level = (signed char)level;
+    }
+    if (l->n > 0) re->cmds = l;
+    else free(l);
+}
+
 /* The values of one entry (13.4 table); the first one out of range rejects the entry. Reported text
- * (input, app, title, artist, album) goes out unchanged in the JSON of every reader (GET, the event,
+ * (input, app, mode, fan_mode, title, artist, album) goes out unchanged in the JSON of every reader (GET, the event,
  * the snapshot of each new WebSocket client, the retained MQTT list): utf8_text_ok(), the rule of
  * an input name too (config_sanitize.h), keeps it valid UTF-8 (a browser closes a WebSocket on a
  * text frame that is not) without control characters (13.4) */
@@ -741,6 +935,12 @@ static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
     r = json_unit(cJSON_GetObjectItemCaseSensitive(it, "level"), &f->level);
     if (r < 0) return "level must be from 0 to 1, or null";
     if (r > 0) f->set |= DS_F_LEVEL;
+    r = json_unit(cJSON_GetObjectItemCaseSensitive(it, "color_temp"), &f->color_temp);
+    if (r < 0) return "color_temp must be from 0 to 1, or null";
+    if (r > 0) f->set |= DS_F_COLOR_TEMP;
+    r = json_unit(cJSON_GetObjectItemCaseSensitive(it, "hue"), &f->hue);
+    if (r < 0) return "hue must be from 0 to 1, or null";
+    if (r > 0) f->set |= DS_F_HUE;
     j = cJSON_GetObjectItemCaseSensitive(it, "muted");
     if (j && !cJSON_IsNull(j)) {
         if (!cJSON_IsBool(j)) return "muted must be true, false or null";
@@ -762,6 +962,27 @@ static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
                          "app must be UTF-8 text without control characters", &err);
     if (r < 0) return err;
     if (r > 0) f->set |= DS_F_APP;
+    static const struct { const char *key, *err_len, *err_utf8; unsigned bit; } modes[] = {
+        { "mode", "mode must be a string of 1 to 31 bytes, or null",
+          "mode must be UTF-8 text without control characters", DS_F_MODE },
+        { "fan_mode", "fan_mode must be a string of 1 to 31 bytes, or null",
+          "fan_mode must be UTF-8 text without control characters", DS_F_FAN_MODE }
+    };
+    for (int i = 0; i < 2; i++) {
+        char *out = i ? f->fan_mode : f->mode;
+        r = parse_text_field(cJSON_GetObjectItemCaseSensitive(it, modes[i].key), out, DS_MODE_MAX,
+                             modes[i].err_len, modes[i].err_utf8, &err);
+        if (r < 0) return err;
+        if (r > 0 && !out[0]) return modes[i].err_len;
+        if (r > 0) f->set |= modes[i].bit;
+    }
+    j = cJSON_GetObjectItemCaseSensitive(it, "temperature");
+    if (j && !cJSON_IsNull(j)) {
+        if (!cJSON_IsNumber(j) || !(j->valuedouble >= DS_TEMP_MIN && j->valuedouble <= DS_TEMP_MAX))
+            return "temperature must be from -999 to 9999, or null";
+        f->temperature = j->valuedouble + 0.0; /* -0 is stored as 0 */
+        f->set |= DS_F_TEMPERATURE;
+    }
     char tmp[DS_MEDIA_TEXT_MAX + 1];
     r = parse_text_field(cJSON_GetObjectItemCaseSensitive(it, "title"), tmp, DS_MEDIA_TEXT_MAX,
                          "title must be a string of at most 127 bytes, or null",
@@ -796,6 +1017,7 @@ static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
     r = json_seconds(cJSON_GetObjectItemCaseSensitive(it, "duration"), &f->duration);
     if (r < 0) return "duration must be an integer from 0 to 2147483647, or null";
     if (r > 0) f->set |= DS_F_DURATION;
+    parse_entry_commands(it, re);
     return NULL;
 }
 
@@ -875,6 +1097,17 @@ static void add_u53(cJSON *o, const char *key, long long v) {
     cJSON_AddRawToObject(o, key, buf);
 }
 
+/* ds_set_reported() and ds_set_commands() for a report: what a plugin says of its own device is
+ * marked as its own change */
+static void ds_set_from_report(ds_entry_t *e, int is_plugin, int available, int power, const ds_fields_t *f,
+                               const ds_media_t *media, ds_cmds_t *cmds, long long now) {
+    int was = e->dirty;
+    e->dirty = 0;
+    ds_set_reported(e, available, power, f, media, now);
+    ds_set_commands(e, cmds);
+    e->dirty = was | (e->dirty ? (is_plugin ? DS_DIRTY_OWN : DS_DIRTY) : 0);
+}
+
 /* The order, rate and apply rules of a report whose whole-report 400 and 403 checks passed and
  * whose devices were looked up (13.4). Returns the HTTP code; *out the answer. */
 static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON **out) {
@@ -905,7 +1138,9 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
     cJSON *ans = cJSON_CreateObject();
     cJSON *rej = ans ? cJSON_CreateArray() : NULL;
     cJSON *dropped = rej ? cJSON_CreateArray() : NULL;
-    if (!dropped) {
+    cJSON *cdropped = dropped ? cJSON_CreateArray() : NULL;
+    if (!cdropped) {
+        cJSON_Delete(dropped);
         cJSON_Delete(rej);
         cJSON_Delete(ans);
         *out = NULL;
@@ -949,8 +1184,27 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
                 cJSON_AddItemToArray(dropped, o);
             }
         }
-        ds_set_reported(e, re->available, re->power, &re->f, re->media, now);
+        if (re->cmd_dropped) { /* taken without those names, the others apply */
+            cJSON *o = cJSON_CreateObject();
+            if (o) {
+                cJSON_AddStringToObject(o, "device", re->device);
+                if (re->cmd_dropped_names) cJSON_AddItemToObject(o, "commands", re->cmd_dropped_names);
+                else cJSON_AddItemToObject(o, "commands", cJSON_CreateArray());
+                re->cmd_dropped_names = NULL; /* the answer's now */
+                cJSON_AddStringToObject(o, "error", re->cmd_dropped);
+                cJSON_AddItemToArray(cdropped, o);
+            }
+        }
+        if (!re->available && re->cmds) { /* rule 2: not seen is unknown, its commands too */
+            for (int c = 0; c < re->cmds->n; c++) {
+                re->cmds->c[c].power = DS_P_UNKNOWN;
+                re->cmds->c[c].level = -1;
+            }
+        }
+        ds_set_from_report(e, is_plugin, re->available, re->power, &re->f, re->media, re->cmds, now);
+        re->cmds = NULL; /* the entry's now */
         e->value_ms = now;
+        ds_seen(e);
         seen[e - g_ent] = 1;
         accepted++;
     }
@@ -958,10 +1212,10 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
      * entry was rejected, goes to unknown */
     for (int i = 0; i < g_n; i++) {
         if (!is_plugin && g_ent[i].source == STATE_SRC_HA && !seen[i]) {
-            ds_set_reported(&g_ent[i], 0, DS_P_UNKNOWN, NULL, NULL, now);
+            ds_set_from_report(&g_ent[i], 0, 0, DS_P_UNKNOWN, NULL, NULL, NULL, now);
         } else if (is_plugin && g_ent[i].source == STATE_SRC_PLUGIN &&
                    strcmp(g_ent[i].plugin, r->reporter) == 0 && !seen[i]) {
-            ds_set_reported(&g_ent[i], 0, DS_P_UNKNOWN, NULL, NULL, now);
+            ds_set_from_report(&g_ent[i], 1, 0, DS_P_UNKNOWN, NULL, NULL, NULL, now);
         }
     }
     rep->known = 1;
@@ -969,11 +1223,14 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
     rep->seq = r->seq;
     rep->accepted = 1;
     rep->last_ms = now;
+    ds_changed();
     cJSON_AddBoolToObject(ans, "ok", 1);
     cJSON_AddNumberToObject(ans, "accepted", accepted);
     cJSON_AddItemToObject(ans, "rejected", rej);
     if (cJSON_GetArraySize(dropped) > 0) cJSON_AddItemToObject(ans, "inputs_dropped", dropped);
     else cJSON_Delete(dropped); /* left out when no input was dropped */
+    if (cJSON_GetArraySize(cdropped) > 0) cJSON_AddItemToObject(ans, "commands_dropped", cdropped);
+    else cJSON_Delete(cdropped);
     *out = ans;
     return 200;
 }
@@ -985,6 +1242,8 @@ static void ds_tick_locked(long long now) {
         if (e->source == STATE_SRC_BT_LINK && e->bt_hold && e->bt_end_ms + g_bt_hold_ms <= now) {
             e->bt_hold = 0;
             ds_set(e, 1, DS_P_OFF, now);
+            ds_seen(e);
+            ds_changed();
         }
     }
     ds_report_expire_locked(now);
@@ -995,6 +1254,7 @@ static void ds_tick_locked(long long now) {
  * route, no address, no socket): the device was not asked, so it is no failure; two such rounds
  * in a row make it unknown, not off. Dropped when the entry was set up again meanwhile. */
 enum { DS_RES_NONE = -1, DS_RES_FAIL = 0, DS_RES_OK = 1 };
+static long long g_round_ms; /* when the round whose results come in began; 0: when they came in */
 static void ds_probe_result_locked(unsigned gen, int res, long long now) {
     ds_entry_t *e = find_gen(gen);
     if (!e || e->source != STATE_SRC_PROBE) return;
@@ -1008,13 +1268,19 @@ static void ds_probe_result_locked(unsigned gen, int res, long long now) {
     }
     e->no_start = 0;
     e->value_ms = now;
+    long long began = g_round_ms ? g_round_ms : now;
     if (res == DS_RES_OK) {
         e->fails = 0;
+        e->read_ms = began;
         ds_set(e, 1, DS_P_ON, now);
     } else {
         if (e->fails < 1000) e->fails++;
+        if (e->fails >= 2) e->read_ms = e->round_ms;
         ds_set(e, 1, e->fails >= 2 ? DS_P_OFF : e->power, now);
     }
+    e->round_ms = began;
+    ds_seen(e);
+    ds_changed();
 }
 
 /* A lookup of a probe host ended: rc 0 with addr (network order), -1 not resolved, -2 the Hub
@@ -1062,7 +1328,7 @@ static cJSON *entry_json(ds_entry_t *e, long long now, long long wall_ms) {
     if (reported && (e->rep.set & DS_F_INPUT)) cJSON_AddStringToObject(o, "input", e->rep.input);
     else cJSON_AddNullToObject(o, "input");
     if (reported) {
-        /* the display fields: always all eleven for a reported source, null when not reported */
+        /* the display fields: always all sixteen for a reported source, null when not reported */
         const ds_fields_t *f = &e->rep;
         const ds_media_t *m = e->media;
         if (f->set & DS_F_VOLUME) cJSON_AddNumberToObject(o, "volume", f->volume);
@@ -1079,6 +1345,16 @@ static cJSON *entry_json(ds_entry_t *e, long long now, long long wall_ms) {
         else cJSON_AddNullToObject(o, "app");
         if (f->set & DS_F_LEVEL) cJSON_AddNumberToObject(o, "level", f->level);
         else cJSON_AddNullToObject(o, "level");
+        if (f->set & DS_F_COLOR_TEMP) cJSON_AddNumberToObject(o, "color_temp", f->color_temp);
+        else cJSON_AddNullToObject(o, "color_temp");
+        if (f->set & DS_F_HUE) cJSON_AddNumberToObject(o, "hue", f->hue);
+        else cJSON_AddNullToObject(o, "hue");
+        if (f->set & DS_F_MODE) cJSON_AddStringToObject(o, "mode", f->mode);
+        else cJSON_AddNullToObject(o, "mode");
+        if (f->set & DS_F_FAN_MODE) cJSON_AddStringToObject(o, "fan_mode", f->fan_mode);
+        else cJSON_AddNullToObject(o, "fan_mode");
+        if (f->set & DS_F_TEMPERATURE) cJSON_AddNumberToObject(o, "temperature", f->temperature);
+        else cJSON_AddNullToObject(o, "temperature");
         if ((f->set & DS_F_TITLE) && m) cJSON_AddStringToObject(o, "title", m->title);
         else cJSON_AddNullToObject(o, "title");
         if ((f->set & DS_F_ARTIST) && m) cJSON_AddStringToObject(o, "artist", m->artist);
@@ -1099,6 +1375,16 @@ static cJSON *entry_json(ds_entry_t *e, long long now, long long wall_ms) {
         }
         if (f->set & DS_F_DURATION) cJSON_AddNumberToObject(o, "duration", (double)f->duration);
         else cJSON_AddNullToObject(o, "duration");
+        /* the command states, only for a device that has some */
+        cJSON *cmds = e->cmds ? cJSON_AddObjectToObject(o, "commands") : NULL;
+        for (int i = 0; cmds && i < e->cmds->n; i++) {
+            const ds_cmd_t *dc = &e->cmds->c[i];
+            cJSON *c = cJSON_AddObjectToObject(cmds, dc->name);
+            if (!c) break;
+            cJSON_AddStringToObject(c, "power", power_name(dc->power));
+            if (dc->level >= 0) cJSON_AddNumberToObject(c, "level", dc->level / 100.0);
+            else cJSON_AddNullToObject(c, "level");
+        }
     }
     if (wall_ms / 1000 >= DS_CLOCK_VALID) {
         /* worked out in milliseconds and rounded once, then kept: two reads of an unchanged entry
@@ -1153,6 +1439,7 @@ static cJSON *ds_take_event_locked(long long now, long long wall_ms) {
         cJSON_Delete(payload);
         return NULL;
     }
+    cJSON *own = NULL; /* device -> the plugin whose own report is all that changed */
     int done = 0;
     for (; done < g_n_removed; done++) {
         if (find_entry(g_removed[done])) continue; /* back in the list: its entry says it all */
@@ -1171,6 +1458,10 @@ static cJSON *ds_take_event_locked(long long now, long long wall_ms) {
         cJSON *o = entry_json(e, now, wall_ms);
         if (!o) break;
         cJSON_AddItemToArray(arr, o);
+        if (e->dirty == DS_DIRTY_OWN) { /* that plugin need not hear it back (plugin_events.c) */
+            if (!own) own = cJSON_AddObjectToObject(cJSON_AddObjectToObject(payload, HUB_EVENT_NOTE), "own");
+            cJSON_AddStringToObject(own, e->id, e->plugin);
+        }
         e->dirty = 0;
         e->last_emit_ms = now;
     }
@@ -1179,6 +1470,54 @@ static cJSON *ds_take_event_locked(long long now, long long wall_ms) {
         return NULL;
     }
     return payload;
+}
+
+/* The command states as hub_rf reads them (DEVICE_STATE_CMD_FILE): one line a command,
+ * "<device>\t<power>\t<level>\t<name>\n", power 0 unknown, 1 off, 2 on (the RF_UI_STATE_* codes),
+ * level 0..100 or -1. Neither field holds a tab or a line end (device ids as the sanitizer keeps
+ * them, names checked by utf8_text_ok). NULL: out of memory. g_lock held. */
+static char *ds_cmd_file_text_locked(void) {
+    size_t cap = 1;
+    for (int i = 0; i < g_n; i++) cap += (size_t)(g_ent[i].cmds ? g_ent[i].cmds->n : 0) * (DS_ID_LEN + DS_CMD_NAME + 16);
+    char *buf = (char *)malloc(cap);
+    if (!buf) return NULL;
+    size_t len = 0;
+    buf[0] = '\0';
+    for (int i = 0; i < g_n; i++) {
+        const ds_entry_t *e = &g_ent[i];
+        if (!e->cmds) continue;
+        for (int k = 0; k < e->cmds->n; k++) {
+            const ds_cmd_t *c = &e->cmds->c[k];
+            int code = c->power == DS_P_ON ? 2 : c->power == DS_P_OFF ? 1 : 0;
+            int w = snprintf(buf + len, cap - len, "%s\t%d\t%d\t%s\n", e->id, code, c->level, c->name);
+            if (w < 0 || (size_t)w >= cap - len) break;
+            len += (size_t)w;
+        }
+    }
+    return buf;
+}
+
+/* Written whole to a temporary file and renamed, so a reader never sees half of it; 0 or -1 */
+static int ds_write_cmd_file(const char *path, const char *text) {
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    FILE *f = fopen(tmp, "w");
+    if (!f) return -1;
+    size_t n = strlen(text);
+    int ok = fwrite(text, 1, n, f) == n;
+    ok = (fclose(f) == 0) && ok;
+    if (!ok || rename(tmp, path) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    return 0;
+}
+
+void device_state_set_cmd_file(const char *path) {
+    pthread_mutex_lock(&g_lock);
+    g_cmd_file = path ? path : DEVICE_STATE_CMD_FILE;
+    g_cmd_dirty = 1;
+    pthread_mutex_unlock(&g_lock);
 }
 
 /* ---- wiring ---- */
@@ -1215,6 +1554,12 @@ static void follow_config(void) {
     if (behind) reload_now();
 }
 
+static void (*g_listener)(const cJSON *payload);
+
+void device_state_set_listener(void (*fn)(const cJSON *payload)) {
+    g_listener = fn;
+}
+
 void device_state_tick(void) {
     follow_config();
     long long now = mono_ms();
@@ -1222,9 +1567,21 @@ void device_state_tick(void) {
     pthread_mutex_lock(&g_lock);
     ds_tick_locked(now);
     cJSON *payload = ds_take_event_locked(now, wall_ms);
+    char *cmd_text = g_cmd_dirty ? ds_cmd_file_text_locked() : NULL;
+    const char *cmd_file = g_cmd_file;
+    if (cmd_text) g_cmd_dirty = 0;
     int logs = g_loglen > 0;
     pthread_mutex_unlock(&g_lock);
+    if (payload && g_listener) g_listener(payload);
     if (payload) hub_events_emit(HUB_EV_DEVICE_STATE, payload);
+    if (cmd_text) {
+        if (ds_write_cmd_file(cmd_file, cmd_text) != 0) {
+            pthread_mutex_lock(&g_lock);
+            g_cmd_dirty = 1; /* tried again at the next tick */
+            pthread_mutex_unlock(&g_lock);
+        }
+        free(cmd_text);
+    }
     if (logs) flush_logs();
 }
 
@@ -1268,6 +1625,88 @@ cJSON *device_state_entries(const char *device) {
     cJSON *arr = ds_entries_locked(device, now, wall_ms);
     pthread_mutex_unlock(&g_lock);
     return arr;
+}
+
+void device_state_view(const char *device, device_view_t *v) {
+    follow_config();
+    memset(v, 0, sizeof(*v));
+    v->power = v->shown_power = -1;
+    long long now = mono_ms();
+    pthread_mutex_lock(&g_lock);
+    const ds_entry_t *e = find_entry(device);
+    if (e) {
+        sr_state_t s = ds_state_of(e);
+        uint32_t input = 0;
+        v->known_source = 1;
+        v->link = s.link;
+        v->available = e->available;
+        v->read_ms = s.read_ms;
+        v->shown_power = s.power;
+        if (s.input) snprintf(v->shown_input, sizeof(v->shown_input), "%s", e->rep.input);
+        v->power = sr_usable(&e->rule, &s, now, &input, &v->until_ms);
+        v->on_ms = sr_on_ms(&e->rule);
+        v->power_ms = e->rule.power.ms;
+        v->input_ms = e->rule.input.ms;
+        v->power_late = e->rule.power.late;
+        if (input) snprintf(v->input, sizeof(v->input), "%s", e->rep.input);
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
+int device_state_link(const char *bdaddr) {
+    pthread_mutex_lock(&g_lock);
+    int up = g_up_n < 0 ? -1 : 0;
+    for (int k = 0; k < g_up_n; k++) up = up || strcasecmp(g_up_links[k], bdaddr) == 0;
+    pthread_mutex_unlock(&g_lock);
+    return up;
+}
+
+static sr_last_on_t g_last_on; /* g_lock */
+
+unsigned device_state_command(const char *device, const char *ha_device, sr_kind_t kind, uint32_t input, unsigned macro) {
+    static unsigned s_seq; /* g_lock */
+    int counts = 0, known = 0, on = kind == SR_CMD_ON || kind == SR_CMD_TOGGLE;
+    if (kind == SR_CMD_NONE) return 0;
+    long long now = mono_ms();
+    pthread_mutex_lock(&g_lock);
+    unsigned seq = s_seq + 1 ? s_seq + 1 : 1;
+    for (int i = 0; i < 2; i++) {
+        const char *id = i ? ha_device : device;
+        ds_entry_t *e = id && id[0] ? find_entry(id) : NULL;
+        if (!e) continue;
+        sr_state_t s = ds_state_of(e);
+        known = 1;
+        counts |= sr_command(&e->rule, kind, input, &s, now, seq, macro);
+        if ((kind == SR_CMD_TOGGLE && e->rule.power.want == SR_OFF) || (kind == SR_CMD_ON && e->rule.power.kept)) on = 0;
+    }
+    if (!known) counts = on;
+    if (on) sr_last_on(&g_last_on, now, counts ? seq : 0);
+    if (counts) s_seq = seq;
+    pthread_mutex_unlock(&g_lock);
+    return counts ? seq : 0;
+}
+
+void device_state_command_failed(unsigned seq) {
+    if (!seq) return;
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; i < g_n; i++) {
+        sr_state_t s = ds_state_of(&g_ent[i]);
+        sr_undo(&g_ent[i].rule, seq, &s);
+    }
+    sr_last_on_undo(&g_last_on, seq);
+    ds_changed();
+    pthread_mutex_unlock(&g_lock);
+}
+
+long long device_state_last_on_ms(void) {
+    pthread_mutex_lock(&g_lock);
+    long long ms = g_last_on.ms;
+    pthread_mutex_unlock(&g_lock);
+    return ms;
+}
+
+void device_state_set_change_listener(void (*fn)(void)) {
+    __atomic_store_n(&g_changed_fn, fn, __ATOMIC_RELEASE);
 }
 
 /* 13.4: while a Home Assistant instance is stored (12.1), reports as "ha" are taken from the
@@ -1660,7 +2099,9 @@ static void probe_round(void) {
     pthread_mutex_lock(&g_lock);
     for (int i = 0; i < n; i++) {
         if (pfd[i].fd >= 0) close(pfd[i].fd);
+        g_round_ms = start;
         ds_probe_result_locked(s_jobs[i].gen, res[i], end);
+        g_round_ms = 0;
     }
     pthread_mutex_unlock(&g_lock);
 }

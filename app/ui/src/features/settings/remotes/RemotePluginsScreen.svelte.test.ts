@@ -77,7 +77,7 @@ function setup({
     }),
   };
   const snackbar = { show: vi.fn() };
-  render(RemotePluginsScreen, {
+  const { unmount } = render(RemotePluginsScreen, {
     props: {
       params: { slot: '1' },
       http: http as unknown as HubHttpClient,
@@ -85,13 +85,14 @@ function setup({
       snackbar,
     },
   });
-  return { http, posts, snackbar };
+  return { http, posts, snackbar, unmount };
 }
 
 const installedList = () => screen.findByRole('list', { name: 'On this remote' });
 const marketList = () => screen.findByRole('list', { name: 'Marketplace' });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -123,14 +124,14 @@ describe('RemotePluginsScreen', () => {
   it('sets a theme for the night and removes one after asking', async () => {
     const { posts } = setup();
     const list = await installedList();
-    await userEvent.click(within(list).getByRole('button', { name: 'Use by night' }));
+    await userEvent.click(within(list).getByRole('button', { name: 'Use by night Neon' }));
     await waitFor(() =>
       expect(posts).toContainEqual({
         path: '/api/remote-plugins/theme',
         body: { slot: 1, id: 'neon', for: 'night' },
       }),
     );
-    await userEvent.click(within(list).getByRole('button', { name: 'Remove' }));
+    await userEvent.click(within(list).getByRole('button', { name: 'Remove Neon' }));
     const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText('Remove Neon from this remote?')).toBeVisible();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
@@ -147,7 +148,7 @@ describe('RemotePluginsScreen', () => {
       refuse: new HubError('http', 'The remote did not answer', { status: 503 }),
     });
     const list = await installedList();
-    await userEvent.click(within(list).getByRole('button', { name: 'Use now' }));
+    await userEvent.click(within(list).getByRole('button', { name: 'Use now Neon' }));
     await waitFor(() =>
       expect(snackbar.show).toHaveBeenCalledWith('The remote did not answer', expect.anything()),
     );
@@ -159,7 +160,7 @@ describe('RemotePluginsScreen', () => {
     await userEvent.click(screen.getByRole('tab', { name: 'Apps' }));
     const list = await installedList();
     expect(within(list).getByText('Version 1.0.0 · Running')).toBeVisible();
-    await userEvent.click(within(list).getByRole('button', { name: 'Stop' }));
+    await userEvent.click(within(list).getByRole('button', { name: 'Stop Snake' }));
     await waitFor(() =>
       expect(posts).toContainEqual({ path: '/api/remote-plugins/stop', body: { slot: 1 } }),
     );
@@ -170,7 +171,7 @@ describe('RemotePluginsScreen', () => {
     await installedList();
     await userEvent.click(screen.getByRole('tab', { name: 'Apps' }));
     await userEvent.click(
-      within(await installedList()).getByRole('button', { name: 'Open on the remote' }),
+      within(await installedList()).getByRole('button', { name: 'Open on the remote Snake' }),
     );
     await waitFor(() =>
       expect(posts).toContainEqual({
@@ -189,7 +190,7 @@ describe('RemotePluginsScreen', () => {
     ).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Browse the marketplace' }));
     const market = await marketList();
-    expect(within(market).getByRole('button', { name: 'Install' })).toBeDisabled();
+    expect(within(market).getByRole('button', { name: 'Install Doom' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Install from a file' })).toBeDisabled();
   });
 
@@ -210,11 +211,11 @@ describe('RemotePluginsScreen', () => {
     const rows = within(market).getAllByRole('listitem');
     const row = (name: string) => rows.find((r) => within(r).queryByText(name))!;
     expect(within(row('Huge')).getByText(/Not enough room on the remote/)).toBeVisible();
-    expect(within(row('Huge')).getByRole('button', { name: 'Install' })).toBeDisabled();
-    expect(within(row('Aurora')).getByRole('button', { name: 'Install' })).toBeEnabled();
+    expect(within(row('Huge')).getByRole('button', { name: 'Install Huge' })).toBeDisabled();
+    expect(within(row('Aurora')).getByRole('button', { name: 'Install Aurora' })).toBeEnabled();
     // an unknown size may fit: the Hub and the remote check again
     expect(within(row('Other')).getByText(/Unverified repository/)).toBeVisible();
-    expect(within(row('Other')).getByRole('button', { name: 'Install' })).toBeEnabled();
+    expect(within(row('Other')).getByRole('button', { name: 'Install Other' })).toBeEnabled();
   });
 
   it('installs from the marketplace and follows the transfer to the end', async () => {
@@ -231,7 +232,9 @@ describe('RemotePluginsScreen', () => {
     });
     await installedList();
     await userEvent.click(screen.getByRole('button', { name: 'Browse the marketplace' }));
-    await userEvent.click(within(await marketList()).getByRole('button', { name: 'Install' }));
+    await userEvent.click(
+      within(await marketList()).getByRole('button', { name: 'Install Aurora' }),
+    );
     expect(posts[0]).toEqual({
       path: '/api/remote-plugins/install',
       body: expect.objectContaining({ slot: 1, catalog_id: 'aurora' }),
@@ -239,6 +242,26 @@ describe('RemotePluginsScreen', () => {
     await waitFor(() => expect(snackbar.show).toHaveBeenCalledWith('Aurora installed'), {
       timeout: 4000,
     });
+  });
+
+  it('stops following a transfer once it is left, with a poll on its way too', async () => {
+    vi.useFakeTimers();
+    const { http, unmount } = setup({ progress: [{ ok: true, slot: 1, state: 'sending' }] });
+    const get = http.get.getMockImplementation()!;
+    let polls = 0;
+    http.get.mockImplementation(async (path) => {
+      if (path === '/api/remote-plugins/progress') {
+        polls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      return get(path);
+    });
+    // The first read, its answer, and the poll a second later.
+    await vi.advanceTimersByTimeAsync(1250);
+    expect(polls).toBe(2);
+    unmount();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(polls).toBe(2);
   });
 
   it('shows an app’s permissions and installs it once they are allowed', async () => {
@@ -255,7 +278,7 @@ describe('RemotePluginsScreen', () => {
     await installedList();
     await userEvent.click(screen.getByRole('tab', { name: 'Apps' }));
     await userEvent.click(screen.getByRole('button', { name: 'Browse the marketplace' }));
-    await userEvent.click(within(await marketList()).getByRole('button', { name: 'Install' }));
+    await userEvent.click(within(await marketList()).getByRole('button', { name: 'Install Pair' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Allow bt-pair to use:')).toBeVisible();
     expect(within(dialog).getByText('bt.pair')).toBeVisible();

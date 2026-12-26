@@ -1,4 +1,5 @@
 import type { Activity, Device, RemoteSlotMap } from '../../../lib/services/types';
+import { withActivityKey } from './binding-source';
 
 /**
  * The order of the devices on a touch remote (docs/API.md 7.6, "deviceOrder" of a slot map): the
@@ -95,19 +96,13 @@ export function withSlotDeviceOrder(
 
 /**
  * The map with an activity's device order on the remote: `ids`, or null for the order of its
- * `deviceIds` (the key goes, and an activity entry left empty by that goes too).
+ * `deviceIds` (the key goes, and an activity entry left empty by that goes too). The keys of the
+ * other activities keep resolving as they did (`withActivityKey`).
  */
 export function withActivityDeviceOrder(
   map: RemoteSlotMap,
   activityId: string,
   ids: readonly string[] | null,
 ): RemoteSlotMap {
-  const entry = { ...(map.activities?.[activityId] ?? {}) } as Record<string, unknown>;
-  if (ids && ids.length) entry['deviceOrder'] = [...ids];
-  else delete entry['deviceOrder'];
-  const activities = { ...(map.activities ?? {}) };
-  if (Object.keys(entry).length)
-    activities[activityId] = entry as RemoteSlotMap['activities'][string];
-  else delete activities[activityId];
-  return { ...map, activities };
+  return withActivityKey(map, activityId, 'deviceOrder', ids?.length ? [...ids] : null);
 }

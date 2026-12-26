@@ -1,10 +1,13 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import menuIcon from '@phosphor-icons/core/assets/regular/dots-three-vertical.svg?raw';
+  import { onDestroy, tick, untrack } from 'svelte';
   import Banner from '../../lib/components/Banner.svelte';
   import Button from '../../lib/components/Button.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
+  import Icon from '../../lib/components/Icon.svelte';
   import type { IconPickerHttp } from '../../lib/components/IconPicker.svelte';
+  import Menu from '../../lib/components/Menu.svelte';
   import {
     appSnackbar,
     showFailure,
@@ -12,6 +15,7 @@
   } from '../../lib/components/snackbar.svelte.js';
   import WizardFrame from '../../lib/components/WizardFrame.svelte';
   import { t } from '../../lib/i18n/index.svelte';
+  import { phosphorPaths } from '../../lib/icons/phosphor';
   import { getRouter, guardUnsavedChanges } from '../../lib/router/router.svelte';
   import type { ScreenProps } from '../../lib/router/routes';
   import { deleteActivity, getActivities, POWER_OFF_ID } from '../../lib/services/activities';
@@ -22,6 +26,8 @@
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
   import type { Activity, Device } from '../../lib/services/types';
   import { errorMessage } from '../../lib/util/errors';
+  import { buttonsPath, remoteToEdit } from '../settings/remotes/remote-page';
+  import { useTopBar } from '../shell/top-bar.svelte';
   import {
     checkDraft,
     draftChanged,
@@ -45,6 +51,8 @@
   import { problemText } from './editor/problems';
   import SequencesStep from './editor/SequencesStep.svelte';
   import { STEP_TITLES, wizardSteps, type SequenceId, type StepId } from './editor/steps';
+  import { hasStepConditions } from './conditions';
+  import { hasStepRules } from './step-rules';
 
   /**
    * The activity editor (docs/UI_DESIGN.md 7.4 and 10.2, docs/UI_INVENTORY.md 6.07 to 6.10,
@@ -52,11 +60,13 @@
    * (`/activities/new/:from`) or an existing one (`/activities/:id/edit`, every step open and with
    * Save: a new one's inputs and keys are proposed on the way, so it goes through them all). The
    * turn-on and turn-off steps follow from the devices and inputs; the Steps step adds to them.
-   * The Power Off entry (`/activities/-1/edit`) has its steps only.
+   * The Power Off entry (`/activities/-1/edit`) has its steps only. The top bar's menu has what is
+   * done with an activity as a whole: Duplicate, the remote's buttons and Delete.
    */
   interface Props extends ScreenProps {
     http?: Pick<HubHttpClient, 'get' | 'post'> & IconPickerHttp;
-    hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh' | 'rfStatus'>;
+    hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh' | 'rfStatus'> &
+      Partial<Pick<HubStore, 'snapshot'>>;
     snackbar?: SnackbarService;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'follow' | 'load'>;
     /** The app's, so a test still running keeps the button off in a later editor. */
@@ -96,6 +106,7 @@
   /** Why the Hub refused the save or the delete, and how the error banner says it. */
   let saveError = $state<{ reason: string; say: (reason: string) => string } | null>(null);
   let confirmingDelete = $state(false);
+  let stepElement = $state<HTMLElement>();
   /** The inputs proposed since the activity was opened, for Undo; null when none were. */
   let proposed = $state.raw<ProposedInputs | null>(null);
   let proposedFor: string | null = null;
@@ -109,7 +120,9 @@
   const changed = $derived(
     draft !== null && saved !== null && (draftChanged(draft, saved) || buttons.changed),
   );
-  const problems = $derived(draft ? checkDraft(draft, inventory.devices) : []);
+  const rules = $derived(hasStepRules(hub));
+  const conditions = $derived(hasStepConditions(hub));
+  const problems = $derived(draft ? checkDraft(draft, inventory.devices, rules) : []);
   /** The first problem that keeps the activity from being saved. */
   const blocking = $derived(problems.find((problem) => problem.level === 'error'));
   const nameMissing = $derived(step === 'name' && (draft?.name.trim() ?? '') === '');
@@ -225,9 +238,24 @@
     return problem.code === 'name_missing' && !powerOff ? 'name' : 'sequences';
   }
 
+  /** Moves to the field that solves a problem, once its step is drawn. */
+  async function reveal({ step: position }: DraftProblem): Promise<void> {
+    await tick();
+    // The sequence's own list: the branches of an If step have lists of their own.
+    const missing = `[role='tabpanel'] > ol.steps > li:nth-child(${position}) [data-missing='true']`;
+    const field = stepElement?.querySelector<HTMLElement>(
+      // `[tabindex]`: a text that says what is missing, where there is no field for it.
+      position ? `${missing} :is(select, button), ${missing}[tabindex]` : '[aria-invalid="true"]',
+    );
+    // In the middle: the bar covers more of the page once it says the problem.
+    field?.scrollIntoView({ block: 'center' });
+    field?.focus({ preventScroll: true });
+  }
+
   /**
    * Save, on any step of an existing activity. What Review would have shown is not skipped: a
-   * problem that stops the save opens its step, and a warning the changes brought opens Review.
+   * problem that stops the save opens its step at the field to change, and a warning the changes
+   * brought opens Review.
    */
   function saveNow(event: MouseEvent): void {
     // The second click of a double click would save past the warning the first one opened.
@@ -237,7 +265,8 @@
       open(steps.indexOf(stepOf(blocking)));
       sequence = blocking.sequence ?? 'start';
       tried = true;
-    } else if (step !== 'review' && hasNewWarning(draft, saved, inventory.devices)) {
+      void reveal(blocking);
+    } else if (step !== 'review' && hasNewWarning(draft, saved, inventory.devices, rules)) {
       open(steps.indexOf('review'));
     } else {
       void save();
@@ -324,6 +353,24 @@
     );
   }
 
+  const menuPaths = phosphorPaths(menuIcon);
+  const remote = $derived(remoteToEdit(hub.rfStatus));
+  /** What the menu does; an activity being saved is not to be left or deleted meanwhile. */
+  const whole = $derived([
+    { id: 'duplicate', label: t('activities.duplicate'), disabled: saving },
+    ...(remote ? [{ id: 'buttons', label: t('screen.remote_buttons'), disabled: saving }] : []),
+    { id: 'delete', label: t('actions.delete'), disabled: saving },
+  ]);
+  useTopBar(() => ({ menu: editing && !powerOff && saved ? menu : undefined }));
+
+  function onmenu(id: string): void {
+    if (editId === undefined) return;
+    if (id === 'delete') confirmingDelete = true;
+    else if (id === 'duplicate')
+      void router.navigate(`/activities/new/${encodeURIComponent(editId)}`);
+    else if (remote) void router.navigate(buttonsPath(remote.slot, editId));
+  }
+
   // Past the last step there is none to name: the button saves.
   const nextStep = $derived<StepId | undefined>(steps[current + 1]);
   const nextLabel = $derived(
@@ -380,7 +427,7 @@
     {/if}
 
     <!-- Off while saving: the editor closes on the answer, which would lose a later edit. -->
-    <fieldset disabled={saving}>
+    <fieldset disabled={saving} bind:this={stepElement}>
       {#if step === 'name'}
         <NameStep bind:draft showErrors={tried} {http} />
       {:else if step === 'devices'}
@@ -390,7 +437,15 @@
       {:else if step === 'buttons'}
         <ButtonsStep {buttons} {draft} {devices} rfStatus={hub.rfStatus} />
       {:else if step === 'sequences'}
-        <SequencesStep bind:draft {devices} {powerOff} {liveTest} bind:selected={sequence} />
+        <SequencesStep
+          bind:draft
+          {devices}
+          {powerOff}
+          {liveTest}
+          bind:selected={sequence}
+          {rules}
+          {conditions}
+        />
       {:else}
         <ReviewStep
           {draft}
@@ -419,11 +474,6 @@
         <Banner tone="error" message={problemText(blocking, powerOff)} />
       {:else if saveError}
         <Banner tone="error" message={saveError.say(saveError.reason)} />
-      {/if}
-      {#if draft?.id !== undefined && !powerOff && step === 'review'}
-        <Button variant="text" disabled={saving} onclick={() => (confirmingDelete = true)}>
-          {t('actions.delete')}
-        </Button>
       {/if}
     {/snippet}
     {#snippet actions()}
@@ -462,6 +512,12 @@
     {/snippet}
   </WizardFrame>
 {/if}
+
+{#snippet menu()}
+  <Menu label={t('activities.more', { name: saved?.name ?? '' })} items={whole} onselect={onmenu}>
+    {#snippet trigger()}<Icon paths={menuPaths} />{/snippet}
+  </Menu>
+{/snippet}
 
 <!-- Short on a phone, where Back, Next and Save share a line. -->
 {#snippet label(short: string, long: string)}
