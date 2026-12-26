@@ -976,6 +976,22 @@ describe('RemoteButtonsScreen', () => {
       expect(sheet.queryByRole('alert')).toBeNull();
     });
 
+    it('drops the late answer of an earlier opening', async () => {
+      const { http } = setup({ activity: '100', map, layouts });
+      await ready();
+      let answer: (value: unknown) => void = () => {};
+      http.get.mockImplementationOnce(() => new Promise((done) => (answer = done)) as never);
+      const first = await fromWeb();
+      await userEvent.click(first.getByRole('button', { name: 'Close' }));
+      const sheet = await fromWeb();
+      const changes = 'keys will change: Mute, Up, Down, OK';
+      expect(await sheet.findByText(/keys? will change:/)).toHaveTextContent(changes);
+      // What the first opening asked for, as it was then: no layout, no remote.
+      answer({ layouts: {}, slots: [] });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(sheet.getByText(/keys? will change:/)).toHaveTextContent(changes);
+    });
+
     it('is not offered in Off, which has no web remote', async () => {
       const { http } = setup({ map, layouts });
       const sheet = await copySheet();

@@ -321,6 +321,9 @@ describe('binding-source', () => {
     const only = withActivityKey(map({ '11': { numpadDevice: '1' } }), '10', 'Menu', amp);
     expect(five(only)).toBe('5');
 
+    // Nothing set, nothing written.
+    expect(withStartPage(before, '10', 'commands').activities).toEqual(before.activities);
+
     // An entry with keys had none, and a number pad set by hand is the activity's own.
     const filled = map({ '-1': pad, '10': { Back: tv } });
     expect(withActivityKey(filled, '10', 'Menu', amp).activities['10']).toEqual({

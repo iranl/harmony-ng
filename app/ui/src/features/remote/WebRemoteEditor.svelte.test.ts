@@ -243,6 +243,36 @@ describe('the web remote’s editor', () => {
       expect(sheet.queryByRole('alert')).toBeNull();
     });
 
+    it('drops the late answer of an earlier opening', async () => {
+      const { user, http } = await setup({ maps: { '1': mute('Red'), '3': mute('Blue') } });
+      let answer: (value: unknown) => void = () => {};
+      http.get.mockImplementationOnce(() => new Promise((done) => (answer = done)) as never);
+      const first = await open(user);
+      await user.click(first.getByRole('button', { name: 'Close' }));
+      const sheet = await open(user);
+      await user.selectOptions(sheet.getByLabelText('Copy from'), '3');
+      expect(await sheet.findByText(/will change/)).toBeVisible();
+      // No remote was paired when the first opening asked.
+      answer({ slots: [] });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(sheet.getByText(/will change/)).toBeVisible();
+      expect(sheet.queryByRole('alert')).toBeNull();
+    });
+
+    it('waits for the maps again at the next opening', async () => {
+      const { user, http } = await setup({ maps: { '1': mute('Red'), '3': mute('Blue') } });
+      const first = await open(user);
+      await user.selectOptions(first.getByLabelText('Copy from'), '3');
+      expect(await first.findByText(/will change/)).toBeVisible();
+      await user.click(first.getByRole('button', { name: 'Close' }));
+      const answer = holdNextCall(http.get);
+      const sheet = await open(user);
+      await user.selectOptions(sheet.getByLabelText('Copy from'), '3');
+      expect(sheet.queryByText(/will change/)).toBeNull();
+      answer();
+      expect(await sheet.findByText(/will change/)).toBeVisible();
+    });
+
     it('leaves the remote behind it alone on Ctrl+Z', async () => {
       const { user } = await setup({ maps: { '1': mute('Red') } });
       await user.click(button('Add a section'));
