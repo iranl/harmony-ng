@@ -240,8 +240,10 @@ void hid_device_disconnect(uint16_t cid) {
     if (s_fake_on_hid_disconnect) s_fake_on_hid_disconnect(cid);
 }
 static uint8_t s_connect_status = 0;
+static void (*s_fake_on_connect)(const uint8_t *addr); /* a test may set this to play the radio */
 uint8_t hid_device_connect(uint8_t *addr, uint16_t *cid) {
     record("hid_device_connect %02X", addr[5]);
+    if (s_fake_on_connect) s_fake_on_connect(addr);
     *cid = 0x50;
     return s_connect_status;
 }

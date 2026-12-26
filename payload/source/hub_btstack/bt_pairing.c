@@ -989,11 +989,12 @@ static int host_tries(const uint8_t addr[6]) {
     return 0;
 }
 
-/* Queues a host with the attempts it already had; one that waits already keeps its place and count */
+/* Queues a host with the attempts it already had; one that waits already keeps its place */
 static bool host_waits(const uint8_t addr[6], int tries) {
-    if (!rq_push(addr)) return false;
-    host_tries_set(addr, tries);
-    return true;
+    bool queued = rq_push(addr);
+    /* asked for again while it waits: its attempts start anew, as its seconds do (host_try_renew) */
+    if (queued || tries == 0) host_tries_set(addr, tries);
+    return queued;
 }
 
 /* host_forget <addr>: remove a classic host for good. Its link key goes (so it cannot reconnect
@@ -1309,7 +1310,9 @@ void bt_host_sdp_done(const bd_addr_t addr) {
     if (!g_host_pairing) bt_serve_sdp(BT_PROFILE_KEYBOARD, BT_PAGES_ALL);
 }
 
-/* Turns: the attempts of one turn take about as long as the page of a host that is off (15 s). The
+/* Turns: a turn has at least this many attempts, about as long as the page of a host that is off
+ * (15.36 s), and ends with that page: the radio pages one host at a time and refuses another one's
+ * request at once (0x0c), so a host started earlier would lose its turn to such refusals. The
  * attempts a host had when its turn ended count on in its next one, with the page that begins it, so
  * it still gives up after as many. */
 #define HOST_TURN_ATTEMPTS 3
@@ -1455,17 +1458,25 @@ void bt_hosts_restore_after_start(void) {
     host_reconnect_next();
 }
 
-/* The host the kept key is for: it waits for its turn, and the key is lost after 10 s */
-static bool rq_want_key(const uint8_t addr[6]) {
+static bool wake_key_is_for(const uint8_t addr[6]) {
     bd_addr_t owner;
-    return !rq_skip_host(addr) && wake_key_fresh(time(NULL)) && wake_key_owner(owner) && memcmp(owner, addr, 6) == 0;
+    return wake_key_owner(owner) && memcmp(owner, addr, 6) == 0;
 }
 
-static bool rq_want_activity(const uint8_t addr[6]) {
+/* The host a kept key is for: first, as the key is lost after 10 s */
+static bool rq_want_key(const uint8_t addr[6]) {
+    return !rq_skip_host(addr) && wake_key_fresh(time(NULL)) && wake_key_is_for(addr);
+}
+
+/* A host the activity uses, or one whose key became too old while it waited: its link is then up
+ * for the next key */
+static bool rq_want_turn(const uint8_t addr[6]) {
     char cur_act[64] = "-1";
     bd_addr_t found;
+    if (rq_skip_host(addr)) return false;
+    if (wake_key_is_for(addr)) return true;
     read_current_activity(cur_act, sizeof(cur_act));
-    return !rq_skip_host(addr) && activity_find_host(cur_act, NULL, addr, false, found);
+    return activity_find_host(cur_act, NULL, addr, false, found);
 }
 
 /* The loop's host had its turn: it swaps with a waiting host that a kept key is for, else with one
@@ -1473,21 +1484,31 @@ static bool rq_want_activity(const uint8_t addr[6]) {
  * Any other one (connected before a restart, for example) waits for the end of the loop: its page
  * would only delay a host of the activity that is still starting. Nor does the loop's host give up its
  * turn while a key is kept for it. */
-static bool host_reconnect_swap(void) {
-    int turn = g_host_reconnect_attempts - s_turn_from;
-    if (turn < HOST_TURN_ATTEMPTS || g_host_pairing || is_null_bd_addr(g_host_reconnect_target) || rq_count() == 0) return false;
+static bool host_turn_passes(void) {
+    if (g_host_pairing || is_null_bd_addr(g_host_reconnect_target) || rq_count() == 0) return false;
     char cur_act[64] = "-1";
     read_current_activity(cur_act, sizeof(cur_act));
     if (strcmp(cur_act, "-1") == 0 || strcasecmp(cur_act, "poweroff") == 0) return false;
-    bd_addr_t next, owner;
-    if (wake_key_fresh(time(NULL)) && wake_key_owner(owner) && memcmp(owner, g_host_reconnect_target, 6) == 0) return false;
-    /* the activity's hosts are read from the config: once a turn */
-    if (!rq_take(next, rq_want_key) && !(turn % HOST_TURN_ATTEMPTS == 0 && rq_take(next, rq_want_activity))) return false;
+    bd_addr_t next;
+    if (wake_key_fresh(time(NULL)) && wake_key_is_for(g_host_reconnect_target)) return false;
+    if (!rq_take(next, rq_want_key) && !rq_take(next, rq_want_turn)) return false;
     int tries = host_tries(next);
     start_host_reconnect(next, MAX_HOST_RECONNECT_ATTEMPTS); /* queues the loop's host */
     if (memcmp(g_host_reconnect_target, next, 6) != 0) return false; /* not started: go on */
     host_turn_begins(tries);
     return true;
+}
+
+static bool host_reconnect_swap(void) {
+    int turn = g_host_reconnect_attempts - s_turn_from;
+    if (turn < HOST_TURN_ATTEMPTS) return false;
+    /* its page still runs; not for ever, should the event that ends it never come */
+    if (g_host_connecting && turn < 2 * HOST_TURN_ATTEMPTS) return false;
+    if (host_turn_passes()) return true;
+    /* another turn for the same host: the next change also waits for the end of a page, and the
+     * config, which names the activity's hosts, is read once a turn */
+    s_turn_from = g_host_reconnect_attempts;
+    return false;
 }
 
 static void host_reconnect_timer_handler(btstack_timer_source_t *ts) {
