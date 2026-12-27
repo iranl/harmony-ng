@@ -184,9 +184,10 @@ if [ $ROOTFS = 1 ]; then
 fi
 # 0 when package $1 can load: installed, or its modules are in this root file system
 kpkg_ok() { ! grep -q "^$1 " $K/kpkg.index 2>/dev/null || { [ -n "$KP" ] && [ -f "$KP/$1/PACKAGE" ]; }; }
-# kpkg_bg_install NAME: one background run of update.sh kpkg-install once a default route is up
-# (at most 3 minutes), as the web API's job kernel_pkg (/tmp/kernel_pkg_running, .log, .rc: its
-# state in GET /api/kernel-packages). It ends with the install: nothing stays resident.
+# kpkg_bg_install NAME...: one background run of update.sh kpkg-install for each, in turn (it does
+# not wait for another one's lock), once a default route is up (at most 3 minutes), as the web
+# API's job kernel_pkg (/tmp/kernel_pkg_running, .log, .rc: its state in GET /api/kernel-packages).
+# It ends with the install: nothing stays resident.
 kpkg_bg_install() {
     U=/data/harmony/update.sh
     [ -f $U ] && grep -q 'kpkg-install' $U || return 1
@@ -194,8 +195,15 @@ kpkg_bg_install() {
     rm -f /tmp/kernel_pkg.rc
     (n=0
      while [ $n -lt 90 ] && ! ip route 2>/dev/null | grep -q '^default'; do sleep 2; n=$((n + 1)); done
-     sh $U kpkg-install "$1" > /tmp/kernel_pkg.log 2>&1
-     echo $? > /tmp/kernel_pkg.rc
+     rc=0
+     for p; do
+         sh $U kpkg-install "$p" > /tmp/kernel_pkg.log 2>&1
+         r=$?
+         [ $r = 0 ] || { rc=$r; cp /tmp/kernel_pkg.log /tmp/kernel_pkg.failed; }
+     done
+     # one failed: the job ends with its code and log, also when a later one was installed
+     [ $rc = 0 ] || mv -f /tmp/kernel_pkg.failed /tmp/kernel_pkg.log
+     echo $rc > /tmp/kernel_pkg.rc
      rm -f /tmp/kernel_pkg_running) < /dev/null > /dev/null 2>&1 &
     return 0
 }
@@ -309,6 +317,7 @@ usb_wifi_driver() {
 usb_interfaces() { ls -d /sys/bus/usb/devices/*-[1-9]*:* 2>/dev/null | wc -l; }
 uptime_ds() { sed 's/^\([0-9]*\)\.\([0-9]\).*/\1\2/' /proc/uptime; }
 WIFI_DRV=""
+KPKG_BG=""   # packages to install in the background, in one job
 if [ $ROOTFS = 1 ] && [ $RESCUE = 0 ] &&
    tr -d '\r"' < /data/harmony/ethernet.conf 2>/dev/null | grep -qx 'USB_WIFI_ADAPTER=1'; then
     if [ $USBDATA = 1 ]; then
@@ -338,7 +347,7 @@ if [ $ROOTFS = 1 ] && [ $RESCUE = 0 ] &&
     if [ -n "$WIFI_DRV" ] && ! kpkg_ok usb-wifi; then
         echo "$WIFI_DRV" > /tmp/harmony_usb_wifi_pkg_missing
         up "USB Wi-Fi adapter ($WIFI_DRV): the usb-wifi package is not installed: built-in Wi-Fi, installing it (the adapter at the next restart)"
-        kpkg_bg_install usb-wifi
+        KPKG_BG=usb-wifi
         WIFI_DRV=""
     fi
     if [ -n "$WIFI_DRV" ] && modprobe "$WIFI_DRV"; then
@@ -364,14 +373,17 @@ fi
 # The port stays in host mode for the boot, as for a USB Wi-Fi adapter (no USB device side;
 # /tmp/harmony_bt_adapter tells network_manager.sh), and btusb comes from the usb-bluetooth
 # package (installed in the background when it is missing: the adapter at the next restart).
-# Root file system boot only; init.sh starts each adapter's hub_btstack.
+# Not with Bluetooth turned off (bt_disabled.conf). Root file system boot only; init.sh starts each
+# adapter's hub_btstack.
 BT_USB=0
-if [ $ROOTFS = 1 ] && [ $RESCUE = 0 ] &&
+rm -f /tmp/harmony_usb_bt_pkg_missing
+if [ $ROOTFS = 1 ] && [ $RESCUE = 0 ] && [ ! -f /data/harmony/bt_disabled.conf ] &&
    grep -o '"id"[[:space:]]*:[[:space:]]*"[a-z0-9]*"' /data/harmony/config/bt_adapters.json 2>/dev/null |
    grep -qv '"default"'; then
     if ! kpkg_ok usb-bluetooth; then
         up "USB Bluetooth adapter: the usb-bluetooth package is not installed: installing it (the adapter at the next restart)"
-        kpkg_bg_install usb-bluetooth
+        echo btusb > /tmp/harmony_usb_bt_pkg_missing
+        KPKG_BG="$KPKG_BG usb-bluetooth"
     else
         [ $USBDATA = 1 ] || [ -n "$WIFI_DRV" ] || echo host > $R 2>/dev/null
         if modprobe btusb; then
@@ -384,6 +396,8 @@ if [ $ROOTFS = 1 ] && [ $RESCUE = 0 ] &&
         fi
     fi
 fi
+# shellcheck disable=SC2086
+[ -n "$KPKG_BG" ] && kpkg_bg_install $KPKG_BG
 if [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && [ $BT_USB = 0 ] && [ "$skin" != 115 ]; then
     echo gadget > $R 2>/dev/null || echo "rc.sh: cannot set the USB role"
 fi
@@ -542,7 +556,7 @@ up "syslog, watchdog, crash records, zram"
 if [ "$skin" = 115 ]; then
     echo none > /tmp/harmony_usb_port_mode
     echo "rc.sh: Pro 2400 (skin 115): skipping USB gadget"
-elif [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && HUB_UTIL=$T/hub_util sh $K/usb_gadget.sh start; then
+elif [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && [ $BT_USB = 0 ] && HUB_UTIL=$T/hub_util sh $K/usb_gadget.sh start; then
     :
 else
     echo "rc.sh: no USB device side"

@@ -554,21 +554,23 @@ cap_log() {
     # state set once; the functions are (re)defined each pass, which costs nothing
     [ -n "${_bt_init:-}" ] || { _bt_sig=""; _bt_listed=0; _bt_named=""; _bt_init=1; }
     # hciN of the Hub's own radio, the one on the UART: a USB adapter plugged in at boot comes
-    # before hciattach and may be hci0. "hci-none" when none is on a serial port (not attached:
-    # hciconfig fails on it); hci0 when nothing says (no class folder, no device links)
+    # before hciattach and may be hci0. "hci99", a number no Hub has, when none is on a serial port
+    # (not attached): hciconfig reads the digits after "hci", and a name without any is hci0 to it.
+    # hci0 with one adapter, and when nothing says (no class folder, no device links, no readlink)
     bt_uart_hci() {
-      [ -d /sys/class/bluetooth ] || { echo hci0; return; }
+      [ -n "$_bt_named" ] && [ -d /sys/class/bluetooth ] || { echo hci0; return; }
       _u=""; _any=0; _links=0
       for _h in /sys/class/bluetooth/hci*; do
         [ -e "$_h" ] || continue
         _any=1
-        [ -e "$_h/device" ] || continue
+        _hd=$(readlink -f "$_h/device" 2>/dev/null)
+        [ -n "$_hd" ] && [ -e "$_h/device" ] || continue
         _links=1
-        case "$(readlink -f "$_h/device" 2>/dev/null)" in *serial*|*/tty/*) _u=${_h##*/}; break ;; esac
+        case "$_hd" in *serial*|*/tty/*) _u=${_h##*/}; break ;; esac
       done
       if [ -n "$_u" ]; then echo "$_u"
       elif [ "$_any" = 1 ] && [ "$_links" = 0 ]; then echo hci0
-      else echo hci-none; fi
+      else echo hci99; fi
     }
     _bt_uh=$(bt_uart_hci)
     # the default instance runs (with other instances pidof cannot tell which one it is)
@@ -585,10 +587,11 @@ cap_log() {
       return 0
     }
     # one supervisor pass for instance $1: started when not running, with the same backoff as 6.3.
-    # A USB adapter that is not plugged in makes it exit at once (code 3): retried at the backoff.
+    # A USB adapter that is not plugged in makes it exit at once (code 3): retried at the backoff,
+    # and logged once, or a dongle left out would push the boot out of the log.
     bt_named_tick() {
       _bi=$1
-      eval "_np=\${_pid_bt_$_bi:-}; _ns=\${_started_bt_$_bi:-0}; _nd=\${_delay_bt_$_bi:-0}; _nb=\${_backoff_bt_$_bi:-5}"
+      eval "_np=\${_pid_bt_$_bi:-}; _ns=\${_started_bt_$_bi:-0}; _nd=\${_delay_bt_$_bi:-0}; _nb=\${_backoff_bt_$_bi:-5}; _nm=\${_miss_bt_$_bi:-0}"
       _alive=0
       if [ -n "$_np" ] && [ "/proc/$_np/exe" -ef "$_bt_bin" ]; then
         _alive=1
@@ -598,7 +601,7 @@ cap_log() {
       fi
       if [ "$_alive" = 1 ]; then
         if [ "$_ns" -gt 0 ]; then
-          [ $(( _now - _ns )) -ge 60 ] 2>/dev/null && _nb=5
+          [ $(( _now - _ns )) -ge 60 ] 2>/dev/null && { _nb=5; _nm=0; }
         else
           _ns=$_now
         fi
@@ -607,20 +610,33 @@ cap_log() {
         if [ "$_ns" -gt 0 ]; then
           [ $(( _now - _ns )) -ge 60 ] 2>/dev/null && _nb=5
           _nd=$(( _now + _nb ))
-          echo "$(date) BTstack ($_bi) exited, retry in ${_nb}s" >> "$LOG"
+          # its exit code, only once it is surely gone: wait must never hold the supervisor
+          _nx=0
+          if [ -n "$_np" ] && { [ ! -d "/proc/$_np" ] || grep -q '^State:.*Z' "/proc/$_np/status" 2>/dev/null; }; then
+            wait "$_np" 2>/dev/null
+            _nx=$?
+          fi
+          if [ "$_nx" != 3 ]; then
+            _nm=0
+            echo "$(date) BTstack ($_bi) exited, retry in ${_nb}s" >> "$LOG"
+          elif [ "$_nm" = 0 ]; then
+            _nm=1
+            echo "$(date) BTstack ($_bi): its adapter is not plugged in, looking for it every 80 s at most (not logged again)" >> "$LOG"
+          fi
           [ "$_nb" -lt 60 ] && _nb=$(( _nb + _nb ))
           _ns=0
           _np=""
         fi
         if [ "$_now" -ge "$_nd" ]; then
-          echo "$(date) Starting BTstack backend ($_bi)..." >> "$LOG"
-          "$_bt_bin" --instance "$_bi" >> "$LOG" 2>&1 &
+          _no=$LOG
+          if [ "$_nm" = 1 ]; then _no=/dev/null; else echo "$(date) Starting BTstack backend ($_bi)..." >> "$LOG"; fi
+          "$_bt_bin" --instance "$_bi" >> "$_no" 2>&1 &
           _np=$!
           _ns=$_now
           _nd=0
         fi
       fi
-      eval "_pid_bt_$_bi=\$_np; _started_bt_$_bi=\$_ns; _delay_bt_$_bi=\$_nd; _backoff_bt_$_bi=\$_nb"
+      eval "_pid_bt_$_bi=\$_np; _started_bt_$_bi=\$_ns; _delay_bt_$_bi=\$_nd; _backoff_bt_$_bi=\$_nb; _miss_bt_$_bi=\$_nm"
     }
     _bt_bin=""
     [ -x /data/harmony/bin/hub_btstack ] && _bt_bin=/data/harmony/bin/hub_btstack
@@ -638,19 +654,26 @@ cap_log() {
     else
       # bt_adapters.json read again when it changed: the instances it lists, and every running
       # hub_btstack restarted (each reads its roles once, at its start)
-      _bt_sig_now=$(cat /data/harmony/config/bt_adapters.json 2>/dev/null | md5sum 2>/dev/null)
+      _bt_sig_now=""
+      [ -f /data/harmony/config/bt_adapters.json ] && _bt_sig_now=$(md5sum < /data/harmony/config/bt_adapters.json 2>/dev/null)
       if [ -n "$_bt_bin" ] && { [ "$_bt_listed" = 0 ] || [ "$_bt_sig_now" != "$_bt_sig" ]; }; then
         # without the file there is only the default instance: hub_btstack not run to say so
-        _bt_new=""
-        [ -f /data/harmony/config/bt_adapters.json ] &&
-          _bt_new=$("$_bt_bin" --list-instances 2>/dev/null | grep -vx default | grep -v '[^a-z0-9]' | tr '\n' ' ')
-        if [ "$_bt_listed" = 1 ]; then
-          echo "$(date) bt_adapters.json changed (adapters: default $_bt_new), restarting hub_btstack" >> "$LOG"
-          killall hub_btstack 2>/dev/null || true
+        _bt_all=default
+        [ -n "$_bt_sig_now" ] && _bt_all=$("$_bt_bin" --list-instances 2>/dev/null)
+        # an answer always has "default": without it the call failed, asked again at the next pass
+        if echo "$_bt_all" | grep -qx default; then
+          _bt_new=$(echo "$_bt_all" | grep -vx default | grep -v '[^a-z0-9]' | tr '\n' ' ')
+          if [ "$_bt_listed" = 1 ]; then
+            echo "$(date) bt_adapters.json changed (adapters: default $_bt_new), restarting hub_btstack" >> "$LOG"
+            # -9 for one that does not stop: left running, it would count as the default instance
+            killall hub_btstack 2>/dev/null && { sleep 1; killall -9 hub_btstack 2>/dev/null; }
+          fi
+          _bt_named=$_bt_new
+          for _bi in $_bt_named; do eval "_pid_bt_$_bi=''; _started_bt_$_bi=0; _delay_bt_$_bi=0; _backoff_bt_$_bi=5; _miss_bt_$_bi=0"; done
+          _bt_uh=$(bt_uart_hci)
+          _bt_sig=$_bt_sig_now
+          _bt_listed=1
         fi
-        _bt_named=$_bt_new
-        _bt_sig=$_bt_sig_now
-        _bt_listed=1
       fi
       if [ -f /tmp/hub_btstack.lock ]; then
         _delay_btstack=0

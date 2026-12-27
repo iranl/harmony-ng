@@ -3022,7 +3022,14 @@ kpkg_wanted() {
     done
     [ -s /cache/kernel6/usb-storage ] && echo usb-storage
     kpkg_adapter_on && echo usb-wifi
+    kpkg_bt_on && echo usb-bluetooth
   } | sort -u
+}
+
+# kpkg_bt_on: 0 when bt_adapters.json names a Bluetooth adapter besides "default" (as rc.sh)
+kpkg_bt_on() {
+  grep -o '"id"[[:space:]]*:[[:space:]]*"[a-z0-9]*"' /data/harmony/config/bt_adapters.json 2>/dev/null |
+    grep -qv '"default"'
 }
 
 kpkg_adapter_on() {
@@ -3126,7 +3133,8 @@ kpkg_platform() {
 }
 
 # kpkg_required NAME: 0 when the Hub cannot do without it: usb-storage with the data on a stick
-# (init needs it), usb-wifi with the USB Wi-Fi adapter switch on (USB_WIFI_ADAPTER=1).
+# (init needs it), usb-wifi with the USB Wi-Fi adapter switch on (USB_WIFI_ADAPTER=1). Not
+# usb-bluetooth: a USB Bluetooth adapter in use (kpkg_bt_on) does not stop an update.
 kpkg_required() {
   case "$1" in
     usb-storage) kpkg_stick ;;
@@ -3158,6 +3166,7 @@ kpkg_hint() {
   for _khn in "$KPKG_DIR/$KPKG_BUILD"/*/PACKAGE; do
     [ -f "$_khn" ] || continue
     _khn=$(kpkg_field "$_khn" name)
+    [ "$_khn" = usb-bluetooth ] && kpkg_bt_on && continue
     kpkg_name_ok "$_khn" && ! kpkg_required "$_khn" && _khi="$_khi $_khn"
   done
   # shellcheck disable=SC2086
@@ -3336,7 +3345,7 @@ kpkg_get_failed() {
   fi
 }
 
-# kpkg_bring_optional PLATFORM: the packages nothing uses now (installed, or asked for), one by one
+# kpkg_bring_optional PLATFORM: the packages the Hub can do without (installed, or asked for), one by one
 # and only with room for them. One that cannot come never stops an update: it can be installed
 # again in the new system.
 kpkg_bring_optional() {
@@ -3351,6 +3360,8 @@ kpkg_bring_optional() {
         if [ "$_kbf" -lt "$_kbk" ]; then
           if [ "$_kbn" = usb-wifi ] && kpkg_required "$_kbn"; then
             echo "[!] No room for the $_kbn package of the new system (${_kbk} KB needed, ${_kbf} KB free). The Hub will use built-in 2.4 GHz Wi-Fi after the restart while rc.sh installs it (the adapter is used at the following restart)."
+          elif [ "$_kbn" = usb-bluetooth ] && kpkg_bt_on; then
+            echo "[!] No room for the $_kbn package of the new system (${_kbk} KB needed, ${_kbf} KB free). The USB Bluetooth adapter does not work until it is installed and the Hub restarted: the Hub tries to install it after the restart."
           else
             echo "[!] No room for the $_kbn package of the new system (${_kbk} KB needed, ${_kbf} KB free). Nothing uses it now: install it again after the update if you need it."
           fi
@@ -3367,6 +3378,8 @@ kpkg_bring_optional() {
     if [ $_kbr != 0 ]; then
       if [ "$_kbn" = usb-wifi ] && kpkg_required "$_kbn"; then
         echo "[!] The new system will use built-in 2.4 GHz Wi-Fi after the restart while rc.sh installs $_kbn (the adapter is used at the following restart)."
+      elif [ "$_kbn" = usb-bluetooth ] && kpkg_bt_on; then
+        echo "[!] The new system comes without the $_kbn package. The USB Bluetooth adapter does not work until it is installed and the Hub restarted: the Hub tries to install it after the restart."
       else
         echo "[!] The new system comes without the $_kbn package. Nothing uses it now: install it again after the update if you need it."
       fi
@@ -3567,6 +3580,7 @@ do_kpkg_install() {
   /cache/bin/sync 2>/dev/null || sync 2>/dev/null || true
   echo "[+] Installed the $_n package (build $KPKG_BUILD)."
   [ "$_n" = usb-wifi ] && echo "[*] A USB Wi-Fi adapter is taken at the next restart."
+  [ "$_n" = usb-bluetooth ] && echo "[*] A USB Bluetooth adapter is taken at the next restart."
   kpkg_end 0
 }
 
@@ -3587,6 +3601,10 @@ do_kpkg_remove() {
   fi
   if [ "$_n" = usb-wifi ] && kpkg_adapter_on; then
     echo "[-] The USB Wi-Fi adapter switch is on: turn it off first."
+    return 1
+  fi
+  if [ "$_n" = usb-bluetooth ] && kpkg_bt_on; then
+    echo "[-] A USB Bluetooth adapter is set up (bt_adapters.json): remove it there first."
     return 1
   fi
   # a driver of it in use (an adapter, a stick): its file stays open in the kernel until rmmod

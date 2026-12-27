@@ -100,6 +100,7 @@ echo @TAG@ >> @ROOT@/started
       eval "p=\\$pid_$s"
       [ -n "$p" ] && kill -0 $p 2>/dev/null && continue
       @ROOT@/data/harmony/bin/$s & eval "pid_$s=$!"
+      [ $s = hub_btstack ] && echo $! > @ROOT@/tmp/hub_btstack.pid
     done
     sleep 0.3
   done
@@ -144,6 +145,40 @@ def boot_block() -> str:
 
 
 @unittest.skipUnless(os.path.isdir("/proc/self"), "needs /proc")
+class BtstackInstances(unittest.TestCase):
+    def test_the_default_instance_counts(self):
+        """One hub_btstack per Bluetooth adapter: up takes the default one's pid file, not the first
+        pid of the program, so another instance neither hides a crash nor counts as a restart"""
+        text = TRIAL.read_text()
+        func = text[text.index("up() {"):]
+        func = func[:func.index("\n}\n") + 3]
+        with tempfile.TemporaryDirectory() as tmp:
+            for d in ("tmp", "data/harmony/bin"):
+                (pathlib.Path(tmp) / d).mkdir(parents=True)
+            prog = pathlib.Path(tmp) / "data/harmony/bin/hub_btstack"
+            subprocess.run(["cp", "/bin/sleep", str(prog)], check=True)
+            func = func.replace("/data/harmony", f"{tmp}/data/harmony").replace("/tmp/hub", f"{tmp}/tmp/hub")
+            pid_file = pathlib.Path(tmp) / "tmp/hub_btstack.pid"
+            procs = [subprocess.Popen([str(prog), "30"]) for _ in range(2)]
+            other, default = (p.pid for p in procs)
+            time.sleep(0.2)
+
+            def up() -> str:
+                return subprocess.run(["sh", "-c", f"pidof() {{ echo {other} {default}; }}\n{func}\nup hub_btstack"],
+                                      capture_output=True, text=True, timeout=10).stdout.strip()
+            try:
+                self.assertEqual(up(), "", "no default instance yet")
+                pid_file.write_text(f"{default}\n")
+                self.assertEqual(up(), str(default))
+                procs[1].kill()
+                procs[1].wait()
+                self.assertEqual(up(), "", "the default is gone, the other one runs")
+            finally:
+                for p in procs:
+                    p.kill()
+                    p.wait()
+
+
 class UpdateTrial(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

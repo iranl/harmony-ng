@@ -98,7 +98,8 @@ whose root file system has the drivers. The release workflow puts the packages, 
 
 The name goes to `/cache/kernel6/kpkg-wanted`, so that updates bring the package along (8.), until
 `kpkg-remove`. `kpkg-remove <name>` refuses `usb-storage` while the data are on a stick, `usb-wifi`
-while the adapter switch is on, and a package whose module is loaded; both web UIs offer it for a
+while the adapter switch is on, `usb-bluetooth` while `bt_adapters.json` names an adapter besides
+`default`, and a package whose module is loaded; both web UIs offer it for a
 package nothing uses. `kpkg-status` lists them.
 
 ### 5.1 Automatic installs
@@ -110,6 +111,8 @@ The user never has to install a package by hand:
 - **An adapter found at boot without the package** (the switch on, the install had failed, for
   example without a network): `rc.sh` starts one `kpkg-install usb-wifi` once a default route is
   up (at most 3 minutes), as the same job. The adapter is taken at the next restart.
+- **A USB Bluetooth adapter in `bt_adapters.json` without the package** (API.md 6.10): the same with
+  `usb-bluetooth`. When both are missing, the one job installs them in turn.
 - **USB storage set-up**: `usb_storage.sh scan` and `setup` install the package first.
 - **Rescue boot of a stick Hub without the package**: `rc.sh` installs it and restarts onto the
   stick; when the update source holds a newer system, it runs the update instead, which brings the
@@ -137,6 +140,9 @@ The user never has to install a package by hand:
 - **USB Wi-Fi**: an adapter at boot without the package: `rc.sh` keeps the built-in Wi-Fi, notes
   the driver (`/tmp/harmony_usb_wifi_pkg_missing`) and installs the package (5.1);
   `GET /api/kernel-packages` reports it `needed` (`reason: adapter`), then `restart_needed`.
+- **USB Bluetooth**: `bt_adapters.json` names an adapter besides `default` and the package is not
+  there: `rc.sh` notes it (`/tmp/harmony_usb_bt_pkg_missing`) and installs it (5.1);
+  `GET /api/kernel-packages` reports it `needed` (`reason: bt-adapter`), then `restart_needed`.
 - **USB storage, set up**: `usb_storage.sh boot` cannot mount the stick: the Hub starts in rescue mode
   (Wi-Fi, SSH) with `/cache/kernel6/usb-pkg-missing`, and installs it (5.1). If that fails: the hint
   names the command and `tools/install_kernel6.py`.
@@ -158,7 +164,9 @@ new build's packages **before** it writes the kernel:
   (from that scan or the last 3 minutes, so built-in `ath9k` can connect after reboot while `rc.sh`
   installs `usb-wifi` for the following restart);
 - **the others** (installed, except `usb-storage` when not on a stick, or in `kpkg-wanted`, and
-  nothing uses them now — plus a deferred `usb-wifi`): after the install, when there is room and
+  nothing uses them now — plus a deferred `usb-wifi`, and `usb-bluetooth` also with an adapter in
+  `bt_adapters.json`: without it the adapter waits for the install after the restart): after the
+  install, when there is room and
   RAM (`kpkg_bring_optional`). One that cannot come is named in the log, and never stops an update
   (`usb_storage.sh disable` removes `usb-storage` from `kpkg-wanted`). A refusal for lack of room
   names them with the command to remove them;

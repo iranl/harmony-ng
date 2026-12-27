@@ -45,7 +45,7 @@ PORT = 8937
 BUILD = "0123456789abcdef"
 NEW_BUILD = "fedcba9876543210"
 OFFICIAL = {"OTA_V4_STABLE": "ota4", "OTA_V4_BETA": "ota-beta", "OTA_T64_STABLE": "ota4-time64", "OTA_T64_BETA": "ota-beta-time64"}
-FUNCS = ("kpkg_name_ok", "kpkg_field", "kpkg_manifest_sha", "kpkg_flash_kb", "kpkg_wanted", "kpkg_adapter_on",
+FUNCS = ("kpkg_name_ok", "kpkg_field", "kpkg_manifest_sha", "kpkg_flash_kb", "kpkg_wanted", "kpkg_adapter_on", "kpkg_bt_on",
          "kpkg_wifi_24_fallback",
          "kpkg_want", "kpkg_unwant", "kpkg_manifest_kb", "kpkg_tmp_ok", "kpkg_stick", "kpkg_platform", "kpkg_required",
          "kpkg_pre_reboot_required",
@@ -327,6 +327,22 @@ verify_files() {{
         self.assertEqual(self.run_it("kpkg_wanted").stdout.split(), ["usb-wifi"])
         (self.root / "cache/kernel6/usb-storage").write_text("1234-abcd\n")
         self.assertEqual(self.run_it("kpkg_wanted").stdout.split(), ["usb-storage", "usb-wifi"])
+
+    def test_usb_bluetooth_in_use(self):
+        conf = self.root / "data/harmony/config/bt_adapters.json"
+        conf.parent.mkdir()
+        conf.write_text('{"adapters": [{"id": "default"}]}')
+        self.assertEqual(self.run_it("kpkg_wanted").stdout, "")
+        conf.write_text('{"adapters": [{"id": "default"}, {"id": "usb1"}]}')
+        self.assertEqual(self.run_it("kpkg_wanted").stdout.split(), ["usb-bluetooth"])
+        self.assertEqual(self.run_it("kpkg_required", "usb-bluetooth").returncode, 1, "it never stops an update")
+        self.installed("usb-bluetooth")
+        self.assertEqual(self.run_it("kpkg_hint").stdout, "")
+        res = self.run_it("do_kpkg_remove", "usb-bluetooth")
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("USB Bluetooth adapter is set up", res.stdout)
+        conf.unlink()
+        self.assertIn("usb-bluetooth", self.run_it("kpkg_hint").stdout)
 
     def test_wanted_on_a_root_with_every_driver(self):
         # the first update to a system with packages: the stick and USB Wi-Fi adapters in use
@@ -956,8 +972,8 @@ class RcPackages(unittest.TestCase):
     def adapter(self, installed: bool) -> subprocess.CompletedProcess:
         block = self.sandbox(rc_block("    rm -f /tmp/harmony_usb_wifi_pkg_missing\n", '    if [ -n "$WIFI_DRV" ] && modprobe'))
         return self.run_sh(f"up() {{ :; }}\nkpkg_ok() {{ [ \"$1\" = usb-wifi ] && {'true' if installed else 'false'}; }}\n"
-                           f"kpkg_bg_install() {{ echo \"install $1\"; }}\nWIFI_DRV=rtw88_8822bu\n{block}\n"
-                           'echo "drv=$WIFI_DRV"\n')
+                           f"KPKG_BG=\nWIFI_DRV=rtw88_8822bu\n{block}\n"
+                           '[ -z "$KPKG_BG" ] || echo "install $KPKG_BG"\necho "drv=$WIFI_DRV"\n')
 
     def test_adapter_without_its_package(self):
         # noted for the web UI, installed in the background, and the built-in radio for this boot
@@ -1020,6 +1036,67 @@ class RcPackages(unittest.TestCase):
         self.assertEqual((self.root / "tmp/kernel_pkg.rc").read_text().strip(), "0")
         self.assertEqual((self.root / "tmp/kernel_pkg.log").read_text(), "[+] Installed\n")
         self.assertFalse((self.root / "tmp/kernel_pkg_running").exists())
+
+    def test_background_install_of_two_in_turn(self):
+        m = re.search(r"^kpkg_bg_install\(\) \{\n.*?^\}\n", RC.read_text(), re.S | re.M)
+        (self.root / "data/harmony/update.sh").write_text(
+            f"# kpkg-install\necho $2 >> '{self.root}/update_calls'\necho \"log $2\"\n[ $2 != usb-wifi ] || exit 4\n")
+        (self.root / "proc").mkdir(exist_ok=True)
+        (self.root / "proc/uptime").write_text("123.45 100.00\n")
+        (self.root / "stub/ip").write_text("#!/bin/sh\necho 'default via 10.0.0.1 dev ath0'\n")
+        (self.root / "stub/ip").chmod(0o755)
+        res = self.run_sh(self.sandbox(m.group(0)) + "kpkg_bg_install usb-wifi usb-bluetooth\nwait\n")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual((self.root / "update_calls").read_text(), "usb-wifi\nusb-bluetooth\n")
+        self.assertEqual((self.root / "tmp/kernel_pkg.rc").read_text().strip(), "4", "the failed one's code")
+        self.assertEqual((self.root / "tmp/kernel_pkg.log").read_text(), "log usb-wifi\n", "and its log")
+
+    def usb_port(self, adapters: str | None, installed: bool = True, off: bool = False) -> tuple[str, str]:
+        """rc.sh's USB Bluetooth part, then its USB device side with the real usb_gadget.sh: the port's
+        role at the end, and what was printed"""
+        role = self.root / "role"
+        role.write_text("none\n")
+        for f in ("harmony_bt_adapter", "harmony_usb_bt_pkg_missing", "harmony_usb_port_mode"):
+            (self.root / "tmp" / f).unlink(missing_ok=True)
+        (self.root / "data/harmony/config").mkdir(exist_ok=True)
+        conf = self.root / "data/harmony/config/bt_adapters.json"
+        conf.unlink(missing_ok=True)
+        if adapters is not None:
+            conf.write_text(adapters)
+        flag = self.root / "data/harmony/bt_disabled.conf"
+        flag.unlink(missing_ok=True)
+        if off:
+            flag.touch()
+        gadget = (REPO_DIR / "build/kernel6/usb_gadget.sh").read_text()
+        gadget = re.sub(r"^ROLE=.*$", f"ROLE={role}", gadget, flags=re.M)
+        (self.root / "usr/lib/kernel6/usb_gadget.sh").write_text(self.sandbox(gadget))
+        for cmd in ("ip", "ifconfig", "udhcpd", "kill", "sleep", "mount"):
+            (self.root / "stub" / cmd).write_text("#!/bin/sh\nexit 0\n")
+            (self.root / "stub" / cmd).chmod(0o755)
+        (self.root / "stub/modprobe").write_text("#!/bin/sh\n[ $1 = btusb ]\n")
+        (self.root / "stub/modprobe").chmod(0o755)
+        block = self.sandbox(rc_block("BT_USB=0\n", 'up "USB drivers"') +
+                             rc_block('if [ "$skin" = 115 ]; then\n    echo none', '[ $RESCUE = 1 ] && echo'))
+        res = self.run_sh(f"up() {{ :; }}\nkpkg_ok() {{ {'true' if installed else 'false'}; }}\n"
+                          'kpkg_bg_install() { echo "install $*"; }\n'
+                          f"ROOTFS=1; RESCUE=0; USBDATA=0; WIFI_DRV=; KPKG_BG=usb-wifi; skin=97; R={role}; T=/nonexistent\n"
+                          f"{block}")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return role.read_text().strip(), res.stdout
+
+    def test_usb_bluetooth_keeps_the_port_in_host_mode(self):
+        two = '{"adapters": [{"id": "default"}, {"id": "usb1", "label": "x"}]}'
+        role, out = self.usb_port(two)
+        self.assertEqual(role, "host")
+        self.assertTrue((self.root / "tmp/harmony_bt_adapter").exists())
+        self.assertIn("install usb-wifi\n", out)
+        self.assertEqual(self.usb_port(None)[0], "gadget")
+        self.assertEqual(self.usb_port('{"adapters": [{"id": "default"}]}')[0], "gadget")
+        self.assertEqual(self.usb_port(two, off=True)[0], "gadget", "Bluetooth turned off")
+        role, out = self.usb_port(two, installed=False)
+        self.assertEqual(role, "gadget", "nothing to drive the adapter with yet")
+        self.assertIn("install usb-wifi usb-bluetooth\n", out, "one job for both")
+        self.assertTrue((self.root / "tmp/harmony_usb_bt_pkg_missing").exists())
 
     def test_rescue_for_another_cause_fetches_nothing(self):
         # the note of another build (a root file system written since)
@@ -1086,6 +1163,7 @@ class KpkgApi(unittest.TestCase):
             (pkg / BUILD / "usb-wifi").mkdir(parents=True)
             (pkg / BUILD / "usb-wifi" / "PACKAGE").write_text("name=usb-wifi\n")
             env = {"HARMONY_TEST_TMP_DIR": tmp, "HARMONY_KPKG_LIB": str(lib), "HARMONY_KPKG_DIR": str(pkg),
+                   "HARMONY_TEST_BT_ADAPTERS": str(t / "bt_adapters.json"),
                    "HARMONY_UPDATE_SH": str(t / "update.sh")}
             with HubHarness(port=PORT, env=env) as hub:
                 st, r = hub.http_get("/api/kernel-packages")
@@ -1107,6 +1185,22 @@ class KpkgApi(unittest.TestCase):
                     {"name": "usb-storage", "installed": False, "needed": True, "reason": "usb-data", "used": True},
                     {"name": "usb-wifi", "installed": False, "needed": True, "reason": "adapter", "used": False,
                      "driver": "rtw88_8822bu"}])
+
+                # a USB Bluetooth adapter set up: its package is needed, then used
+                (lib / "kpkg.index").write_text("usb-bluetooth kernel/d.ko\n")
+                self.assertEqual(hub.http_get("/api/kernel-packages")[1]["packages"], [
+                    {"name": "usb-bluetooth", "installed": False, "needed": False, "used": False}])
+                (t / "bt_adapters.json").write_text('{"adapters": [{"id": "default"}, {"id": "usb1", "hci": "hci1"}]}')
+                (t / "harmony_usb_bt_pkg_missing").write_text("btusb\n")
+                import time
+                time.sleep(1.1)  # the file is looked at once a second
+                self.assertEqual(hub.http_get("/api/kernel-packages")[1]["packages"], [
+                    {"name": "usb-bluetooth", "installed": False, "needed": True, "used": True, "reason": "bt-adapter"}])
+                (pkg / BUILD / "usb-bluetooth").mkdir(parents=True)
+                (pkg / BUILD / "usb-bluetooth" / "PACKAGE").write_text("name=usb-bluetooth\n")
+                self.assertEqual(hub.http_get("/api/kernel-packages")[1]["packages"], [
+                    {"name": "usb-bluetooth", "installed": True, "needed": False, "used": True, "restart_needed": True}])
+                (lib / "kpkg.index").write_text("usb-storage kernel/a.ko\nusb-storage kernel/b.ko\nusb-wifi kernel/c.ko\n")
 
                 for body in ({"action": "install"}, {"action": "install", "name": "usb-ethernet"},
                              {"action": "install", "name": "usb-wifi;reboot"}, {"action": "upgrade", "name": "usb-wifi"},

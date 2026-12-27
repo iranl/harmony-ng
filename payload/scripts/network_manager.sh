@@ -585,6 +585,8 @@ adapter_fallback() {
     log "USB port stays in host mode (a USB device is still plugged in)"
   elif grep -q ' /usb ' /proc/mounts 2>/dev/null; then
     log "USB port stays in host mode (USB stick with data and cache)"
+  elif [ -s "$BT_ADAPTER_FILE" ]; then
+    log "USB port stays in host mode (USB Bluetooth adapter)"
   elif [ -f "$USB_GADGET_SH" ] && [ -e "$USB_ROLE" ]; then
     log "USB port back to device mode"
     sh "$USB_GADGET_SH" start >> "$LOG" 2>&1 || log "USB device mode did not start"
