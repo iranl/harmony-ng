@@ -296,6 +296,33 @@ class NetworkManagerScript(ScriptCase):
         self.run_sh(self.PORT_STUBS + "is_onboard_eth() { return 1; }\ndo_boot")
         self.assertEqual(self.mode(), "host")
 
+    def test_usb_bluetooth_adapter_keeps_host_mode(self):
+        # the same for a USB Bluetooth adapter: no wait, the mode, and the port after a search
+        # for an Ethernet adapter that found none
+        (self.root / "tmp" / "harmony_bt_adapter").write_text("btusb\n")
+        self.udc(57)
+        (self.root / "tmp" / "harmony_usbwifi.state").write_text("connections=2\n")
+        self.conf.write_text('ETH_ENABLED=1\nETH_MODE="dhcp"\n')
+        out = self.run_sh(self.PORT_STUBS + "is_onboard_eth() { return 1; }\ndo_boot")
+        self.assertIn("START_ETH", out)
+        self.assertNotIn("SLEPT", out, "no wait for a computer on a port in host mode")
+        self.conf.write_text('ETH_ENABLED=0\nETH_MODE="dhcp"\n')
+        self.run_sh(self.PORT_STUBS + "is_onboard_eth() { return 1; }\ndo_boot")
+        self.assertEqual(self.mode(), "host")
+        bin_dir = self.root / "data" / "harmony" / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "start_usb_eth.sh").write_text("#!/bin/sh\n")
+        (bin_dir / "start_usb_eth.sh").chmod(0o755)
+        self.run_sh("find_eth_interface() { :; }\nsleep() { :; }\nstart_eth; true")
+        self.assertIn("USB port stays in host mode (USB Bluetooth adapter)", self.netlog())
+
+    def test_wifi_adapter_unplugged_keeps_host_mode_for_bluetooth(self):
+        (self.root / "tmp" / "harmony_wifi_adapter").write_text("rtw88_8822bu\n")
+        (self.root / "tmp" / "harmony_bt_adapter").write_text("btusb\n")
+        self.run_sh(self.adapter_env(usb_devices=False) + "adapter_fallback")
+        self.assertNotIn("GADGET_start", self.netlog())
+        self.assertIn("USB port stays in host mode (USB Bluetooth adapter)", self.netlog())
+
     def adapter_env(self, usb_devices: bool, ath9k_fails: int = 0, unload_fails: bool = False,
                     driver_link: bool = True, no_iface: bool = False, rename_fails: bool = False) -> str:
         net = self.root / "net"

@@ -361,25 +361,29 @@ system, data and cache on the stick, the flash read-only.
 Kernel module packages (Linux 6.18 system, [KERNEL_PACKAGES.md](KERNEL_PACKAGES.md)): drivers the
 root file system leaves out, which the Hub downloads from its update source when they are needed,
 checked against the signed release manifest. `usb-storage` (USB sticks, with `mke2fs`: data and
-cache on a USB stick) and `usb-wifi` (USB Wi-Fi 5 adapters, with their firmware). A package fits
-only the system build it came from: the update source or an official branch must hold the release
+cache on a USB stick), `usb-wifi` (USB Wi-Fi 5 adapters, with their firmware) and `usb-bluetooth`
+(a USB Bluetooth adapter next to the Hub's own radio, 6.10). A package fits only the system build it came from: the update source or an official branch must hold the release
 the Hub runs (else update first), and an update replaces the installed packages with its own.
 - **Response `200 OK`**:
   ```json
   {"ok": true, "build": "5d939b7ffad8d448",
    "packages": [{"name": "usb-storage", "installed": true, "needed": false, "used": false},
                 {"name": "usb-wifi", "installed": false, "needed": true, "used": true,
-                 "reason": "adapter", "driver": "rtw88_8822bu"}],
+                 "reason": "adapter", "driver": "rtw88_8822bu"},
+                {"name": "usb-bluetooth", "installed": false, "needed": false, "used": false}],
    "busy": false, "message": ""}
   ```
   - `build`: the system's kernel build; empty (and no `packages`) on a system whose root file
     system has every driver.
   - `needed`: the Hub uses the package and it is missing; `reason` `usb-data` (the data are on a
-    USB stick: the Hub restarts into rescue mode without it) or `adapter` (a USB Wi-Fi adapter
+    USB stick: the Hub restarts into rescue mode without it), `bt-adapter` (`bt_adapters.json`
+    names an adapter besides `default`, 6.10) or `adapter` (a USB Wi-Fi adapter
     was plugged in at boot, `driver` its driver: the built-in Wi-Fi stays until the package is
     installed and the Hub restarted).
-  - `used`: the Hub cannot do without it (the data are on a stick, the adapter switch is on): an
-    update always brings it, and `remove` is refused.
+  - `used`: the Hub uses it (the data are on a stick, the adapter switch is on, `bt_adapters.json`
+    names a USB Bluetooth adapter): `remove` is refused, and an update always brings it, except
+    `usb-bluetooth`, which never stops an update: when it cannot come, the Hub installs it after the
+    restart and the adapter works from the one after.
   - `restart_needed` (only when `true`): `usb-wifi` was installed after the boot found the
     adapter; a restart takes the adapter.
   - `busy`: an install or remove is running; `failed` (only when `true`) and `message` (the last
@@ -4533,6 +4537,26 @@ once; each adapter's `hub_btstack` is started or stopped by the supervisor.
 
 A backup (9) holds the link keys of the `default` instance only: hosts paired with another
 adapter are paired again after a restore.
+
+**Starting the instances.** On a Hub, `init.sh` runs `default` as always (the CSR chip, attached
+over the UART) and starts `hub_btstack --instance <id>` for every other id
+`hub_btstack --list-instances` prints, each with its own restart backoff. A USB adapter that is
+not plugged in makes its instance exit (code 3); it is tried again at the backoff (up to 80 s).
+When `bt_adapters.json` changes every `hub_btstack` is restarted (each reads its roles at its
+start); `bt_disabled.conf` stops all of them. On the Linux 6.18 system, `rc.sh` keeps the USB port
+in host mode for the boot when the file names an adapter besides `default` (no USB device side
+then, as with a USB Wi-Fi adapter; reach the Hub over Wi-Fi or a USB hub; not while
+`bt_disabled.conf` is there: a restart after Bluetooth is turned on again brings the adapter) and
+loads `btusb` from
+the `usb-bluetooth` kernel package, which it installs in the background when it is missing (the
+adapter works from the next restart). The file alone decides, also with the adapter unplugged (it
+is found when it is plugged in later). The port does not go back to device mode, unlike with a USB
+Wi-Fi adapter that is not there: a Hub that has lost its Wi-Fi then offers no Wi-Fi setup over USB.
+The ways back are a USB Ethernet adapter (when Ethernet over USB is on) and the rescue system, which
+keeps the USB device side. CSR and Broadcom dongles work without a firmware file.
+The `default` adapter of a Hub is its CSR chip. On other Linux hardware, the platform's service
+manager runs one `hub_btstack --instance <id>` per id that `--list-instances` prints, and
+restarts them when the file changes.
 
 ---
 

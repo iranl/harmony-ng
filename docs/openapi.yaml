@@ -5885,12 +5885,15 @@ paths:
       description: |
         Linux 6.18 system (docs/KERNEL_PACKAGES.md): drivers the root file system leaves out,
         downloaded from the update source and checked against the signed release manifest:
-        usb-storage (USB sticks, with mke2fs) and usb-wifi (USB Wi-Fi 5 adapters, with firmware).
+        usb-storage (USB sticks, with mke2fs), usb-wifi (USB Wi-Fi 5 adapters, with firmware) and
+        usb-bluetooth (a USB Bluetooth adapter next to the Hub's own radio, docs/API.md 6.10).
         build is the system's kernel build (empty, and no packages, when the root file system
         has every driver). needed: the Hub uses the package and it is missing, reason usb-data
-        (the data are on a USB stick) or adapter (a USB Wi-Fi adapter at boot, driver its driver);
-        used: the Hub cannot do without it (the data on a stick, the adapter switch on), so it
-        cannot be removed; restart_needed: installed after the boot found the adapter.
+        (the data are on a USB stick), adapter (a USB Wi-Fi adapter at boot, driver its driver) or
+        bt-adapter (bt_adapters.json names a USB Bluetooth adapter);
+        used: the Hub uses it (the data on a stick, the adapter switch on, a USB Bluetooth adapter
+        in bt_adapters.json), so it cannot be removed; restart_needed: installed after the boot
+        found the adapter.
         update_required: the last install found only a newer system on the update source, whose
         update installs the package.
         The Hub installs packages itself (adapter switch on, adapter at boot, USB storage scan or
@@ -5900,7 +5903,7 @@ paths:
           description: Packages and the last install or remove
           content:
             application/json:
-              example: {ok: true, build: 5d939b7ffad8d448, packages: [{name: usb-storage, installed: true, needed: false, used: false}, {name: usb-wifi, installed: true, needed: false, used: true, restart_needed: true}], busy: false, message: ""}
+              example: {ok: true, build: 5d939b7ffad8d448, packages: [{name: usb-storage, installed: true, needed: false, used: false}, {name: usb-wifi, installed: true, needed: false, used: true, restart_needed: true}, {name: usb-bluetooth, installed: false, needed: false, used: false}], busy: false, message: ""}
     post:
       tags:
         - System & Status

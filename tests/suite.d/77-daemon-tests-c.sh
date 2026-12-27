@@ -3,6 +3,8 @@
 
 # bt_reconnect.sh in a host sandbox (a stale pid file never kills another process)
 python3 "$SCRIPT_DIR/test_bt_reconnect_pidfile.py"
+# init.sh: one hub_btstack per Bluetooth adapter, each with its own restart backoff
+python3 "$SCRIPT_DIR/test_init_bt_instances.py"
 python3 "$SCRIPT_DIR/test_mqtt_v2.py"
 python3 "$SCRIPT_DIR/test_hub_led_settings.py"
 python3 "$SCRIPT_DIR/test_hub_led_scripts.py"
